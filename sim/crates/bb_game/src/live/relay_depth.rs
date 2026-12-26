@@ -24,7 +24,10 @@ pub(super) fn relay_depth_m(arm: f64) -> f64 {
 
 fn work_out(arm: f64) -> f64 {
     let v = THROW_EFFORT * arm;
-    let (of, inf) = (FielderAttrs::average(7).arm_sigma, FielderAttrs::average(5).arm_sigma);
+    let (of, inf) = (
+        FielderAttrs::average(7).arm_sigma,
+        FielderAttrs::average(5).arm_sigma,
+    );
     let relay_is_better = |d: f64| {
         let on = cut_spot(d);
         let through = direct_time(v, d, Cut::Through) + miss_cost_s(d, of);
@@ -55,7 +58,9 @@ impl Sim<'_> {
             Ball::Free { .. } => self.lead(),
             Ball::Thrown { .. } => None,
         };
-        let by = by.filter(|&i| i >= 6).unwrap_or_else(|| self.outfielder_nearest(from));
+        let by = by
+            .filter(|&i| i >= 6)
+            .unwrap_or_else(|| self.outfielder_nearest(from));
         let out = |men: [usize; 2]| men.iter().any(|&j| self.known_job(j).0 == Role::Relay(4));
         let keep = match (out([2, 4]), out([3, 5])) {
             _ if self.first_down_pt().is_some() => 0.0,
@@ -69,7 +74,11 @@ impl Sim<'_> {
     /// The outfielder whose pre-pitch spot is nearest `p`.
     pub(super) fn outfielder_nearest(&self, p: Vec3) -> usize {
         (6..9)
-            .min_by(|&a, &c| (self.home[a] - p).norm().total_cmp(&(self.home[c] - p).norm()))
+            .min_by(|&a, &c| {
+                (self.home[a] - p)
+                    .norm()
+                    .total_cmp(&(self.home[c] - p).norm())
+            })
             .expect("three outfielders")
     }
 }
@@ -88,7 +97,11 @@ mod tests {
         // The owner's write-up: a relay man from about 280 ft (docs/baseball-throw.md).
         for of in 6..9 {
             let ft = relay_depth_m(FielderAttrs::average(of).arm) / 0.3048;
-            assert!((255.0..=300.0).contains(&ft), "average man at {}: {ft:.0} ft", of + 1);
+            assert!(
+                (255.0..=300.0).contains(&ft),
+                "average man at {}: {ft:.0} ft",
+                of + 1
+            );
         }
     }
 }

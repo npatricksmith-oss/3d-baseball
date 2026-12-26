@@ -22,24 +22,52 @@ const DEPTHS: [(f64, &str); 7] = [
 ];
 
 fn main() {
-    let a: Vec<f64> = std::env::args().skip(1).filter_map(|s| s.parse().ok()).collect();
+    let a: Vec<f64> = std::env::args()
+        .skip(1)
+        .filter_map(|s| s.parse().ok())
+        .collect();
     let arg = |i: usize, d: f64| a.get(i).copied().unwrap_or(d);
     let (n, first, extra) = (arg(0, 4000.0) as u32, arg(1, 0.0) as u32, arg(2, 0.0));
     let rows = tag_fly::play_all(first..first + n, extra);
     if std::env::var("LIST").is_ok() {
         for (t, ball) in rows.iter().filter_map(|r| r.home.as_ref()) {
-            println!("play {} t {:.2} by {} at ({:.1}, {:.1}) {:.1} m deep {} to the man {} man {:?} ball {ball:?}", t.play, t.t, t.by, t.from.x, t.from.y, t.from.x.hypot(t.from.y), t.deep, t.relay, t.man);
+            println!(
+                "play {} t {:.2} by {} at ({:.1}, {:.1}) {:.1} m deep {} to the man {} man {:?} ball {ball:?}",
+                t.play,
+                t.t,
+                t.by,
+                t.from.x,
+                t.from.y,
+                t.from.x.hypot(t.from.y),
+                t.deep,
+                t.relay,
+                t.man
+            );
         }
     }
     let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
-    println!("{} flies caught in the outfield, arms {extra:+} mph", rows.len());
-    println!(" depth ft |    n  sent%  safe%  out | thrown home  to the man  deep | man from his spot m, over 5 m | ball home s (n) | MLB");
+    println!(
+        "{} flies caught in the outfield, arms {extra:+} mph",
+        rows.len()
+    );
+    println!(
+        " depth ft |    n  sent%  safe%  out | thrown home  to the man  deep | man from his spot m, over 5 m | ball home s (n) | MLB"
+    );
     for (i, &(from, mlb)) in DEPTHS.iter().enumerate() {
         let to = DEPTHS.get(i + 1).map_or(f64::INFINITY, |d| d.0);
-        let v: Vec<&tag_fly::Fly> = rows.iter().filter(|r| (from..to).contains(&r.depth_ft)).collect();
-        let (scored, out) = (v.iter().filter(|r| r.scored).count(), v.iter().filter(|r| r.out).count());
+        let v: Vec<&tag_fly::Fly> = rows
+            .iter()
+            .filter(|r| (from..to).contains(&r.depth_ft))
+            .collect();
+        let (scored, out) = (
+            v.iter().filter(|r| r.scored).count(),
+            v.iter().filter(|r| r.out).count(),
+        );
         let home: Vec<&(Throw, Option<f64>)> = v.iter().filter_map(|r| r.home.as_ref()).collect();
-        let off: Vec<f64> = home.iter().filter_map(|h| h.0.man.filter(|m| m.1 == 4).map(|m| m.2)).collect();
+        let off: Vec<f64> = home
+            .iter()
+            .filter_map(|h| h.0.man.filter(|m| m.1 == 4).map(|m| m.2))
+            .collect();
         let ball: Vec<f64> = home.iter().filter_map(|h| h.1).collect();
         println!(
             " {from:>4}+    | {:>4}  {:>4.0}  {:>5.1}  {:>3} | {:>4}  {:>4}  {:>4} | {:>5.1}  {:>4} | {:.2} ({}) | {mlb}",
@@ -57,4 +85,3 @@ fn main() {
         );
     }
 }
-

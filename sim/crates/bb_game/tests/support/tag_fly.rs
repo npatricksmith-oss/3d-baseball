@@ -30,10 +30,17 @@ pub fn play_all(plays: core::ops::Range<u32>, extra_mph: f64) -> Vec<Fly> {
         let jobs: Vec<_> = (0..threads)
             .map(|w| {
                 let plays = plays.clone();
-                s.spawn(move || plays.filter(|p| p % threads == w).filter_map(|p| fly(p, extra_mph)).collect::<Vec<_>>())
+                s.spawn(move || {
+                    plays
+                        .filter(|p| p % threads == w)
+                        .filter_map(|p| fly(p, extra_mph))
+                        .collect::<Vec<_>>()
+                })
             })
             .collect();
-        jobs.into_iter().flat_map(|j| j.join().expect("worker")).collect()
+        jobs.into_iter()
+            .flat_map(|j| j.join().expect("worker"))
+            .collect()
     })
 }
 
@@ -41,11 +48,29 @@ pub fn play_all(plays: core::ops::Range<u32>, extra_mph: f64) -> Vec<Fly> {
 fn fly(play: u32, extra: f64) -> Option<Fly> {
     let env = FlightEnv::default_env();
     let field = Field::default();
-    let mut r = KeyedRng::new(RngKey { game_seed: 153, play_index: play, agent_id: 0, purpose: Purpose::ThrowExecution, sub_index: 1 << 24 });
-    let (ev, la, dir) = (78.0 + 22.0 * r.uniform(), (27.0 + 23.0 * r.uniform()) * DEG, (-36.0 + 72.0 * r.uniform()) * DEG);
-    let v = Vec3::new(m::sin(dir) * m::cos(la), m::cos(dir) * m::cos(la), m::sin(la)) * (ev * MPH);
+    let mut r = KeyedRng::new(RngKey {
+        game_seed: 153,
+        play_index: play,
+        agent_id: 0,
+        purpose: Purpose::ThrowExecution,
+        sub_index: 1 << 24,
+    });
+    let (ev, la, dir) = (
+        78.0 + 22.0 * r.uniform(),
+        (27.0 + 23.0 * r.uniform()) * DEG,
+        (-36.0 + 72.0 * r.uniform()) * DEG,
+    );
+    let v = Vec3::new(
+        m::sin(dir) * m::cos(la),
+        m::cos(dir) * m::cos(la),
+        m::sin(la),
+    ) * (ev * MPH);
     let (seen, back) = believed_flight(&env, v, Some((0.0, v)));
-    let ball = BallState { r: Vec3::new(0.0, 0.4, 0.8), v, w: back + v.normalized() * seen.unseen_spin };
+    let ball = BallState {
+        r: Vec3::new(0.0, 0.4, 0.8),
+        v,
+        w: back + v.normalized() * seen.unseen_spin,
+    };
     let speed = LEAGUE_TOP_SPEED_MPS + 0.45 * r.truncated_normal(2.5);
     let mut st = RulesState::default_fixture();
     step(&mut st, &Input::StartGame);
@@ -54,7 +79,12 @@ fn fly(play: u32, extra: f64) -> Option<Fly> {
     st.outs = 1;
     step(&mut st, &Input::PitchDelivered { t: 0.0 });
     step(&mut st, &Input::BatContact { t: CONTACT_S });
-    let on = |id, base, speed| RunnerIn { id, base, speed, tau_s: LEAGUE_TAU_S };
+    let on = |id, base, speed| RunnerIn {
+        id,
+        base,
+        speed,
+        tau_s: LEAGUE_TAU_S,
+    };
     let bats = bb_observe::Hand::Right;
     let spots = home_positions_for(bats, false, false, 1);
     let (o, throws) = capture(|| {
@@ -92,22 +122,34 @@ fn fly(play: u32, extra: f64) -> Option<Fly> {
         return None;
     }
     let depth_ft = o.facts.iter().find_map(|f| match *f {
-        Input::GloveSecured { x, y, fielder, .. } => Some(((7..=9).contains(&(fielder & 0x7F)), x.hypot(y) / FT)),
+        Input::GloveSecured { x, y, fielder, .. } => {
+            Some(((7..=9).contains(&(fielder & 0x7F)), x.hypot(y) / FT))
+        }
         _ => None,
     });
     let depth_ft = depth_ft.filter(|d| d.0)?.1;
     let home = throws.iter().find(|t| t.base == 4).map(|t| {
         let plate = base_pos(4);
         let got = o.facts.iter().find_map(|f| match *f {
-            Input::GloveSecured { t: at, x, y, .. } if at > t.t && (x - plate.x).hypot(y - plate.y) < 5.0 => Some(at - t.t),
+            Input::GloveSecured { t: at, x, y, .. }
+                if at > t.t && (x - plate.x).hypot(y - plate.y) < 5.0 =>
+            {
+                Some(at - t.t)
+            }
             _ => None,
         });
         (*t, got)
     });
     Some(Fly {
         depth_ft,
-        scored: o.events.iter().any(|e| matches!(e, Event::RunScored { runner: x } if *x == runner)),
-        out: o.events.iter().any(|e| matches!(e, Event::RunnerOut { runner: x, .. } if *x == runner)),
+        scored: o
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::RunScored { runner: x } if *x == runner)),
+        out: o
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::RunnerOut { runner: x, .. } if *x == runner)),
         home,
     })
 }
