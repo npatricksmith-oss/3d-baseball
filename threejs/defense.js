@@ -241,10 +241,11 @@ function heelFor(height) {
 
 // The leg from the hip to the ankle at full stretch, by stature, and how far his
 // ankle is above its print as he goes up on that toe, in metres. His hips go down
-// this much between his feet, by stature.
-const REAR_LEG = 0.93
+// this much between his feet, by stature, but no lower than the last number.
+const REAR_LEG = 0.95
 const TOE_RISE = 0.09
 const SITS = 0.05
+const SITS_LEAST = 0.64
 
 // An underhand toss: his hand stays up at the target and he stays low this
 // long after the ball has gone, in seconds from the release (#256).
@@ -1614,6 +1615,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const sit = SITS * style.stature * pushed * split.early
     pelvis.z -= sit
     neck.z -= 0.8 * sit
+    // For a low ball it is his chest that goes down, over the front knee.
+    pelvis.z += pushed * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
     const from = pelvis.clone().sub(rear)
     const along = from.dot(way)
     const wide = Math.hypot(from.x, from.y) ** 2 - along ** 2
