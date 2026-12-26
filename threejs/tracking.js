@@ -6,6 +6,7 @@ import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
 import { pitchLocation } from './pitch-marker.js'
 import { contactTime, exitMetrics, homeRunCallAt, homeRunDistanceFt } from './scoreboard.js'
+import { STRIKE_ZONE } from './strike-zone.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
 
 export const MPH = 2.23694
@@ -31,7 +32,7 @@ const once = (measure) => {
 const isPitch = (play) => !!play?.pitch && play.pitch.call !== 'Pickoff' && play.speed != null && play.ball?.length > 1
 
 // The pitch up to the bat, the glove or the plate, with its line drawn on to the plate if it was hit
-// in front of it. `at` is when it got to the plate.
+// in front of it. `at` is when it got to the plate, or would have.
 const path = once((play) => {
   if (!isPitch(play)) return null
   const mark = pitchLocation(play)
@@ -46,7 +47,10 @@ const path = once((play) => {
     const last = knots.at(-1)
     return new Vector3(...last[1]).addScaledVector(new Vector3(...last[2]), t - last[0])
   }
-  return { at: mark.at, end, x: mark.x, z: mark.z, knots, point }
+  const [t, p, v] = knots.at(-1)
+  const short = ballAt(play.ball, end - 1e-6).y - STRIKE_ZONE.plateY
+  const at = short > 1e-3 ? t + (STRIKE_ZONE.plateY - p[1]) / v[1] : mark.at
+  return { at, end, x: mark.x, z: mark.z, knots, point }
 })
 export const pitchPath = path
 
@@ -219,6 +223,19 @@ export function swingRibbon(play, t) {
   return edges
 }
 
+// When a ball in flight first touched something. Air and gravity change its speed only slowly.
+export function firstTouch(ball, after) {
+  for (let i = ball.findIndex(([t]) => t > after + 1e-6) + 1; i > 0 && i < ball.length; i++) {
+    const [from, p, v] = ball[i - 1]
+    const [to, , next] = ball[i]
+    if (Math.hypot(...next.map((n, k) => n - v[k])) <= 1 + 40 * (to - from)) continue
+    // Between two points: where it falls to the ground, if it does.
+    const fall = v[2] < 0 ? (p[2] - BALL_RADIUS) / -v[2] : Infinity
+    return Math.min(to, from + Math.max(0, fall))
+  }
+  return Infinity
+}
+
 // The hit: off the bat, and then where it first came down, was caught or met a wall.
 export const hitNumbers = once((play) => {
   const contact = contactTime(play)
@@ -226,11 +243,11 @@ export const hitNumbers = once((play) => {
   const off = exitMetrics(play, contact)
   if (!off) return null
   const caught = play.catches?.find((c) => c.at > contact)?.at ?? Infinity
-  // The spin of each flight ends where the flight does.
+  // The spin of each flight ends where the flight does. Older recordings do not have it.
   const flight = play.ballSpin?.find(([from, to]) => from >= contact - 1e-3 && to > contact)
   // A home run is measured down to the level of the field, as on its graphic (home-run-card.js).
   const gone = homeRunCallAt(play)
-  const landed = gone ?? Math.min(caught, flight?.[1] ?? Infinity, play.ball.at(-1)[0])
+  const landed = gone ?? Math.min(caught, flight?.[1] ?? firstTouch(play.ball, contact), play.ball.at(-1)[0])
   const spot = ballAt(play.ball, landed)
   let top = 0
   for (const [t, p] of play.ball) if (t >= contact && t <= landed) top = Math.max(top, p[2])

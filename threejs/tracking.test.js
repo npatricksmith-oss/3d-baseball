@@ -5,10 +5,12 @@ import { BALL_RADIUS } from './ball-trail.js'
 import { homeRunFor } from './home-run-card.js'
 import { pitchLocation } from './pitch-marker.js'
 import { wholeGame } from './replay-fixtures.js'
+import { STRIKE_ZONE } from './strike-zone.js'
 import {
   INCHES, MPH, clockText, hitNumbers, pitchBefore, pitchNumbers, pitchPath, pitchesSoFar, routeNumbers,
   runnerSpeeds, spinOf, swingNumbers, swingRibbon, throwNumbers, tunnel,
 } from './tracking.js'
+import { ballAt } from './tracks.js'
 import { linesShown, pitchLine, trackingLines } from './tracking-lines.js'
 import { movementText, nameOf, trackingAt } from './tracking-panel.js'
 
@@ -90,6 +92,26 @@ test('swings have the speed and length of real ones, and a take has none', () =>
     assert.equal(swingRibbon(play, from).length, 0)
     const middle = (from + at) / 2
     assert.ok(swingRibbon(play, middle).every(([, , t]) => t <= middle))
+  })
+})
+
+test('a pitch hit in front of the plate is timed to the plate, not to the bat', () => {
+  const early = pitches.filter((p) => p.pitch.contact != null && ballAt(p.ball, p.pitch.contact - 1e-6).y > STRIKE_ZONE.plateY + 0.05)
+  each(early, (play) => {
+    const line = pitchPath(play)
+    assert.equal(line.end, play.pitch.contact)
+    assert.ok(line.at > line.end)
+    assert.ok(Math.abs(line.point(line.at).y - STRIKE_ZONE.plateY) < 1e-6)
+  })
+})
+
+test('an older recording, with no spin, still shows where a hit first came down', () => {
+  each(pitches.filter(hitNumbers), (play) => {
+    const { ballSpin, ...older } = play
+    const now = hitNumbers(play), then = hitNumbers(older)
+    // Its points are 1/30 s apart, and a hard ground ball can touch the dirt inside the first step.
+    assert.ok(Math.abs(now.landed - then.landed) < 0.07, `${play.summary}: ${now.landed} and ${then.landed} s`)
+    assert.equal(now.caught, then.caught, play.summary)
   })
 })
 
