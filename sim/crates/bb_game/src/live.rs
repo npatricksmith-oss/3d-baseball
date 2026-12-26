@@ -3665,6 +3665,13 @@ pub mod job_trace {
         pub pos: [Vec3; 9],
         pub vel: [Vec3; 9],
         pub target: [Vec3; 9],
+        /// The base whose throws a backup is behind (0: none).
+        pub backs: [u8; 9],
+        /// Who has the ball (zero-based position).
+        pub holder: Option<usize>,
+        /// A throw in the air: the base it is for, its receiver, whether he is the cutoff or
+        /// relay man, and the spot it was thrown to.
+        pub throw: Option<(u8, usize, bool, Vec3)>,
     }
     thread_local! {
         pub static ON: Cell<bool> = const { Cell::new(false) };
@@ -16143,6 +16150,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
                 pos: core::array::from_fn(|i| sim.f[i].pos),
                 vel: core::array::from_fn(|i| sim.f[i].vel),
                 target: core::array::from_fn(|i| sim.f[i].target),
+                backs: core::array::from_fn(|i| sim.f[i].backs.unwrap_or(0)),
+                holder: if let Ball::Held { by } = sim.ball { Some(by) } else { None },
+                throw: if let Ball::Thrown { to_base, receiver, relay, aim, .. } = sim.ball { Some((to_base, receiver, relay, aim)) } else { None },
             };
             job_trace::TICKS.with(|r| r.borrow_mut().push(tick));
         }
