@@ -7,7 +7,7 @@
 import { Vector3 as V } from 'three'
 import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
-import { ARM, GLOVE } from './run-throw.js'
+import { ARM, GLOVE, lowArm } from './run-throw.js'
 
 const deg = Math.PI / 180
 // Seconds from the release, then degrees: the upper arm from straight down (90
@@ -134,7 +134,10 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
   const made = [raise, ahead, back, bend]
-  if (runs) curve(release, ARM).forEach((a, i) => (made[i] = lerp(made[i], a, runs)))
+  if (runs) {
+    const low = lowArm(release, slot)
+    curve(release, ARM).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], runs)))
+  }
   return placed({ shoulder, spine, chest, side, length }, made)
 }
 

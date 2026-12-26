@@ -297,7 +297,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   // A small man goes up on his toes for a ball that leaves high.
   const tallest = infield ? 0.99 : lerp(0.9, 0.99, ease(ball.z / stature, 2.05, 2.2))
-  hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, tallest * stature)
+  // On the run he stays up on that leg, and only his arm goes lower.
+  hips.z = clamp(shoulders.z - upright * length, lerp(0.76, 0.93, runs) * stature, tallest * stature)
   const letGo = hips.clone().sub(root(throwAt))
   const back = reachOff.clone().lerp(letGo, 0.6).addScaledVector(way, event.hop ? -0.04 : -0.13 * size)
   // From over his back foot he drives at the target, wherever he came from.

@@ -79,6 +79,14 @@ export const ARM = [
   [0.32, 82, 102, 24, 50],
   [0.44, 28, 74, 16, 44],
 ]
+// About one throw in ten leaves lower than that. The elbow comes down to his ribs for it and
+// the forearm goes round below it. In the same angles, for a ball that leaves at his belt.
+// `slot` is the one of throw-arm.js.
+const LOW = [-42, 0, -62, 14]
+export function lowArm(release, slot) {
+  const share = ease(slot, 0.35, 0.95) * ease(release, -0.14, -0.02) * (1 - ease(release, 0.02, 0.14))
+  return LOW.map((a) => a * share)
+}
 // The glove is as far out on the other side, and comes in as he turns.
 export const GLOVE = [
   [-0.5, 66, 14, -10, 40],

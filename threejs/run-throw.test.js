@@ -10,10 +10,10 @@ import { ballAt } from './tracks.js'
 
 // The bare-hand play with a throw, of the three that bare-hand.test.js keeps.
 const saved = JSON.parse(brotliDecompressSync(readFileSync('fixtures/bare-hands.json.br')))
-const [{ play, park, info, event }] = saved.map(({ park, play: recorded }) => {
+const [{ recorded, play, park, info, event }] = saved.map(({ park, play: recorded }) => {
   const play = stagedPlay(recorded, park)
   const info = review(play)
-  return { play, park, info, event: info.events.find((e) => e.bare) }
+  return { recorded, play, park, info, event: info.events.find((e) => e.bare) }
 }).filter(({ event }) => event.throwAt != null)
 const poseAt = (release) => momentAt(play, event.throwAt + release, info, park).poseOf(event.actor)
 const { throwAt, target } = event
@@ -62,4 +62,16 @@ test('his feet and hands do not jump', () => {
       `${i > 1 ? 'foot' : 'hand'} ${release.toFixed(2)} s: ${p.distanceTo(last[i]) * 60} m/s`))
     last = points
   }
+})
+
+test('for a ball that leaves low he stays up on that leg and his elbow comes down', () => {
+  const again = structuredClone(recorded)
+  again.ball.find(([t]) => t >= again.catches.find((c) => c.bare).throwAt)[1][2] = 1.2
+  const low = stagedPlay(again, park)
+  const seen = review(low)
+  const { actor } = seen.events.find((e) => e.bare)
+  const { arms, pelvis } = momentAt(low, throwAt, seen, park).poseOf(actor)
+  assert.ok(arms[throwing].hand.distanceTo(ballAt(low.ball, throwAt)) < 0.09, 'the ball leaves from his hand')
+  assert.ok(pelvis.z > pose.pelvis.z - 0.06, `his hips are ${pose.pelvis.z - pelvis.z} m lower`)
+  assert.ok(arms[throwing].elbow.z < pose.arms[throwing].elbow.z - 0.12, 'his elbow is lower')
 })
