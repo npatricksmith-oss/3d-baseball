@@ -1121,7 +1121,9 @@ export const LOOSE_SHOULDER = 0.05
 
 // How far the head goes down to look at something `down` radians below level.
 const LOWEST_FACE = 0.28
-const headDip = (up) => (up < 0 ? LOWEST_FACE * Math.tanh(up / LOWEST_FACE) : up)
+const headDip = (up, lowest = LOWEST_FACE) => (up < 0 ? lowest * Math.tanh(up / lowest) : up)
+// Stretched out to a backhand he looks down along his arm, by eye.
+const BACKHAND_FACE = 0.75
 
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
   const role = actor.fielding ? actor.id & 127 : 0
@@ -2005,7 +2007,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // His eyes go down to a low ball more than his head does: the face stays up
     // against the flat back and dips only a little at the pickup.
     // Under a fly his face stays up until the ball is nearly in the glove.
-    headDip(lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054))),
+    headDip(
+      lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054)),
+      lerp(LOWEST_FACE, BACKHAND_FACE, (event?.form?.backhand ?? 0) * ease(dt, -0.5, -0.1) * (1 - ease(dt, 0.25, 0.5))),
+    ),
     -0.08 - checks - 0.55 * beside * (1 - ease(dt, 0.26, 0.5)),
     // He watches a ground ball until it is at his hip.
     Math.max(faceThrow, catcher, fly ? ease(dt, 0.5 * fly.hang, fly.hang + 0.32) : ease(dt, lerp(0.018, 0.14, beside), lerp(0.328, 0.42, beside))),
@@ -2512,7 +2517,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (!glove) {
         if (form?.kind === 'two') target = coverHand(pocket, heading, side, low)
         else if (form?.kind === 'one' && !event.bag && !event.tags?.length)
-          target = facing(neck, side * lerp(0.4, 0.42, form.backhand), lerp(0.06 + 0.16 * low, -0.52, form.backhand), lerp(-0.33, 0.02, form.backhand))
+          target = facing(neck, side * lerp(0.4, 0.3, form.backhand), lerp(0.06 + 0.16 * low, -0.66, form.backhand), lerp(-0.33, 0.1, form.backhand))
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       }
       hand.lerp(target, field)

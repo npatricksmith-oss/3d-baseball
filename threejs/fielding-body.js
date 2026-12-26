@@ -230,7 +230,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const tall = 0.925 * stature
   const drop = tall - caught.pelvis.z
   const lean = (share) => lerp(0.2, ahead, share)
-  const down = DESCENT.map(([s, share]) => [at + s * quick, share])
+  // On the run to a backhand he folds late.
+  const late = lerp(1, 2.4, event.form?.backhand ?? 0)
+  const down = DESCENT.map(([s, share]) => [at + s * quick, share ** late])
   const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
   const going = root(at + 0.05).sub(root(at - 0.05)).setLength(Math.min(pace, SET_PACE))
   // Where his hips are, from his recorded place, while his feet are set.
