@@ -697,9 +697,10 @@ fn cut_table(cut: Cut) -> &'static ThrowTable {
 const THIRD_TABLE_FROM: Vec3 = Vec3 { x: -27.1, y: 74.5, z: 0.0 };
 
 /// Believed time for a throw at release speed `v` to go `d` metres to a base: the cuttable
-/// throw when a man stands in it (`cut`), else the plain one.
+/// throw when a man stands in it (`cut`), else the plain one, which comes in on one hop when
+/// it is long.
 fn direct_time(v: f64, d: f64, cut: Cut) -> f64 {
-    if cut == Cut::No { throw_time(v, d) } else { cut_table(cut).time(v, d) }
+    if cut == Cut::No { throw_time(v, d) + tag_throw::long_hop_cost_s(d) } else { cut_table(cut).time(v, d) }
 }
 
 /// The expected time a receiver loses to a throw `len` metres long off its line by direction
@@ -26295,11 +26296,12 @@ mod tests {
         assert!(sim.runner_forced(1, 1) && sim.runner_forced(2, 2) && sim.runner_forced(0, 0), "all three forced at contact");
         assert_eq!(sim.race_tag_s(1, 1), 0.0, "from first to second: a force");
         assert_eq!(sim.race_tag_s(2, 2), 0.0, "from second to third: a force");
-        assert_eq!(sim.race_tag_s(0, 1), tag, "the batter-runner from first to second: a tag play");
-        assert_eq!(sim.race_tag_s(1, 2), tag, "the runner from first, from second to third: a tag play");
+        let tag_away = tag + crate::play::THROWN_TAG_EXTRA_S;
+        assert_eq!(sim.race_tag_s(0, 1), tag_away, "the batter-runner from first to second: a tag play");
+        assert_eq!(sim.race_tag_s(1, 2), tag_away, "the runner from first, from second to third: a tag play");
         assert_eq!(sim.race_tag_s(2, 3), tag + crate::play::HOME_TAG_EXTRA_S, "the runner from second, from third home: a tag play at home (owner Q86)");
         sim.r[0].out = true;
-        assert_eq!(sim.race_tag_s(1, 1), tag, "with the batter out nobody is forced");
+        assert_eq!(sim.race_tag_s(1, 1), tag_away, "with the batter out nobody is forced");
     }
 
     // Review 2026-11-23, P3-2: the path all three runners put out from first took. One out, a

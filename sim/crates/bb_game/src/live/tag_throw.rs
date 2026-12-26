@@ -17,10 +17,19 @@ const LONG_HOP_FROM_M: f64 = 50.0;
 /// ... coming down this far before the bag, m [E]: far enough that a throw which carries a
 /// little more or less than he meant is still no short hop.
 const LONG_HOP_OUT_M: f64 = 6.0;
+/// What the hop costs a throw, s for each metre of its length: 0.05 s at 60 m, 0.08 s at 88 m
+/// [E, from the same flights].
+const LONG_HOP_COST_S_PER_M: f64 = 0.0009;
 /// The tag goes down on the runner's foot or hand at the front of the bag: this far from its
 /// middle toward him, and this high, m (as on a steal, `steal::race`).
 const TAG_POINT_OUT_M: f64 = 0.2;
 const TAG_POINT_Z: f64 = 0.1;
+
+/// How much longer a throw of `d` m to a base takes because it comes in on one long hop, as
+/// anyone on the field believes it, s.
+pub(super) fn long_hop_cost_s(d: f64) -> f64 {
+    if d < LONG_HOP_FROM_M { 0.0 } else { LONG_HOP_COST_S_PER_M * d }
+}
 
 impl Sim<'_> {
     /// Whether a runner at or near base `b` can be put out there only with a tag: nobody is
