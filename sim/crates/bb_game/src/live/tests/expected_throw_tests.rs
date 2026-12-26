@@ -70,7 +70,17 @@ fn read_less_truth(far: f64, speed: f64, play: u32) -> f64 {
             sim.holder_options(RF)
         );
     };
-    let home = |t: f64| m::hypot(path.at(t).0.x, path.at(t).0.y);
+    // A long throw home comes in on one hop.
+    let down = path.last();
+    let hop = batted_path(&fx.env, &fx.field, down.s, down.t, |_, _| (0.0, 0.0));
+    let home = |t: f64| {
+        let at = if t < down.t {
+            path.at(t).0
+        } else {
+            hop.at(t).0
+        };
+        m::hypot(at.x, at.y)
+    };
     let mut t = sim.t;
     while home(t + 0.01) < home(t) {
         t += 0.01;
