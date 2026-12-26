@@ -270,7 +270,7 @@ Grouped by producer. "Physical" events record what the world did. "Rules" events
 | Event | Key fields |
 | :--- | :--- |
 | `RunnerAdvanced` | runner, from base, to base, arrival time, cause (hit, walk, steal, error, wild pitch, …) |
-| `RunnerOut` | runner, base, kind (force, tag, fly-out, strikeout, …), putout agent, assist agents |
+| `RunnerOut` | runner, base, kind (force, tag, fly-out, strikeout, …), putout agent, assist agents (on every out since schema minor 8; before that on steals and pickoffs alone) |
 | `RunScored` | runner, time, batter credited with the RBI if any |
 | `StolenBaseAttempt` | runner, jump time after the pitcher's first move, result. A double steal records both attempts even if the throw goes out of play. |
 
@@ -299,7 +299,9 @@ throw. It is computed after the play from the first secure possession, not used 
 No margin is asserted when the batter never touched first or the ball was not secured. A
 reference throw that lands short continues through the noise-free bounce model; one that
 never reaches the bag has a negative-infinite margin.
-Runner outs and their destination bases are recorded by `RunnerOut`. Errors are not yet ruled.
+Runner outs and their destination bases are recorded by `RunnerOut`.
+
+**Misplays (schema minor 8, 2026-12-25).** `ScorerEvidence.misplays` has a `ScorerMisplay` row for each out that a misplay lost and each base that a runner took because of it: who, which kind, when, the runner and the bases, by how much a clean play from that moment beats him (`clean_margin_s`), and the facts for ordinary effort (`reach_frac`, `ball_speed_mps`, `off_feet`, `in_place`, `in_flight`). `after_out` says that an out had been made on the play already. The rows are facts; the scorer decides what is an error (rules-spec §10.2). A clean play that never loses the race, as with an awarded base, has an infinite margin.
 
 *Reading rules (Codex unreviewed-merges review, 2026-11-14):* `ScorerThrow.batter_goal` caps the batter's hit value for any attempted throw at a preceding runner, before or after his first touch (the touch time gates only the fielder's-choice decision); a throw to first with `t_release` after `first_touch_s` never supplies his arrival; a caught foul is a sacrifice fly only by the same fielder rule as a fair fly; the walk-off cap applies to every hit record form but a home run; `RunnerOut` kind `Appeal` denies the hit only for a runner forced by the batter (his start base's lower bases occupied in `runners`).
 
@@ -309,7 +311,7 @@ The scorer also reads, from the same play record: `BallDead` with reason `OutOfP
 ball left the field and bases were awarded; the batter reaches only by that award unless
 `first_touch_s` precedes the last throw's `t_release`), `RunnerAdvanced.cause = Award`, and
 `PlateAppearanceEnded.result`. `ScorerRuling` is not written yet: rulings are derived on read
-(`bb_stats::scorer`, `scorer_version` 9), so a better scorer re-rules old logs. Version 9 distinguishes later outs from earlier ones when advances were recorded together or only the batting result records the error. Version 8 checks for a force before a dropped relay at first when deciding RBI credit. Version 7 excludes outs after the error when deciding whether a clean play would have ended the inning, so a later tag on the batter preserves an RBI earned with fewer than two outs. Version 6 withholds an RBI when a missed force would have ended the inning, including after another out on the same play. Version 5 counts the batter left on base when another runner makes the third out before he reaches first, regardless of the saved result. Opening a save rebuilds older cached statistics. Read-only verification also recognizes version 7 and 8 checksums on layout 2 when the logs reproduce all stored rows and the full run environment. The log and save layouts are unchanged.
+(`bb_stats::scorer`, `scorer_version` 11), so a better scorer re-rules old logs. Version 11 charges errors from the misplay rows and leaves unearned runs out by playing the inning again without them; in older logs, which have no rows, only the earned runs of a man who reached on a throw out of play change. Version 9 distinguishes later outs from earlier ones when advances were recorded together or only the batting result records the error. Version 8 checks for a force before a dropped relay at first when deciding RBI credit. Version 7 excludes outs after the error when deciding whether a clean play would have ended the inning, so a later tag on the batter preserves an RBI earned with fewer than two outs. Version 6 withholds an RBI when a missed force would have ended the inning, including after another out on the same play. Version 5 counts the batter left on base when another runner makes the third out before he reaches first, regardless of the saved result. Opening a save rebuilds older cached statistics. Read-only verification also recognizes version 7 and 8 checksums on layout 2 when the logs reproduce all stored rows and the full run environment. The log and save layouts are unchanged.
 
 Version 4 keeps recorded choices supported by safe advances in older logs, checks stored hits against first-base touches and advances on throws or errors, and preserves pitching responsibility across multiple forces.
 

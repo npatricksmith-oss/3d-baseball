@@ -122,13 +122,16 @@ fn pitching(p: &PitLine, c: &Constants) -> Value {
     row
 }
 
-/// A fielder's line at one position.
+/// A fielder's line at one position. Games from before the log said who made each out have no
+/// putouts, assists or errors to show.
 fn fielding(f: &FldLine, position: u8, c: &Constants) -> Value {
+    let credit = |count: u32| c.credited.then_some(count);
     json!({
         "position": POSITION_CODES[usize::from(position).min(10)],
         "g": f.g, "gs": f.gs, "outs": f.outs, "bip": f.bip, "plays": f.plays,
         "range": number(rates::range_runs(f, position, c)),
-        "putouts": f.putouts, "assists": f.assists, "errors": f.errors,
+        "putouts": credit(f.putouts), "assists": credit(f.assists), "errors": credit(f.errors),
+        "fieldingPct": number(if c.credited { rates::fielding_pct(f) } else { f64::NAN }),
         "sbAgainst": f.sb, "caught": f.cs
     })
 }
@@ -432,6 +435,7 @@ impl Browser {
         else {
             return Vec::new();
         };
+        let (errors, fielding) = o.fielding.unwrap_or((f64::NAN, f64::NAN));
         let mlb = |name: &str| MLB_REFERENCE.iter().find(|r| r.0 == name).map(|r| r.1);
         [
             ("Runs per club per game", o.runs_per_team_game, 2, mlb("runs a team a game")),
@@ -446,6 +450,8 @@ impl Browser {
             ("Earned run average", c.era, 2, mlb("ERA")),
             ("Walks and hits per inning", o.whip, 2, None),
             ("Balls in play turned into outs, %", 100.0 * o.der, 1, None),
+            ("Errors per club per game", errors, 2, mlb("errors a team a game")),
+            ("Fielding percentage", fielding, 3, mlb("fielding percentage")),
             ("Runs that win one more game", c.rpw, 1, None),
         ]
         .map(|(title, value, digits, mlb)| {
@@ -743,6 +749,12 @@ mod tests {
             assert_eq!(
                 total(batting, key),
                 total(clubs.iter().map(|c| &c["batting"]), club_key)
+            );
+        }
+        // These games are from before the log said who made each out: no figure, not a zero.
+        for row in rows("fielding") {
+            assert!(
+                row["putouts"].is_null() && row["errors"].is_null() && row["fieldingPct"].is_null()
             );
         }
         assert_eq!(total(clubs, "w"), all["games"].as_u64().unwrap());
