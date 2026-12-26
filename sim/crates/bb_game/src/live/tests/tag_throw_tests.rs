@@ -123,3 +123,20 @@ fn a_low_catch_is_a_quick_tag() {
     // A ball he fielded himself is no throw to bring down.
     assert_eq!(tag(THROW_CATCH_Z, false, false), usual);
 }
+
+#[test]
+fn everyone_counts_on_a_longer_tag_after_a_throw() {
+    use crate::play::{HOME_TAG_EXTRA_S, THROWN_TAG_EXTRA_S, held_tag_extra_at, tag_extra_at};
+    // A man who brings the ball to the bag himself has it in front of him; a throw he takes
+    // high, wide or on a short hop. What a tag at home takes longer has that in it.
+    for b in 1..=3 {
+        assert_eq!(
+            (held_tag_extra_at(b), tag_extra_at(b)),
+            (0.0, THROWN_TAG_EXTRA_S)
+        );
+    }
+    assert_eq!(
+        (held_tag_extra_at(4), tag_extra_at(4)),
+        (HOME_TAG_EXTRA_S, HOME_TAG_EXTRA_S)
+    );
+}

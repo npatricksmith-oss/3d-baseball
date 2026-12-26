@@ -15,7 +15,7 @@ use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesStat
 use bb_agents::motor::{TRUNC_SIGMA, ThrowNoise, execute_throw};
 use bb_agents::throwing::{self, SetUp};
 
-use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, tag_extra_at};
+use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, held_tag_extra_at, tag_extra_at};
 
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
@@ -4217,12 +4217,12 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
     false
 }
 
-/// The extra tag time in a rundown (agent-models §6.4, "The rundown"): `tag_extra_at` for a tag
+/// The extra tag time in a rundown (agent-models §6.4, "The rundown"): `held_tag_extra_at` for a tag
 /// closer to `base` than its receiver stands in front of it, nothing out on the base path. The
 /// longer tag at home (owner Q86) is a catcher's sweep at a runner sliding in at the plate.
 fn rundown_tag_extra(base: u8, from_base_m: f64) -> f64 {
     if from_base_m < RUNDOWN_FRONT_M {
-        tag_extra_at(base)
+        held_tag_extra_at(base)
     } else {
         0.0
     }
@@ -13915,7 +13915,7 @@ impl<'a> Sim<'a> {
             let tag_s = self.catch_to_tag_s(by, r)
                 + match (r.goal, r.rundown) {
                     (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
-                    (4, None) => tag_extra_at(4),
+                    (4, None) => held_tag_extra_at(4),
                     _ => 0.0,
                 };
             if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
@@ -14383,7 +14383,7 @@ impl<'a> Sim<'a> {
                     return 1.0;
                 }
                 let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { runner_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
-                let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + tag_extra_at(b);
+                let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + held_tag_extra_at(b);
                 let race = self.throw_race(by, b);
                 let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
                 phi((self.t + t_run - carry.min(thrown)) / RACE_SIGMA_S)

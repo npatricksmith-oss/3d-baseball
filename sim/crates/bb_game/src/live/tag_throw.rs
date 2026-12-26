@@ -2,6 +2,7 @@
 //! the runner must be tagged, and the tag comes as soon as the glove can get from the catch to
 //! the runner.
 use super::*;
+use crate::play::THROWN_TAG_EXTRA_S;
 use crate::steal::{
     STEAL_THROW_Z, TAG_DIRT_EXTRA_S, TAG_FLOOR_S, TAG_SWEEP_S_PER_M, TYPICAL_TAG_APPLY_S,
 };
@@ -65,14 +66,28 @@ impl Sim<'_> {
     /// believes it passes the bag within his reach, on the fly or on the hop, and lets it come
     /// to him rather than go out to meet it.
     pub(super) fn waits_to_tag(&self) -> bool {
-        let Ball::Thrown { path, read_err, receiver, to_base, relay: false, .. } = &self.ball else { return false };
+        let Ball::Thrown {
+            path,
+            read_err,
+            receiver,
+            to_base,
+            relay: false,
+            ..
+        } = &self.ball
+        else {
+            return false;
+        };
         let hand = path.first();
-        if self.t < hand.t + self.f[*receiver].a.reaction || !(2..=4).contains(to_base) || !self.tag_play_at(*to_base) {
+        if self.t < hand.t + self.f[*receiver].a.reaction
+            || !(2..=4).contains(to_base)
+            || !self.tag_play_at(*to_base)
+        {
             return false;
         }
         let (seen, errors) = self.throw_look(*receiver, *read_err, hand.t);
         let read = self.bag_read(base_pos(*to_base), hand.s.r, seen, errors);
-        m::hypot(read.side.x, read.side.y) <= BAG_REACH_FRAC * RECEIVE_REACH && read.z <= bag_throw::JUMP_CATCH_Z
+        m::hypot(read.side.x, read.side.y) <= BAG_REACH_FRAC * RECEIVE_REACH
+            && read.z <= bag_throw::JUMP_CATCH_Z
     }
 
     /// From securing the ball to the earliest tag fielder `by` can put on runner `r`, s. A throw
@@ -94,12 +109,20 @@ impl Sim<'_> {
         } else {
             (at.z - TAG_POINT_Z).abs()
         };
+        let hop = if self.short_hop {
+            TAG_DIRT_EXTRA_S
+        } else {
+            0.0
+        };
+        // What a tag at home takes longer already has the average miss of a throw in it.
+        let counted = if r.goal == 4 && r.rundown.is_none() {
+            THROWN_TAG_EXTRA_S
+        } else {
+            0.0
+        };
         TAG_FLOOR_S * fd.a.tag_apply_s / TYPICAL_TAG_APPLY_S
             + TAG_SWEEP_S_PER_M * glove.min(fd.a.throw_choice.tag_reach_m)
-            + if self.short_hop {
-                TAG_DIRT_EXTRA_S
-            } else {
-                0.0
-            }
+            + hop
+            - counted
     }
 }

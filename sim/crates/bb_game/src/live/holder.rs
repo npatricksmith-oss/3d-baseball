@@ -465,7 +465,7 @@ impl Sim<'_> {
             let carry_tag = if touch {
                 0.0
             } else {
-                fd.a.tag_apply_s + crate::play::tag_extra_at(base)
+                fd.a.tag_apply_s + crate::play::held_tag_extra_at(base)
             };
             // No run gets him there sooner than this.
             let soonest = self.t.max(carry_ready)

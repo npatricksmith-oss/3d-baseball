@@ -87,10 +87,21 @@ pub struct FielderAttrs {
 /// catcher's receive-and-tag was found; one replaces this when found.
 pub const HOME_TAG_EXTRA_S: f64 = 0.30;
 
-/// The extra time a tag play at base `base` (4 = home) takes beyond the tagger's
-/// `tag_apply_s`: [`HOME_TAG_EXTRA_S`] at home, nothing elsewhere. Runners and fielders know
-/// it (league knowledge, like the typical tag).
+/// What a throw adds on average to the tagger's `tag_apply_s`, s: the glove comes down from
+/// where he caught the ball, off to one side, high or on a short hop, not from the spot he
+/// wanted it (`live/tag_throw.rs`; docs/calibration/2026-12-26-low-throws-for-tags.md).
+/// [`HOME_TAG_EXTRA_S`] has it in it.
+pub const THROWN_TAG_EXTRA_S: f64 = 0.12;
+
+/// The extra time a tag on a throw to base `base` (4 = home) takes beyond the tagger's
+/// `tag_apply_s`: [`HOME_TAG_EXTRA_S`] at home, [`THROWN_TAG_EXTRA_S`] elsewhere. Runners and
+/// fielders know it (league knowledge, like the typical tag).
 pub fn tag_extra_at(base: u8) -> f64 {
+    if base == 4 { HOME_TAG_EXTRA_S } else { THROWN_TAG_EXTRA_S }
+}
+
+/// The same for a man who has the ball already and brings it to the base: only home takes longer.
+pub fn held_tag_extra_at(base: u8) -> f64 {
     if base == 4 { HOME_TAG_EXTRA_S } else { 0.0 }
 }
 
