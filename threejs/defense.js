@@ -148,8 +148,10 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     // Watch a stationary throw all the way in before turning away. Count the
     // ground he has covered, not how far off he is: a loop can bring him back
     // to the spot, and he would spin round to the target again.
+    // To go right round he needs longer: his shoes have to go round with him.
     const distance = Math.max(0, groundDistance(actor.track, t) - groundDistance(actor.track, end + 0.21))
-    const resume = ease(t - end, 0.21, 0.68) * ease(distance, 0.025, 1.25)
+    const round = ease(Math.abs(returnTo - heading), 1.8, 2.8)
+    const resume = ease(t - end, 0.21, 0.68 + 0.3 * round) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
     // With the ball in hand and time before the tag, turn to the runner. With
     // little time he starts as he takes it, or his hips would whip round.
@@ -414,6 +416,13 @@ function relayEvent(event) {
   return adjusted
 }
 
+// On his way across the bag with a throw to make at once, he touches it with
+// his glove-side foot. That leaves two steps: plant the other foot, then stride.
+// From the throwing-side foot there are three, too many for the time.
+const QUICK_TURN_S = 0.5
+const quickTurn = (event) =>
+  event.throwAt != null && event.throwAt - event.at < QUICK_TURN_S && !event.tags?.length && !event.touches?.length
+
 // Roll the wrist outward as the catcher presents the target. The arm
 // solver mirrors this rotation for the opposite glove hand.
 export function gloveRoll(catcher, hold) {
@@ -464,6 +473,32 @@ function afterForce(event, stanceAt) {
   return walkOffs.get(event)
 }
 
+// The turn of a double play is made on the spot, and his feet stay where the throw
+// left them. The recording takes him off the bag right after it, or the viewer does
+// to leave it to the runner. He finishes his throw first and then goes there.
+const TURN_OFF_S = [0.26, 0.86]
+const turnOffs = new WeakMap()
+function afterPivot(event) {
+  if (event?.throwAt == null) return null
+  if (!turnOffs.has(event)) {
+    let change = null
+    if (receivingStance(relayEvent(event))?.pivot) {
+      const { throwAt, actor } = event
+      const spot = poseAt(actor.track, throwAt).position
+      const [start, end] = TURN_OFF_S.map((s) => throwAt + s)
+      if (poseAt(actor.track, end).position.distanceTo(spot) > 0.05) {
+        const track = actor.track.filter(([t]) => t < throwAt)
+        const [, , yaw] = track.at(-1)
+        // The foot that swings through after the ball goes first, so that it does
+        // not come down in front of a runner who slides in.
+        change = { next: null, start, end, first: (event.throwingSide ?? 1) > 0 ? 1 : 0, stays: { ...actor, track: [...track, [throwAt, spot.toArray(), yaw]] } }
+      }
+    }
+    turnOffs.set(event, change)
+  }
+  return turnOffs.get(event)
+}
+
 // The man who has tagged a runner diving back stands up and steps off, to the
 // side of the bag he is already on, so that the runner can get up (#240).
 const TAG_OFF_S = [0.04, 0.6]
@@ -498,8 +533,9 @@ const ANKLE_FLEX = 0.7
 // Hand the body from one play to the next. The trunk turns the short
 // way (chosen once, as `way`, or a half turn could change sides midway)
 // and carries the arms round with it. The feet step across one after the
-// other, so a foot planted in both stays planted.
-export function handOver(from, to, k, way) {
+// other, so a foot planted in both stays planted. `first` is the leg that goes
+// first, his glove side if it is not given.
+export function handOver(from, to, k, way, first = to.gloveArm) {
   const u = ease(k, 0, 1)
   const turned = (a, b) => lerp(a, a + turn(way, b - a, 1), u)
   const pose = { ...to, pelvis: from.pelvis.clone().lerp(to.pelvis, u), hips: turned(from.hips, to.hips) }
@@ -538,16 +574,18 @@ export function handOver(from, to, k, way) {
   pose.legs = to.legs.map((b, i) => {
     const a = from.legs[i]
     const leg = { ...numbers(a, b), toe: turned(a.toe, b.toe), hip: mix(a.hip, b.hip) }
-    const step = i === to.gloveArm ? ease(k, 0, 0.48) : ease(k, 0.45, 1)
+    const step = i === first ? ease(k, 0, 0.48) : ease(k, 0.45, 1)
     const gap = Math.hypot(a.ankle.x - b.ankle.x, a.ankle.y - b.ankle.y)
     leg.ankle = a.ankle.clone().lerp(b.ankle, step)
     const lift = Math.sin(Math.PI * step) * ease(gap, 0.03, 0.2)
     leg.ankle.z = Math.max(leg.ankle.z + 0.13 * lift, soleHeight(leg.heel) + 0.06 * lift)
     // The hips can leave the trailing foot behind, but never by more than a straight leg.
+    const reached = leg.ankle.clone()
     withinReach(leg.hip, leg.ankle, leg.length, 1, 1)
-    // The print goes up with the shoe. One left on the dirt would slide.
+    // The print goes up and along with the shoe. One left on the dirt would slide, and
+    // near a bag, where the leg is set again from its print, it would pull the foot back.
     if (a.print && b.print) {
-      leg.print = a.print.clone().lerp(b.print, step)
+      leg.print = a.print.clone().lerp(b.print, step).add(leg.ankle).sub(reached)
       leg.print.z += 0.13 * lift
     }
     const out = kneeOut(a, from).lerp(kneeOut(b, to), u)
@@ -674,15 +712,16 @@ function upright(play, actor, t, contact, events, base) {
   if (actor.fielding) keepSight(play, actor, contact, events)
   const stanceAt = (at) => playPose(play, actor, at, contact, event, base)
   const change = (popped.length ? afterPop(event, events) : null) ?? (actor.fielding
-    ? afterForce(event, stanceAt) ?? afterTag(play, event, stanceAt, base) : null)
-  if (!change || t <= change.start) return playPose(play, actor, t, contact, event, base)
+    ? afterForce(event, stanceAt) ?? afterPivot(event) ?? afterTag(play, event, stanceAt, base) : null)
+  const own = change?.stays ?? actor
+  if (!change || t <= change.start) return playPose(play, own, t, contact, event, base)
   const then = change.actor ?? actor
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
   // Both poses can be turning. Choose the way he goes round halfway, where the blend shows it most.
   const half = (change.start + change.end) / 2
-  const [a, b] = [playPose(play, actor, change.hold ? change.start : half, contact, event, base), playPose(play, then, half, contact, change.next, base)].map((e) => e.hips)
-  return handOver(playPose(play, actor, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
+  const [a, b] = [playPose(play, own, change.hold ? change.start : half, contact, event, base), playPose(play, then, half, contact, change.next, base)].map((e) => e.hips)
+  return handOver(playPose(play, own, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1), change.first)
 }
 
 // A foot braced for a throw or held on a bag stays where it is, so his
@@ -1446,7 +1485,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // Standing on the bag, use the throwing-side foot. Coming across it,
     // use the one that is nearer.
     const beside = -offset.dot(across(aim))
-    plantSide = carry || Math.abs(beside) < 0.12 ? throwingSide : Math.sign(beside)
+    plantSide = quickTurn(event) && !carry ? -throwingSide
+      : carry || Math.abs(beside) < 0.12 ? throwingSide : Math.sign(beside)
     anchor = point(bag, aim, plantSide * 0.048, 0, 0.092).add(offset.clampLength(0, 0.102))
   }
   const bagHeight = (touch ?? event)?.base === 4 ? 0 : 0.09

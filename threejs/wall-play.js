@@ -80,7 +80,11 @@ export function wallPlan(play, actor, park, events, contact) {
 
 function findPlan(play, actor, park, events, contact) {
   const { track } = actor
-  const end = track.at(-1)[0]
+  const own = events.filter((e) => e.actor === actor && !e.reachOnly)
+  const caught = own.find((e) => e.caughtInAir)
+  const until = caught ? caught.at : ballDone(play, events, contact)
+  // His route can end as he stops there, with the ball still in the air.
+  const end = Math.max(track.at(-1)[0], until)
   const gaps = []
   for (let t = Math.max(track[0][0], contact); t <= end + DT;) {
     const { gap } = wallBy(park, poseAt(track, t).position) ?? { gap: Infinity }
@@ -89,9 +93,6 @@ function findPlan(play, actor, park, events, contact) {
     t += Math.max(DT, Math.min(1, (gap - LEAN_FROM_M) / 11))
   }
   if (!gaps.some(([, gap]) => gap < FEEL_M)) return null
-  const own = events.filter((e) => e.actor === actor && !e.reachOnly)
-  const caught = own.find((e) => e.caughtInAir)
-  const until = caught ? caught.at : ballDone(play, events, contact)
   const feels = []
   const bumps = []
   let near = null

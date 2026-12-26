@@ -10,6 +10,7 @@ import { review } from './review.js'
 import { fitToBase } from './motion.js'
 import { profile } from './profiles.js'
 import { stealSlide } from './field-slide.js'
+import { GLOVE_M } from './fielder-dive.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fakeBoard } from './board-fixture.js'
 import { caption, scoreboard } from './scoreboard.js'
@@ -196,7 +197,10 @@ function checkPossession(play, events, contact, event) {
   const at = (t) => fieldingAt(play, events, t, contact)
   const end = event.throwAt ?? play.duration
   assert.equal(at(event.at - 0.0001)?.ball, undefined)
-  let previous = event.point
+  // A mitt that lies on the ground holds the ball this high, so a man who dives
+  // for a ball on the ground lifts it that far as he takes it.
+  let previous = event.point.clone()
+  if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)

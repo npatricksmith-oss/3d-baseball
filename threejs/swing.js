@@ -104,26 +104,32 @@ function makeRoom(neck, pelvis, front, knob, grip, pulling, loading, rise) {
   const gap = 0.16 + pulling * 0.077 + rise * 0.127 - handle.sub(neck).dot(front)
   // Soften both ends of the correction as the grip sweeps past the chest.
   // His hips go with it, or he would only straighten his back for a moment.
-  const room = -0.391 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.782)
-  neck.addScaledVector(front, room)
-  if (loading) pelvis.addScaledVector(front, 0.5 * room * pulling)
+  const back = -0.391 * Math.tanh((gap + Math.hypot(gap, 0.042)) / 0.782)
+  neck.addScaledVector(front, back)
+  if (loading) pelvis.addScaledVector(front, 0.5 * back * pulling)
 
   const head = neck.clone().addScaledVector(neck.clone().sub(pelvis).normalize(), 0.106)
   head.z += 0.094
   const along = MathUtils.clamp(head.clone().sub(knob).dot(grip), 0, 0.864)
   const away = head.sub(knob).addScaledVector(grip, -along)
   const radius = 0.184
-  if (away.length() >= radius) return
+  const far = away.length()
   if (loading) {
     // Lean toward the pitcher until the head is outside a cylinder
     // around the bat. This avoids ducking down as the barrel tips.
     const lean = new V(-0.08, 1, -0.11).normalize()
     const dot = away.dot(lean)
     const slope = Math.max(0.2, 1 - grip.dot(lean) ** 2)
-    const shift = (Math.sqrt(dot * dot + slope * (radius ** 2 - away.lengthSq())) - dot) / slope
-    neck.addScaledVector(lean, Math.min(0.165, shift))
-  } else {
-    neck.add(away.setLength(radius - away.length()))
+    const room = dot * dot + slope * (radius ** 2 - far ** 2)
+    if (room <= 0 || (dot >= 0 && far >= radius)) return
+    let shift = Math.min(0.165 + 0.35 * Math.max(0, -dot), (Math.sqrt(room) - dot) / slope)
+    // When he holds up, the barrel can stop just behind his head. He stays
+    // leaned out in front of it. Without the lean he would be clear as well,
+    // but he would go back through the bat to get there, in one frame.
+    if (dot < 0) shift *= (1 - ease(far, 0.2, 0.3)) * ease(room, 0, 0.003)
+    neck.addScaledVector(lean, shift)
+  } else if (far < radius) {
+    neck.add(away.setLength(radius - far))
   }
 }
 

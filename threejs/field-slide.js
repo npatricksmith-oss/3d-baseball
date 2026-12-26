@@ -30,11 +30,10 @@ export function divesBack(play) {
 export function diveBack(pose, dive, tag, t, style) {
   const { leave, end, up } = dive
   const touch = dive.touch ?? Infinity
-  if (t <= leave) return
+  if (t <= leave || t > up) return
   const from = new V(...dive.from)
   const to = new V(...dive.to)
   const heading = angle(to.clone().sub(from))
-  if (t > up) return touch === end ? stepOff(pose, to, heading, t - up) : undefined
   const glide = t < end ? (t - leave) / (end - leave) : 1
   // Get the leading cleat under the body before pushing off the bag.
   // The hip travels forward into a crouch while the chest stays low.
@@ -55,30 +54,12 @@ export function diveBack(pose, dive, tag, t, style) {
   prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to }, style)
 }
 
-// Where he sets the foot that steps onto the bag, if he does not stand on it anyway.
-const besideBag = (print, bag) => Math.hypot(print.x - bag.x, print.y - bag.y) >= 0.2
-const footOnBag = (bag, heading, mirror) => point(bag, heading, -0.16 * mirror, -0.025, 0).setZ(0.092 + BAG_TOP)
-
-// He keeps that foot on the bag until he is up. If he then stands beside it, he
-// steps down to there. The foot used to be on the dirt one frame later.
-const STEP_OFF_S = 0.3
-function stepOff(pose, bag, heading, dt, mirror = 1) {
-  const i = mirror > 0 ? 0 : 1
-  const leg = pose.legs[i]
-  if (dt >= STEP_OFF_S || !besideBag(leg.print, bag)) return
-  const down = ease(dt, 0, STEP_OFF_S)
-  const ankle = footOnBag(bag, heading, mirror).lerp(leg.print, down)
-  ankle.z += 0.09 * Math.sin(Math.PI * down)
-  pose.legs[i] = legTarget(leg.hip, ankle, leg.toe, leg.heel, pose.hips, leg.length, leg.opening)
-  pose.legs[i].runner = true
-}
-
 // Laid out behind the reaching hand, then up. `reach` is how much of him is
 // down there and `phase` how far he is with getting up: the hips come forward
 // into a crouch (`gather`), then he stands (`stand`). `mirror` is 1 when the
 // right hand reaches and -1 for the left. `bag` is the middle of the base he
-// steps onto, if he does.
-function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mirror = 1 }, style) {
+// steps onto, if he does, and with `stepsOff` he may step down off it again.
+function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1 }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
   neck.setZ(0.33 * span)
@@ -117,7 +98,14 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mi
     // there as he gets up.
     let plant = leg.print
     if (!leads && bag) {
-      plant = besideBag(plant, bag) ? footOnBag(bag, heading, mirror) : plant.clone().setZ(0.092 + BAG_TOP)
+      const onBag = Math.hypot(plant.x - bag.x, plant.y - bag.y) < 0.2
+      plant = (onBag ? plant.clone() : point(bag, heading, -0.16 * mirror, -0.025, 0)).setZ(0.092 + BAG_TOP)
+      // If he then stands beside the bag, he steps down off it as he comes up.
+      if (stepsOff && !onBag) {
+        const off = ease(phase, 0.8, 1)
+        plant.lerp(leg.print, off)
+        plant.z += 0.1 * Math.sin(Math.PI * off)
+      }
     }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
@@ -332,9 +320,9 @@ export function headFirst(pose, actor, slide, t, style) {
   const { heading } = slide
   const home = slide.base === 4
   const up = slide.up ?? end + HEAD_FIRST_UP_S
+  if (t > up) return
   const away = slide.away ?? 0
   const mirror = away ? -away : 1
-  if (t > up) return !home && touched ? stepOff(pose, slide.spot, heading, t - up, mirror) : undefined
   const ahead = slide.reach ?? 0
   const lying = Math.max(end + 0.27, slide.tag ?? end)
   const phase = (t - lying) / Math.max(0.001, up - lying)
@@ -375,5 +363,5 @@ export function headFirst(pose, actor, slide, t, style) {
     const { z } = hand
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, mirror }, style)
+  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror }, style)
 }

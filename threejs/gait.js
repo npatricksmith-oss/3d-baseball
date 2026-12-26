@@ -729,13 +729,10 @@ export function gait(
     return mirror === 1 ? a : Math.PI - a
   }
   const heading = direction(t)
-  // How fast he turns, in rad/s. His course counts the whole turn. Taken the short way
-  // round, a turn back of more than half a circle would throw his weight to the other
-  // side in one frame.
-  const turningAt = (at) => {
-    const [from, to] = [direction(at - 0.24), direction(at + 0.24)]
-    return ((cover ? turn(from, to, 1) : to) - from) / 0.48
-  }
+  // How fast he turns, in rad/s. His course, and the way he faces on his way to a base,
+  // count the whole turn. Taken the short way round, a turn back of more than half a
+  // circle would throw his weight to the other side in one frame.
+  const turningAt = (at) => (direction(at + 0.24) - direction(at - 0.24)) / 0.48
   // Physical bank lean into a curve scales with centripetal acceleration v * omega / g.
   const omega = turningAt(t)
   const bankAngle = Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)

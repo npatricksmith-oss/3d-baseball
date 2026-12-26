@@ -14,8 +14,8 @@ const games = await wholeGames([1, 2, 71339])
 
 // Every infielder and outfielder on every ball put in play, with his
 // heading from the hit until he takes the ball or the play is over.
-function* fielders() {
-  for (const { park, plays, seed } of games)
+function* fielders(from = games) {
+  for (const { park, plays, seed } of from)
     for (const play of plays) {
       const { timing, events } = review(play)
       if (!timing) continue
@@ -27,6 +27,15 @@ function* fielders() {
           who: `seed ${seed}, play ${play.index}, fielder ${actor.id & 127}` }
       }
     }
+}
+
+// The fielders in those games, then in the ones after them until `enough()`. An
+// outfielder seldom waits long under a fly: he goes no faster than he has to.
+async function* moreFielders(enough) {
+  yield* fielders()
+  for (let seed = 3; !enough() && seed < 100; seed += 4)
+    for (const game of await wholeGames([seed, seed + 1, seed + 2, seed + 3]))
+      yield* fielders([game])
 }
 
 test('fielders do not turn full circles on their way to the ball', (ctx) => {
@@ -48,9 +57,9 @@ test('fielders do not turn full circles on their way to the ball', (ctx) => {
   assert.ok(circles.length <= 0.005 * checked, circles.join('\n'))
 })
 
-test('a fielder waiting under a high fly faces the ball and stays facing it', (ctx) => {
+test('a fielder waiting under a high fly faces the ball and stays facing it', async (ctx) => {
   let waits = 0
-  for (const { play, actor, own, pose, who } of fielders()) {
+  for await (const { play, actor, own, pose, who } of moreFielders(() => waits > 5)) {
     if (!own?.caughtInAir || own.bag || own.diving || own.at < 3 || own.at - own.form.arrive < 1.2) continue
     waits++
     for (let t = own.form.arrive + 0.5; t <= own.at - 0.3; t += 0.06) {
@@ -66,9 +75,9 @@ test('a fielder waiting under a high fly faces the ball and stays facing it', (c
 
 // Once in several games a fly pops off the edge of the glove and is caught again.
 // Do that to every other fly a man waits under: up off his glove, then down into it.
-test('a fly that pops off the glove meets it twice, with his body to the flight', (ctx) => {
+test('a fly that pops off the glove meets it twice, with his body to the flight', async (ctx) => {
   let pops = 0
-  for (const { play, actor, own } of fielders()) {
+  for await (const { play, actor, own } of moreFielders(() => pops > 5)) {
     if (!own?.caughtInAir || own.bag || own.diving || own.throwAt != null || own.at < 3 || own.at - own.form.arrive < 0.8 ||
       poppedCatches(play).length) continue
     const off = own.at

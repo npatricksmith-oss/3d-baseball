@@ -1536,6 +1536,29 @@ mod tests {
         assert_eq!((split_name(SPLIT_HOME), split_name(5), split_name(SPLIT_MONTH + 6)), ("home", "bases empty", "October"));
     }
 
+    /// The luck of one plate appearance, from the batting totals of MLB's 2024 season [S: MLB
+    /// Stats API, team hitting] and MLB's run values: 0.1785 by hand. (Twelve games of a small
+    /// league give from 0.10 to 0.33, by how much it happens to score.)
+    #[test]
+    fn one_plate_appearance_in_mlb_has_the_variance_of_its_run_values() {
+        let bat = BatLine {
+            pa: 182_449,
+            h: 39_823,
+            d2: 7_771,
+            d3: 697,
+            hr: 5_453,
+            bb: 14_929,
+            ibb: 509,
+            hbp: 2_020,
+            ..Default::default()
+        };
+        let none = std::array::from_fn(|_| FldLine::default());
+        let c = Constants::new(&RunEnv::default(), &bat, &PitLine::default(), &none);
+        assert_eq!(c.lw, rates::MLB_LW, "no plays: MLB's run values");
+        let one = pa_variance(&c);
+        assert!((one - 0.1785).abs() < 0.0005, "{one}");
+    }
+
     /// Statistics and valuation (spec §8.2). A club goes by a player's results as far as its
     /// scouts are unsure of him against the noise of his sample: his own club less than
     /// another; the numbers are the formulas' by hand; the market's order moves and its price
@@ -1549,14 +1572,7 @@ mod tests {
         let book = &l.book.now[0];
         let c = book.constants();
         let one = pa_variance(&c);
-        // MLB's run values give about 0.18. Twelve games are too few to tell: eight such leagues
-        // ranged from 0.11 to 0.32. So the mean of three.
-        let others = [7, 8].map(|seed| {
-            let league = played(seed, 4, 6, FogConfig::default());
-            pa_variance(&league.book.now[0].constants())
-        });
-        let mean = (one + others.iter().sum::<f64>()) / 3.0;
-        assert!(mean > 0.05 && mean < 0.3, "{mean}: {one}, {others:?}");
+        assert!(one > 0.0, "{one}");
         let mut in_field = 0.0;
         for r in &rows {
             assert!((r.residual - (r.played - r.promised) / r.per_value_run).abs() < 1e-12 && r.noise > 0.0);
