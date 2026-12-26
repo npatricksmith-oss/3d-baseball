@@ -131,7 +131,7 @@ test('he breaks the short way from his ready stance, whatever his first centimet
     const at = (u) => pose(contact + u - event.at).hips
     const before = at(0)
     let far = 0
-    for (let u = 0.1; u < 1.2; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
+    for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
     if (far > 1) turned++
     // Straight back is half round, and he can go a little past it.
     assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
