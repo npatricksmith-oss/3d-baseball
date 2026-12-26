@@ -7,6 +7,7 @@ import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } fro
 import { divesBack, stealSlide } from './field-slide.js'
 import { solveLeg } from './legs.js'
 import { offTheWall } from './wall-room.js'
+import { keepsInGlove, wallPlan } from './wall-play.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
@@ -28,14 +29,16 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
     const point = poseAt(actor.track, t).position.sub(poseAt(actor.track, at).position).add(event.point)
     reach(pose, actor, point, catchWeight)
   }
-  offTheWall(pose, actor, t, park, events)
+  offTheWall(pose, actor, t, park, events, play, contact)
   if (t < at) return { actor, pose }
 
   sweep(play, event, t, pose, base, contact, events)
   const glove = pose.arms[pose.gloveArm].hand
   if (throwAt == null) return { actor, pose, ball: glove }
-  if (canGather(event)) {
-    const ball = gatherBall(pose, event, t)
+  // With his free hand on a wall he leaves the ball in the glove for now.
+  const taken = keepsInGlove(wallPlan(play, actor, park, events, contact), event)
+  if (canGather(taken)) {
+    const ball = gatherBall(pose, taken, t)
     carryHigh(pose, play, event, t, base)
     return { actor, pose, ball }
   }
@@ -43,7 +46,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   // Gather after the last tag. On a quick throw leave enough time for
   // the bare hand to wind up and meet the recorded release point.
   // After a dive the ball stays in the glove until he is up.
-  const start = Math.max(tags.at(-1)?.at ?? at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
+  const start = Math.max(tags.at(-1)?.at ?? taken.at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
   const transfer = start + Math.min(0.25, (throwAt - start) * 0.35)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)

@@ -246,6 +246,8 @@ pub struct PlayViz {
     pub dives: Vec<(f64, u16, bb_math::Vec3, bb_math::Vec3)>,
     /// Runners' dives back to a bag (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<crate::live::RunnerDive>,
+    /// The fielder who lost the ball in the sun, and when. Also set in games with no recording.
+    pub lost_in_sun: Option<(f64, u16)>,
     /// Runners' slides into the base ahead (agent-models §6.2, "Coming into a base").
     pub runner_slides: Vec<crate::live::RunnerSlide>,
     /// The batter's physical attributes and stance style for this pitch (PLAN D23),
@@ -934,41 +936,42 @@ impl Game {
             // And the swing's lead: how long before the pitch reached the plate the bat started
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
-            let out = crate::live::simulate_live(
-                &crate::live::LiveInput {
-                    env: &mu.env,
-                    field: &self.field,
-                    ball,
-                    t_contact: t_c,
-                    runners,
-                    fielders,
-                    fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
-                    batter_box: {
-                        let p = mu.template.pivot(&mu.batter);
-                        bb_math::Vec3::new(p.x, p.y, 0.0)
-                    },
-                    bats: mu.batter.bats,
-                    pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)),
-                    bat_yaw,
-                    swing_lead,
-                    seed,
-                    play,
-                    record,
-                    runner_start: crate::live::RunnerStartParams {
-                        covers: plan.covers,
-                        hold_first: Some(plan.delivery.hold_first),
-                        sizes: Some(leads),
-                        shuffle,
-                        going: Some(going),
-                        steal_go: Some(steal_go),
-                        field: field_call,
-                    },
-                    tag_up: Default::default(),
-                    advance,
-                    of_home: None,
+            let live = crate::live::LiveInput {
+                env: &mu.env,
+                field: &self.field,
+                ball,
+                t_contact: t_c,
+                runners,
+                fielders,
+                fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
+                batter_box: {
+                    let p = mu.template.pivot(&mu.batter);
+                    bb_math::Vec3::new(p.x, p.y, 0.0)
                 },
-                st,
-            );
+                bats: mu.batter.bats,
+                pitch_x: rec.plate.map(|p| p.x).or(Some(ball.r.x)),
+                bat_yaw,
+                swing_lead,
+                seed,
+                play,
+                record,
+                runner_start: crate::live::RunnerStartParams {
+                    covers: plan.covers,
+                    hold_first: Some(plan.delivery.hold_first),
+                    sizes: Some(leads),
+                    shuffle,
+                    going: Some(going),
+                    steal_go: Some(steal_go),
+                    field: field_call,
+                },
+                tag_up: Default::default(),
+                advance,
+                of_home: None,
+                sun: weather.sun(self.park_index, play),
+            };
+            let before = live.sun.is_some().then(|| st.clone());
+            let out = crate::live::simulate_live(&live, st);
+            viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;
             let first_touch = out.facts.iter().find_map(|f| match f {

@@ -1015,6 +1015,10 @@ A fielder who waits for a throw goes to the ball when it is off line
 he goes after it with his glove out and turns to see where it went. The ball
 flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
 
+A fielder who comes to a wall leans back as he slows down (`wall-play.js`). Under
+a ball in the air he feels for the wall with his free hand. One who gets there too
+fast puts his hand out, goes into the padding and comes back off it.
+
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
 lower. He then carries his hips about 30 cm toward the target and up onto

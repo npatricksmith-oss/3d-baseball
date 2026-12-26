@@ -228,6 +228,11 @@ pub struct GameWeather {
     pub humidity_pct: u8,
     pub elevation_ft: i16,
     pub rain: bool,
+    /// First pitch, minutes after midnight by the park's clock (0: not known), the league day
+    /// (1 = April 1; 0: not known) and whether the sun is out.
+    pub first_pitch_min: u16,
+    pub league_day: u16,
+    pub sunny: bool,
     /// Milligrams per cubic metre. The log retains the full double in kg/m³.
     pub density_mg_m3: u32,
 }
@@ -246,6 +251,9 @@ impl GameWeather {
             humidity_pct: p.humidity_pct(),
             elevation_ft: (p.elevation_m() / 0.3048).round() as i16,
             rain: p.rain(),
+            first_pitch_min: p.first_pitch_min(),
+            league_day: p.league_day(),
+            sunny: p.sunny(),
             density_mg_m3: (p.air_density_kgm3() * 1e6).round() as u32,
         })
     }
