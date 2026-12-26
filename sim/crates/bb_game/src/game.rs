@@ -207,7 +207,7 @@ pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input
         Event::RunnerPassed { runner, .. }
         | Event::RunnerOut {
             runner,
-            kind: OutKind::FlyOut | OutKind::Force | OutKind::Strikeout | OutKind::Appeal,
+            kind: OutKind::FlyOut | OutKind::InfieldFly | OutKind::Force | OutKind::Strikeout | OutKind::Appeal,
             ..
         } => *runner == batter,
         _ => false,
@@ -1322,6 +1322,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::BatContact { t }
+        | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
         | Input::BallSettled { t, .. }

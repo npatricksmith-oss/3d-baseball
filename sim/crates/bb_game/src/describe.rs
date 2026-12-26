@@ -127,6 +127,7 @@ pub fn describe_scored(call: Call, launch_deg: Option<f64>, events: &[Event], fa
                     let kind = if la > 50.0 { "Pop out" } else if la < 20.0 { "Line out" } else { "Fly out" };
                     format!("{multi}{}{to}", if multi.is_empty() { kind.to_string() } else { kind.to_lowercase() })
                 }
+                Some(OutKind::InfieldFly) => format!("{multi}{}{to}, not caught", if multi.is_empty() { "Infield fly" } else { "infield fly" }),
                 Some(OutKind::Tag) if !hit && events.iter().any(|e| matches!(e, Event::RunnerPassed { runner, .. } if *runner == batter)) =>
                     format!("{multi}Batter out for passing another runner"),
                 Some(OutKind::Tag) if !hit && let Some(at) = force
@@ -438,6 +439,11 @@ mod tests {
         assert_eq!(describe(Call::InPlay, Some(32.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(8)], None), "Fly out to center");
         assert_eq!(describe(Call::InPlay, Some(65.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(4)], None), "Pop out to second");
         assert_eq!(describe(Call::InPlay, Some(12.0), &[out(B, OutKind::FlyOut), ended(PaResult::BattedBall)], &[by(5)], None), "Line out to third");
+        let dropped = [out(B, OutKind::InfieldFly), ended(PaResult::BattedBall)];
+        assert_eq!(
+            describe(Call::InPlay, Some(70.0), &dropped, &[by(6)], None),
+            "Infield fly to short, not caught"
+        );
         // A sacrifice fly.
         assert_eq!(
             describe(

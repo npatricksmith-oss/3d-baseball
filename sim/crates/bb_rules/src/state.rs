@@ -160,6 +160,9 @@ pub struct LivePlay {
     /// deflected out of the field in fair territory is two bases, not a home run).
     pub touched_short: bool,
     pub caught: bool,
+    /// When an umpire called an infield fly on this ball (rules-spec §5.9): the batter is out
+    /// as soon as it is fair, caught or not.
+    pub infield_fly: Option<f64>,
     pub runners: Vec<RunnerState>,
     /// Outs recorded on this play: (time, runner, kind).
     pub outs: Vec<(f64, AgentId, OutKind)>,
@@ -246,6 +249,9 @@ pub struct PendingPass {
 pub enum OutKind {
     Strikeout,
     FlyOut,
+    /// The batter, on an infield fly nobody caught (rules-spec §5.9; OBR 5.09(a)(5)). One that is
+    /// caught is an ordinary `FlyOut`.
+    InfieldFly,
     Force,
     Tag,
     Appeal,
@@ -294,6 +300,9 @@ pub enum Event {
     PlateAppearanceStarted { batter: AgentId },
     PitchResult { call: PitchCall, balls: u8, strikes: u8 },
     FairFoulDecided { fair: bool },
+    /// An umpire called an infield fly at `t` (rules-spec §5.9). It counts only if the ball is
+    /// fair.
+    InfieldFly { t: f64 },
     Catch { fielder: AgentId },
     RunnerAdvanced { runner: AgentId, from: Base, to: Base, cause: AdvanceCause },
     RunnerOut { runner: AgentId, base: Base, kind: OutKind },
@@ -361,6 +370,9 @@ pub enum Input {
     /// End of swing: whether it counts as a swing (rules-spec §4.5 yaw judgment, or contact).
     SwingMeasured { t: f64, swung: bool },
     BatContact { t: f64 },
+    /// An umpire judges that an infielder can catch this fly with ordinary effort (rules-spec
+    /// §5.9). Ignored unless the bases and the outs make it an infield fly.
+    InfieldFlyJudged { t: f64 },
     BallTouched { t: f64, what: Touch },
     /// The ball passed 1B or 3B on or near the ground, on the fair or foul side.
     BallPassedBase { t: f64, fair: bool },
