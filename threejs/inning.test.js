@@ -207,7 +207,7 @@ function checkPossession(play, events, contact, event) {
   // ball's speed by the time it is measured here.
   const thrown = event.throwAt == null ? 0
     : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
-  const fastest = Math.max(0.17, 0.0051 * thrown)
+  const fastest = Math.max(0.18, 0.0051 * thrown)
   let previous = event.point.clone()
   if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
