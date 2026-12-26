@@ -4,6 +4,9 @@ import { soleHeight, studShift } from './legs.js'
 import { swingShoe } from './stride.js'
 import { groundDistance } from './tracks.js'
 
+// The shortest step (m) of a man who turns side-on to throw.
+const STEP_LEAST = 0.8
+
 // Keep alternating from the catch through the turn. Once the play is
 // over the infielder has time to walk or jog the ball back in. Sample
 // the route ahead of each step so the first few can build up speed.
@@ -260,6 +263,13 @@ function plan(event, pose, base) {
       const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * (1 - planted) * ease(speed, 0.75, 3.4))
       const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer - 0.13 * (release?.carry ?? 0), 0).setZ(0.092)
       ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * (1 - planted) * ease(speed, 0.55, 3.4))
+      // If his hips are far ahead of his feet as he starts, the front foot still
+      // comes down a full step from the one he pushes off.
+      const behind = throwStep ? steps[side > 0 ? 0 : 1].at(-1)?.ankle : null
+      if (behind) {
+        const short = STEP_LEAST - ankle.clone().sub(behind).dot(forward(aim))
+        ankle.addScaledVector(forward(aim), sideOn * clamp(short, 0, 0.12))
+      }
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
     if (tossStep && !anchor && i === releaseIndex) {

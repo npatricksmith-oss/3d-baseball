@@ -8,7 +8,7 @@ import { solveArm, shoulderCap } from './arms.js'
 import { playerPose } from './defense.js'
 import { gait } from './gait.js'
 import { soleHeight, studShift } from './legs.js'
-import { across, course, fitToBase, forward } from './motion.js'
+import { across, course, fitToBase, forward, turn } from './motion.js'
 import { profile } from './profiles.js'
 import { runningReel } from './running-fixtures.js'
 import { review } from './review.js'
@@ -179,7 +179,7 @@ test('sprint form pushes off a straight leg far behind, kicks the heel up, strik
     let reach = 0
     let trail = 0
     let maxHeelZ = 0
-    let pushKnee = 0
+    let pushKnee = 0, bendKnee = 0
     let minElbow = Infinity
     let maxElbow = -Infinity
     let minUpper = Infinity
@@ -229,7 +229,10 @@ test('sprint form pushes off a straight leg far behind, kicks the heel up, strik
         // How bent the knee still is as the foot leaves the ground.
         if (!prevClear[i] && clear && r.speed > 6.5) {
           const bend = leg.hip.clone().sub(leg.knee).angleTo(leg.ankle.clone().sub(leg.knee)) * deg
-          pushKnee = Math.max(pushKnee, 180 - bend)
+          // As he bears out to go round first he is not on a straight line (#397).
+          const was = gait(actor, t - 0.25, first, { mirror, base: park.base, stature: style.stature }).heading
+          if (Math.abs(turn(was, r.heading, 1) - was) < 0.02) pushKnee = Math.max(pushKnee, 180 - bend)
+          else bendKnee = Math.max(bendKnee, 180 - bend)
         }
         if (prevClear[i] && !clear && r.speed > 3.5 && r.drive >= 0) {
           const ahead = leg.ankle.clone().sub(p.pelvis).dot(fwd)
@@ -258,7 +261,8 @@ test('sprint form pushes off a straight leg far behind, kicks the heel up, strik
     assert.ok(maxThigh > 60 && maxThigh < 74, `knee drive thigh angle ${maxThigh.toFixed(1)} deg`)
     assert.ok(minThigh < -29, `thigh behind the hips ${minThigh.toFixed(1)} deg`)
     // The first picture off the ground, up to 0.01 s after the push.
-    assert.ok(pushKnee < 29, `knee still bent ${pushKnee.toFixed(1)} deg as the foot leaves`)
+    assert.ok(pushKnee > 0 && pushKnee < 29, `knee still bent ${pushKnee.toFixed(1)} deg as the foot leaves`)
+    assert.ok(bendKnee < 32, `knee still bent ${bendKnee.toFixed(1)} deg as the foot leaves on the way out`)
     assert.ok(trail < -0.6, `foot trails ${trail.toFixed(3)} statures behind the hips`)
     assert.ok(reach > 0.44, `foot reaches ${reach.toFixed(3)} statures ahead of the hips`)
     assert.ok(maxHeelZ > 0.6, `heel recovery height ${maxHeelZ.toFixed(3)} m`)
