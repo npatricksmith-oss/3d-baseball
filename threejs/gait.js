@@ -806,7 +806,12 @@ export function gait(
 
   // The turn of the hips and chest, and the arms, follow the same stride. A man
   // driving out of a start pumps his arms as he does at full speed.
-  const armPace = Math.max(speed, lerp(speed, 7, 0.75 * ease(drive, 0.1, 0.8) * ease(speed, 0.3, 2)))
+  // Taken over a third of a second, so that his hands come up in one movement.
+  const armPace = [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].reduce((sum, d, i) => {
+    const pace = velocity(t + d)
+    const hard = Math.max(pace, lerp(pace, 7, 0.75 * ease(driveAt(t + d), 0.1, 0.8) * ease(pace, 0.3, 2)))
+    return sum + hard * [1, 2, 3, 3, 2, 1][i] / 12
+  }, 0)
 
   function footprint(j, side) {
     const at = steps[j]
@@ -1284,6 +1289,11 @@ export function gait(
         heel = Math.min(TOE_OFF, heel + free * 0.012 * Math.log1p(Math.exp(over / 0.012)) * stature / 0.11)
         ankle = shoe()
       }
+      // Right up on the toe, the shoe goes with the hip for the last few
+      // hundredths. Held down, the leg would lock straight and then snap.
+      const span = ankle.clone().sub(hip)
+      const over = span.length() / stature - TOE_OFF_REACH - 0.004
+      ankle.addScaledVector(span.normalize(), -free * 0.006 * Math.log1p(Math.exp(Math.min(40, over / 0.006))) * stature)
     }
     return { ankle, heel }
   }

@@ -30,7 +30,7 @@ const SWING = {
   },
   sprint: {
     thigh: [-27, -31, -30, -25, -17, -8, 3, 14, 25, 36, 47, 57, 64, 68, 68, 64, 57, 48, 39, 31, 25],
-    knee: [18, 27, 44, 66, 87, 105, 118, 126, 129, 127, 120, 109, 96, 82, 66, 50, 34, 21, 14, 14, 18],
+    knee: [18, 28, 45, 64, 83, 100, 114, 124, 128, 127, 120, 109, 96, 82, 67, 52, 38, 27, 21, 20, 22],
     foot: [56, 68, 80, 92, 102, 110, 114, 114, 108, 97, 82, 65, 47, 31, 17, 7, 1, -1, 1, 4, 7],
     wide: [-0.06, -0.045, -0.032, -0.022, -0.014, -0.008, -0.004, -0.002, 0, 0, -0.001, -0.004, -0.01, -0.017, -0.024, -0.03, -0.036, -0.044, -0.054, -0.063, -0.07],
   },
@@ -165,7 +165,7 @@ export function bounce(age, hold, before, after) {
 // the step: the higher this is, the sooner.
 const SETTLE = 6
 // How much longer than in the recording the swinging leg can get, by stature.
-const SLACK = 0.012
+const SLACK = 0.004
 // A shoe comes off the ground fast. It keeps only this much of its slow roll.
 const OFF_THE_TOE = 0.4
 export function swingShoe(u, time, speed, stature, hip, leave, land) {
@@ -193,7 +193,8 @@ export function swingShoe(u, time, speed, stature, hip, leave, land) {
   const span = ankle.clone().sub(joint)
   const long = at(u).distanceTo(joint)
   const from = Math.max(long, leave.ankle.distanceTo(hip(0).joint))
-  const most = lerp(from, long, ease(u, 0, 0.16)) + SLACK * stature
+  // Nor does it get longer again once the shoe is off the ground.
+  const most = Math.min(from, lerp(from, long, ease(u, 0, 0.16))) + SLACK * stature
   const over = span.length() - most
   if (over > 0 && u < 0.5)
     ankle.copy(joint).add(span.setLength(most + SLACK * stature * (1 - Math.exp(-over / (SLACK * stature)))))

@@ -1897,6 +1897,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       stroke.hand,
       swing,
     )
+    // He swings his arms a little wide, so that a hand does not have to jump
+    // out round the thigh each time it passes.
+    hand.addScaledVector(across(heading), side * (glove ? 0.06 : 0.05) * swing)
     if (loose) {
       const shift = glove ? settleGlove : loose
       hand.addScaledVector(front, (glove ? -0.074 : -0.11) * shift)
@@ -1952,7 +1955,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const upper = knee.clone().sub(hip)
     const gap = hand.clone().sub(hip)
     gap.addScaledVector(upper, -clamp(gap.dot(upper) / upper.lengthSq(), 0, 1))
-    const margin = (glove ? 0.271 : 0.233) + 0.108 * (style.build - 1) - gap.length()
+    const margin = lerp(glove ? 0.271 : 0.233, glove ? 0.21 : 0.165, swing) + 0.108 * (style.build - 1) - gap.length()
     const room = (margin + Math.hypot(margin, 0.025)) * 0.6
     hand.addScaledVector(across(hips), side * room)
     if (catcher) {

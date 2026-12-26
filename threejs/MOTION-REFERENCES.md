@@ -1103,3 +1103,33 @@ the real steps. No shoe goes faster than 12 m/s there. The other two faults are 
 **From the game, not changed.** The catch, the throw and their times.
 
 **By eye, with no source:** the time and length of each step, and when he steps clear after the throw.
+
+## Whole motions: steps, ground balls and throws (PR #896)
+
+Nathan, 2026-12-26: "Walking running, catching, making plays on grounders, and fielders
+throwing are particularly bad looking." Single faults had been corrected many times.
+This pass replaced the way the motion is made.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [CMU motion capture database](http://mocap.cs.cmu.edu), 12 walking strides at 1.5 m/s and 6 running strides at 3.7 m/s | The angles of the thigh, knee, foot, hips, chest and arms through a stride, and how the body rises and falls | The curves in `stride.js` for a walk and a jog are these averages. |
+| The same, a baseball throw (subject 124, trial 1) | The order of the throw: the elbow comes up first, the forearm lies back as the chest turns, then the elbow straightens | The order and the timing in `throw-arm.js` |
+| [Chalmers and others 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5435152), table 1, pitchers | Forearm laid back 178 ± 7 degrees at most and elbow bent 29 ± 6 degrees at release (the Fleisig group; the groups differ: 158 to 178, and 25 to 57) | Laid back 167 degrees at most, 0.04 s before release. Elbow bent 30 degrees at release |
+| MLB replays, 2024: [Correa](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/ae1e9621-da30f78f-7fd58470-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Lewis](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/e423363b-4b5ba93c-41085361-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Betts](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/06/2d6aa7ed-ffaf996d-62ddcc73-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Bohm](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4) on ground balls | He starts down early, over about a second, and is low before the ball comes. Seat low, back near level, arms nearly straight under him. He comes up through the ball, turns side-on with the ball at his chest, and his chest goes on past the front leg after the throw | `fielding-body.js`: one line for the hips and trunk through all of it |
+| MLB replays, 2024: [Happ](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/2693af93-29980a0b-88721fd7-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Ward](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/d11d467c-100ccdcb-d8bd3382-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Greene](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/d39a9b2d-b1d750fc-54c6c810-csvm-diamondx64-asset_1280x720_59_4000K.mp4), outfielders | The same line, with a longer way up and a crow hop | The same code |
+
+**What was wrong.** Each part of the body had its own keys in time, so hips, trunk and hands started
+and stopped at different moments. The swinging foot went in an arc and the knee followed. The throwing
+hand went through points in space and the elbow followed, so it could turn over in one frame.
+
+**What the viewer does.** On a step, the angles of the leg come first and the shoe follows from them. On a
+throw, the angles of the shoulder and the elbow come first and the hand follows. A small correction
+puts the hand on the ball at the recorded release. The feet on the ground stay where they were planned.
+
+**From the game, not changed.** Where and when he catches and throws, his place and his speed.
+
+**By eye, with no source:** the sprint curves (they follow what the clips above show), how fast and how low
+a fielder goes down, how a soft throw differs from a hard one, and the finish of a toss at shoulder height.
+
+**How to check it.** Look for sudden changes in the speed of a joint from one frame to the next, at 60 frames a second.
+SCAN
