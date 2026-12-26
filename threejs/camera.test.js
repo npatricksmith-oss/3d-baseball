@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, cornerLimit, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
+import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, PRESS_BOX_M, cornerLimit, framing, panLimit, resolveView, runnerInset, shotAt } from './camera.js'
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
@@ -482,7 +482,7 @@ test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mo
 })
 
 // A foul nobody caught. A caught foul pop-up stays on the fielder (#569).
-const looseFoul = (play, events) => play.pitch?.call === 'Foul' && !events.length
+const looseFoul = (play, events) => (play.pitch?.call === 'Foul' || play.summary === 'Foul') && !events.length
 
 test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {
   let corner = 0, cornerIn = 0, firsts = 0, frames = 0
@@ -512,7 +512,8 @@ test('Broadcast High Home zooms in after contact and stops panning short of the 
         // A ball out past the limit is not centered, but is usually still in frame.
         const ball = ballAt(play.ball, time)
         const bearing = Math.atan2(ball.x - position.x, ball.y - position.y)
-        if (Math.abs(bearing) > PAN_LIMIT + 0.03) {
+        // Once a home run is in the seats the picture is of the hitter.
+        if (Math.abs(bearing) > PAN_LIMIT + 0.03 && !/\bhome run\b/i.test(play.summary)) {
           const p = ball.clone().project(makeCamera(frame, 16 / 9))
           assert.ok(Math.abs(p.x) > 0.05, 'corner ball kept centered')
           if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1) cornerIn++
@@ -1043,6 +1044,9 @@ test('Broadcast keeps high flies above the press box below the top edge', () => 
       if (xyz[2] <= 20) continue
       const shot = shotAt('broadcast', t, timing, events, play)
       if (shot.mode !== 'broadcast-high') continue
+      // A foul that goes back over the press box is out of its sight.
+      const mount = framing(play, timing.contact, shot, 2, events, { base: park.base, park }).position
+      if (looseFoul(play, events) && ballAt(play.ball, t).y < mount.y + PRESS_BOX_M) break
       const frame = framing(play, t, shot, 2, events, { base: park.base, park })
       const projected = new Vector3(...xyz).project(makeCamera(frame, 2))
       assert.ok(projected.y < .95, String(projected.y))

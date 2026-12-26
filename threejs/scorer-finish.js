@@ -112,7 +112,8 @@ function route({ from, heading, speed, at, yaw, gone = -from.length() }, to, str
   for (let t = at + DT; t <= end + 1e-9; t += DT) {
     const left = p.distanceTo(to)
     if (left < 0.05) break
-    const pace = runOn && gone < runOn ? speed : speed > SCORER_WALK_MPS
+    // Only a man who comes in at a run can run on. One who starts slowly walks off.
+    const pace = runOn && gone < runOn && speed > SCORER_WALK_MPS ? speed : speed > SCORER_WALK_MPS
       ? Math.max(SCORER_WALK_MPS, speed - BRAKE * DT)
       : Math.min(SCORER_WALK_MPS, speed + SPEED_UP * DT)
     speed = Math.min(pace, Math.sqrt(2 * SPEED_UP * left))
