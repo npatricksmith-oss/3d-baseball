@@ -403,17 +403,19 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
       const pose = (t) => playerPose(play, a, t, timing.contact, events, park.base)
       const ready = pose(-1.5)
       assert.ok(ready.pelvis.z < 0.83 * profile(a).stature)
-      // From second the lead points down the third-base line. On a
+      // Each lead points down the line to the next base. On a
       // fly the runner may already have turned back at 1.4 seconds.
-      const fromFirst = a.track[0][1][0] > 0
-      const line = (fromFirst ? 1 : -1) * Math.PI / 4
+      const [x, y] = a.track[0][1]
+      const line = Math.abs(x) < 5 ? -Math.PI / 4 : x > 0 ? Math.PI / 4 : -3 * Math.PI / 4
+      assert.ok(Math.hypot(x, y) > 20, 'he starts at a base')
       assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > 0.95)
       const motion = poseAt(a.track, 1.5).position.sub(poseAt(a.track, 1.3).position)
       // Let a reversing runner finish his pivot before checking his facing.
       const returning = motion.dot(forward(line)) < 0
       const direction = returning ? line + Math.PI : line
-      // Running, his chest turns up to about 23 degrees with his arms.
-      assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.9)
+      // Running, his chest turns up to about 23 degrees with his arms. One who only
+      // drifts off while he watches a fly stays side-on.
+      if (motion.length() > 0.6) assert.ok(forward(pose(returning ? 2 : 1.4).chest).dot(forward(direction)) > 0.9)
       const stop = pose(play.duration)
       // A slide carries his hips off the recorded place until he is up.
       const slide = play.slides?.find((s) => s.runner === a.id)
