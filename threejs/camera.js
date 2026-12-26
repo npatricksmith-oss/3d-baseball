@@ -753,9 +753,11 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   const values = watchRows(watch, planSteps(from, play.duration), ({ runner, points }, t) => {
     let { pan, nod, lens } = fit(points, limitAt(t))
     if (lens > most) {
-      // Too far apart for the widest lens, as on a phone held upright. Keep the runner.
+      // Too far apart for the widest lens, as on a phone held upright. Keep the runner,
+      // or the ball once a throw has got past everyone.
       const side = 0.84 * Math.atan(Math.tan(most) * aspect)
-      pan = clamp(pan, bearing(runner) - side, bearing(runner) + side)
+      const kept = lerp(bearing(runner), bearing(ballAt(play.ball, t)), looseThrow(events, t))
+      pan = clamp(pan, kept - side, kept + side)
       // The near ground at the bottom is stretched, so look a little lower than the middle.
       const high = 0.9 * most
       nod = clamp(nod - 0.05 * most, tilt(runner) - high, tilt(runner) + high)
