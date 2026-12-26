@@ -1,5 +1,6 @@
 use super::*;
 use bb_game::orders::PlayerView;
+use bb_game::roster::POSITION_CODE;
 use bb_game::running::{Action, Pickoff};
 use bb_rules::{Event, Half, PitchCall, RulesState};
 
@@ -92,6 +93,10 @@ fn record(
         after["inning"] = json!(inning);
         after["top"] = json!(side == 0);
     }
+    let batter = match &action {
+        Action::Pitch(step) => step.batter,
+        Action::ThrowOver(pick) => pick.batter,
+    };
     let mut play = match action {
         Action::Pitch(step) => pitch_replay(game, &step, side, before, after)?,
         Action::ThrowOver(pick) => pickoff_replay(game, &pick, before, after)?,
@@ -102,6 +107,8 @@ fn record(
     {
         play["pitch"]["homeRun"] = home_run_line(game, side, &play["batter"])?;
     }
+    play["pitch"]["batterPosition"] = json!(position(game, side, batter));
+    play["pitch"]["onDeck"] = on_deck(game, side, batter);
     let box_score = bb_stats::box_score(&game.log_through(u32::MAX))
         .map_err(|e| format!("box score: {e:?}"))?;
     // Every play carries the box score as it stands after it, so the viewer counts nothing.
@@ -115,6 +122,32 @@ fn record(
         play["pitch"]["lineScore"] = line;
     }
     Ok(play)
+}
+
+/// Where the batter plays today: "SS", "DH", or "PH" until a pinch hitter has a place in the field.
+fn position(game: &Game, side: usize, batter: u16) -> Option<&'static str> {
+    let id = game.rosters.player(batter)?.player_id;
+    let lineup = &game.st.lineups.as_ref()?.sides[side];
+    Some(match lineup.position_of(id) {
+        Some(n) => POSITION_CODE[n as usize - 1],
+        None if lineup.dh == Some(id) => "DH",
+        None => "PH",
+    })
+}
+
+/// The next three hitters of the club at bat, after the man at the plate. A live game has no later
+/// pitches from which the viewer could read them.
+fn on_deck(game: &Game, side: usize, batter: u16) -> Value {
+    let order = &game.st.lineup[side];
+    let Some(slot) = order.iter().position(|&id| id == batter) else {
+        return Value::Null;
+    };
+    (1..=3)
+        .map(|k| {
+            let player = game.rosters.player(order[(slot + k) % 9]).unwrap();
+            json!(player.full_name())
+        })
+        .collect()
 }
 
 /// Both clubs' batters, substitutes included, their pitchers, and the men left on base.
@@ -292,7 +325,8 @@ fn pitch_replay(
         "call": format!("{call:?}"), "fair": fair, "hitBatter": rec.hit_batter,
         "decision": rec.t_decide,
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
-        "contact": rec.contact_state.map(|c| c.0 as f32)
+        "contact": rec.contact_state.map(|c| c.0 as f32),
+        "pitchType": format!("{:?}", rec.ty)
     });
     // The live track holds the ball's position every 1/30 s, so a ball beaten into the ground right
     // away has bounced before its next point. These are the figures as it left the bat.
@@ -646,6 +680,69 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0, "no pickoffs for the third out");
+    }
+
+    /// The type is the one in the event log, the position is the box score's, and the hitters
+    /// on deck are the next ones to bat unless their manager sends up another man.
+    #[test]
+    fn each_pitch_names_its_type_and_the_hitters_to_come() {
+        let (mut turns, mut pinch_hitters) = (0, 0);
+        let mut types = std::collections::BTreeSet::new();
+        for seed in 0..3 {
+            let mut game = Game::new(seed, true);
+            let mut plays = vec![];
+            while !game.finished() {
+                let (inning, side, before) =
+                    (game.st.inning, game.st.half.batting(), snapshot(&game.st));
+                let Some(action) = game.step_action() else {
+                    break;
+                };
+                let thrown = match &action {
+                    Action::Pitch(step) => Some(step.record.ty),
+                    Action::ThrowOver(_) => None,
+                };
+                let play = record(&game, action, inning, side, before).unwrap();
+                match thrown {
+                    Some(ty) => {
+                        assert_eq!(play["pitch"]["pitchType"], format!("{ty:?}"));
+                        types.insert(ty as u8);
+                    }
+                    None => assert!(play["pitch"]["pitchType"].is_null()),
+                }
+                assert_eq!(play["pitch"]["onDeck"].as_array().unwrap().len(), 3);
+                let name = &play["pitch"]["batter"];
+                let lines = play["pitch"]["box"]["teams"][side]["batters"].as_array();
+                let line = lines.unwrap().iter().find(|b| b["name"] == *name);
+                // The box score keeps "PH" for a man who has since taken the field.
+                if let Some(line) = line.filter(|b| b["position"] != "PH") {
+                    assert_eq!(play["pitch"]["batterPosition"], line["position"]);
+                }
+                plays.push((side, play));
+            }
+            for side in 0..2 {
+                let ours: Vec<_> = plays
+                    .iter()
+                    .filter(|p| p.0 == side)
+                    .map(|p| &p.1["pitch"])
+                    .collect();
+                for pair in ours.windows(2) {
+                    // A half that ends on the bases brings the same man up again.
+                    if pair[0]["batter"] == pair[1]["batter"] {
+                        continue;
+                    }
+                    turns += 1;
+                    if pair[1]["batter"] != pair[0]["onDeck"][0] {
+                        assert_eq!(pair[1]["batterPosition"], "PH");
+                        pinch_hitters += 1;
+                    }
+                }
+            }
+        }
+        assert!(types.len() > 3, "{types:?}");
+        assert!(
+            turns > 150 && pinch_hitters > 0,
+            "{turns} turns at bat, {pinch_hitters} pinch hitters"
+        );
     }
 
     #[test]
