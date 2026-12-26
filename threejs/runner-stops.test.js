@@ -152,7 +152,7 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
         if (k < 0) continue
         const at = track[k][0] + 0.1
         // He has run in, and stays for a second. His feet start to turn a little before he goes again.
-        if (at + 1.1 > play.duration || distance(where(at), where(at + 1.5)) > 0.01 ||
+        if (at + 1 > play.duration || distance(where(at), where(at + 1.5)) > 0.01 ||
           distance(where(at), where(at + 0.5)) > 0.01 || distance(where(at - 1.6), where(at - 1.4)) / 0.2 < 6.5) continue
         found++
         const info = review(play)
@@ -163,13 +163,24 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
             return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
           })
         }
-        // One who creeps up to it sets his foot a little later.
-        const rests = at + 0.25
-        const set = shoes(rests)
-        const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
-        for (let t = rests; t < at + 1.1; t += 0.05)
-          shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
-        assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
+        // One who creeps up to it sets his foot a little later. One who turns as he stops
+        // may then bring his other foot round, but never moves both at once.
+        const label = `play ${raw.index} (${raw.summary}) runner ${id}`
+        const on = ([x, y, z]) => z > 0.15 && distance([x, y], bag) < 0.45
+        const settled = at + 0.4
+        let set = null
+        let still = [true, true]
+        let last = shoes(at + 0.25)
+        for (let t = at + 0.3; t < at + 1; t += 0.05) {
+          const now = shoes(t)
+          assert.ok(now.some((shoe, n) => on(shoe) && on(last[n]) && distance(shoe, last[n]) < 0.015),
+            label + ' moves both feet at once after he has stopped on the bag')
+          last = now
+          if (t < settled - 1e-6) continue
+          set ??= now
+          still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.03)
+        }
+        assert.ok(still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
       }
     }
   }
