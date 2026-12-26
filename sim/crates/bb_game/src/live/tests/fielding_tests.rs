@@ -279,13 +279,16 @@ fn first_base_call_survives_timeline_encoding() {
 #[test]
 fn deep_return_uses_the_man_on_the_line_even_beyond_the_distance_to_second() {
     let fx = fixture(&[]);
-    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut inp = input(&fx, vec![d24_batter(&fx)]);
+    // An arm for which 81 m is deep.
+    inp.fattrs[CF].arm = 36.0;
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
     sim.r[0].out = true;
     let from = Vec3::new(0.0, 81.0, 0.0);
     held_at(&mut sim, CF, from);
+    assert!(sim.deep_ball(from));
     let man = sim.deep_relay_man(from, 3);
     let spot = sim.f[man].target;
     assert!(on_segment(spot, from, base_pos(3)));
@@ -304,8 +307,13 @@ fn a_clear_direct_advantage_beats_the_deep_relay() {
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
-    let from = Vec3::new(0.0, 82.0, 0.0);
+    let from = Vec3::new(
+        0.0,
+        relay_depth::relay_depth_m(inp.fattrs[CF].arm) + 1.0,
+        0.0,
+    );
     held_at(&mut sim, CF, from);
+    assert!(sim.deep_ball(from));
     let man = sim.deep_relay_man(from, 3);
     let pos = Sim::relay_spot(from, 2, true);
     sim.f[man].pos = pos;
