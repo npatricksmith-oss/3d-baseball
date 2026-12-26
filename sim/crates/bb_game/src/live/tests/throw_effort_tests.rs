@@ -87,12 +87,10 @@ fn let_go_at(by: usize, received: bool) -> f64 {
 
 #[test]
 fn each_man_lets_go_at_his_own_height() {
-    use throwing::{RELEASE_CATCHER, RELEASE_GROUNDER, RELEASE_OUTFIELD, RELEASE_UPRIGHT};
+    use throwing::{RELEASE_CATCHER, RELEASE_OUTFIELD, RELEASE_UPRIGHT};
     let tall = |by: usize| FielderAttrs::average(by).height;
     let cases = [
-        (0, false, RELEASE_GROUNDER),
         (1, false, RELEASE_CATCHER),
-        (5, false, RELEASE_GROUNDER),
         (5, true, RELEASE_UPRIGHT),
         (LF, false, RELEASE_OUTFIELD),
     ];
@@ -100,6 +98,9 @@ fn each_man_lets_go_at_his_own_height() {
         let z = let_go_at(by, received);
         assert!((z - share * tall(by)).abs() < 1e-9, "fielder {by}: {z}");
     }
+    // After a ground ball an infielder's height differs from throw to throw (`arm_slot_tests`).
+    let shares = [0, 3, 4, 5].map(|by| let_go_at(by, false) / tall(by));
+    assert!(shares.iter().all(|s| (0.45..=1.15).contains(s)), "{shares:?}");
 }
 
 #[test]

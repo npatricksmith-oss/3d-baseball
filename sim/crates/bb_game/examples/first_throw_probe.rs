@@ -68,7 +68,6 @@ fn game(seed: u64) -> String {
         if along < 4.0 * side.abs() || length < 5.0 {
             continue;
         }
-        let wide = side * length / along;
         let take = viz.secured.iter().find(|s| s.0 > t);
         let end = take.map_or(f64::INFINITY, |s| s.0).min(t + 3.0);
         let off = |p: &[f64; 4]| (p[1] - bag.x).hypot(p[2] - bag.y);
@@ -78,6 +77,13 @@ fn game(seed: u64) -> String {
             .iter()
             .position(|p| off(p) <= NEAR)
             .unwrap_or(flown - 1);
+        // How far to the side of the bag it goes, from the last of its way there (it curves).
+        let (p, q) = (path[at.saturating_sub(3)], path[at.max(1)]);
+        let u = (line.0 / length, line.1 / length);
+        let last = (q[1] - p[1], q[2] - p[2]);
+        let left = (bag.x - q[1]) * u.0 + (bag.y - q[2]) * u.1;
+        let drift = (last.0 * u.1 - last.1 * u.0) / (last.0 * u.0 + last.1 * u.1);
+        let wide = (q[1] - bag.x) * u.1 - (q[2] - bag.y) * u.0 + drift * left;
         let bounce = path[..=at]
             .windows(3)
             .find(|w| w[1][3] < 0.12 && w[1][3] <= w[0][3] && w[1][3] <= w[2][3])

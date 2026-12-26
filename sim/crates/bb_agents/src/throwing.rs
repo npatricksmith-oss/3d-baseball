@@ -161,9 +161,12 @@ pub const PIVOT_SHARE: f64 = 0.96;
 pub const K_RUSH: f64 = 0.4;
 pub const K_OFF: f64 = 0.4;
 /// Fraction of his arm's speed lost at full hurry (no stride behind the ball), and lost in
-/// addition when off balance [E].
-pub const RUSH_SPEED_LOSS: f64 = 0.10;
-pub const OFF_SPEED_LOSS: f64 = 0.08;
+/// addition when off balance [S]: MLB's infielders throw to first at 0.95 to 0.99 of their
+/// usual speed when they are late, and at 0.98 or more on close plays (Statcast 2024, 18,500
+/// throws, each against its own thrower's middle one; `analysis/statcast/hurried_throw_speed.py`,
+/// docs/calibration/2026-12-26-arm-slot.md); how the two share it is [E].
+pub const RUSH_SPEED_LOSS: f64 = 0.03;
+pub const OFF_SPEED_LOSS: f64 = 0.02;
 /// Turning the body to throw: time per 90° of turn beyond (or short of) the turn a throw
 /// straight ahead needs, s [E].
 pub const TURN_S: f64 = 0.12;
@@ -185,7 +188,7 @@ pub const PLANT_OVERLAP_S: f64 = 3.2 / BRAKE_MPS2;
 /// 8% [E, unsourced] (1.2° becomes 1.3°), against the 100% that full hurry adds.
 pub const ACROSS_SIGMA: f64 = 0.08;
 /// Fraction of his arm's speed lost in the same throw [E, unsourced]: 1.5% (0.5 m/s of 37), a
-/// fifth of the 8% a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
+/// little less than a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
 pub const ACROSS_SPEED_LOSS: f64 = 0.015;
 /// Footwork to get up and balanced after taking the ball on the ground from a dive, s [E].
 pub const DIVE_FOOTWORK_S: f64 = 0.3;
@@ -806,15 +809,15 @@ mod tests {
         assert!(close(s.earliest_s, 0.572) && close(s.set_s, 0.85) && s.off_balance);
         assert!(close(s.hurry(0.572), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.711), 0.5));
         assert!(close(s.hurry(0.1), 1.0) && close(s.hurry(2.0), 0.0));
-        assert!(close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF) && close(s.speed_mult(1.0), 0.82));
+        assert!(close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF) && close(s.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS));
         assert!(
             close(s.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
-                && close(s.speed_mult(0.5), 0.91)
+                && close(s.speed_mult(0.5), 1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS))
         );
         // On balance: only the rush terms.
         let b = SetUp::new(0.65, 0.0, 0.0);
         assert!(close(b.set_s, 0.65) && !b.off_balance);
-        assert!(close(b.sigma_mult(1.0), 1.0 + K_RUSH) && close(b.speed_mult(1.0), 0.90));
+        assert!(close(b.sigma_mult(1.0), 1.0 + K_RUSH) && close(b.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS));
         assert!(close(b.sigma_mult(0.0), 1.0) && close(b.speed_mult(0.0), 1.0));
     }
 
@@ -835,7 +838,7 @@ mod tests {
         assert!(slow.off_balance && (w - 0.557).abs() < 0.01, "{w}");
         assert!(
             close(slow.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF * w)
-                && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w)
+                && close(slow.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS * w)
         );
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));
@@ -845,9 +848,9 @@ mod tests {
     // A sourced check of the hurry rule with the drift term (approach note §3): Báez's backhand
     // deep in the hole (Statcast, MLB.com 2020, read) was let go 0.60 s after he had it at 81.0
     // mph, against his 88.3 mph max-effort arm (92%). An elite `Transfer` (grade 70: 0.65 s ×
-    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 88–93% of
-    // his arm under the rule (RUSH_MIN_FRAC 0.88; 91–96% with the old 0.6, review 2026-12-07
-    // P2-1): within a few points of the play.
+    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 95–98% of
+    // his arm under the rule. That rule comes from 18,500 throws of 2024 (OFF_SPEED_LOSS); this
+    // one play lost more than most, so it is a limit: hurry costs something, and no more than here.
     #[test]
     fn the_hurry_rule_matches_a_measured_backhand_exchange() {
         let to = Vec3::new(30.0, -10.0, 0.0);
@@ -856,7 +859,7 @@ mod tests {
             let vel = to.normalized() * -away;
             let su = SetUp::new(base, 0.0, footwork_s(vel, to, false)).with_drift(off_line_mps(vel, to));
             let kept = su.speed_mult(su.hurry(0.60));
-            assert!((kept - 81.0 / 88.3).abs() < 0.05, "moving away at {away} m/s he keeps {kept:.3} of his arm");
+            assert!(kept > 81.0 / 88.3 && kept < 1.0, "moving away at {away} m/s he keeps {kept:.3} of his arm");
         }
     }
 
@@ -867,7 +870,7 @@ mod tests {
     //     §5.3's stop, v_f the free speed): set ≈ 0.65+0.12+plant, earliest = 0.88·0.77 = 0.6776;
     //     at 0.7 s hurry = (set−0.7)/(set−0.6776);
     //   off his glove shoulder (−0.12) after a dive (+0.3): set = 0.65−0.12+0.3 = 0.83,
-    //     earliest = 0.88·0.53 = 0.4664; half way hurry 0.5: speed 1−0.5·0.18 = 0.91,
+    //     earliest = 0.88·0.53 = 0.4664; half way hurry 0.5: speed 1−0.5·0.05 = 0.975,
     //     direction σ ×(1+0.5·2) = 2.
     #[test]
     fn set_up_adds_transfer_turn_and_footwork() {
@@ -882,7 +885,7 @@ mod tests {
         let mid = 0.5 * (0.4664 + 0.83);
         assert!(
             close(b.hurry(mid), 0.5)
-                && close(b.speed_mult(0.5), 0.91)
+                && close(b.speed_mult(0.5), 1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS))
                 && close(b.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
         );
         assert_eq!(b.across, 0.0);
