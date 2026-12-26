@@ -1744,8 +1744,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // a high reach the glove shoulder goes up and the trunk bends away under it.
     const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
     const bare = across(heading).multiplyScalar(throwingSide)
-    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.12 + 0.17 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
-    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, -(0.08 + 0.05 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.12 + 0.12 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
+    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, -(0.08 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.

@@ -55,8 +55,8 @@ export function gloveAt(plan, dt, from) {
   const high = curve(dt, [
     [0, ...from],
     // It gives a little with the ball.
-    [Math.min(0.09, 0.4 * hang + 0.03), from[0] + 0.005 - 0.07 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
-    [Math.max(0.1, 0.75 * hang), from[0] + 0.01 - 0.18 * on + 0.08 * over, from[1] - 0.035 + 0.05 * over, from[2] - 0.035 - 0.07 * on],
+    [Math.min(0.09, 0.4 * hang + 0.03), from[0] + 0.005 - 0.12 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
+    [Math.max(0.1, 0.75 * hang), from[0] + 0.01 - 0.34 * on + 0.08 * over, from[1] - 0.035 + 0.05 * over, from[2] - 0.035 - 0.1 * on],
     [hang + 0.4 * down, 0.31, 0.27, Math.min(from[2], -0.03)],
     [Math.max(end, 0.1), ...last],
   ])
@@ -83,14 +83,14 @@ export function bareAt(plan, dt) {
   const hang = [0.09, 0.05, -0.59]
   const balance = [lerp(0.36, 0.58, over), lerp(-0.12, -0.04, over), lerp(-0.54, -0.12, over)]
   // Under a ball far over his head it comes up in front of him.
-  const reach = [0.2, 0.26, -0.36]
+  const reach = [0.18, 0.42, -0.2]
   const back = [0.16, -0.58, -0.16]
   const swing = low * ease(dt, -0.2, 0.05)
   // As he slows down it bends and comes round in front of him.
   const front = [0.2, lerp(0.32, 0.42, low), lerp(-0.25, -0.02, low)]
   const slows = Math.max(run, high) * (1 - over) * ease(dt, lerp(0.3, 0.32, low), lerp(0.7, 0.56, low))
   return hang.map((v, i) =>
-    lerp(lerp(lerp(lerp(v, balance[i], run), reach[i], high * (1 - over) * (1 - 0.6 * run)), back[i], swing), front[i], slows))
+    lerp(lerp(lerp(lerp(v, balance[i], run), reach[i], high * (1 - over) * (1 - 0.3 * run)), back[i], swing), front[i], slows))
 }
 
 export function bareShare(plan, dt, release) {

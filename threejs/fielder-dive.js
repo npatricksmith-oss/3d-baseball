@@ -174,7 +174,7 @@ function lying(dive, t, style, side) {
   // up behind him, one higher than the other, and drop.
   const kick = ease(dt, fall - 0.09, fall + 0.17) * (1 - ease(dt, fall + 0.2, fall + 0.52)) * clamp(dive.speed / 5, 0.35, 1)
   // Some throw up one leg, some both.
-  const split = 0.35 + 0.2 * ((actor.playerId ?? actor.id) % 3)
+  const split = 0.25 + 0.2 * ((actor.playerId ?? actor.id) % 3)
   const feet = [-1, 1].map((s) => {
     const own = s === side ? 1 : split
     const ankle = point(pelvis, heading, s * (0.12 + 0.05 * own), -(0.89 - 0.17 * kick * own) * S, 0)
@@ -182,8 +182,8 @@ function lying(dive, t, style, side) {
     return { ankle, heel: 1.41 + 0.35 * Math.max(kick, 1 - landed), toe: heading + s * 0.1 }
   })
   // The other hand goes out with the glove, and takes his weight as he lands.
-  const bare = point(neck, heading, side * lerp(0.24, 0.33, landed), lerp(0.55, 0.42, landed) * S, 0)
-  bare.z = lerp(neck.z - 0.17, 0.105, landed)
+  const bare = point(neck, heading, side * lerp(0.13, 0.33, landed), lerp(0.55, 0.42, landed) * S, 0)
+  bare.z = lerp(lerp(neck.z - 0.17, hand.z, 0.5), 0.105, landed)
   return { pelvis, neck, hips: heading, chest: heading, roll, pitch: 1.2, hand, bare, feet, lead: 0.06 }
 }
 
@@ -391,7 +391,7 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
     const s = i ? 1 : -1
     const first = i === under
     const drives = i === pushes
-    const u = t < at + 0.1 ? 1 - ease(t, at - (drives ? 0.22 : LEAVE_S), at + (drives ? -0.01 : -0.08)) : downs[first ? 0 : 1]
+    const u = t < at + 0.1 ? 1 - ease(t, at - (drives ? 0.16 : LEAVE_S), at + (drives ? 0.05 : -0.08)) : downs[first ? 0 : 1]
     const own = leg.hip.clone().sub(base.pelvis)
     const local = new V(own.dot(across(base.hips)), own.dot(forward(base.hips)), own.z)
     local.lerp(new V(s * HIP_HALF * style.build, 0, 0), w)
