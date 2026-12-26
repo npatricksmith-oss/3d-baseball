@@ -1259,3 +1259,15 @@ Read frame by frame from video. The times are from the release.
 | [Miami's double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:10 and [Isbel out at first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:22, slow replays | The first baseman's front foot is down far out while the ball is still metres away. His trunk goes out over it after that, and the glove last. In the second one the throw is wide. His foot was down before he knew that, and he leaned the other way over the bag. | `EARLY` in `footwork.js` (0.15 s sooner on a full stretch), `out` and `lastly` in `defense.js`. The times are by eye: the replays are slowed by an unknown amount. |
 | [Stubbs throws out Wong at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/2a8eda6a-900b9c48-e6c7fbe7-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 0:07 | He takes the ball to his chest at once and his trunk comes up with it, knees still bent. The ball goes from the mitt straight to his ear. The elbow stays bent at the height of his shoulder and the hand is never far behind his mask. | `pullTime` and `pullUp` in `catcher.js`, `QUICK` in `throw-arm.js`. |
 | Double-play turns: [Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/80a65e3b-f393f660-c673ff15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:15, [Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:08, [Boston](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/ffec5e5c-7080f775-51ebeb0a-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:23 | A second baseman waits with his left foot on the bag, both hands at his chest, steps back off it with the right and strides to first. A shortstop drags his right foot across the bag. | Compared with ours; no change was needed. |
+
+**The back leg of the stretch** is almost straight at the catch, with the front of the shoe on the bag (Nathan, from the
+Miami replay). Drawn on the bag, the knee bends 12 to 21 degrees on 16 long stretches of two games. `REAR_LEG` in
+`defense.js` puts the hips that far out toward the throw. For a low ball the chest goes down and the leg stays straight.
+The game often brings the ball only 1.4 to 2 m from the bag, so he stays more upright than the man in the replay.
+
+**Low throws.** Infielders often let the ball go lower than the 1.80 m of the game now. In Savant's 2024 data on throws
+to first (from the game's throwing work), the middle is 1.57 m at short and 1.43 m at second. `UPRIGHT_ARM` in
+`fielding-body.js` bends him at the hips for a lower release, and `slotOf` in `throw-arm.js` drops the arm. A ball that
+leaves a low hand faster than 20 m/s is such a throw. A slower one is an underhand toss (`TOSS_PACE` in `defense.js`).
+How much is trunk and how much is arm is **by eye**, and so is the head on a fly ball: he watches it into the glove,
+then looks down at it.

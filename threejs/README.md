@@ -715,7 +715,13 @@ not from separate corrections:
   [the lean](./MOTION-REFERENCES.md#leaning-into-a-turn) and
   [the legs](./MOTION-REFERENCES.md#how-close-the-legs-pass).
 - [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
-  to the follow-through. The hand is on the recorded ball at the release.
+  to the follow-through. The hand is on the recorded ball at the release. An
+  outfielder takes his arm long and straight back first, an infielder keeps it
+  short, and a catcher takes the ball straight to his ear. For a release from
+  lower down the arm drops, and `fielding-body.js` bends him at the hips.
+- `footwork.js` plans the feet of a man at a base. On a long stretch the front
+  foot is down early, the back leg is straight at the catch and the glove goes
+  out last (`arm-slot.test.js` checks this and the low throws).
 
 Poses are worked out on level ground. A pitcher who fields a ball on the mound
 sees it lower by the height of the mound under him (`on-the-mound.js`), so that
