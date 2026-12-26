@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Color, Group, Matrix4, Vector3 } from 'three'
+import { Color, Group, Matrix4, Mesh, Raycaster, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { uniformsFor } from './league.js'
 import { layout } from './lettering.js'
@@ -138,6 +138,31 @@ test('each cut changes the shirt, and an older recording keeps the plain one', (
   }
   const pins = kitOf('pins')
   assert.ok(inColor(dress(pins).jersey, pinColor(pins[1])).length > 100)
+})
+
+test('the undershirt fills the collar and ends at the piping on both sides', () => {
+  // Probe the visible surface of the shirt in its rest pose. Compare the
+  // direction of each RGB vector to allow for shadows in the folds.
+  const club = { primary: 0x194887, accent: 0xd65542, home: 0xfbf8f5 }
+  for (const kit of [...kits, ...cuts.map(cut => uniformsFor([club, { ...club, cut }])[1])]) {
+    const { jersey, move } = dress([kit, kit])
+    const shirt = new Mesh(jersey.geometry, jersey.material)
+    function check(origin, dye, direction = [1, 0, 0]) {
+      const ray = new Raycaster(new Vector3(...origin), new Vector3(...direction))
+      const [{ face: { a, b, c }, barycoord }] = ray.intersectObject(shirt)
+      const rgb = Triangle.getInterpolatedAttribute(shirt.geometry.attributes.color, a, b, c, barycoord, new Vector3())
+      const expected = new Vector3(...new Color(dye).toArray()).normalize()
+      assert.ok(rgb.normalize().distanceTo(expected) < 0.001, `${kit.cut ?? kit.primary} from ${origin}`)
+    }
+    check([-1, 0, 0.463], kit.dark)
+    for (const side of [-1, 1]) {
+      check([-1, side * 0.035, 0.488], kit.dark)
+      check([-1, side * 0.062, 0.488], kit.cut === 'yoke' ? kit.trim : kit.primary)
+      check([-1, side * 0.055, 0.528], kit.dark)
+      check([-0.04, side * 0.07, 1], kit.dark, [0, 0, -1])
+    }
+    move.dispose()
+  }
 })
 
 test('caps and helmets are in the club color, close up and across the field', () => {
