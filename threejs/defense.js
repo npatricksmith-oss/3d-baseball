@@ -107,6 +107,7 @@ function eventFor(actor, events, t) {
   return plays.find((e) => ends.get(e) > t)
 }
 const ends = new WeakMap()
+const INTO_NEXT_S = 0.25
 
 // He comes all the way up from one play before he starts on the next, if he has
 // the time.
@@ -751,7 +752,16 @@ function upright(play, actor, t, contact, events, base) {
   const change = (popped.length ? afterPop(event, events) : null) ?? (actor.fielding
     ? afterForce(event) ?? afterPivot(event) ?? afterTag(play, event, (at) => playPose(play, actor, at, contact, event, base), base) : null)
   const own = change?.stays ?? actor
-  if (!change || t <= change.start) return playPose(play, own, t, contact, event, base)
+  if (!change || t <= change.start) {
+    const pose = playPose(play, own, t, contact, event, base)
+    const last = actor.fielding && Array.isArray(events) && event ? events.filter((e) => e.actor === actor && e.at < event.at).at(-1) : null
+    // He goes from the end of one play into the next in a moment, not in one picture.
+    const begun = last?.throwAt == null ? Infinity : ends.get(last)
+    const time = Math.min(INTO_NEXT_S, event?.at - begun - INTO_NEXT_S)
+    if (!(t < begun + time)) return pose
+    const from = playPose(play, own, t, contact, last, base)
+    return handOver(from, pose, (t - begun) / time, turn(0, pose.hips - from.hips, 1))
+  }
   const then = change.actor ?? actor
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
