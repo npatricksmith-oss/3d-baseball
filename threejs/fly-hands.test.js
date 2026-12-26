@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
 import { divesFor } from './fielder-dive.js'
-import { flyHands } from './fly-hands.js'
+import { flyHands, gloveAt } from './fly-hands.js'
 import { soleHeight } from './legs.js'
 import { angle, forward, turn } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -138,4 +138,19 @@ test('he breaks the short way from his ready stance, whatever his first centimet
   }
   assert.ok(turned, 'nobody turned to run')
   t.diagnostic(turned + ' turned')
+})
+
+test('a quick throw after a high catch does not snap the glove down', () => {
+  const from = [0.05, 0.2, 0.55]
+  for (const pace of [0.02, 0.1, 0.3, 0.5, 0.8, 1])
+    for (const across of [0, 1]) {
+      const plan = { hang: 0.3 * pace, end: 0.92 * pace, low: 0, over: 0, across, throws: true }
+      let last = gloveAt(plan, 0, from)
+      for (let dt = 1 / 60; dt < 1.2; dt += 1 / 60) {
+        const now = gloveAt(plan, dt, from)
+        const step = Math.hypot(...now.map((v, i) => v - last[i]))
+        assert.ok(step < 0.25, `pace ${pace}: the glove moves ${step.toFixed(2)} of his height in one picture at ${dt.toFixed(2)} s`)
+        last = now
+      }
+    }
 })
