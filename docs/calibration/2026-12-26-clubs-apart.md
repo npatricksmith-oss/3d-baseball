@@ -46,11 +46,24 @@ So 12 winters are enough. Payrolls now go from about $41M to $99M in place of ne
 - Saved leagues do not change. Only a new league starts this way.
 - The two clubs of a practice game have no history and stay as they were.
 
-## 5. A full season
+## 5. A greedy trader still gains nothing
+
+Clubs that need different things say yes to more trades. So the test of the greedy trader ([league-spec](../league-spec.md) §7.6 item 2) was run again: one club takes every trade that it believes in.
+
+| The trader | Before | Now |
+| --- | --- | --- |
+| Before Season 1, with his own scouts (4 leagues, 3 weeks) | gains nothing | gains nothing |
+| Before Season 1, he sees every true skill (4 leagues) | +$1.0M in all | +$1.1M in all |
+| Ten seasons, his own scouts, 120 games (4 leagues, made-up results) | gains in 13 of 40 seasons, -$2.0M a season | gains in 17 of 40 seasons, -$0.7M a season |
+| Before Season 1, nobody makes scouting mistakes (4 leagues) | +$0.6M a league | +$3.7M a league |
+
+He passes in every league that the Hub can make. The last row is a league without scouting mistakes, which the Hub does not offer. There the trader gains more, about 5% of the worth that he trades for, and never more than 10% of a trade.
+
+## 6. A full season
 
 From the strengths, the spread of winning percentage should be about .068 (an estimate). A season with games is not played yet: it comes after the fielding changes that go into main at the same time.
 
-## 6. How to repeat
+## 7. How to repeat
 
 The test `bootstrap::tests::the_winters_set_the_clubs_apart` compares six leagues with and without the winters.
 

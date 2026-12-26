@@ -794,6 +794,8 @@ B6 results (2026-12-14):
 - Three seasons of an 8-club, 30-game league from a save (seed 3): 762 games with the farm league, two offseasons, the save verifies. One trade in the third season.
 - Tests: 4 trade tests and one save test (trades are saved, reloaded, and the reloaded league plays the same next day). All 59 league tests pass.
 
+- **After #966 (2026-12-26)** clubs start a league with different needs. With his own scouts the trader still gains nothing before Season 1, and over ten seasons he loses $0.7M a season. Without scouting mistakes (not a choice in the Hub) he gains $3.7M of worth before Season 1. See the [note](calibration/2026-12-26-clubs-apart.md#5-a-greedy-trader-still-gains-nothing).
+
 **B6 open (owner), closed 2026-12-25 (#322; see *Draft picks in trades* below):** CPU clubs trade seldom. The cause is the safe rules: both clubs must gain 10% in their own view, and neither may lose much true worth. More trades need looser rules (a larger share of mode and liking, or a larger limit), and then a greedy trader gains more.
 
 **B6, the last parts (2026-12-25, #320).** Code in `bb_league::trade`.
