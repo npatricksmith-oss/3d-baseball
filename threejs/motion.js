@@ -229,10 +229,15 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   // He does not turn for a run before he can know of it: from the hit, and
   // out for an outfielder's throw, from the moment the ball leaves the hand.
   const known = (start) => start < contact ? -Infinity : relay && start >= relay.throwAt ? relay.throwAt : contact
+  // His last steps to the ball can end a whole turn from the way he is to take it.
+  // From them he turns the short way, so that he does not spin round as he sets off.
+  let whole = 0
   for (const step of steps) {
     const prev = keys.at(-1)?.heading ?? facing
-    const heading = chosen.get(step) ?? turn(prev, step.heading, 1)
-    keys.push({ start: step.start, heading, change: heading - prev, from: known(step.start) })
+    if (keys.length && step.start >= until && settling(keys.at(-1).step))
+      whole = turn(prev, chosen.get(step), 1) - chosen.get(step)
+    const heading = chosen.has(step) ? chosen.get(step) + whole : turn(prev, step.heading, 1)
+    keys.push({ step, start: step.start, heading, change: heading - prev, from: known(step.start) })
   }
   watched.set(track, {
     ...withFirst(keys.filter((key, i) => !i || Math.abs(key.change) > 0.0001)),
