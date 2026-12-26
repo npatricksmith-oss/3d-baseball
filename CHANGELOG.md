@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #955 · Walk-up songs and batter introductions carry on through speed changes, home entrances get priority over rallies, and pinch hitters get complete calls.
+- 2026-12-26 · #956 · Game sounds, music and introductions continue through slow frames without piling up after a long interruption.
+- 2026-12-26 · #946 · The plate umpire finishes the call as the next pitch sets up during continuous playback.
 - 2026-12-26 · #944 · A pitch that skips into the catcher’s block makes a thud as it hits the dirt.
 - 2026-12-26 · #970 · The stadium announcer now says the full names of generated home and visiting hitters after their batting spots in the first inning.
 - 2026-12-26 · #920 · Players in the 3D viewer lean into turns with their hips, run with their legs closer together, pick up ground balls with high hips and their face up, and show their glove as a target while they wait for a throw. Pitchers stay on their feet to field a ball on the mound.
