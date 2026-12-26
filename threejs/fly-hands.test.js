@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
 import { divesFor } from './fielder-dive.js'
-import { flyHands } from './fly-hands.js'
+import { flyHands, gloveAt } from './fly-hands.js'
 import { soleHeight } from './legs.js'
 import { angle, forward, turn } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -57,7 +57,8 @@ test('over his shoulder his chin is up and the other arm is out for balance', (t
   const found = find('over')
   for (const { name, event, pose } of found) {
     const now = pose(0)
-    assert.ok(now.look > 0.6, `${name} looks up ${now.look.toFixed(2)}`)
+    // One that is down at his chest he follows with his eyes a little lower.
+    assert.ok(now.look > (event.height < 1.7 ? 0.4 : 0.6), `${name} looks up ${now.look.toFixed(2)}`)
     const arm = bare(now)
     assert.ok(arm.hand.clone().sub(arm.shoulder).setZ(0).length() > 0.4 * profile(event.actor).stature, name + ' arm tucked in')
   }
@@ -131,11 +132,27 @@ test('he breaks the short way from his ready stance, whatever his first centimet
     const at = (u) => pose(contact + u - event.at).hips
     const before = at(0)
     let far = 0
-    for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
+    // He has turned by 0.6 s. After that his route can bend, which is not part of this turn.
+    for (let u = 0.1; u < 0.65; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
     if (far > 1) turned++
     // Straight back is half round, and he can go a little past it.
     assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
   }
   assert.ok(turned, 'nobody turned to run')
   t.diagnostic(turned + ' turned')
+})
+
+test('a quick throw after a high catch does not snap the glove down', () => {
+  const from = [0.05, 0.2, 0.55]
+  for (const pace of [0.02, 0.1, 0.3, 0.5, 0.8, 1])
+    for (const across of [0, 1]) {
+      const plan = { hang: 0.3 * pace, end: 0.92 * pace, low: 0, over: 0, across, throws: true }
+      let last = gloveAt(plan, 0, from)
+      for (let dt = 1 / 60; dt < 1.2; dt += 1 / 60) {
+        const now = gloveAt(plan, dt, from)
+        const step = Math.hypot(...now.map((v, i) => v - last[i]))
+        assert.ok(step < 0.25, `pace ${pace}: the glove moves ${step.toFixed(2)} of his height in one picture at ${dt.toFixed(2)} s`)
+        last = now
+      }
+    }
 })

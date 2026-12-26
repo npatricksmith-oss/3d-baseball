@@ -106,6 +106,7 @@ export function clapsAt(play, coachBase, base, events = [], signals = []) {
 }
 
 const CLAP_S = 2.2 // estimate
+const LOOK_S = 0.36 // estimate
 
 export function coachPose(play, actor, t, base, events = [], signals = []) {
   const third = actor.coachBase === 3
@@ -126,7 +127,8 @@ export function coachPose(play, actor, t, base, events = [], signals = []) {
     const runner = play.actors.find((a) => a.id === s.runner)
     if (!runner) continue
     const heading = angle(poseAt(runner.track, t).position.sub(spot))
-    turned = lerp(turned, between(hips, neckTurn(hips, heading, 1.35)), s.weight)
+    // His head takes longer than his arms: the next man can be on his other side.
+    turned = lerp(turned, between(hips, neckTurn(hips, heading, 1.35)), s.weight * ease(t, s.from, s.from + LOOK_S))
   }
   const head = hips + turned
   const chest = hips + 0.55 * turned

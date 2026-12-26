@@ -101,9 +101,6 @@ const slopes = [
   [0.34, -5, 0],
 ]
 const min = [-Infinity, -98 * deg, -68 * deg, -46 * deg, 10 * deg, -0.32]
-// The bat lies slantwise in his bottom hand, so that wrist lets the barrel go on
-// farther before it stops.
-const lowest = [min, [...min.slice(0, 3), -56 * deg, ...min.slice(4)]]
 const max = [Infinity, 98 * deg, 68 * deg, 42 * deg, 146 * deg, 0.57]
 function armCue(t, side) {
   const offset = side > 0 ? 5 : 0
@@ -350,7 +347,7 @@ function plan(keys, i, stature, together) {
         const dx = cue[m] - x[m]
         fit.target(at + m, dx, w(posture[m]) + (m ? 0 : row.hold))
         fit.target(at + m, 0, 12)
-        const limit = clamp(x[m], lowest[i][m], max[m])
+        const limit = clamp(x[m], min[m], max[m])
         if (x[m] !== limit) fit.target(at + m, limit - x[m], soft * w(margin[m]))
         if (j) {
           const v = x[m] - last.x[m]
@@ -407,7 +404,7 @@ function plan(keys, i, stature, together) {
       const x = rows[j].x
       for (let m = 0; m < 6; m++) {
         x[m] += clamp(0.63 * dx[6 * j + m], -0.216, 0.216)
-        if (k === iterations - 1) x[m] = clamp(x[m], lowest[i][m], max[m])
+        if (k === iterations - 1) x[m] = clamp(x[m], min[m], max[m])
       }
     }
   }

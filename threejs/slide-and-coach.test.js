@@ -134,8 +134,11 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     assert.ok(extended, 'the leading foot comes forward before the runner sits down')
     const touch = pose(at)
     const [left, right] = touch.arms
+    // The arm over the leading leg is thrown up in front, the other hand goes
+    // down behind him (MOTION-REFERENCES.md, "Runners beside real players").
     for (const joint of ['hand', 'elbow'])
-      assert.ok(left[joint].clone().sub(right[joint]).dot(dir) > 0.05, 'left arm balances the right leg')
+      assert.ok(right[joint].clone().sub(left[joint]).dot(dir) > 0.05, 'right arm out over the right leg')
+    assert.ok(right.hand.z > touch.neck.z && left.hand.z < 0.15, 'one arm up and one hand on the dirt')
     assert.ok(touch.pelvis.z < 0.3, `seat ${touch.pelvis.z.toFixed(2)} m up at the touch`)
     // His seat trails on the side he came from, and his leading foot is at the bag.
     assert.ok(touch.pelvis.clone().sub(bag).dot(dir) < -0.6)

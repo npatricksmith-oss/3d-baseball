@@ -459,6 +459,8 @@ test('one cleat supports the pickup and flat soles hold through the turn', () =>
       for (const [i, { ankle }] of s.legs.entries()) {
         const last = prev.legs[i].ankle
         if (ankle.z === 0.092 && last.z === 0.092) assert.ok(ankle.distanceTo(last) < 1e-8)
+        // The fastest step here moves a shoe at 22 m/s. One that jumps sideways goes at 30 to 60.
+        assert.ok(ankle.distanceTo(last) * 120 < 26, `a shoe moves ${(ankle.distanceTo(last) * 120).toFixed(0)} m/s ${(t - e.at).toFixed(2)} s after the catch: ${play.summary}`)
       }
       prev = s
     }
@@ -546,7 +548,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
     assert.ok(Math.abs(deg(delta(c.head, c.chest))) <= 15, `${label}: head misaligned at catch`)
     for (const leg of c.legs) {
       assert.ok(
-        Math.abs(deg(delta(c.chest, leg.toe))) <= 55,
+        // A shoe in the air is already on its way round for the throw.
+        Math.abs(deg(delta(c.chest, leg.toe))) <= (leg.ankle.z > 0.13 ? 65 : 55),
         `${label}: toe ${deg(delta(c.chest, leg.toe)).toFixed(1)}° off receiving chest`,
       )
     }
