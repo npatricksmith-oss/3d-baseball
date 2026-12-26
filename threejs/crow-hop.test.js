@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HOP, hopThrows } from './crow-hop.js'
 import { playerPose } from './defense.js'
+import { soleHeight } from './legs.js'
 import { angle, forward } from './motion.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -53,7 +54,8 @@ test('both shoes are off the grass in the hop and he lands in front of where he 
   for (const { pose, back, toward, label } of hops) {
     let air = 0
     for (let dt = HOP.push - 0.05; dt < HOP.land + 0.05; dt += DT)
-      if (pose(dt).legs.every(({ ankle }) => ankle.z > 0.1)) air += DT
+      // Up on his toes he has a high ankle, but his shoe is still on the grass.
+      if (pose(dt).legs.every(({ ankle, heel }) => ankle.z - soleHeight(heel) > 0.008)) air += DT
     assert.ok(air > 0.07 && air < 0.23, `${label}: in the air for ${air.toFixed(3)} s`)
     const off = pose(HOP.push - 0.03).legs[1 - back].ankle
     const on = pose(HOP.land + 0.03).legs[back].ankle

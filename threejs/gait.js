@@ -181,6 +181,22 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
   }
 }
 
+// A runner who stops on a base puts his last shoe down as he comes to rest. The
+// clock of a walk would leave it in the air after his body has stopped. Only the
+// swing of that shoe is quicker: where it lands and every other step stay as
+// planned. A man who turns round as he stops needs the longer step for the turn.
+const LAST_STEP = 0.24
+function landAsHeStops(track, steps, base, after) {
+  const slow = (t) => speedAt(track, t) < 0.25
+  for (let j = 1; j < steps.length; j++) {
+    if (steps[j - 1] < after || slow(steps[j - 1]) || !slow(steps[j])) continue
+    if (bagDistance(poseAt(track, steps[j]).position, base) > 0.1 || turnRate(track, steps[j - 1])) continue
+    let at = steps[j - 1] + LAST_STEP
+    while (at < steps[j] && !slow(at)) at += 0.01
+    if (at < steps[j]) (steps.early ??= {})[j] = at
+  }
+}
+
 function turnRate(track, t, cover) {
   const facing = (at) => (cover ? cover.facing(at) : (course(track, at, 0.486)?.heading ?? 0))
   const delta = facing(t + 0.34) - facing(t)
@@ -588,6 +604,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       if (k + 2 < steps.length) steps[k + 1] += late
     })
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
+  if (base) landAsHeStops(track, steps, base, breakAt ?? first)
   schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst, box, easy })
   return steps
 }
@@ -1256,7 +1273,7 @@ export function gait(
     const lead = rightFirst ? side < 0 : side > 0
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
-    const next = steps[initial ? Number(lead) : i + 2]
+    const next = initial ? steps[Number(lead)] : steps.early?.[i + 2] ?? steps[i + 2]
     const planned = initial ? null : i === index && contact ? contact : spacedPrint(i, side)
     const from = planned?.turns == null ? planned : onStuds(planned, Math.min(t, steps[i] + planned.hold))
     const to = spacedPrint(initial ? Number(lead) : i + 2, side)

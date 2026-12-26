@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
 import { across, angle, clamp, ease } from './axes.js'
+import { BAG_ROOM_M } from './bag-room.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // A throw that is off line pulls the man who waits for it off his spot (#252).
@@ -23,7 +24,7 @@ const STAYS_S = 0.3 // he is still there this long after the ball
 const BACK_S = 1
 const SOON_S = 0.5 // or this long after the ball with a runner on his way
 const BUSY_S = [0.45, 0.95] // with less time than this to his own throw or tag he stays
-const ROOM_M = 0.75 // to any other man
+const ROOM_M = 0.75 // to any other man, or as much as bag-room.js gave him beside a runner
 const PAST_M = 2.6 // a throw that goes by nearer than this was meant for him
 const PAST_HEIGHT_M = 2.9
 const PAST_MPS = 8
@@ -162,7 +163,7 @@ function stepTo(play, actor, by, throwAt, at, home) {
       if (others.some((o) => {
         const him = flat(o.track, t)
         const room = him.distanceTo(there)
-        return room < ROOM_M && room < him.distanceTo(here) - 0.01
+        return room < (actor.beside ? BAG_ROOM_M : ROOM_M) && room < him.distanceTo(here) - 0.01
       })) return false
     }
     return true

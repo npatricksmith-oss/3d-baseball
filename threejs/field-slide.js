@@ -30,10 +30,11 @@ export function divesBack(play) {
 export function diveBack(pose, dive, tag, t, style) {
   const { leave, end, up } = dive
   const touch = dive.touch ?? Infinity
-  if (t <= leave || t > up) return
+  if (t <= leave) return
   const from = new V(...dive.from)
   const to = new V(...dive.to)
   const heading = angle(to.clone().sub(from))
+  if (t > up) return touch === end ? stepOff(pose, to, heading, t - up) : undefined
   const glide = t < end ? (t - leave) / (end - leave) : 1
   // Get the leading cleat under the body before pushing off the bag.
   // The hip travels forward into a crouch while the chest stays low.
@@ -52,6 +53,24 @@ export function diveBack(pose, dive, tag, t, style) {
   hand.z = 0.137 + descent + palm
   const neck = point(hand, heading, -0.16, -0.55 * style.stature, 0)
   prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to }, style)
+}
+
+// Where he sets the foot that steps onto the bag, if he does not stand on it anyway.
+const besideBag = (print, bag) => Math.hypot(print.x - bag.x, print.y - bag.y) >= 0.2
+const footOnBag = (bag, heading, mirror) => point(bag, heading, -0.16 * mirror, -0.025, 0).setZ(0.092 + BAG_TOP)
+
+// He keeps that foot on the bag until he is up. If he then stands beside it, he
+// steps down to there. The foot used to be on the dirt one frame later.
+const STEP_OFF_S = 0.3
+function stepOff(pose, bag, heading, dt, mirror = 1) {
+  const i = mirror > 0 ? 0 : 1
+  const leg = pose.legs[i]
+  if (dt >= STEP_OFF_S || !besideBag(leg.print, bag)) return
+  const down = ease(dt, 0, STEP_OFF_S)
+  const ankle = footOnBag(bag, heading, mirror).lerp(leg.print, down)
+  ankle.z += 0.09 * Math.sin(Math.PI * down)
+  pose.legs[i] = legTarget(leg.hip, ankle, leg.toe, leg.heel, pose.hips, leg.length, leg.opening)
+  pose.legs[i].runner = true
 }
 
 // Laid out behind the reaching hand, then up. `reach` is how much of him is
@@ -98,14 +117,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mi
     // there as he gets up.
     let plant = leg.print
     if (!leads && bag) {
-      const onBag = Math.hypot(plant.x - bag.x, plant.y - bag.y) < 0.2
-      plant = (onBag ? plant.clone() : point(bag, heading, -0.16 * mirror, -0.025, 0)).setZ(0.092 + BAG_TOP)
-      // If he then stands beside the bag, he steps down to there as he straightens up.
-      // The foot used to stay on the bag and be on the dirt one frame later.
-      if (!onBag) {
-        plant.lerp(leg.print, stand)
-        plant.z += 0.09 * Math.sin(Math.PI * stand)
-      }
+      plant = besideBag(plant, bag) ? footOnBag(bag, heading, mirror) : plant.clone().setZ(0.092 + BAG_TOP)
     }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
@@ -320,9 +332,9 @@ export function headFirst(pose, actor, slide, t, style) {
   const { heading } = slide
   const home = slide.base === 4
   const up = slide.up ?? end + HEAD_FIRST_UP_S
-  if (t > up) return
   const away = slide.away ?? 0
   const mirror = away ? -away : 1
+  if (t > up) return !home && touched ? stepOff(pose, slide.spot, heading, t - up, mirror) : undefined
   const ahead = slide.reach ?? 0
   const lying = Math.max(end + 0.27, slide.tag ?? end)
   const phase = (t - lying) / Math.max(0.001, up - lying)

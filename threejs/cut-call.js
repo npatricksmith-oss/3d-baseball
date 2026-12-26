@@ -68,8 +68,9 @@ function passedPlan(play, actor, events) {
   for (const [i, thrown] of events.entries()) {
     const taken = events[i + 1]
     if (thrown.throwAt == null || role(thrown.actor) < 7 || !taken || taken.reachOnly || thrown.actor === actor || taken.actor === actor) continue
-    // Only a man who has nothing else to do in the play.
-    if (events.some((e) => e.actor === actor)) return null
+    // Only a man who has nothing else to do in the play. One who reaches for the
+    // throw and does not get it (wide-throw.js) has not let it through.
+    if (events.some((e) => e.actor === actor) || play.reaches?.some((e) => e.id === actor.id)) return null
     let pass = null
     let near = PASS_M
     for (let t = thrown.throwAt + 0.3; t < taken.at - 0.15; t += 1 / 60) {

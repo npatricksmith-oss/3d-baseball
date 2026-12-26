@@ -650,7 +650,9 @@ function upright(play, actor, t, contact, events, base) {
   const then = change.actor ?? actor
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
-  const [a, b] = [playPose(play, actor, change.start, contact, event, base), playPose(play, then, change.start, contact, change.next, base)].map((e) => e.hips)
+  // Both poses can be turning. Choose the way he goes round halfway, where the blend shows it most.
+  const half = (change.start + change.end) / 2
+  const [a, b] = [playPose(play, actor, change.hold ? change.start : half, contact, event, base), playPose(play, then, half, contact, change.next, base)].map((e) => e.hips)
   return handOver(playPose(play, actor, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1))
 }
 
