@@ -937,8 +937,14 @@ shortens the gather. Tags and pivots on the bag keep their own timing.
 On a quick double-play turn (0.3 s or more from catch to release) the man at
 second still takes his steps: glove foot, foot on the bag, glove foot, then the
 back foot after the throw. If he has less than half a second, he starts the
-first step before the ball arrives. On an underhand feed he stays far enough
-behind the ball that the hand swings forward from an elbow at the ribs.
+first step before the ball arrives.
+
+On an underhand toss he stays low. His hips stay behind the ball and his chest
+goes out over his front foot. The glove drops to his waist, so that the other
+man sees the ball. The hand swings past the thigh, not behind it, and stays up
+at the target for 0.4 s. Unless he runs at full speed, across the toss or away
+from it, he steps at the target with the glove-side foot just before the toss.
+For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
 
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
