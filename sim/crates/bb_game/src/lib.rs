@@ -18,6 +18,7 @@ pub mod running;
 pub mod spec;
 pub mod steal;
 pub mod style;
+pub mod sun;
 pub mod tactics;
 pub mod timeline;
 pub mod umpire;

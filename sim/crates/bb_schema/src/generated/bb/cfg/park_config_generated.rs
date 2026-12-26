@@ -27,6 +27,9 @@ impl<'a> ParkConfig<'a> {
   pub const VT_TEMPERATURE_F: ::flatbuffers::VOffsetT = 16;
   pub const VT_HUMIDITY_PCT: ::flatbuffers::VOffsetT = 18;
   pub const VT_RAIN: ::flatbuffers::VOffsetT = 20;
+  pub const VT_FIRST_PITCH_MIN: ::flatbuffers::VOffsetT = 22;
+  pub const VT_LEAGUE_DAY: ::flatbuffers::VOffsetT = 24;
+  pub const VT_SUNNY: ::flatbuffers::VOffsetT = 26;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -41,9 +44,12 @@ impl<'a> ParkConfig<'a> {
     builder.add_air_density_kgm3(args.air_density_kgm3);
     builder.add_elevation_m(args.elevation_m);
     if let Some(x) = args.name { builder.add_name(x); }
+    builder.add_league_day(args.league_day);
+    builder.add_first_pitch_min(args.first_pitch_min);
     builder.add_temperature_f(args.temperature_f);
     builder.add_wind_toward_deg(args.wind_toward_deg);
     builder.add_park_id(args.park_id);
+    builder.add_sunny(args.sunny);
     builder.add_rain(args.rain);
     builder.add_humidity_pct(args.humidity_pct);
     builder.add_wind_mph(args.wind_mph);
@@ -114,6 +120,27 @@ impl<'a> ParkConfig<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<bool>(ParkConfig::VT_RAIN, Some(false)).unwrap()}
   }
+  #[inline]
+  pub fn first_pitch_min(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(ParkConfig::VT_FIRST_PITCH_MIN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn league_day(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(ParkConfig::VT_LEAGUE_DAY, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn sunny(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(ParkConfig::VT_SUNNY, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ParkConfig<'_> {
@@ -131,6 +158,9 @@ impl ::flatbuffers::Verifiable for ParkConfig<'_> {
      .visit_field::<i16>("temperature_f", Self::VT_TEMPERATURE_F, false)?
      .visit_field::<u8>("humidity_pct", Self::VT_HUMIDITY_PCT, false)?
      .visit_field::<bool>("rain", Self::VT_RAIN, false)?
+     .visit_field::<u16>("first_pitch_min", Self::VT_FIRST_PITCH_MIN, false)?
+     .visit_field::<u16>("league_day", Self::VT_LEAGUE_DAY, false)?
+     .visit_field::<bool>("sunny", Self::VT_SUNNY, false)?
      .finish();
     Ok(())
   }
@@ -145,6 +175,9 @@ pub struct ParkConfigArgs<'a> {
     pub temperature_f: i16,
     pub humidity_pct: u8,
     pub rain: bool,
+    pub first_pitch_min: u16,
+    pub league_day: u16,
+    pub sunny: bool,
 }
 impl<'a> Default for ParkConfigArgs<'a> {
   #[inline]
@@ -159,6 +192,9 @@ impl<'a> Default for ParkConfigArgs<'a> {
       temperature_f: 0,
       humidity_pct: 0,
       rain: false,
+      first_pitch_min: 0,
+      league_day: 0,
+      sunny: false,
     }
   }
 }
@@ -205,6 +241,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ParkConfigBuilder<'a, 'b, A> 
     self.fbb_.push_slot::<bool>(ParkConfig::VT_RAIN, rain, false);
   }
   #[inline]
+  pub fn add_first_pitch_min(&mut self, first_pitch_min: u16) {
+    self.fbb_.push_slot::<u16>(ParkConfig::VT_FIRST_PITCH_MIN, first_pitch_min, 0);
+  }
+  #[inline]
+  pub fn add_league_day(&mut self, league_day: u16) {
+    self.fbb_.push_slot::<u16>(ParkConfig::VT_LEAGUE_DAY, league_day, 0);
+  }
+  #[inline]
+  pub fn add_sunny(&mut self, sunny: bool) {
+    self.fbb_.push_slot::<bool>(ParkConfig::VT_SUNNY, sunny, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ParkConfigBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ParkConfigBuilder {
@@ -231,6 +279,9 @@ impl ::core::fmt::Debug for ParkConfig<'_> {
       ds.field("temperature_f", &self.temperature_f());
       ds.field("humidity_pct", &self.humidity_pct());
       ds.field("rain", &self.rain());
+      ds.field("first_pitch_min", &self.first_pitch_min());
+      ds.field("league_day", &self.league_day());
+      ds.field("sunny", &self.sunny());
       ds.finish()
   }
 }
