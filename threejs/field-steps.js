@@ -136,6 +136,9 @@ function onTheBall(print, t) {
 // How far in front of the foot he took off from he lands in a crow hop, in metres.
 const HOP_PAST = 0.24
 
+// His front foot is down this long before an underhand toss leaves his hand, in seconds.
+const TOSS_STEP = 0.09
+
 const pickups = new WeakMap()
 function plan(event, pose, base) {
   const { throwAt } = event
@@ -146,6 +149,13 @@ function plan(event, pose, base) {
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
   const planted = throwStep ? release.planted ?? 0 : 0
+  // For an underhand toss he steps at the target too, short and low, and
+  // follows the ball. At a full run, or going across the toss or away from it,
+  // he tosses it in stride. How far his hips go at the target in the step:
+  const gained = release?.flip
+    ? release.pelvis.clone().sub(sample(throwAt - TOSS_STEP).pelvis).dot(forward(angle(event.target))) : 0
+  const tossStep = release?.flip
+    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / TOSS_STEP, 1.5, 4)) : 0
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
@@ -224,6 +234,18 @@ function plan(event, pose, base) {
       ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * (1 - planted) * ease(speed, 0.55, 3.4))
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
+    if (tossStep && !anchor && i === releaseIndex) {
+      // Moving at the target he lands on a bent knee, not on a long straight leg.
+      const aim = angle(event.target)
+      const ahead = point(pelvis, aim, side * 0.15, clamp(0.44 - gained, 0, 0.3), 0)
+      ankle.lerp(ahead.setZ(0.092), tossStep)
+      toe = turn(toe, aim + side * 0.2, tossStep)
+      land = lerp(land, throwAt - TOSS_STEP, tossStep)
+      const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
+      let until = throwAt + 0.06
+      while (until < throwAt + 0.24 && far(until + 0.03) < 0.42) until += 0.03
+      off = lerp(off, until, tossStep)
+    }
     // Stay on the push-off foot until the front cleat lands. A
     // moving throw needs an earlier push and a shorter follow-through.
     const drive = throwStep && i === releaseIndex - 1
@@ -275,6 +297,12 @@ function plan(event, pose, base) {
       off = Math.max(off, land + 0.082)
     }
     if (throwStep && i === releaseIndex + 2) land += 0.119 * plant
+    // The front foot that held through a toss needs its time to come through.
+    if (tossStep && !anchor && i === releaseIndex + 2) {
+      const left = steps[side > 0 ? 1 : 0].at(-1).off
+      land = Math.max(land, lerp(land, left + 0.24, tossStep))
+      off = Math.max(off, land + 0.08)
+    }
     // Leave the other cleat enough room on either side of a touch.
     const nextTo = prints[i - 1]?.anchor ?? prints[i + 1]?.anchor
     if (nextTo && !drive && !anchor) {

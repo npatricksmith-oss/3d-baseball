@@ -1,6 +1,7 @@
 // "Flag play": Nathan writes a note about the moment on screen. The launcher
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
+import { pitchCounts } from './scoreboard.js'
 
 export function flagLink({ play, t, camera }) {
   return `#play=${play + 1}&t=${t.toFixed(3)}` + (camera ? `&view=${camera}` : '')
@@ -34,6 +35,8 @@ export function isFlagSubmitShortcut(event) {
 // The recording of one play with what the viewer needs to show it alone. The
 // launcher keeps it with the note, so it still plays after the game code changes.
 export function playRecording(data, index, codes, names) {
+  // Only the whole game knows how many pitches the pitcher had thrown before.
+  const thrown = data.thrown ?? pitchCounts(data.plays)
   return {
     playData: data.plays[index],
     // How a play ends, such as the change of sides, depends on the next one.
@@ -44,9 +47,11 @@ export function playRecording(data, index, codes, names) {
     // The season figures that the viewer showed.
     batting: data.batting,
     inSeason: data.inSeason,
+    thrown: thrown?.slice(index, index + 2),
     seed: data.seed == null ? undefined : String(data.seed),
     matchup: codes.join(' @ '),
-    day: Number.isInteger(data.day) && data.day >= 0 ? data.day : undefined,
+    // A practice game is on no day of the league.
+    day: !data.practice && Number.isInteger(data.day) && data.day >= 0 ? data.day : undefined,
   }
 }
 

@@ -297,7 +297,7 @@ async function start(initial = null) {
   const savedTitle = ({ pitch }) => `Inning ${pitch.before?.inning ?? '?'} · Saved play · ${pitch.batter || 'Batter'}`
   const pitchTotal = () => data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
   const gameTitle = () =>
-    data.title ?? (data.saved ? 'Saved play' : data.practice ? 'Practice game' : gameCodes ? 'League game · Day ' + data.day : 'Exhibition game')
+    data.title ?? (data.practice ? 'Practice game' : gameCodes && data.day != null ? 'League game · Day ' + data.day : data.saved ? 'Saved play' : 'Exhibition game')
   function setBoard() {
     const [visitors, hosts] = uniforms ?? exhibitionKits
     // A home uniform is white: its club color is on the numerals.
@@ -309,6 +309,7 @@ async function start(initial = null) {
       // The last play of a live game or of a saved play is not the end of the game.
       live: !!live || !!data.saved,
       batting: data.batting,
+      thrown: data.thrown,
     })
     controls = inningControls(data.plays, jump)
   }
@@ -1260,7 +1261,7 @@ async function start(initial = null) {
       camera: camera(),
       speed: speed.value,
       league: gameCodes
-        ? { day: data.day, teams: gameCodes.join(' @ ') + (data.practice ? ' practice, seed ' + data.seed : '') }
+        ? { teams: gameCodes.join(' @ '), ...(data.practice ? { practice: true } : { day: data.day }) }
         : undefined,
       // The launcher saves an exhibition whole. A league or practice game sends the play itself.
       ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
