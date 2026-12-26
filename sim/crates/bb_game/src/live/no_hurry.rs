@@ -22,6 +22,10 @@ impl Sim<'_> {
     /// teammate holds the ball and every runner left stands on a base, all in plain sight.
     /// `None`: it may need him now.
     pub(super) fn time_in_hand(&self, i: usize) -> Option<f64> {
+        // The man behind the ball is not needed there once it is fielded.
+        if self.is_behind_ball(i) && !matches!(self.ball, Ball::Free { .. }) {
+            return Some(f64::INFINITY);
+        }
         match self.ball {
             Ball::Held { by } => (by != i && self.r.iter().all(at_rest)).then_some(f64::INFINITY),
             // Nobody on: the throw is only bringing the ball in.
