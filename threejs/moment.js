@@ -20,6 +20,7 @@ import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
+import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
 import { goToThrows } from './wide-throw.js'
 
@@ -35,7 +36,7 @@ import { goToThrows } from './wide-throw.js'
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park)
+  const roomy = passBehind(goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf
