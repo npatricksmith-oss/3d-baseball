@@ -3809,7 +3809,29 @@ mod tests {
     fn a_failed_write_can_be_done_again() {
         let threads = 2;
         let path = temp("retry");
-        let mut league = League::with_fog(1, 2, 3, crate::scout::FogConfig::off()).unwrap();
+        // A trade of one man for one that club 1 accepts. Not every league has one, so the test
+        // looks for a league that does.
+        let swap = |league: &League| {
+            let give = |i: PlayerId, k: PlayerId| crate::trade::Offer {
+                a: 0,
+                b: 1,
+                a_gives: vec![i],
+                b_gives: vec![k],
+                ..Default::default()
+            };
+            let floor = league.floor();
+            league.clubs[0]
+                .iter()
+                .flat_map(|i| league.clubs[1].iter().map(move |k| give(*i, *k)))
+                .find(|o| {
+                    floor.answer(1, o) == crate::trade::Verdict::Yes
+                        && league.clone().trade(o).is_ok()
+                })
+        };
+        let mut league = (1..=40)
+            .map(|seed| League::with_fog(seed, 2, 3, crate::scout::FogConfig::off()).unwrap())
+            .find(|l| swap(l).is_some())
+            .expect("a league with a one-for-one trade that club 1 accepts");
         let mut save = Save::create(&path, &league).unwrap();
         // The same league in a second file, where no write fails.
         let clean_path = path.with_file_name("clean.bbl");
@@ -3844,7 +3866,14 @@ mod tests {
 
         // A call-up: the save's log line cannot be written.
         let hitter = |id: &&PlayerId| !league.people[*id].player.role.is_pitcher();
-        let (up, down) = (*league.farm_players(1).iter().find(hitter).unwrap(), *league.active[1].iter().find(hitter).unwrap());
+        let (farm, active) = (league.farm_players(1), &league.active[1]);
+        // The first two hitters whose exchange the rules allow (a club's only catcher must stay).
+        let (up, down) = farm
+            .iter()
+            .filter(hitter)
+            .flat_map(|u| active.iter().filter(hitter).map(move |d| (*u, *d)))
+            .find(|(u, d)| league.clone().swap_levels(1, *u, *d).is_ok())
+            .expect("a hitter to call up");
         let before = snap(&save, &league);
         break_writes(&save, "save_log");
         assert!(matches!(save.swap_levels(&mut league, 1, up, down), Err(SaveError::Sqlite(_))));
@@ -3856,22 +3885,7 @@ mod tests {
         same(&save, &league, &clean_save, &clean);
 
         // A trade: its row cannot be written.
-        let (ca, cb) = (league.clubs[0].clone(), league.clubs[1].clone());
-        let offer = ca
-            .iter()
-            .flat_map(|i| cb.iter().map(move |k| (*i, *k)))
-            .map(|(i, k)| crate::trade::Offer {
-                a: 0,
-                b: 1,
-                a_gives: vec![i],
-                b_gives: vec![k],
-                ..Default::default()
-            })
-            .find(|o| {
-                league.floor().answer(1, o) == crate::trade::Verdict::Yes
-                    && league.clone().trade(o).is_ok()
-            })
-            .expect("no one-for-one trade that club 1 accepts");
+        let offer = swap(&league).expect("a one-for-one trade that club 1 accepts");
         let before = snap(&save, &league);
         break_writes(&save, "trade");
         assert!(matches!(save.trade(&mut league, &offer), Err(SaveError::Sqlite(_))));

@@ -162,7 +162,10 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
 
 /// His top speed on the bases, m/s, and the time constant of his acceleration, s.
 pub fn running(attrs: &Attrs, role: Role) -> (f64, f64) {
-    (on_base(attrs, Attr::Speed, role, LEAGUE_TOP_SPEED_MPS), start_tau(attrs, role, LEAGUE_TAU_S, RUNNER_START_BY_SPEED))
+    (
+        on_base(attrs, Attr::Speed, role, LEAGUE_TOP_SPEED_MPS),
+        start_tau(attrs, role, LEAGUE_TAU_S, RUNNER_START_BY_SPEED),
+    )
 }
 
 /// The whole player for one game: `position` is 1–9, or 10 for the designated hitter;
@@ -333,15 +336,29 @@ mod tests {
         };
         let mu = value_of(Attr::Speed, Role::CF, 50.0);
         let (plain, fast) = (man(Attr::Speed, mu), man(Attr::Speed, mu + 0.3048));
-        let of = |g| man(Attr::Acceleration, value_of(Attr::Acceleration, Role::CF, g));
+        let of = |g| {
+            man(
+                Attr::Acceleration,
+                value_of(Attr::Acceleration, Role::CF, g),
+            )
+        };
         let (slack, quick) = (of(40.0), of(60.0));
-        let near = |x: f64, mlb: f64, off: f64| assert!((x - mlb).abs() < off, "{x:.4} s, MLB {mlb}");
+        let near =
+            |x: f64, mlb: f64, off: f64| assert!((x - mlb).abs() < off, "{x:.4} s, MLB {mlb}");
         near(runs(&plain, 15.0) - runs(&fast, 15.0), 0.017, 0.002);
         near(runs(&plain, 30.0) - runs(&fast, 30.0), 0.034, 0.002);
         near(runs(&plain, 90.0) - runs(&fast, 90.0), 0.111, 0.004);
         near(fields(&plain, 30.0) - fields(&fast, 30.0), 0.034, 0.002);
-        near(0.5 * (runs(&slack, 30.0) - runs(&quick, 30.0)), 0.021, 0.002);
-        near(0.5 * (fields(&slack, 30.0) - fields(&quick, 30.0)), 0.021, 0.002);
+        near(
+            0.5 * (runs(&slack, 30.0) - runs(&quick, 30.0)),
+            0.021,
+            0.002,
+        );
+        near(
+            0.5 * (fields(&slack, 30.0) - fields(&quick, 30.0)),
+            0.021,
+            0.002,
+        );
     }
 
     /// Savant's Outfielder Jump, 2023 to 2025, 642 seasons: an outfielder with 1 ft/s more

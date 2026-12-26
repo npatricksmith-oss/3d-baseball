@@ -443,7 +443,7 @@ impl Default for EvidenceConfig {
             full_pa: 650.0,
             full_outs: 600.0,
             slope_bounds: (0.5, 4.0),
-            model_sd: [4.5, 6.5, 2.5],
+            model_sd: [4.0, 6.5, 2.5],
             cap: 6.0,
         }
     }

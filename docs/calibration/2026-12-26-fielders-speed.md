@@ -56,6 +56,22 @@ Stored players keep their numbers and grades. Only what a game makes of them cha
 - **Outfield:** 8,300 of MLB's balls with the run that MLB's man had to make (`bb_game` example `of_chance_replay`, the balls of the [catch note](2026-12-25-catch-chance-gate.md)), weighted back to all balls.
 - On the game's own balls the numbers are higher. Before: 16.7 (infield) and 13.3 (outfield). More of our batted balls are ground balls, and more of those go up the middle, where an infielder must run (#167).
 
+## 5. In a league
+
+One league of 30 clubs (seed 11) played its first 620 games twice, with the old speed and with the new one, by the same players:
+
+| Runs a season for a regular | Old | New |
+| --- | ---: | ---: |
+| True spread (sd) of range runs, 2B 3B SS | 23.4 | 19.2 |
+| True spread, LF CF RF | 22.4 | 15.1 |
+| One step of `Speed` and of `Acceleration` together, 2B 3B SS | 31.2 | 16.5 |
+| One step of both, LF CF RF | 31.4 | 22.3 |
+
+The spread has the luck of 47 days taken out. The errors of the steps are about 3 to 5 runs.
+
+Value counts what the game gives, so its weights were measured again with 3,124 games:
+[the second measurement](2026-12-25-value-weights.md#the-second-measurement-2026-12-26).
+
 ## 6. What is left
 
 - **Infielders still gain about 2.5 times MLB's outs.** More than half of what is left are ground balls where the slower man must dive (1.5 s to get up) and has no throw. The ground that a faster man gains agrees with MLB. The part that MLB clubs hide by choosing who plays is not known.
