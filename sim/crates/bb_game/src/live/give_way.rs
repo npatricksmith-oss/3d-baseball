@@ -35,7 +35,13 @@ impl Sim<'_> {
     /// lower position. Not `publicly_before`: when both can be there before the ball, or
     /// neither can, that puts them level however far apart they are.
     fn nearer_in_time(&self, j: usize, i: usize) -> bool {
-        let key = |k: usize| (self.public_call_eta(k), std::cmp::Reverse(CALL_PRIORITY[k]), k);
+        let key = |k: usize| {
+            (
+                self.public_call_eta(k),
+                std::cmp::Reverse(CALL_PRIORITY[k]),
+                k,
+            )
+        };
         key(j).partial_cmp(&key(i)) == Some(std::cmp::Ordering::Less)
     }
 

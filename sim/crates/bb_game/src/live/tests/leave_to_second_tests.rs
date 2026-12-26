@@ -51,7 +51,13 @@ fn second_baseman_on(sim: &mut Sim, job: Role) {
 
 /// Balls into the hole that both men get to, (share, pace): the second baseman in time to throw
 /// the batter out.
-const BETWEEN: [(f64, f64); 5] = [(0.3, 22.0), (0.4, 22.0), (0.5, 22.0), (0.5, 24.0), (0.6, 24.0)];
+const BETWEEN: [(f64, f64); 5] = [
+    (0.3, 22.0),
+    (0.4, 22.0),
+    (0.5, 22.0),
+    (0.5, 24.0),
+    (0.6, 24.0),
+];
 
 #[test]
 fn he_leaves_the_second_basemans_ball_and_goes_to_first() {
@@ -69,7 +75,11 @@ fn he_goes_for_it_when_the_second_baseman_is_busy_or_has_left_it() {
                 second_baseman_on(sim, job);
                 his_job(sim)
             });
-            assert_eq!(his, Role::Chase, "{pace} m/s, {share} over, second baseman {job:?}");
+            assert_eq!(
+                his,
+                Role::Chase,
+                "{pace} m/s, {share} over, second baseman {job:?}"
+            );
         }
         // Covering second he is still free to take it.
         let his = grounder(share, pace, |sim| {
@@ -89,7 +99,11 @@ fn he_goes_for_it_when_the_throw_from_second_would_be_late() {
             sim.r[0].v = TYPICAL_RUNNER_SPEED;
             his_job(sim)
         });
-        assert_eq!(job, Role::Chase, "{pace} m/s, {share} over, the batter past halfway");
+        assert_eq!(
+            job,
+            Role::Chase,
+            "{pace} m/s, {share} over, the batter past halfway"
+        );
     }
     // A slow ball between them: by the time the second baseman has it, it is late.
     assert_eq!(grounder(0.4, 18.0, his_job), Role::Chase);
@@ -99,7 +113,11 @@ fn he_goes_for_it_when_the_throw_from_second_would_be_late() {
 fn he_fields_a_ball_hit_to_him() {
     for pace in [22.0, 24.0, 27.0, 32.0] {
         for share in [0.8, 0.9, 1.0] {
-            assert_eq!(grounder(share, pace, his_job), Role::Chase, "{pace} m/s, {share} over");
+            assert_eq!(
+                grounder(share, pace, his_job),
+                Role::Chase,
+                "{pace} m/s, {share} over"
+            );
         }
     }
     // Also when the second baseman stands right behind him.
