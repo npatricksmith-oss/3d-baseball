@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #923 · Home fans start chants, clap together in tight games and react to the count, big plays and the final score.
 - 2026-12-26 · #938 · The metrics ledger now has the numbers for thin tips that slide off the bat.
 - 2026-12-26 · #884 · Balls that only tip the bat now slide off it, so they leave faster and more of them go foul.
 - 2026-12-26 · #887 · Fast fielders no longer save far more runs than real ones, and slow fielders no longer cost far more.
