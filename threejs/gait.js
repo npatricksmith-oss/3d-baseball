@@ -1515,7 +1515,7 @@ export function gait(
     if (!from.speed && !to.speed && from.toe === to.toe && from.ankle.equals(to.ankle))
       return { ...from, heel: 0 }
     if (u === 0 || to.stays)
-      return { ...from, landed: steps[i], ...onPrint(from, steps[i], t, to.stays, to.stays ? 0 : freely(side, from, to, off, next, true).weight) }
+      return { ...from, landed: steps[i], faces: steps[i] + from.hold / 2, ...onPrint(from, steps[i], t, to.stays, to.stays ? 0 : freely(side, from, to, off, next, true).weight) }
 
     // Fold the heel behind the hip, then sweep the cleat down and back
     // to strike under the body. During flight measure reach from the
@@ -1815,7 +1815,10 @@ export function gait(
     // through that, so it has to hold the lift over a bag edge as well.
     const clear = Math.max(Math.min(0.3 * Math.min(gone, left), 0.05), overEdge)
     ankle.z = Math.max(ankle.z, soleHeight(tilt) + clear)
-    return { ankle, toe, heel: tilt, clear }
+    // The moment whose heading this shoe has: the middle of its time on the ground.
+    // It turns from one to the next in the air.
+    const faces = lerp(steps[i] + from.hold / 2, next + to.hold / 2, travel)
+    return { ankle, toe, heel: tilt, clear, faces }
   }
   // Give the arms room for a checking step even when speed is zero
   // at the instant a runner changes direction. Stay low during acceleration
