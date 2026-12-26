@@ -63,8 +63,8 @@ export function gloveAt(plan, dt, from) {
   if (!low) return high
   // He is bent over, so his hand is far under his neck.
   const under = curve(dt, [
-    [0, ...from], [0.11, Math.max(from[0], 0.24), -0.08, -0.62], [0.25, 0.31, -0.46, -0.5], [0.4, 0.3, -0.02, -0.54],
-    [0.56, 0.24, 0.42, -0.2], [0.8, 0.22, 0.38, -0.16], [1.15, ...last],
+    [0, ...from], [0.11, Math.max(from[0], 0.24), -0.08, -0.62], [0.25, 0.31, -0.46, -0.5], [0.37, 0.3, 0.02, -0.52],
+    [0.51, 0.24, 0.42, -0.22], [0.8, 0.22, 0.38, -0.16], [1.15, ...last],
   ])
   const share = throws ? 0 : low
   return high.map((v, i) => lerp(v, under[i], share))

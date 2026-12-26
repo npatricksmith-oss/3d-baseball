@@ -1393,7 +1393,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   // Going back for a fly an outfielder keeps his chest partly turned to it.
-  const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.5 * chestTurn(heading, eyes) * ease(-dt, 0.8, 1.2) * ease(speed, 1, 3) : 0
+  const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.5 * chestTurn(heading, eyes) * ease(-dt, 0.35, 0.8) * ease(speed, 1, 3) : 0
   const upperTurn = (delay) =>
     heading + gazing + backward - 0.058 * sway + (watching && back.chest * watching) +
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
