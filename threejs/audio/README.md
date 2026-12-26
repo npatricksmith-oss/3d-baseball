@@ -2,7 +2,7 @@
 
 ## Sources
 
-The two MP3 files are original sounds made for this game with OpenAI Sound.
+`field.mp3` and `stands.mp3` contain original effects made with OpenAI Sound.
 They include synthetic voices. The game also makes some effects and the
 stadium reflections in Web Audio. The files contain no music, broadcast
 audio, third-party recordings or samples from the listening references.
@@ -11,10 +11,12 @@ audio, third-party recordings or samples from the listening references.
   fielders, the vendor and the public address announcer. The physical effects include a wood bat, a foul
   tip, a catcher's mitt, a fielder's glove, the return, a ball skipping in
   dirt and runners sliding. There are also scuffs and rustles in the aisle.
-- **stands.mp3** holds nine stereo sounds. Nearby conversations and the
+- **stands.mp3** holds 33 stereo takes. Nearby conversations and the
   far sections run on different clocks, with separate layers for applause,
-  cheering, a distant roar, wind and rain. Two more sounds capture
-  the crowd groaning and the first burst of excitement after a home run.
+  cheering, a distant roar, wind and rain. Separate sounds cover the groan,
+  a home run, a burst of cheers after a big play, four clapping patterns,
+  three whoops and three whistles. Eight chant takes and five group
+  handclaps let a section of fans get a rhythm going before the pitch.
 
 The owner's clarification of Q123 on December 26, 2026 allows the original
 sounds to ship with Three.js. Separately licensed placeholder recordings
@@ -25,11 +27,19 @@ stay outside the public repository.
 - [Wood and a crowd reacting to a hit](https://github.com/Frankie61/Baseball-Sounds).
   The short wooden crack has weight under the snap and an airy tail.
   In the crowd example the fans react together, then individual voices
-  emerge again over a few seconds.
+  emerge again over a few seconds. We let the big strikeout response
+  build over about a second so the umpire comes through. Individual
+  claps, whistles and whoops enter at different points in the cheer.
 - [ESC-50](https://github.com/karolpiczak/ESC-50), clapping example
   1-104089-A-22. One pair of hands comes through before many overlap.
 - [The project's bat acoustics notes](../../docs/sound.md#1-physical-sounds-made-in-code)
   summarize Russell's measurements of the bending modes of wood bats.
+
+The chants start with one generated fan voice. We layered different
+readings of each phrase across the seats, varying the pitch, distance
+and timing. The leader comes through most clearly on the first call.
+On the answer, the section takes over. Each group clap starts with
+nearby hands and spreads into the stands over about a tenth of a second.
 
 For the bat we layered two kinds of generated hits. We kept the low
 thump very short, staggered the sharper attacks over about 11 ms and
@@ -39,7 +49,7 @@ is lower in pitch and there is less high-frequency snap.
 
 ## File layout
 
-The launcher saves the same two files with the viewer. Vite finds them
+The launcher saves both effects files with the viewer. Vite finds them
 through the two URLs in [sound-bank.js](../sound-bank.js). That file lists
 each group's start time, the length of a slot in milliseconds, and the number
 of takes. The longest take sets the slot length. Each shorter take has
@@ -55,7 +65,7 @@ Update the time table when moving or changing the length of a slot.
 
 ## Checking the mix
 
-Run `node --test sound.test.js stands-sound.test.js impacts.test.js crowd.test.js`
+Run `node --test sound.test.js stands-sound.test.js impacts.test.js crowd.test.js fan-reactions.test.js`
 in `threejs/` after setting up the viewer. Listen to a mix of situations.
 
 1. Start a whole game and press Play. Compare a quiet take with a hard
@@ -70,3 +80,12 @@ in `threejs/` after setting up the viewer. Listen to a mix of situations.
 4. Replace one effect with **Sound kit**. Check that the rest still play.
    Try a saved game as well as the launcher. Both banks should load
    locally, including when the machine has no internet access.
+5. Compare two outs early in a blowout with two outs and a full count in
+   a late tie. Listen for the crowd to gather before the pitch and make
+   room for the mitt. With the visitors batting and a runner on second,
+   a strikeout should bring the home fans to their feet. Compare that
+   release with a walk-off, which should carry to the final card.
+6. At 1×, listen between pitches in a close game. On some two-strike
+   counts the home fans start chanting for a strikeout. With runners
+   on, there's time for a second call. Check that the handclaps finish
+   before release. Switch to 2× during a chant to stop the voices.

@@ -1,4 +1,5 @@
 import { attendance, reaction } from './crowd.js'
+import { lastCallEnd } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
 import { stagedPlay } from './moment.js'
 import { scorersDone } from './scorer-finish.js'
@@ -32,6 +33,7 @@ import { breakAfter, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { playStart } from './swing.js'
+import { batterChanged, entersToHit, firstTrip } from './batter-pa.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
 import { showSpeed, speedForKey } from './playback-speed.js'
@@ -197,7 +199,7 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
-  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'))
+  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
   viewerReady = true
@@ -723,6 +725,11 @@ async function start(initial = null) {
         if (on) run(true)
         return
       }
+      const substitute = !!replaced && replaced.index === data.plays[newest].index && batterChanged(replaced, data.plays[newest])
+      // A tactical order can replace a pitch without replacing either player.
+      // Leave an introduction in progress alone in that case.
+      if (replaced && sideChange && !substitute && !relieved && from === newest - 1 &&
+          replaced.actors.every(a => data.plays[newest].actors.some(b => a.id === b.id && a.playerId === b.playerId))) return
       // The next hitter sets off from here. The others start with their break.
       const since = Math.max(0, t - play.duration)
       sideChange = from === newest - 1
@@ -730,17 +737,23 @@ async function start(initial = null) {
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
-        select()
+        select({ substitute, takenBack: !!replaced })
         if (on) run(true)
         return
       }
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
+      // In a live game the viewer learns about this break only now.
+      sound.planMusic(play, data.plays[newest], sideChange, data.seed, {
+        pinch: substitute || entersToHit(data.plays, newest), first: firstTrip(data.plays, newest),
+      })
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
       if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
       // An order during the break does not start it again, unless it brought in another pitcher.
       else if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
+      // A late order during a side change needs just the entrance again.
+      else if (substitute) elapsed = t = Math.min(t, maxTime - 7.9)
       last = performance.now()
       schedule()
     })
@@ -854,7 +867,7 @@ async function start(initial = null) {
       ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
       : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, weather?.firstPitch ?? FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
-  function select() {
+  function select({ substitute = false, takenBack = false } = {}) {
     card.hide()
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
@@ -870,11 +883,29 @@ async function start(initial = null) {
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
-    sound.select(play, info, data.park, nextPlay, data.seed)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = playStart(play)
+    const prev = data.plays[list.selectedIndex - 1]
+    const legacy = prev && !isSideChange(prev, play) && batterChanged(prev, play) &&
+      !play.actors.some(a => !a.fielding && a.id === play.batter && a.playerId != null)
+    let opening
+    if (substitute || !takenBack && inning && !reel && everyPitch() && (!prev || legacy)) {
+      // The opening hitter and old recordings have no entrance to speak
+      // over. Leave time for the order and the name before the delivery.
+      startTime = Math.min(startTime, -4.95)
+      opening = { at: startTime, substitute, first: firstTrip(data.plays, list.selectedIndex) }
+    }
+    const index = list.selectedIndex + 1
+    sound.select(play, info, data.park, nextPlay, data.seed, sideChange, {
+      opening, pinch: sideChange && entersToHit(data.plays, index), first: sideChange && firstTrip(data.plays, index),
+    })
     maxTime = sideChange ? play.duration + sideChange.duration
       : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
+    // A final strike can leave only a fraction of a second after the call.
+    if (inning && !data.saved && !reel && play.pitch?.lineScore?.final) {
+      maxTime = Math.max(maxTime, lastCallEnd(play, signals))
+      sound.finalCardAt(maxTime)
+    }
     time.min = startTime
     if (inning) controls(list.selectedIndex)
     time.max = maxTime
@@ -1023,7 +1054,7 @@ async function start(initial = null) {
       again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: data.plays.length - 1,
     })
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
