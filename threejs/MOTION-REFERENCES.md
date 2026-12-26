@@ -601,7 +601,7 @@ pairs, at the same moment and from the same side: six pitches from the center
 field camera of MLB clips (three right-handed, three left-handed, two with a low
 arm), and photographs from the front, from the side and of the hand. A checker
 who knew only which row was real listed the differences. They were corrected and
-a new checker looked at the new pictures, eight times. The frames are not in this
+a new checker looked at the new pictures, eleven times. The frames are not in this
 repository. What changed:
 
 - **Grip.** The ball sits at the fingertips with about 1 cm of air to the palm.
@@ -613,12 +613,15 @@ repository. What changed:
   arm stays long and swings down across the front leg.
 - **Release.** The trunk brings the shoulder to the recorded point, so the arm
   keeps its length. It was drawn up to 13% longer for some pitchers.
-- **Glove arm.** Each man reaches to his own height, thumb down, then tucks the
-  glove to his ribs as the front foot lands. After the pitch the elbow stays
+- **Glove arm.** Each man reaches to his own height with the elbow up, rolls the
+  arm in so that the thumb is down and the glove hangs, then tucks the glove to
+  his ribs as the front foot lands. After the pitch the elbow stays
   below the shoulder.
-- **Legs.** The back leg is long as the front foot lands, bends at the release
-  and trails with the toe along the shin. The front leg is firm through the
-  finish.
+- **Legs.** The back leg is long as the front foot lands and bends at the release.
+  In the finish its knee is bent and lower than the hip, and the shin kicks up
+  from it. The front knee gives about 2 degrees after the landing and then firms
+  up all the way. It bent 13 degrees more first, and the hips jumped up at the
+  release.
 - **Head.** It goes part of the way over with the trunk (`tip`).
 
 The shapes of the body limit the rest: the hips and thighs are thin, the neck is
