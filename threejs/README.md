@@ -692,6 +692,11 @@ not from separate corrections:
 - [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
   to the follow-through. The hand is on the recorded ball at the release.
 
+Poses are worked out on level ground. A pitcher who fields a ball on the mound
+sees it lower by the height of the mound under him (`on-the-mound.js`), so that
+his glove is on the ball once the picture lifts him. A man who throws with his
+back to the outfield wall uses a short arm (`wall-room.js`).
+
 `steady-motion.test.js` counts the jerks in every ball in play of two games: a
 joint that changes its speed too much from one picture to the next. Run it after
 each change to these files. A frame-by-frame row of pictures shows what the count

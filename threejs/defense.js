@@ -2482,7 +2482,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // back up the mound before the catcher's throw reaches him.
   const stay = role === 1 && !(route?.start < HOME_S + 0.3) && !(event?.at < HOME_S)
   const pitch = role === 1 ? (1 - (stay ? ease(t, 0.6, 1.05) : ease(t, 0.38, 1.04))) * (1 - faceBall) : 0
-  return pitch || (stay && t < HOME_S)
+  // His feet finish their steps back also when he already turns to a ball.
+  const stepping = role === 1 && t > 0 && t < 1.04
+  return pitch || stepping || (stay && t < HOME_S)
     ? delivery(play, actor, t, style, pose, pitch, {
         resetAt,
         hurry,

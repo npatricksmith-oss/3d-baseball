@@ -707,8 +707,8 @@ export function delivery(play, actor, now, style, pose, weight,
     }
     // Once the back foot is down he takes his weight off the front one and
     // picks it up, then does the same with the back one.
-    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt, resetAt + 0.04) : 1 - ease(t, 0.515, 0.555)
-    const lifted = back || walk ? 1 - grip : ease(t, 0.54, 0.57)
+    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt - 0.11, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
+    const lifted = walk ? 1 - grip : back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
     withinReach(leg.hip, leg.ankle, length, Math.max(lifted, airborne(leg.ankle, leg.heel)))
     // Turn the knee with the foot as the heel lifts.
     return {
