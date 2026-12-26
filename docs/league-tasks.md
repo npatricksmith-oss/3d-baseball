@@ -42,4 +42,4 @@ Merged in PR #28. Spec, build state and what is left: [stats-engine-spec](stats-
 - [ ] [#328](https://github.com/npatricksmith-oss/3d-baseball/issues/328) Stats: From those reviews, deferred (spec §11 items 2, 12, 13, 14): a retired player's age… (`league`, `sim`)
 - [x] [#329](https://github.com/npatricksmith-oss/3d-baseball/issues/329) Stats: Owner: how much should results count in what clubs pay? (`league`, `sim`)
 - [x] [#330](https://github.com/npatricksmith-oss/3d-baseball/issues/330) Awards and the Stats screen both use FanGraphs' numbers for position and spare player (owner, 2026-12-24).
-- [ ] [#331](https://github.com/npatricksmith-oss/3d-baseball/issues/331) Stats: Left: putouts, assists and errors (the game must write them; changes every game… (`league`, `sim`)
+- [x] [#331](https://github.com/npatricksmith-oss/3d-baseball/issues/331) Stats: putouts, assists, errors, fielding percentage and unearned runs (2026-12-25).

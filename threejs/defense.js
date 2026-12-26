@@ -164,7 +164,28 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
 // How much of a leap a high ball away from the bags takes. He comes down after
 // it even when the catch ends the play.
 const leapOf = (event) =>
-  event && !event.bag ? ease(event.height / profile(event.actor).stature, 2.3, 2.56) : 0
+  event && !event.bag ? ease(event.height / profile(event.actor).stature, 2.38, 2.6) : 0
+
+// How much of his full reach he needs for a ball over his head. He gets under
+// it and straightens his arm, then goes up on his toes, and leaves the ground
+// only for what is left (#254).
+const TIPTOE = 0.8 // how far his heels come up, in radians: about 7 cm
+const overHead = (event) =>
+  event && !event.diving && !event.receive && !event.reached && event.riseAt == null
+    ? ease(event.height / profile(event.actor).stature, 1.95, 2.15) : 0
+// On a bag he keeps his foot where it is and has his own way up (`tiptoe`).
+const tallFor = (event) => event?.bag ? 0 : overHead(event)
+// How far his heel is up to stand this tall.
+function heelFor(height) {
+  let [low, high] = [0, TIPTOE]
+  if (height >= soleHeight(high)) return high
+  for (let i = 0; i < 20; i++) {
+    const mid = (low + high) / 2
+    if (soleHeight(mid) < height) low = mid
+    else high = mid
+  }
+  return high
+}
 
 // Each envelope depends only on the clock and the selected defensive play.
 // A throw can begin while the fielder is still finishing the exchange.
@@ -181,7 +202,7 @@ function phases(event, t) {
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     ease(dt, -0.4, -0.028) *
-    lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - leapOf(event) : 0)
+    lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : field * (event?.lunge ?? 0)
@@ -1264,8 +1285,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     neck.addScaledVector(across(heading), throwingSide * 0.055 * slide)
   }
   const shoulderLift =
-    0.075 * toss -
-    0.075 * high +
+    0.075 * toss +
+    0.06 * high +
     0.035 * stretch -
     0.075 * low +
     0.075 * gatherLow -
@@ -1295,7 +1316,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // the knees or letting a chest-high fly disappear into the jersey.
       if (!event.riseAt) {
         const depth = pocket.clone().sub(neck).dot(front)
-        const space = event.bag ? 0.34 : 0.365 - 0.06 * low
+        const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
         neck.addScaledVector(front, -receiveBack)
         pelvis.addScaledVector(front, -(event.bag ? 0.75 : 0.88) * receiveBack)
@@ -1506,10 +1527,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const still = { lateral: 0, ahead: 0, lift: 0, heel: 0 }
   const settle = role === 2 ? catcherFeet(play, actor, t) : [still, still]
   // Only a short man needs the last of this reach: he goes up on the toes of
-  // the foot that holds the bag.
-  const tiptoe = split && !split.pivot && event.point && anchor
-    ? ease(anchor.distanceTo(event.point) / style.stature, 2.45, 2.65) * (1 - ease(dt, 0.08, 0.2))
-    : 0
+  // the foot that holds the bag. So does anyone for a throw well over his head.
+  const extent = split && !split.pivot && event.point && anchor ? anchor.distanceTo(event.point) / style.stature : 0
+  const tiptoe = Math.max(ease(extent, 2.45, 2.65), overHead(event) * ease(extent, 2.1, 2.3)) * (1 - ease(dt, 0.08, 0.2))
+  const tall = tallFor(event) * ease(dt, -0.4, -0.2) * (1 - ease(dt, 0.35, 0.6)) * (1 - throwMove)
   function legPose(side, step) {
     const own = settle[side > 0 ? 1 : 0]
     const glove = side !== throwingSide
@@ -1587,8 +1608,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // the reach before deciding whether a high catch needs a jump.
     const lift = (stance && !glove && !pivot ? stance : plantSide === side ? plant : 0) * bagHeight
     // Set for a stretch he comes down to a foot instead of lifting it.
-    if (!weightShift?.probe || !stance)
-      ankle.z = Math.max(ankle.z, hip.z - 0.94 * style.stature - lift)
+    let toes = 0
+    if (!weightShift?.probe || !stance) {
+      let up = hip.z - 0.94 * style.stature - lift
+      if (tall) {
+        // As far as this leg is long, with his foot out to the side of the hip.
+        const out = Math.hypot(ankle.x - hip.x, ankle.y - hip.y) / style.stature
+        up = Math.max(up, hip.z - lift - style.stature * Math.sqrt(0.89 ** 2 - Math.min(out, 0.4) ** 2))
+        if (up > ankle.z) toes = tall * heelFor(up)
+      }
+      ankle.z = Math.max(ankle.z, up)
+    }
     if (leap) {
       const rise = ease(dt, -0.292, -0.067) * (1 - ease(dt, 0, 0.26))
       const through = ease(dt, -0.095, 0.226)
@@ -1659,6 +1689,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (print) {
       heel = lerp(heel, print.heel, weight)
       toe = turn(toe, print.toe, weight)
+    }
+    if (toes && toes > heel) {
+      ankle.addScaledVector(forward(toe), studShift(toes) - studShift(heel))
+      heel = toes
     }
     if (tiptoe && !glove) {
       heel += 0.9 * tiptoe * stance

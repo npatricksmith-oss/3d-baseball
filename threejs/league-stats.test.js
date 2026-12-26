@@ -37,6 +37,15 @@ test('a small negative figure is not written as minus zero', () => {
   assert.deepEqual(table.rows.map((row) => cell(table, row, 'Range')), ['0.0', '-0.4'])
 })
 
+test('a fielder shows his putouts, assists and errors, and a dash where the games do not say', () => {
+  const table = stats.statTable('Fielding', [
+    batter(1, 'A', { putouts: 20, assists: 0, errors: 1, fieldingPct: 20 / 21 }),
+    batter(2, 'B', { putouts: null, assists: null, errors: null, fieldingPct: null }),
+  ])
+  const shown = table.rows.map((row) => ['PO', 'A', 'E', 'FPCT'].map((label) => cell(table, row, label)))
+  assert.deepEqual(shown, [['20', '0', '1', '.952'], ['—', '—', '—', '—']])
+})
+
 test('rows are picked by club, position and playing time', () => {
   const rows = [batter(1, 'A', { clubs: [1, 2] }), batter(2, 'B', { position: 'SS' }), batter(3, 'C', { clubs: [2], qualified: false })]
   const ids = (pick) => stats.pickRows(rows, pick).map((r) => r.id)
