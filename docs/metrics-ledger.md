@@ -33,6 +33,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-26, [star hitters come down to MLB's level](calibration/2026-12-26-hitters-apart.md) (#909, PR #916, in main with PR #972).** Only leagues change, so it does not move the 300-game sets. One full season (30 clubs, league seed 2026, build `27507d0d`, without the other work in PRs #926 and #972), before → after, where before is the season of `ed0ab9d`, without PRs #884 and #887: runs per team-game 4.98 → 4.37 (MLB 4.40), HR 1.41 → 1.18 (MLB 1.12–1.21), K 21.8% → 24.3% (MLB 22.5%), BB 8.4% → 8.8%, average .249 → .234 (MLB .243). Men with 40 home runs 36 → 11 (MLB 4–7), spread of OPS .116 → .084 (MLB .079–.086). Open: this change alone gives about 1.5 points more strikeouts, and the clubs' spread of winning percentage fell .075 → .054 (MLB .071–.080), which is not explained.
 
+**2026-12-26, [outfielders throw hard when a batter runs for third](calibration/2026-12-26-hard-throw-on-triples.md), and [Denver's walls](calibration/2026-12-26-denver-walls.md) (PR #919).** Runs per team-game 4.50 → 4.45 [4.53 → 4.51], K 19.7% [19.3%], BB 11.8% [11.9%], HR/PA 2.24% [2.45%], reached on BIP 31.3% [30.7%], GB hit .244 [.235] (MLB .242), FB hit .111 [.105] (MLB .129). Before is main at `63acb9eb`, without PRs #884, #887 and #926, so these are not the numbers of main now. No rules warnings. See §3.
+
 **2026-12-26, [thin tips slide off the bat](calibration/2026-12-26-thin-tips-slide.md) (#166, PR #884).** On main with this work and all before it (`81496e6f`): runs per team-game 4.71 [4.66], K 20.7% [20.6%], BB 12.2% [12.3%], HR/PA 2.33% [2.39%], reached on BIP 32.4% [32.0%], GB hit .256 [.249] (MLB .242), LD hit .681 [.671], FB hit .109 [.113] (MLB .129), fouls 34.0 [33.2] a game. The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.75], fouls 30.3 → 33.7 [30.2 → 33.4]. No rules warnings. See §3.
 
 **2026-12-26, [the cutoff man steps to a throw that comes past him](calibration/2026-12-26-step-to-the-cut.md) (#155, PR #905).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.6% [19.3%], BB 11.7% [12.0%], HR/PA 2.28% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .112 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889, and neither has #888, #894 or #901. Throws with no play that go past the cutoff man: 23 → 6 of 131 in 100 games. No rules warnings. See §3.
@@ -442,6 +444,27 @@ After a first baseman's throw the turn at second takes 0.12 s longer; he goes ba
 | Pitches/game | 301 → 299 | 296 → 296 |
 
 Open: the double play "first base, then second" does not exist in the game; the turn at second is quicker than on video while feeds reach second late.
+
+### 2026-12-26 (outfielders throw hard when a batter runs for third, and Denver's walls, PR #919)
+
+An outfielder with no out to try for gives up a base only when a runner he sees go forward would beat his hardest throw by more than 1.0 s ([note](calibration/2026-12-26-hard-throw-on-triples.md)). Denver's walls go from 29.5 ft to 13, 12 and 14 ft ([note](calibration/2026-12-26-denver-walls.md)); the standard sets do not play there. Before is main at 63acb9eb; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.50 → 4.45 | 4.53 → 4.51 |
+| K% | 19.7 → 19.7 | 19.4 → 19.3 |
+| BB% | 11.8 → 11.8 | 11.9 → 11.9 |
+| HR/PA | 2.25 → 2.24 | 2.43 → 2.45 |
+| Reached on BIP | 31.2 → 31.3 | 30.7 → 30.7 |
+| GB hit | .244 → .244 | .236 → .235 |
+| LD hit | .687 → .684 | .673 → .674 |
+| FB hit | .112 → .111 | .103 → .105 |
+| PU hit | .003 → .003 | .002 → .002 |
+| GB fielder's choice | .029 → .030 | .032 → .032 |
+| PA/team-game | 39.5 → 39.5 | 38.8 → 38.7 |
+| Pitches/game | 292 → 292 | 286 → 286 |
+
+Cause: an outfielder who judged that he would be a little late at third lobbed the ball in, although the batter could still be stopped. Now he throws hard, and triples of average players fall from 0.12 to 0.055 a team-game (300 games; MLB 0.13 to 0.15). League clubs have 0.115. Nothing else moves beyond chance. Open: a full season must confirm the triples of league clubs.
 
 ### 2026-12-26 (thin tips slide off the bat, #166, PR #884)
 
