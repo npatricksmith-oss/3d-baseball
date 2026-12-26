@@ -355,7 +355,7 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
     // An infielder who took it at his back foot stays bent over it longer, and comes
     // up into the throw itself.
-    const late = 0.09 * made.beside
+    const late = 0.05 * made.beside
     lean.lerp(through, line === THROUGH_FAR ? ease(t, throwAt - Math.min(0.55, 0.6 * time), throwAt - Math.min(0.32, 0.36 * time))
       : ease(t, throwAt - Math.min(0.42, 0.5 * time) + late, throwAt - Math.min(0.14, 0.2 * time) + late))
   }
