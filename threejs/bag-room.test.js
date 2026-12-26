@@ -100,12 +100,10 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
     const [x, y] = dive.to
     for (const man of play.actors.filter((a) => a.fielding && flat(poseAt(a.track, dive.end).position, { x, y }) < 1.6)) {
       dive === play.dive ? pickoffs++ : inPlay++
-      for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.05) {
+      for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.02) {
         const gap = between(bodyAt(example, man.id, t), bodyAt(example, dive.runner, t))
-        // The capsules are a little wider than the drawn bodies. For a throw that comes in over
-        // the man on the ground he has to lean out over him.
-        const leans = play.catches.some((c) => c.id === man.id && Math.abs(t - c.at) < 0.3)
-        assert.ok(gap > (leans ? -0.12 : -0.08), `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
+        // The capsules are a little wider than the drawn bodies.
+        assert.ok(gap > -0.08, `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
       }
       smooth((t) => bodyAt(example, man.id, t), Math.max(0, dive.leave - 1), Math.min(dive.up + 1, play.duration), `${label}: man ${man.id}`)
     }
@@ -133,9 +131,10 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     moved++
     const own = recorded.actors.find((a) => a.id === man.id).track
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
-    // He steps up to 1.4 m off the bag, and the recording can have him 0.45 m to its other
-    // side. After it ends the viewer lets him run out his last steps.
-    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.86, `${off(t)} m from his place`)
+    // After the recording ends the viewer lets him run out his last steps.
+    const end = Math.min(play.duration, own.at(-1)[0])
+    for (const t of [...Array.from({ length: Math.ceil(end / 0.02) }, (_, k) => k * 0.02), end])
+      assert.ok(off(t) < 1.5, `${play.index} (${play.summary}): ${man.id} is ${off(t).toFixed(2)} m from his place at ${t.toFixed(2)}`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       // For a tag he can step out of the runner's lane (tag-room.js).

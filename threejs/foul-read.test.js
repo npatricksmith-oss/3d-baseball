@@ -77,12 +77,14 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       // Counted from where he is when he sees it: with the pitch he can be on his way already.
       for (let t = 0; t <= play.duration; t += 0.1)
         assert.ok(off(t) < off(seen) + 0.36 * park.base, `${raw.summary}: ${id} runs on`)
-      // He needs a second or two to stop and turn, and then he only comes nearer.
-      if (raw.duration > seen + 1.5) {
-        let far = 0
-        for (let t = seen; t <= raw.duration; t += 0.05) far = Math.max(far, off(t))
-        assert.ok(off(raw.duration) < far, `${raw.summary}: ${id} has not turned back`)
-        assert.ok(off(play.duration) < Math.max(1.6, off(seen + 1)), `${raw.summary}: ${id} is not on his way back`)
+      // He needs a second or two to stop and turn. From then on he only comes nearer.
+      let turned = seen
+      for (let t = seen; t <= play.duration; t += 0.05) if (off(t) > off(turned)) turned = t
+      if (play.duration > seen + 2.5) {
+        assert.ok(turned < seen + 2.5, `${raw.summary}: ${id} has not turned back`)
+        for (let t = turned; t < play.duration - 0.25; t += 0.25)
+          assert.ok(off(t + 0.25) < Math.max(1.6, off(t) + 0.01), `${raw.summary}: ${id} runs off again`)
+        assert.ok(off(play.duration) < Math.max(1.6, off(turned) - 0.5 * (play.duration - turned - 1)), `${raw.summary}: ${id} is not on his way back`)
       }
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {

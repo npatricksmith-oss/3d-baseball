@@ -39,7 +39,10 @@ export function stagedPlay(recorded, park, next = null) {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf
   }
-  const roomy = goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park, recorded, posesOf), park)
+  const roomy = goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park, recorded, (play) => {
+    const moved = goToThrows(play, park)
+    return [moved, posesOf(moved)]
+  }), park)
   const clear = leaveLane(finishSteals(roomy, park, next), posesOf)
   const staged = returnThrow(clear, next)
   // The bench is looked up by the play as it was recorded.
