@@ -97,8 +97,9 @@ impl Sim<'_> {
     /// along his path round the bag if he is on it.
     pub(super) fn run_to_goal_m(r: &Runner) -> f64 {
         let u = r.s - r.goal as f64 * BASE_L;
-        match r.round_bag {
-            Some(b) if b == r.goal => round_path().run_len(u, 0.0, r.wide_in, false),
+        match r.round {
+            Some(p) if p.bag == r.goal => p.run_len(u, 0.0),
+            Some(p) if p.bag + 1 == r.goal => p.run_len(r.s - p.bag as f64 * BASE_L, BASE_L),
             _ => -u,
         }
     }
@@ -290,7 +291,7 @@ impl Sim<'_> {
             r.v,
             r.vmax,
             r.tau,
-            r.round_bag.map(|b| (b, r.wide_in)),
+            r.round,
         );
         let t_ball = self.ball_time_to(k, next, 2 * (r.decisions + 1) + 1, self.t + t_run)
             + self.inp.tag_up.typical_tag_s
@@ -415,8 +416,8 @@ impl Sim<'_> {
         let r = &mut self.r[k];
         // (A slide never stops short of the bag: he keeps the speed to reach it.)
         let v = (r.v - SLIDE_DECEL * DT).max(1.0);
-        let lam = match r.round_bag {
-            Some(b) if b == sl.base => round_path().lam(r.s - bs, r.wide_in, false),
+        let lam = match r.round {
+            Some(p) if p.bag == sl.base || p.bag + 1 == sl.base => p.lam(r.s - p.bag as f64 * BASE_L),
             _ => 1.0,
         };
         let prev = r.s;
@@ -459,7 +460,7 @@ impl Sim<'_> {
         if sl.base < 4 && r.s >= bs {
             // His body is on the bag: it stops him.
             r.v = 0.0;
-            r.round_bag = None;
+            r.round = None;
             r.blend = None;
             if let Some(x) = r.slide.as_mut() {
                 x.t_stop = Some(now);
