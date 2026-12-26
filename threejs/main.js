@@ -1,6 +1,7 @@
 import { attendance, reaction } from './crowd.js'
 import { lastCallEnd } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
+import { breakSound } from './break-sound.js'
 import { stagedPlay } from './moment.js'
 import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
@@ -618,6 +619,7 @@ async function start(initial = null) {
     return !!live && !live.over && list.selectedIndex === data.plays.length - 1
   }
   const everyPitch = () => show.value === 'every'
+  const upcomingSound = () => breakSound(data.plays, list.selectedIndex, sideChange, everyPitch())
   // Open the Manager menu now if the ball is not in play. Returns false if it is, or 'soon'
   // while the simulator still works on the next pitch.
   function openManager() {
@@ -744,7 +746,7 @@ async function start(initial = null) {
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       // In a live game the viewer learns about this break only now.
-      sound.planMusic(play, data.plays[newest], sideChange, data.seed, {
+      sound.planMusic(play, data.plays[newest], upcomingSound(), data.seed, {
         pinch: substitute || entersToHit(data.plays, newest), first: firstTrip(data.plays, newest),
       })
       maxTime = play.duration + sideChange.duration
@@ -861,6 +863,53 @@ async function start(initial = null) {
     run(false)
   }
   const breakName = (sides) => sideChange.pitchers ? 'New pitcher' : sideChange.walkUp ? 'Next hitter' : sides
+  function setRange() {
+    maxTime = sideChange ? play.duration + sideChange.duration
+      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
+    // A final strike can leave only a fraction of a second after the call.
+    if (inning && !data.saved && !reel && play.pitch?.lineScore?.final) {
+      maxTime = Math.max(maxTime, lastCallEnd(play, signals))
+      sound.finalCardAt(maxTime)
+    }
+    time.max = maxTime
+  }
+  function cueItems() {
+    return sideChange
+      ? [...info.cues, { name: breakName('Change sides'), t: play.duration + 0.01 }]
+      : info.cues
+  }
+  function cueButton({ name, t }) {
+    const button = document.createElement('button')
+    button.textContent = name
+    if (name === 'Contact') button.id = 'contact'
+    button.title = 'Pause at ' + t.toFixed(3) + ' s'
+    button.onclick = () => seek(t)
+    return button
+  }
+  let opening
+  show.onchange = () => {
+    const index = list.selectedIndex + 1
+    if (!inning || reel || data.saved || !data.plays[index]) return
+    const before = sideChange
+    const previous = breakSound(data.plays, index - 1, before, !everyPitch())
+    // Reconsider an ordinary entrance while the play is still on screen.
+    // Never rewind a walk that has started or shorten a change of sides.
+    if (t <= play.duration && (!before || before.walkUp && !before.pitchers)) {
+      sideChange = everyPitch() ? breakAfter(data.plays, index - 1, play, data.park, { hitters: true }) : null
+      if (before !== sideChange) {
+        readBanner()
+        setRange()
+        byId('cues').replaceChildren(...cueItems().map(cueButton))
+      }
+    }
+    const planned = upcomingSound()
+    if (previous === planned) return
+    // Leave the current pitch, its sounds and the running clock alone.
+    sound.planMusic(play, data.plays[index], planned, data.seed, {
+      opening, pinch: entersToHit(data.plays, index), first: firstTrip(data.plays, index),
+    })
+    schedule()
+  }
   function readBanner() {
     const at = Number(list.value)
     breakBanner = sideChange?.pitchers
@@ -888,7 +937,7 @@ async function start(initial = null) {
     const prev = data.plays[list.selectedIndex - 1]
     const legacy = prev && !isSideChange(prev, play) && batterChanged(prev, play) &&
       !play.actors.some(a => !a.fielding && a.id === play.batter && a.playerId != null)
-    let opening
+    opening = null
     if (substitute || !takenBack && inning && !reel && everyPitch() && (!prev || legacy)) {
       // The opening hitter and old recordings have no entrance to speak
       // over. Leave time for the order and the name before the delivery.
@@ -899,29 +948,14 @@ async function start(initial = null) {
     sound.select(play, info, data.park, nextPlay, data.seed, sideChange, {
       opening, pinch: sideChange && entersToHit(data.plays, index), first: sideChange && firstTrip(data.plays, index),
     })
-    maxTime = sideChange ? play.duration + sideChange.duration
-      : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
-    // A final strike can leave only a fraction of a second after the call.
-    if (inning && !data.saved && !reel && play.pitch?.lineScore?.final) {
-      maxTime = Math.max(maxTime, lastCallEnd(play, signals))
-      sound.finalCardAt(maxTime)
-    }
+    const planned = upcomingSound()
+    if (planned !== sideChange) sound.planMusic(play, nextPlay, planned, data.seed, { opening })
     time.min = startTime
     if (inning) controls(list.selectedIndex)
-    time.max = maxTime
     byId('mph').textContent = ''
-    const cueItems = sideChange
-      ? [...info.cues, { name: breakName('Change sides'), t: play.duration + 0.01 }]
-      : info.cues
+    setRange()
     byId('cues').replaceChildren(
-      ...cueItems.map(({ name, t }) => {
-        const button = document.createElement('button')
-        button.textContent = name
-        if (name === 'Contact') button.id = 'contact'
-        button.title = 'Pause at ' + t.toFixed(3) + ' s'
-        button.onclick = () => seek(t)
-        return button
-      }),
+      ...cueItems().map(cueButton),
     )
     seek(startTime)
   }
@@ -1000,10 +1034,7 @@ async function start(initial = null) {
   }
   function highlightCue() {
     const list = byId('cues')
-    const cueItems = sideChange
-      ? [...info.cues, { name: breakName('Change sides'), t: play.duration + 0.01 }]
-      : info.cues
-    const index = cueItems.findLastIndex((c) => t >= c.t - 1e-7)
+    const index = cueItems().findLastIndex((c) => t >= c.t - 1e-7)
     const active = list.children[index]
     if (!active || active.getAttribute('aria-current') === 'step') return
     list.querySelector('[aria-current]')?.removeAttribute('aria-current')
