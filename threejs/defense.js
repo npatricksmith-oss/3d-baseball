@@ -935,7 +935,7 @@ function playPose(play, actor, t, contact, event, base) {
         const feet = stepsAt(kneels.start)
         pose = poseFor(play, actor, kneels.start, contact, event, base, feet, feet?.rhythm, { now: shiftAt(kneels.start), caught: caughtAt })
       }
-      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), 1 - knee.gloveArm)
+      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), knee.gloveArm)
     } else pose = knee
   }
   if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
@@ -2123,6 +2123,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     legs = stand()
   }
   neckFollows(pelvis, neck, style.stature, 0.57)
+  if (longStretch && split?.stepThrough) {
+    // His chest goes out until his arm reaches the ball.
+    const out = event.point.clone().sub(shoulderAt(-throwingSide))
+    const lack = out.length() - 0.67 * style.stature
+    if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4))))
+  }
   if (weightShift?.body) return { pelvis, neck, chest, shoulder: shoulderAt(throwingSide) }
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.

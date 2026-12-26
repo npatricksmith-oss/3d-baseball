@@ -1,11 +1,11 @@
 import { Vector3 as V } from 'three'
-import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { across, angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { HIP_HALF, legTarget, withinReach } from './legs.js'
 import { poseAt } from './tracks.js'
 
 // A man who takes a throw at the plate or at a base and tags a runner who slides.
-// He goes down on the knee of his throwing side, for a low throw before the ball
-// comes, and stays down until he has shown the ball. From the catch to the tag the
+// He goes down on the knee of his glove side and sits back over that heel, for a low
+// throw before the ball comes, and stays down until he has shown the ball. From the catch to the tag the
 // glove stays low and out in front of him, with the bare hand at it. He goes out to
 // the runner from his knee. He does not stand up and bend down again. See
 // MOTION-REFERENCES.md. The recording has only the two places and the two moments.
@@ -15,12 +15,14 @@ const TIME = 0.42 // he needs this long to get down after a higher one
 const FAR = 1.1 // farther than this from the catch to that place he has to run
 const DOWN = 0.42 // how long he takes to get down, and up again
 const UP = 0.62
-const STAYS = 0.42 // after the tag
-const HIPS = 0.525
-const KNEE = { side: 0.16, back: -0.4, ankle: 0.207, heel: 1.42 }
-const FOOT = { side: 0.2, ahead: 0.36 }
+const STAYS = 0.6 // after the tag
+const HIPS = 0.44
+const KNEE = { side: 0.13, back: -0.24, ankle: 0.18, heel: 1.42 }
+// The other foot is flat, out to the side, with the knee up over it.
+const FOOT = { side: 0.44, ahead: 0.12, open: 0.75 }
+const FOLLOWS = 0.6 // how far his chest turns after the runner, in radians
 const ARM = 0.86 // from his hips to the glove at the tag, along the ground
-const BESIDE = 0.58 // from the runner's way
+const BESIDE = 0.66 // from the runner's way
 const NEARER = 0.62
 const SLIDING = 0.62 // a runner's hips are lower than this
 
@@ -71,6 +73,7 @@ function layOut(event, runner, runnerAt) {
     rises: tag + STAYS,
     end: tag + STAYS + UP,
     stands: point(from, facing, 0, -0.2, 0),
+    after: Math.sign(lane.dot(across(facing))) || 1,
     glove: (event.throwingSide ?? 1) > 0 ? -1 : 1,
   }
 }
@@ -84,29 +87,30 @@ export function kneelToTag(pose, plan, t, style) {
   const hips = plan.facing + plan.open * (1 - turned)
   const pelvis = point(from, plan.facing, 0, -0.1 + plan.go * out, (HIPS - 0.03 * out) * scale)
   const low = 1 - ease(plan.height, 0.3, 1.1)
-  const shown = ease(t, tag + 0.12, tag + STAYS)
+  const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
   const lean = lerp(lerp(lerp(0.35, 0.95, low), 0.8, turned), 0.98, out) - 0.3 * shown
-  const chest = hips + 0.12 * glove * -out
+  // The runner goes past under the glove and takes his chest round with him.
+  const chest = hips - 0.12 * glove * out - plan.after * FOLLOWS * ease(t, tag, tag + 0.3) * (1 - 0.6 * shown)
   const neck = point(pelvis, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
 
   const legs = pose.legs.map((leg, i) => {
     const side = i ? 1 : -1
     const hip = point(pelvis, hips, side * style.build * HIP_HALF, 0, 0)
-    if (side === glove) {
-      // The front foot is flat. It takes one step out with him.
+    if (side !== glove) {
+      // This foot takes one step out with him.
       const step = plan.go * ease(t, Math.max(at + 0.03, tag - 0.4), tag - 0.1)
-      const ankle = point(from, plan.facing, side * FOOT.side, -0.1 + FOOT.ahead * scale + step, 0.092)
+      const ankle = point(from, plan.facing, side * FOOT.side * scale, -0.1 + FOOT.ahead * scale + step, 0.092)
       ankle.z += 0.07 * ease(plan.go, 0.05, 0.3) * Math.sin(Math.PI * step / Math.max(plan.go, 0.01))
-      return legTarget(hip, ankle, hips + side * 0.2, 0, hips, leg.length, side * 0.12)
+      return legTarget(hip, ankle, hips + side * 0.4, 0, hips, leg.length, side * FOOT.open)
     }
-    // The toe of the other shoe stays behind. His knee slides on, and that leg opens.
-    const ankle = point(from, plan.facing, side * KNEE.side, -0.1 + KNEE.back * scale + 0.45 * plan.go * out, KNEE.ankle)
+    // The knee is ahead of him and slides on. The toe of that shoe stays behind.
+    const ankle = point(from, plan.facing, side * KNEE.side, -0.1 + KNEE.back * scale + 0.6 * plan.go * out, KNEE.ankle)
     withinReach(hip, ankle, leg.length)
     return legTarget(hip, ankle, hips + side * 0.12, KNEE.heel, hips, leg.length, side * 0.1)
   })
 
   // The glove goes from the ball to a place low in front of the runner's shoe.
-  const wait = shoe.clone().addScaledVector(forward(plan.facing), -0.32).setZ(0.34)
+  const wait = shoe.clone().addScaledVector(forward(plan.facing), -0.26).setZ(0.2)
   const hand = caught.clone().lerp(wait, ease(t, at + 0.02, Math.max(at + 0.12, tag - 0.16)))
   if (t < at) hand.copy(point(neck, chest, glove * 0.05, 0.42 * scale, -0.36)).lerp(caught, ease(t, at - 0.3, at - 0.03))
   hand.lerp(point(neck, chest, glove * 0.1, 0.36 * scale, -0.2), shown)
