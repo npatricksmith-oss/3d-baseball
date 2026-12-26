@@ -876,6 +876,12 @@ export function pickupSteps(event, t, sample, split, base) {
       const lane = a.outfield && event.throwAt != null && b.land > event.at && a.off < event.throwAt ? 0.2 : 0.16
       const space = Math.max(0, lane - edge) * lift
       ankle.addScaledVector(out, space)
+      // Any other step passes beside the shoe he stands on.
+      const passed = steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land)?.ankle
+      if (passed && !b.stride) {
+        const gap = ankle.clone().sub(passed).setZ(0)
+        ankle.addScaledVector(gap.clone().addScaledVector(out, 0.02).normalize(), Math.max(0, 0.22 - gap.length()) * ease(lift, 0, 0.4))
+      }
       // Stepping at the target, the lead shoe goes round the shoe he stands
       // on, on the side where it will land, not over the top of it.
       const under = b.stride ? steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land) : null

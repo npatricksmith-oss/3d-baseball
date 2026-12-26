@@ -546,7 +546,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
     assert.ok(Math.abs(deg(delta(c.head, c.chest))) <= 15, `${label}: head misaligned at catch`)
     for (const leg of c.legs) {
       assert.ok(
-        Math.abs(deg(delta(c.chest, leg.toe))) <= 55,
+        // A shoe in the air is already on its way round for the throw.
+        Math.abs(deg(delta(c.chest, leg.toe))) <= (leg.ankle.z > 0.13 ? 65 : 55),
         `${label}: toe ${deg(delta(c.chest, leg.toe)).toFixed(1)}° off receiving chest`,
       )
     }

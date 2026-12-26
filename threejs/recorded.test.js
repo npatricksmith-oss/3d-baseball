@@ -285,7 +285,9 @@ checkEvents('Broadcast cuts to the pitcher covering first before the catch',
 
 checkEvents('a long reach on a low pickup brings the web up gradually',
   (e, game, i) => i === 0 && e.throwAt != null && !e.diving && !e.caughtInAir &&
-    e.offset > 0.6 && e.height < 0.2,
+    e.offset > 0.6 && e.height < 0.2 &&
+    // After a backhand the arm stays long: catch-form.test.js.
+    !e.form?.backhand,
   (event, { pose }) => {
     const { stature } = profile(event.actor)
     function bend(t) {

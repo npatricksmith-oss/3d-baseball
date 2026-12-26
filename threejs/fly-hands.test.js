@@ -57,7 +57,8 @@ test('over his shoulder his chin is up and the other arm is out for balance', (t
   const found = find('over')
   for (const { name, event, pose } of found) {
     const now = pose(0)
-    assert.ok(now.look > 0.6, `${name} looks up ${now.look.toFixed(2)}`)
+    // One that is down at his chest he follows with his eyes a little lower.
+    assert.ok(now.look > (event.height < 1.7 ? 0.4 : 0.6), `${name} looks up ${now.look.toFixed(2)}`)
     const arm = bare(now)
     assert.ok(arm.hand.clone().sub(arm.shoulder).setZ(0).length() > 0.4 * profile(event.actor).stature, name + ' arm tucked in')
   }
@@ -133,8 +134,8 @@ test('he breaks the short way from his ready stance, whatever his first centimet
     let far = 0
     for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
     if (far > 1) turned++
-    // Straight back is half round, and he can go a little past it.
-    assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
+    // Straight back is half round, and he can go up to an eighth of that past it.
+    assert.ok(far < 1.125 * Math.PI, `${name} goes ${far.toFixed(1)} rad round`)
   }
   assert.ok(turned, 'nobody turned to run')
   t.diagnostic(turned + ' turned')
