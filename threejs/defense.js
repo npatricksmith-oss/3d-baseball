@@ -38,6 +38,7 @@ import { playStart } from './swing.js'
 import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
 import { HOP_RISE } from './crow-hop.js'
+import { fieldingBody, fieldsFreely } from './fielding-body.js'
 import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
 import { catcherDown, receivePitch } from './catcher.js'
@@ -1175,7 +1176,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const hipTurn = twist(
     heading + 0.039 * sway +
     0.937 * open +
-    (0.13 + 0.04 * run.sprint) * run.hipBeat * rotation +
+    run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
     throwHips, 0,
@@ -1190,14 +1191,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
-  const upperTurn = (beat, delay) =>
+  const upperTurn = (delay) =>
     heading + gazing - 0.058 * sway + (watching && back.chest * watching) +
-    1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) -
-    (0.19 + 0.09 * run.sprint) * beat * rotation +
+    1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
+    run.body.chest * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * coilAt(delay)
-  const chest = twist(upperTurn(run.chestBeat, 1.38 * lag), throwChest, 1.38 * (lag - 0.06))
-  const shoulders = twist(upperTurn(run.shoulderBeat, 1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06)
+  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06))
+  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06)
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
@@ -1303,7 +1304,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       side * 0.203 * style.build,
       side === throwingSide ? 0 : shoulderFront,
       (side === throwingSide ? -shoulderLift : shoulderLift) -
-        side * (0.015 + 0.013 * run.sprint) * balance -
+        side * 0.203 * Math.sin(run.body.droop) * rotation -
         (side === throwingSide ? 0.006 : 0.032) * settleGlove,
     )
   let pocket
@@ -1403,7 +1404,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // shortening that stride and sliding the foot off the base.
   const hipOffset = across(hips)
     .multiplyScalar(0.109 * style.build)
-    .setZ(0.009 * balance * style.build)
+    .setZ(-0.109 * Math.sin(run.body.list) * rotation * style.build)
   let anchor = split?.anchor(throwingSide, dt)
   let plantSide = throwingSide
   if (plant && !split) {
@@ -1442,6 +1443,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const rise = 0.047 * ease(dt, 0.34, 0.58) - 0.038 * split.short * Math.sin(Math.PI * u)
     pelvis.lerp(settled.setZ((0.91 + rise) * style.stature), u)
     neck.lerp(settled.setZ((1.42 + rise) * style.stature).addScaledVector(front, 0.12), u)
+  }
+  // On an ordinary play one smooth line takes his body down to the ball, up with
+  // it and through the throw. A toss keeps its own way to bend.
+  if (role > 2 && !weightShift?.raw && fieldsFreely(event)) {
+    const body = fieldingBody(event, t, {
+      root, heading, bob, stature: style.stature, contact, side: throwingSide, effort,
+      key: base, throws: event.throwAt != null && Boolean(event.target) && !flip,
+      sample: (at) => poseFor(play, actor, at, contact, event, base, null, undefined, { raw: true }),
+    })
+    if (body) {
+      const own = body.weight * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
+      if (event.hop) {
+        const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
+        body.pelvis.z += rise
+        body.neck.z += rise
+      }
+      pelvis.lerp(body.pelvis, own)
+      neck.lerp(body.neck, own)
+    }
   }
   // Footprints sample the same hips as the rendered pose. Stop here
   // when laying out supports, before solving the legs and arms.

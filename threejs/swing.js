@@ -381,7 +381,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const crouch = went == null ? 1 : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : brought)
   const hipTurn = angleMix(
     trunk.hips,
-    heading + (0.14 + 0.04 * run.sprint) * run.hipBeat * pace,
+    heading + run.body.hips * pace,
     exit,
   )
   // Set up for pitch height and location before launch. Moving the
@@ -400,7 +400,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     ease(t, contact - 0.145, contact - 0.028) * (1 - ease(t, contact + 0.023, contact + 0.19))
   const chest = angleMix(
     trunk.chest + (0.105 * high - 0.255 * low) * stepIn,
-    heading + (-(0.2 + 0.09 * run.sprint) * run.chestBeat * pace + bank * 0.48),
+    heading + run.body.chest * pace + bank * 0.48,
     kept || stays ? exit : ease(t, finish - 0.04, finish + 0.38),
   )
   const coil = angleMix(chest, hipTurn, 1) - chest
@@ -412,8 +412,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     // Hips already coiled for the swing have less room to turn away.
     (hbp?.hipYaw ?? 0) * (1 - 0.35 * load)
   const torsoTurn = chest + (hbp?.chestYaw ?? 0)
-  const shoulderTurn = torsoTurn -
-    (0.2 + 0.09 * run.sprint) * (run.shoulderBeat - run.chestBeat) * pace * exit
+  const shoulderTurn = torsoTurn
   // Drive athletically out of the box, then rise as the first strides lengthen.
   // A hitter who runs the ball out sinks slightly and leans with the ground he
   // covers without folding over at the waist; runningTorso carries most of the
