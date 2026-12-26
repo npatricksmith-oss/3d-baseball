@@ -138,7 +138,7 @@ function tagAim(play, event, i, t, pose, base, contact, events) {
   if (upright && !plan) return null
   const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
   const weight = ease(t, start, tag.at) *
-    (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
+    (held ? held.weight : 1 - ease(t, tag.at + 0.14 * (pose.kneels ?? 0), Math.min(end, tag.at + 0.29 + 0.25 * (pose.kneels ?? 0))))
   if (!weight) return null
   const { actor } = event
   const plant = poseAt(actor.track, tag.at).position
@@ -347,5 +347,13 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
     // and his back foot comes off the ground when they have gone too far on.
     if (stride) withinReach(leg.hip, leg.print, leg.length, 1, 1)
     solveLeg(leg)
+    // A shoe that comes back from a long step goes round his hip, not under it, where
+    // even a leg bent all the way is too long.
+    const near = stride ? 0.32 * stature - leg.hip.distanceTo(leg.ankle) : 0
+    if (near > 0) {
+      const beside = leg.hip.clone().sub(pose.pelvis).setZ(0).normalize()
+      leg.print.addScaledVector(beside, 2 * near)
+      solveLeg(leg)
+    }
   }
 }

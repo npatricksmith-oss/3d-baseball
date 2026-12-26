@@ -164,7 +164,7 @@ export function receivingStance(event) {
   const strideLength = 0.532 + 0.664 *
     ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall)) +
     // With the time to set it he goes out as far as his legs open.
-    (stepThrough ? 0.16 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
+    (stepThrough ? 0.21 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
   // His legs open to the glove side too: the front foot comes down outside the line
   // of the ball, not straight ahead of the other one.
   const wide = stepThrough ? 0.14 * early * length : 0

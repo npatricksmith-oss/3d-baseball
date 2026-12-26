@@ -1,5 +1,7 @@
 # What the 30 home fields change
 
+> **2026-12-26:** the 0.85 to 1.20 limit is removed, and Denver has [normal walls](2026-12-26-denver-walls.md) again. The Denver numbers below are for the tall walls.
+
 > Historical results. See [club park validation and Denver doubles](2026-12-20-club-parks.md) for the follow-up on draft #84. Open items below describe the earlier builds.
 
 ## Denver check on 2026-12-19

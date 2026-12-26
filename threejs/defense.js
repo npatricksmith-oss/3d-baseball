@@ -252,6 +252,7 @@ const REAR_LEG = 0.985
 const TOE_RISE = 0.1
 const TOE_ROLL = 0.1
 const EDGE = 0.014
+const LONGEST = 0.92
 const SITS_LEAST = 0.64
 const STAYS_HIGH = 0.05
 const CHEST_DOWN = 0.07
@@ -1173,7 +1174,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
   const turnAt = event ? squareFrom(event) : 0
-  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, contact, contact + 0.25)
+  // Not before the ball is hit. A throw over to hold a runner has no hit: its catch stands
+  // in for one, and he faces the throw before he takes it.
+  const hit = event && play.pitch?.contact == null ? Math.min(contact, event.at - 0.5) : contact
+  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, hit, hit + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   // How much of the set position is left once he steps to throw to a base.
@@ -1574,8 +1578,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // the knees or letting a chest-high fly disappear into the jersey.
       if (!event.riseAt) {
         // He stays behind it the way he faced at the catch. If he turns to throw
-        // from a base, he would otherwise go round the ball in a circle.
-        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
+        // from a base, or to tag a runner, he would otherwise go round the ball in a circle.
+        const ahead = (pivots || tag) && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
         const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
@@ -2170,6 +2174,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const over = spine.length() - 0.575 * style.stature
     if (over > 0) {
       spine.setLength(over)
+      // Nor does the leg to the bag. That ankle is up on its toe there.
+      const rear = legs[throwingSide > 0 ? 1 : 0]
+      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, 0.09 + TOE_RISE)))
+      const most = LONGEST * style.stature
+      const past = ease(opened, 0, 0.5) * Math.max(0, fromToe.length() - most)
+      spine.addScaledVector(fromToe.normalize(), -past)
       pelvis.add(spine)
       for (const leg of legs) {
         leg.hip.add(spine)

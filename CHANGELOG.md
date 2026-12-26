@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #920 · Players in the 3D viewer lean into turns with their hips, run with their legs closer together, pick up ground balls with high hips and their face up, and show their glove as a target while they wait for a throw. Pitchers stay on their feet to field a ball on the mound.
 - 2026-12-26 · #924 · Hear each home batter’s walk-up music, PA introductions by batting order, classic organ tunes and longer rock, pop, rap beats and reggaetón between innings.
 - 2026-12-26 · #935 · The broadcast stays on the retiring hitter after strike three and picks up the next batter as he walks to the plate.
 - 2026-12-26 · #923 · Home fans start chants, clap together in tight games and react to the count, big plays and the final score.

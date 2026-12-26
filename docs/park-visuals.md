@@ -143,7 +143,7 @@ Client only; nothing in the sim changed. The measures are named constants above 
 
 ## 30 parks
 
-Each club plays at its own park. The permanent league ID selects a field in `sim/crates/bb_game/src/park.rs`. The [city notes](research/city-skylines/) supplied the starting names, colours and local details. Kansas City’s fountains inspired Fountain Bluff Park, leaving Stockyards Field to the Chicago Smokestacks. Chicago’s Gales play at Gale Harbor and Toronto keeps Lakeshore Yard. Cleveland and Dallas also have distinct names. Dimensions are estimates [E]. All parks remain open to the existing seeded weather. Surface speed is unchanged. See the [park factors](calibration/2026-12-20-club-parks.md) for scoring comparisons.
+Each club plays at its own park. The permanent league ID selects a field in `sim/crates/bb_game/src/park.rs`. The [city notes](research/city-skylines/) supplied the starting names, colours and local details. Kansas City’s fountains inspired Fountain Bluff Park, leaving Stockyards Field to the Chicago Smokestacks. Chicago’s Gales play at Gale Harbor and Toronto keeps Lakeshore Yard. Cleveland and Dallas also have distinct names. Dimensions are estimates [E]. All parks remain open to the existing seeded weather. Surface speed is unchanged. See the [park factors](calibration/2026-12-20-club-parks.md) for scoring comparisons. Denver has had [normal walls](calibration/2026-12-26-denver-walls.md) since 2026-12-26.
 
 [Draft #84](https://github.com/npatricksmith-oss/3d-baseball/pull/84) brought the earlier park catalogue to the current league and Three.js. The Three.js export uses the same field as the game. From `threejs/`, run `npm run export -- 1 --park 0 --inning 1`, then `npx vite`. Pick another ID from the table or omit `--park` for Cedar Hollow (255). The command selects the park for an exhibition with the usual generated players. Launcher exhibitions use Cedar Hollow. Scheduled games in the League Hub use the home field, including when you watch from the visiting club. The exporter is shared with exhibitions. The C ABI stays at version 2.
 
@@ -151,7 +151,7 @@ For a bearing of `a` degrees from centre, the fence distance and height each fol
 
 The simulator also accepts `sim-cli game --park 27` for a calm day at Denver's elevation. Add `--weather-seed` with a seed for local weather. A weather seed alone still uses Boston weather at Cedar Hollow.
 
-All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. Denver keeps its full width for 270 ft down the line before closing in toward each pole. The other parks start that turn at 100 ft.
+All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. The side walls start to close in toward the poles 100 ft down each line.
 
 | ID | Home club | Park | Distance L/C/R | Wall L/C/R | Back/side | Elevation |
 |---:|:---|:---|:---:|:---:|:---:|---:|
@@ -182,7 +182,7 @@ All measurements below are in feet. Distances and wall tops run from the left po
 | 24 | Milwaukee Dairymen | Kinnickinnic Yard Park | 330/403/335 | 10/9/11 | 62/50 | 620 |
 | 25 | Los Angeles Sunsets | Bunker Rim Park | 338/410/337 | 9/10/9 | 75/60 | 275 |
 | 26 | Arizona Scorpions | Saguaro Yard | 340/418/341 | 11/10/12 | 69/55 | 1,100 |
-| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 29.5/29.5/29.5 | 80/65 | 5,280 |
+| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 13/12/14 | 78/64 | 5,280 |
 | 28 | San Diego Sailors | Embarcadero Yard | 336/408/339 | 8/8/8 | 74/61 | 60 |
 | 29 | San Francisco Fogcutters | China Basin Yard | 336/413/330 | 9/10/23 | 69/54 | 20 |
 

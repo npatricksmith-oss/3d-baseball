@@ -31,7 +31,8 @@ function highCatches({ park, plays }) {
   })
 }
 
-const games = await gamesUntil([1, 2, 3, 4], [
+// Twelve games have about 50 high balls in reach; in fewer, one man in stride weighs too much.
+const games = await gamesUntil([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [
   (game) => highCatches(game).some(({ high }) => high > 2.5),
   (game) => highCatches(game).some(({ high, event }) => high > 2.1 && event.terminal),
 ], 100, wholeGames)
