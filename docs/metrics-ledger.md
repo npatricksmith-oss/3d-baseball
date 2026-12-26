@@ -389,6 +389,14 @@ A hitter now knows that a pitch whose spin differs from what he expects goes wro
 
 Three leagues (45 days each, main `2b779b43`), other hand minus same hand: strikeouts −4.0 → −2.4 points (majors −1.7), walks −0.5 → −0.6 (+1.6), BABIP −.020 → −.025 (+.007), wOBA +.002 → −.011 (+.029). Open: pop-ups are 3.4 points more common against the other hand (majors −0.5).
 
+### 2026-12-26 (the infield fly, #352, #261, PR #889)
+
+An umpire calls an infield fly at the top of a high fair fly that an infielder can catch without a hard run, with first and second occupied and fewer than two out: the batter is out, caught or not, and nobody is forced ([note](calibration/2026-12-26-infield-fly.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
+
+Every measure of that row is the same to its last printed digit in both sets: runs 4.66 [4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235], LD hit .696 [.677], FB hit .120 [.107], PU hit .003 [.003].
+
+Cause: the rule changes a result only when the ball is not caught, and in 440 games no infielder dropped one.
+
 ### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 
 A fielder with time under a ball in the air runs only as fast as brings him there 0.4 s before it, with one spread of his doubt to spare ([note](calibration/2026-12-25-easy-flies.md)). Before is the row of PR #867; 300 games per set. No rules warnings.

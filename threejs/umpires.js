@@ -229,6 +229,15 @@ function isInfieldFlyRuling(play) {
   )
 }
 
+// When a hit ball first comes down to the ground. Null when it never does.
+function ballDownAt(play, contact) {
+  const last = play.ball.at(-1)[0]
+  for (let t = (contact ?? play.ball[0][0]) + 0.08; t <= last; t += 0.02) {
+    if (ballAt(play.ball, t).z < 0.12) return t
+  }
+  return null
+}
+
 function isExplicitTimeRuling(play) {
   return Boolean(
     play?.pitch?.deadBall ||
@@ -439,15 +448,8 @@ function computeSignals(play, events, base) {
     }
   } else if (isFoul && (contact != null || isFoulTipCall) && play.ball?.length) {
     // 3. Uncaught foul ball (including an uncaught foul tip): called when the ball comes down or leaves the field.
-    let landAt = play.catches?.[0]?.at ?? play.ball.at(-1)[0]
     const lastBall = play.ball.at(-1)[0]
-    const scanStart = (contact ?? play.ball[0][0]) + 0.08
-    for (let tt = scanStart; tt <= lastBall; tt += 0.02) {
-      if (ballAt(play.ball, tt).z < 0.12) {
-        landAt = tt
-        break
-      }
-    }
+    const landAt = ballDownAt(play, contact) ?? play.catches?.[0]?.at ?? lastBall
     const pos = ballAt(play.ball, Math.min(landAt, lastBall)).setZ(0)
     add({
       at: Math.min(landAt + UMPIRE_CALL_LAG, duration),
@@ -480,7 +482,9 @@ function computeSignals(play, events, base) {
         label: SIGNAL_LABELS.homeRun,
       })
     } else if (isInfieldFlyRuling(play)) {
-      // 4b. Infield fly ruling: only when the game actually emits an infield-fly ruling.
+      // 4b. Infield fly ruling: only when the game makes one. The game records
+      // the time of the call. The top of the flight stands in for it on a play
+      // that has the ruling but no time.
       const ballEnd = firstField?.at ?? play.ball?.at(-1)?.[0] ?? duration
       let apexAt = Math.min((contact ?? 0) + 0.45, ballEnd)
       let apexZ = -Infinity
@@ -494,7 +498,10 @@ function computeSignals(play, events, base) {
           }
         }
       }
-      const flyAt = firstField
+      const called = pitch?.infieldFly
+      const flyAt = typeof called === 'number'
+        ? called
+        : firstField
         ? Math.min(Math.max(apexAt, (contact ?? 0) + 0.2), Math.max(0, firstField.at - 0.12))
         : Math.min(Math.max(apexAt, (contact ?? 0) + 0.2), duration)
       const flyPos = firstField
@@ -533,6 +540,20 @@ function computeSignals(play, events, base) {
     const pos = firstField.point.clone().setZ(0)
     add({
       at: Math.min(firstField.at + 0.08, duration),
+      duration: SIGNAL_DURATION,
+      umpire: nearestUmpire(pos, false),
+      kind: 'out',
+      point: pos,
+      label: 'Out',
+    })
+    if (play.batter != null) retiredRunners.add(play.batter)
+    outsRecorded++
+  } else if (isInPlay && isInfieldFlyRuling(play) && fieldingOuts > 0 && play.ball?.length) {
+    // The batter is out on an infield fly that nobody catches (OBR 5.09(a)(5)).
+    const downAt = ballDownAt(play, contact) ?? firstField?.at ?? play.ball.at(-1)[0]
+    const pos = ballAt(play.ball, downAt).setZ(0)
+    add({
+      at: Math.min(downAt + UMPIRE_CALL_LAG, duration),
       duration: SIGNAL_DURATION,
       umpire: nearestUmpire(pos, false),
       kind: 'out',

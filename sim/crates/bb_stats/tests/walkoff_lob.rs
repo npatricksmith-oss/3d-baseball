@@ -99,6 +99,7 @@ fn append(
                             kind: match kind {
                                 OutKind::Strikeout => ev::OutKind::Strikeout,
                                 OutKind::FlyOut => ev::OutKind::FlyOut,
+                                OutKind::InfieldFly => ev::OutKind::InfieldFly,
                                 OutKind::Force => ev::OutKind::Force,
                                 OutKind::Tag => ev::OutKind::Tag,
                                 OutKind::Appeal => ev::OutKind::Appeal,
