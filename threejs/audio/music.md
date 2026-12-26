@@ -25,8 +25,10 @@ press **Play**.
   heads in. A visiting rally can leave this break quiet.
 - Let the teams change sides. Listen for a garage rock guitar riff, a
   bright dance-pop hook, a rap beat with a DJ scratch and a reggaetón
-  groove with answering trumpets. These four instrumentals share a
-  nine-song rotation with the organ, brass and other band numbers.
+  groove with answering trumpets. In the country two-step **Fence Line
+  Friday**, a fiddle trades phrases with a twangy electric guitar.
+  These five instrumentals share a ten-song rotation with the organ,
+  brass and other band numbers.
   Each game can start at a different point in the rotation. Going back
   to the same break brings back the same song.
 - The stadium messages have space to play after the top of the first
@@ -55,7 +57,7 @@ Speeding up can bring the ending forward to keep the next pitch clear.
 Seeking back into the break lets you hear the entrance again.
 At higher speeds all stadium sound is off.
 
-There are 34 tracks in **music.mp3**. OpenAI Sound generated 32 original
+There are 35 tracks in **music.mp3**. OpenAI Sound generated 33 original
 instrumentals for this game, including the nine walk-up songs. The other
 two are new instrumental renditions of public-domain music.
 
@@ -86,10 +88,15 @@ slightly lower in the mix to keep the rest of the band audible.
 [The playback table](../music.js) gives start and length in milliseconds
 for each piece. The separate `starts` table gives later entry points in
 seconds from the start of the recording for that piece. Check these
-against the beat when replacing a track.
-Leave a 100 ms gap after each piece, including the last, and
-encode the complete file once with gapless metadata, 24 kHz mono and
-FFmpeg libmp3lame quality 2. One decoded buffer uses about 36 MB. The music
+against the beat when replacing a track. At 120 beats per minute, the
+24.54-second country song can start one to six bars in, in two-second
+steps. Each version keeps the band's final stop.
+
+Leave a 100 ms gap after each piece, including the last. The file uses
+gapless metadata, 24 kHz mono and FFmpeg libmp3lame quality 2. The
+country track was appended without re-encoding the earlier tracks.
+Check decoded offsets and padding after any edit to the file.
+One decoded buffer uses about 38 MB. The music
 is optional and independent of the field and crowd files. Run
 `node --test music.test.js sound.test.js stands-sound.test.js` from
 `threejs/` after setting up the viewer to check the timing and controls.

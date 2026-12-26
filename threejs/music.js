@@ -35,12 +35,13 @@ export const musicBank = {
   reggaeton: [325980, 25350],
   boardwalk: [351430, 20470],
   galop: [372000, 3500],
+  country: [375600, 24540],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
 const entrances = ['steps', 'stomp', 'brass', 'guitar', 'funk', 'dance', 'marimba', 'twang', 'trap']
 const intermissions = [
-  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'pedal',
+  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'pedal', 'country',
 ]
 
 // Alternative starts on the beat, in seconds. For a shorter break the DJ
@@ -54,6 +55,7 @@ const starts = {
   garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
   hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
   reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
+  country: [2, 4, 6, 8, 10, 12],
   marimba: [2.05], twang: [1.87], trap: [1.27, 2.58], steps: [1.72, 3.5], stomp: [1.42],
   guitar: [1.88, 3.8], funk: [1.9, 3.85], dance: [1.8], brass: [1.35],
 }
@@ -154,7 +156,7 @@ export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
   return first ?? null
 }
 
-// Decode to a single mono buffer at its native rate (about 34 MB). The
+// Decode to a single mono buffer at its native rate (about 38 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null

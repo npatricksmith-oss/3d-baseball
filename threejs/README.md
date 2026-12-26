@@ -1685,7 +1685,7 @@ second” and so on. Listen for “Now batting” on later trips. A pinch hitter
 gets a fresh introduction, even if the previous hitter was already announced.
 The organist can play the Can-Can after a second out and leads “Take Me Out
 to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
-rap beats and reggaetón with the ballpark band.
+rap beats, reggaetón and country with the ballpark band.
 Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)

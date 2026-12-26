@@ -9,7 +9,7 @@ import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { listenTo } from './stands-sound.js'
 
-const genreTracks = ['garage', 'pop', 'hipHop', 'reggaeton']
+const genreTracks = ['garage', 'pop', 'hipHop', 'reggaeton', 'country']
 
 test('the music file has one bounded slot per cut and a quiet gap between them', () => {
   const audio = readFileSync(new URL('./audio/music.mp3', import.meta.url))
@@ -82,9 +82,9 @@ const play = { duration: 7, pitch: { before: state } }
 const next = { batter: 259, pitch: { before: { ...state, top: false, outs: 0 } } }
 const change = { duration: 32, walkUpAt: 14 }
 
-test('inning breaks rotate nine tracks, reserve the stretch and replay the same music after a seek', () => {
+test('inning breaks rotate ten tracks, reserve the stretch and replay the same music after a seek', () => {
   const starts = new Set()
-  for (let seed = 0; seed < 9; seed++) {
+  for (let seed = 0; seed < 10; seed++) {
     const rotation = []
     for (let inning = 1; inning <= 8; inning++) {
       for (const top of [true, false]) {
@@ -104,13 +104,38 @@ test('inning breaks rotate nine tracks, reserve the stretch and replay the same 
         }
       }
     }
-    const firstRound = new Set(rotation.slice(0, 9).map(({ cue }) => cue.track))
-    assert.equal(firstRound.size, 9)
+    const firstRound = new Set(rotation.slice(0, 10).map(({ cue }) => cue.track))
+    assert.equal(firstRound.size, 10)
     for (const track of genreTracks) assert.ok(firstRound.has(track), track)
     starts.add(rotation[0].cue.track)
     for (const { cue, pick } of rotation.reverse()) assert.deepEqual(pick(), cue)
   }
   assert.ok(starts.size > 1)
+})
+
+test('a shorter country break keeps the ending and makes room for the home walk-up', () => {
+  const long = { ...change, duration: 40 }
+  const seed = Array.from({ length: 10 }, (_, i) => i)
+    .find(i => musicCue(play, next, long, i)?.track === 'country')
+  assert.notEqual(seed, undefined)
+  const full = musicCue(play, next, long, seed)
+  const [offset, ms] = musicBank.country
+  assert.equal(full.offset, offset / 1000)
+  assert.equal(full.seconds, ms / 1000)
+  const cuts = new Set()
+  for (const rate of [1, 2]) {
+    for (const seconds of [25, 27, 29, 31, 33, 35]) {
+      const shorter = { ...change, duration: seconds * rate }
+      const [cut, entrance] = musicCues(play, next, shorter, seed, rate)
+      assert.equal(cut.track, 'country')
+      assert.ok(cut.offset > full.offset)
+      assert.ok(Math.abs(cut.offset + cut.seconds - full.offset - full.seconds) < 1e-6)
+      assert.equal(entrance.kind, 'walkUp')
+      assert.ok(cut.at + cut.length < entrance.at)
+      cuts.add(cut.offset)
+    }
+  }
+  assert.equal(cuts.size, 6)
 })
 
 test('save the cheers for home, and leave room for the crowd after a tight escape', () => {
