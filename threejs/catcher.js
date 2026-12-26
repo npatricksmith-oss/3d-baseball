@@ -49,6 +49,8 @@ export const CATCHER = Object.freeze({
   // the forearm farther than it goes.
   across: 1,
   elbowUp: 0.6,
+  // The tilt of the fingers that sets the elbow while he holds the ball.
+  heldTilt: -0.3,
   // The most the wrist cocks sideways, as a sine: 27 degrees.
   wristSide: 0.45,
   // The mitt finishes its small move, then holds dead still.
@@ -67,6 +69,7 @@ export const CATCHER = Object.freeze({
   pressFrom: [0.085, 0.055],
   // From the shoulder to the pocket, as a share of stature. Straight is 0.66.
   reach: 0.535,
+  blockReach: 0.62,
 })
 
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
@@ -135,6 +138,8 @@ export function readPitch(play, event, contact) {
   // The sim stops a pitch where it lands. Hits on a batter fly on.
   const landed = !hit && !struck && !event && pitch && ball.at(-1)[1][2] < 0.05
   const mitt = held != null ? { at: event.at, point: event.point.clone() } : crossing(ball, CATCHER.gloveDepth, until)
+  // A ball hit over the plate never gets as far as his mitt.
+  if (!mitt) return read
   read.plate = plate.point
   read.at = mitt.at
   read.point = mitt.point
@@ -265,10 +270,10 @@ function rollOver(a, b, forearm, throwing, u, left, leaving) {
 // A wrist bends back a long way but only a little to either side. Swing the
 // fingers toward the forearm's own line until that sideways bend is one a
 // wrist can make. A forearm pointing at the pitcher leaves them free.
-function withinWrist(fingers, forearm, heading, out) {
+function withinWrist(fingers, forearm, heading, out, side = CATCHER.wristSide) {
   const along = Math.atan2(out * forearm.dot(across(heading)), forearm.z)
   const flat = Math.hypot(forearm.dot(across(heading)), forearm.z)
-  const free = Math.PI - (Math.PI - Math.asin(Math.min(1, CATCHER.wristSide / Math.max(flat, CATCHER.wristSide)))) * ease(flat, 0.45, 0.72)
+  const free = Math.PI - (Math.PI - Math.asin(Math.min(1, side / Math.max(flat, side)))) * ease(flat, 0.45, 0.72)
   return along + clamp(turn(along, fingers, 1) - along, -free, free)
 }
 
@@ -322,7 +327,9 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const back = knee ? -0.1 : ready ? -0.17 : -0.15
   const seat = knee ? 0.452 : ready ? 0.497 - 0.021 * squat : 0.405 - 0.012 * squat
   const lean = knee ? 0.42 : ready ? 0.45 : 0.4
-  const pelvis = at(0.034 * rock + sway, back + 0.2 * pop, (seat + 0.08 * pop) * stature)
+  // For a pitch over his head he comes up over his knees.
+  const tall = read.point ? sees * ease(read.point.z, 1.2, 1.5) : 0
+  const pelvis = at(0.034 * rock + sway * (1 - 0.6 * tall), back + 0.2 * pop + 0.17 * tall, (seat + 0.08 * pop + 0.08 * tall) * stature)
   const spine = 0.512 * stature
   const neck = point(pelvis, heading, 0.012 * rock, Math.sin(lean) * spine, Math.cos(lean) * spine)
   // The target stays below his chin.
@@ -374,6 +381,15 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     pelvis.lerp(low, blocks)
     neck.lerp(point(low, heading, 0, 0.375 * stature, 0.345 * stature), blocks)
     straighten(pelvis, neck, spine)
+    // For a ball well in front or to the side his chest goes down after it.
+    for (let i = 0; i < 4 && read.point; i++) {
+      const gap = read.point.clone().sub(shoulderAt(out))
+      const over = Math.max(0, gap.length() - CATCHER.blockReach * stature)
+      const pull = gap.setLength(Math.min(over, 0.3) * blocks)
+      neck.add(pull)
+      pelvis.add(new V(0.6 * pull.x, 0.6 * pull.y, 0))
+      straighten(pelvis, neck, spine)
+    }
   }
 
   // Feet. The knee that is down lies behind him on its toes.
@@ -541,7 +557,10 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const elbowFor = (hand, behind, block = blocks) => {
       const pole = point(new V(), heading, side * lerp(glove ? 0.95 : 0.7, 0.7, behind), lerp(-0.12, -0.5, behind),
         lerp(-0.8, -0.1, behind))
-      if (glove) pole.z = lerp(lerp(-0.8, CATCHER.elbowUp, clamp(-fingers / 1.4, 0, 1)), -0.35, call)
+      // With the ball at his chest it hangs the same after every pitch. Left up
+      // from a low one, it bends his wrist too far for as long as he holds it.
+      const tilt = lerp(fingers, CATCHER.heldTilt, gather)
+      if (glove) pole.z = lerp(lerp(-0.8, CATCHER.elbowUp, clamp(-tilt / 1.4, 0, 1)), -0.35, call)
       // Palm up, the elbow comes in behind the mitt, by way of below it.
       if (glove) pole.lerp(point(new V(), heading, side * 0.12, -0.9, -0.35), over).z -= 0.5 * Math.sin(Math.PI * over)
       if (block) pole.lerp(point(new V(), heading, side * 0.75, -0.55, -0.1), block)
@@ -568,7 +587,11 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const tip = 0.05 + 0.16 * (read.lift ?? 0) * (work - 0.5 * sees) - 0.1 * (read.top ?? 0) * work
   const forearm = mine[gloveIndex].hand.clone().sub(mine[gloveIndex].elbow).normalize()
   let frame = mittFrame(heading, out, withinWrist(fingers, forearm, heading, out), yaw, tip)
-  if (blocks) frame = blend(frame, mittFrame(heading, out, -Math.PI * 0.97, 0, -0.12), blocks)
+  if (blocks) {
+    // On a wide one the arm comes down aslant, and the mitt with it.
+    const down = withinWrist(-Math.PI * 0.97, forearm, heading, out, 0.35)
+    frame = blend(frame, mittFrame(heading, out, down, 0, -0.12), blocks)
+  }
   if (call) frame = blend(frame, mittFrame(heading, out, -1.5, 0, -0.1), call)
   if (gather) frame = blend(frame, mittFrame(heading, out, -0.75, throwing * 0.75, 0.42), gather)
   if (over) {

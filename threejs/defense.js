@@ -754,7 +754,11 @@ function upright(play, actor, t, contact, events, base) {
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
   const [a, b] = [playPose(play, own, change.start, contact, event, base), playPose(play, then, change.start, contact, change.next, base)].map((e) => e.hips)
-  return handOver(playPose(play, own, change.hold ? change.start : t, contact, event, base), to, (t - change.start) / (change.end - change.start), turn(0, b - a, 1), change.first)
+  const from = playPose(play, own, change.hold ? change.start : t, contact, event, base)
+  // Both bodies turn on while he changes over, so the short way at the start can
+  // grow past a half turn. Follow it from the start; do not choose again.
+  const way = to.hips - from.hips + turn(0, b - a, 1) - (b - a)
+  return handOver(from, to, (t - change.start) / (change.end - change.start), way, change.first)
 }
 
 // A foot braced for a throw or held on a bag stays where it is, so his
@@ -1950,6 +1954,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     // Once he starts to step off he does not hold on to the bag with it.
     withinReach(hip, ankle, 0.443 * style.stature, stepOff)
+    // Nor does a man who throws at a run hold on to the grass with the front one.
+    if (glove && !stance) withinReach(hip, ankle, 0.443 * style.stature, throwMove * ease(release, 0.05, 0.12), 1)
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a

@@ -456,7 +456,9 @@ function plan(event, pose, base) {
     for (let k = 0; k + 1 < list.length; k++) {
       const a = list[k],
         b = list[k + 1]
-      const short = 0.16 - (b.land - a.off)
+      // A long step out of a crouch needs more of it.
+      const swing = 0.16 + 0.07 * ease(a.ankle.distanceTo(b.ankle), 0.7, 1)
+      const short = swing - (b.land - a.off)
       if (short <= 0) continue
       const back = Math.min(a.late, short * (a.late / (a.late + b.early || 1)))
       // The shoe has to land before it can leave again.
