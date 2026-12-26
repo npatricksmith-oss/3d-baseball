@@ -1346,8 +1346,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const loose = waiting * (1 - ready)
   const settleGlove = loose * (0.79 + 0.21 * rest.shift)
   // The shoulders of a man who walks, or stands with nothing to do, drop.
+  // Those of one who has just run hard take a moment.
+  const before = poseAt(actor.track, t - 0.36).position.distanceTo(poseAt(actor.track, t - 0.2).position) / 0.16
   const loosely = Math.max(run.weights.walk * (1 - shuffle), 0.6 * loose) *
-    (1 - ready) * (1 - set) * (1 - field) * (1 - throwMove)
+    (1 - ready) * (1 - set) * (1 - field) * (1 - throwMove) * (1 - ease(before, 2.2, 4.5))
   // His hips are out between his feet before he reaches.
   const out = Math.max(stretch, split?.early && dt < 0
     ? ease(event.stretchDistance, 1.1, 2.1) * split.early * ease(dt, -0.5, -0.13) : 0)

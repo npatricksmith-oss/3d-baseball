@@ -866,11 +866,12 @@ export function gait(
   // The turn of the hips and chest, and the arms, follow the same stride. A man
   // driving out of a start pumps his arms as he does at full speed.
   // Taken over a third of a second, so that his hands come up in one movement.
-  const armPace = [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].reduce((sum, d, i) => {
+  // After a dead stop they come down more slowly than he stops.
+  const armPace = Math.max(0.5 * velocity(t - 0.3), [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].reduce((sum, d, i) => {
     const pace = velocity(t + d)
     const hard = Math.max(pace, lerp(pace, 7, 0.75 * ease(driveAt(t + d), 0.1, 0.8) * ease(pace, 0.3, 2)))
     return sum + hard * [1, 2, 3, 3, 2, 1][i] / 12
-  }, 0)
+  }, 0))
 
   function footprint(j, side) {
     const at = steps[j]
