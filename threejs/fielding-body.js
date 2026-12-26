@@ -120,7 +120,8 @@ const FURTHEST = 0.85
 const HIPS_ASIDE = 0.24
 // He lets the ball come in under his face instead of reaching out for it, and
 // his feet are close behind it.
-const FUNNEL = 0.2
+const FUNNEL = 0.3
+const AHEAD_OF_HIM = 0.14 // from under his shoulders to the ball, by stature
 const HEAD_ASIDE = 0.04
 export const throwsFromIt = (event) => event.throwAt != null && Boolean(event.target)
 function besideBall(caught, side, share, stature) {
@@ -133,9 +134,12 @@ function besideBall(caught, side, share, stature) {
   neck.addScaledVector(glove, share * (HEAD_ASIDE * stature - head))
   // As far in front of his shoulders as his arms need, and no more.
   const ahead = caught.pocket.clone().sub(caught.gloveShoulder).dot(forward(caught.heading))
-  const closer = forward(caught.heading).multiplyScalar(share * clamp(ahead, 0, FUNNEL * stature))
+  const closer = forward(caught.heading).multiplyScalar(share * clamp(ahead - AHEAD_OF_HIM * stature, 0, FUNNEL * stature))
   pelvis.add(closer)
   neck.add(closer)
+  // Over the ball his arms reach it from higher up. Both hang straight down to it.
+  const under = caught.pocket.clone().sub(caught.gloveShoulder).sub(neck).add(caught.neck)
+  neck.z += share * clamp(under.z + Math.sqrt(Math.max(0, (REACH * stature) ** 2 - under.x ** 2 - under.y ** 2)), 0, 0.12 * stature)
   // His back keeps its length.
   neck.sub(pelvis).setLength(long).add(pelvis)
   return { ...caught, pelvis, neck }

@@ -2422,17 +2422,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // He funnels it: the glove is down and open where the ball will be, then both
     // hands bring it in to his body, and up past the hip and ribs on his throwing
     // side to that shoulder.
-    const funnel = beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165))
-    if (funnel && takenAt) {
-      const catching = glove ? takenAt.clone() : coverHand(takenAt, heading, side, low)
+    const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165)) : 0
+    if (funnel) {
+      // The bare hand is beside the glove, so that both arms are long and make a
+      // triangle from his shoulders to the ball.
+      const catching = glove ? takenAt.clone() : facing(takenAt, side * 0.085, 0.035, 0.075)
       catching.z += 0.9 * Math.max(0, -dt)
       // Without a stop, for as long as he has until the hands part.
       const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38))
-      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.22, 0.17, up), lerp(-0.08, 0.13, up), lerp(-0.4, -0.2, up))
+      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.22, 0.17, up), lerp(-0.15, 0.13, up), lerp(-0.4, -0.2, up))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
       hand.lerp(way, funnel)
     }
-    const pole = facing(new V(), side * 0.86, -0.75, -1)
+    const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
     // Let go of the running stroke before the hands come up together.
     const raise = !glove && form?.kind === 'two' ? ease(dt, -0.78, -0.45) * (1 - ease(dt, 0.2, 0.5)) : 0
     const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - raise) * (1 - target)
@@ -2538,7 +2540,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const arm = { shoulder, hand, open, elbow: joint(shoulder, hand, pole, 0.343 * style.stature) }
     if (!glove && lowGrounder) {
       const share = lowGrounder * ease(dt, -0.6, -0.4) * (1 - ease(dt, 0.35, 0.6)) * (1 - ease(release, -0.4, -0.25))
-      if (share) roundLeg(arm, leg, hips, side, 0.343 * style.stature, share, event.at === t ? 0 : ease(Math.abs(dt), 0, 0.06) * (1 - hold))
+      if (share) roundLeg(arm, leg, hips, side, 0.343 * style.stature, share, event.at === t ? 0 : ease(Math.abs(dt), 0, 0.06) * (1 - hold) * (1 - funnel))
     }
     if (throwMove && !glove && !flip) {
       arm.followThrough = finish
