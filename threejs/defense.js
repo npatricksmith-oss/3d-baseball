@@ -1456,7 +1456,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   // Going back for a fly an outfielder keeps his chest partly turned to it.
-  const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.5 * chestTurn(heading, eyes) * ease(-dt, 0.35, 0.8) * ease(speed, 1, 3) : 0
+  const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.9 * chestTurn(heading, eyes) * ease(-dt, 0.1, 0.6) * ease(speed, 1, 3) : 0
   const upperTurn = (delay) =>
     heading + gazing + backward - 0.058 * sway + (watching && back.chest * watching) +
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
@@ -1833,8 +1833,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const arch = ease(dt, -0.6, -0.1) * (1 - ease(dt, fly.hang, fly.end + 0.25)) * (1 - throwMove) * style.stature
     const bare = across(heading).multiplyScalar(throwingSide)
     const long = neck.distanceTo(pelvis)
-    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.13 + 0.08 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
-    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, (0.02 - 0.03 * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
+    neck.addScaledVector(front, -0.1 * fly.over * arch).addScaledVector(bare, ((0.13 + (0.08 + 0.12 * fly.across) * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) - 0.07 * fly.over) * arch)
+    pelvis.addScaledVector(front, 0.05 * fly.over * arch).addScaledVector(bare, (0.02 + (0.09 * fly.across - 0.03) * ease(dt, 0, 0.18)) * fly.high * (1 - fly.over) * arch)
     neck.sub(pelvis).setLength(long).add(pelvis)
     // Never so far that his arm is too short for the ball.
     const near = ease(dt, -0.25, -0.03) * (1 - ease(dt, 0.02, 0.15))
@@ -1930,12 +1930,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Follow the hands back up smoothly and look out at the throw.
   // Under an easy fly most of it is his eyes. With his back to the ball, or one far
   // over him, he puts his head right back.
-  const chinUp = fly ? lerp(0.45, 1.05, Math.max(fly.over, fly.high)) : 0.8
+  const chinUp = fly ? lerp(0.45, 1.25, fly.back) : 0.8
   const trackBall = clamp(Math.atan2(sight.z - 0.18, Math.hypot(distance, 1.45)), -0.57, lerp(0.8, chinUp, ease(dt, -1.6, -0.9)))
   // He sees a fly all the way into the glove, however high he reaches for it.
   const overIt = event?.caughtInAir && !catcher ? ease(event.height, 1.3, 1.6) : 0
   const watchPocket = clamp(lerp(((event?.height ?? 1.5) - 1.54) * 0.52,
-    Math.atan2((event?.height ?? 1.5) - neck.z - 0.18, 0.65), overIt) + (fly ? 0.65 * fly.over + 0.15 * fly.high : 0), -0.57, fly ? lerp(0.45, 1, Math.max(fly.over, fly.high)) : 0.66)
+    Math.atan2((event?.height ?? 1.5) - neck.z - 0.18, 0.65), overIt) + (fly ? 0.65 * fly.over + 0.35 * fly.back * (1 - fly.over) : 0), -0.57, fly ? lerp(0.45, 1.2, fly.back) : 0.66)
   // Then he looks down at the ball as he brings it in.
   const checks = event?.caughtInAir && !catcher && !(event.throwAt - event.at < 0.7)
     ? 0.3 * (fly ? ease(dt, fly.hang, fly.hang + 0.35) * (1 - ease(dt, fly.end + 0.2, fly.end + 0.7))
@@ -2580,7 +2580,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         const share = gloveShare(fly, dt, release)
         if (share) hand.lerp(facing(neck, ...at3(gloveAt(fly, dt, fly.from), side, S)), share)
         // He has it up beside his head before he reaches for a high one.
-        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52, -0.27) * (1 - ease(dt, -0.24, -0.03))
+        const ready = fly.high * (1 - fly.over) * ease(dt, -0.52 - 0.12 * fly.run, -0.27 - 0.12 * fly.run) * (1 - ease(dt, -0.24, -0.03))
         if (ready) hand.lerp(facing(neck, side * 0.36 * S, 0.14 * S, 0.2 * S), 0.85 * ready)
         // Running at a low one he has it out in front, and runs up to it.
         const out = fly.low * ease(-dt, 0, 0.13) * (1 - ease(-dt, 0.3, 0.55)) * S
