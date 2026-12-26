@@ -334,6 +334,7 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
     // One who tags on the run comes to his landing no sooner than his hips allow,
     // and his back foot comes off the ground when they have gone too far on.
     if (stride) withinReach(leg.hip, leg.print, leg.length, 1, 1)
+    leg.under = stride > 0
     solveLeg(leg)
   }
 }

@@ -147,7 +147,24 @@ export function solveLeg(leg, ground = 0) {
     const rolled = leg.knee.clone().sub(ankle)
     limitFlex(leg, rolled, Math.atan2(rolled.dot(ahead), rolled.z))
   }
+  if (leg.under) outFromUnder(leg)
   return leg
+}
+
+// The other end of `withinReach`: a knee bends only so far. Hips that sink
+// low over a back foot whose heel comes up would have the thigh and shin
+// drawn shorter than they are, so that foot goes out along the ground.
+// Only a leg marked `under` does this: one in a long tag.
+function outFromUnder(leg) {
+  const { hip, ankle, toe, length, opening } = leg
+  const least = 2.03 * length * Math.cos(maxBend / 2)
+  const span = ankle.clone().sub(hip)
+  const flat = Math.hypot(span.x, span.y)
+  if (span.length() >= least || flat < 1e-3) return
+  const out = Math.sqrt(least * least - span.z * span.z) / flat
+  ankle.x = hip.x + span.x * out
+  ankle.y = hip.y + span.y * out
+  leg.knee = kneeAt(hip, ankle, toe, length, opening)
 }
 
 export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0, guide = 1) {
