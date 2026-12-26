@@ -54,8 +54,10 @@ impl Sim<'_> {
         let bases = self.throw_bases(i);
         !(1..=4u8).filter(|b| bases & 1 << b != 0).any(|b| {
             let to = base_pos(b) - fd.pos;
-            let throw = throwing::footwork_s(fd.vel, to, false) + to.norm() / (THROW_EFFORT * fd.a.arm);
-            self.control_deadline(fd, b).is_none_or(|by| self.t + throw <= by)
+            let throw =
+                throwing::footwork_s(fd.vel, to, false) + to.norm() / (THROW_EFFORT * fd.a.arm);
+            self.control_deadline(fd, b)
+                .is_none_or(|by| self.t + throw <= by)
         })
     }
 
@@ -64,7 +66,11 @@ impl Sim<'_> {
     /// it; with a runner to stop he charges it.
     pub(super) fn safe_deadline(&self, i: usize, st: &Fielder, b: u8) -> f64 {
         let behind = |r: &&Runner| !r.out && !r.scored && r.s < f64::from(b) * BASE_L;
-        let next = self.r.iter().filter(behind).max_by(|a, b| a.s.total_cmp(&b.s));
+        let next = self
+            .r
+            .iter()
+            .filter(behind)
+            .max_by(|a, b| a.s.total_cmp(&b.s));
         next.map_or(f64::INFINITY, |r| {
             let tag = self.f[self.receiver_for(i, b)].a.tag_apply_s;
             self.t + runner_eta_to(r.s, b, r.v) - st.a.transfer - tag - HOLD_MARGIN_S
@@ -100,8 +106,19 @@ impl Sim<'_> {
         let off = vel + into * -TRUNK_E_N + (rel - into) * TRUNK_KEEP;
         if self.caught_at.is_none() {
             let on_ground = b.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M;
-            self.emit(Input::BallTouched { t: self.t, what: Touch::Fielder { x: b.x, y: b.y, on_ground } });
+            self.emit(Input::BallTouched {
+                t: self.t,
+                what: Touch::Fielder {
+                    x: b.x,
+                    y: b.y,
+                    on_ground,
+                },
+            });
         }
-        self.set_free(BallState { r: b, v: off, w: Vec3::ZERO });
+        self.set_free(BallState {
+            r: b,
+            v: off,
+            w: Vec3::ZERO,
+        });
     }
 }

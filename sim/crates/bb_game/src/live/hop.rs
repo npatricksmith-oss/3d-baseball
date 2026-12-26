@@ -29,7 +29,13 @@ fn unseen(hands: f64, age: f64) -> f64 {
 fn last_hop(path: &BallPath, t: f64) -> Option<(f64, BallState, Vec3)> {
     let mut found = None;
     for pair in path.segments.windows(2) {
-        let Segment::Flight { tr, end: SegmentEnd::Ground } = &pair[0] else { continue };
+        let Segment::Flight {
+            tr,
+            end: SegmentEnd::Ground,
+        } = &pair[0]
+        else {
+            continue;
+        };
         let down = tr.last();
         if down.t > t {
             break;
@@ -53,8 +59,12 @@ impl Sim<'_> {
     /// How far from the ball fielder `i`'s glove goes because the hop was not true, m (across the
     /// ball's path: level, then up).
     pub(super) fn bad_hop(&self, i: usize) -> [f64; 2] {
-        let Ball::Free { path, .. } = &self.ball else { return [0.0; 2] };
-        let Some((at, down, off)) = last_hop(path, self.t) else { return [0.0; 2] };
+        let Ball::Free { path, .. } = &self.ball else {
+            return [0.0; 2];
+        };
+        let Some((at, down, off)) = last_hop(path, self.t) else {
+            return [0.0; 2];
+        };
         let age = self.t - at;
         let share = unseen(self.f[i].a.hands, age);
         if share < 1e-3 {
@@ -73,12 +83,15 @@ impl Sim<'_> {
     /// The spread up and down of the hops that fielder `i` may get if he takes the ball at `t` by
     /// his read `path`, m: he knows how rough the ground is, not what the next hop will do.
     pub(super) fn hop_spread(&self, i: usize, path: &BallPath, t: f64) -> f64 {
-        let last = |v: &[(f64, f64, f64)], from: f64| v.iter().rfind(|x| x.0 > from && x.0 <= t).copied();
+        let last =
+            |v: &[(f64, f64, f64)], from: f64| v.iter().rfind(|x| x.0 > from && x.0 <= t).copied();
         let seen = match &self.ball {
             Ball::Free { path, .. } => path.bounces.iter().rfind(|x| x.0 <= self.t).copied(),
             _ => None,
         };
-        let Some((at, x, y)) = last(&path.bounces, self.t + 1e-9).or(seen) else { return 0.0 };
+        let Some((at, x, y)) = last(&path.bounces, self.t + 1e-9).or(seen) else {
+            return 0.0;
+        };
         let age = t - at;
         let share = unseen(self.f[i].a.hands, age);
         if share < 1e-3 {

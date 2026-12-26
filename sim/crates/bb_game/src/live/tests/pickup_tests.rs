@@ -15,13 +15,20 @@ fn batter(fx: &Fixture) -> RunnerIn {
 
 /// The first take of each of `n` ground balls hit from the plate toward `to` at `speed`.
 fn first_takes(runners: &[u8], to: Vec3, speed: f64, down: f64, n: u32) -> Vec<read_trace::Cap> {
-    let on: Vec<(AgentId, u8)> = runners.iter().map(|&b| (0x20 + AgentId::from(b), b)).collect();
+    let on: Vec<(AgentId, u8)> = runners
+        .iter()
+        .map(|&b| (0x20 + AgentId::from(b), b))
+        .collect();
     let fx = fixture(&on);
     read_trace::ON.with(|x| x.set(true));
     let takes = (0..n)
         .filter_map(|play| {
             let mut all = vec![batter(&fx)];
-            all.extend(on.iter().map(|&(id, base)| RunnerIn { id, base, ..batter(&fx) }));
+            all.extend(on.iter().map(|&(id, base)| RunnerIn {
+                id,
+                base,
+                ..batter(&fx)
+            }));
             let mut inp = input(&fx, all);
             inp.fattrs = core::array::from_fn(FielderAttrs::average);
             inp.play = play;
@@ -84,9 +91,19 @@ fn after_a_bad_hop(age: f64) -> f64 {
 
 #[test]
 fn the_hop_in_between_is_the_hard_one() {
-    let (short, between, long) = (after_a_bad_hop(0.02), after_a_bad_hop(0.14), after_a_bad_hop(0.45));
-    assert!(short < 0.4 * between, "short hop {short:.3} m, in between {between:.3} m");
-    assert!(long < 0.2 * between, "long hop {long:.3} m, in between {between:.3} m");
+    let (short, between, long) = (
+        after_a_bad_hop(0.02),
+        after_a_bad_hop(0.14),
+        after_a_bad_hop(0.45),
+    );
+    assert!(
+        short < 0.4 * between,
+        "short hop {short:.3} m, in between {between:.3} m"
+    );
+    assert!(
+        long < 0.2 * between,
+        "long hop {long:.3} m, in between {between:.3} m"
+    );
 }
 
 /// How fast a ball goes on that got by the glove of a shortstop standing still, `side` m from
@@ -114,8 +131,14 @@ fn goes_on(side: f64, z: f64, missed: bool) -> f64 {
 fn a_ball_that_gets_by_the_glove_hits_the_man_behind_it() {
     assert!(goes_on(0.1, 0.6, true) < 4.0, "it drops in front of him");
     assert!(goes_on(0.5, 0.6, true) > 15.0, "beside him it goes on");
-    assert!(goes_on(0.0, 0.05, true) > 15.0, "between his legs it goes on");
-    assert!(goes_on(0.1, 0.6, false) > 15.0, "he has not tried for it yet");
+    assert!(
+        goes_on(0.0, 0.05, true) > 15.0,
+        "between his legs it goes on"
+    );
+    assert!(
+        goes_on(0.1, 0.6, false) > 15.0,
+        "he has not tried for it yet"
+    );
 }
 
 /// Whether a third baseman at a dying ball moving at `ball` m/s uses his bare hand, when he
@@ -142,7 +165,10 @@ fn bare(ball: f64, speed: f64, gone: f64) -> bool {
 #[test]
 fn the_bare_hand_is_for_a_dying_ball_with_no_time_left() {
     assert!(bare(3.0, 5.0, 18.0), "a slow roller and a fast runner");
-    assert!(!bare(3.0, 5.0, 2.0), "the runner is far away: with the glove");
+    assert!(
+        !bare(3.0, 5.0, 2.0),
+        "the runner is far away: with the glove"
+    );
     assert!(!bare(15.0, 5.0, 18.0), "a hard ball: with the glove");
     assert!(!bare(3.0, 1.0, 18.0), "he is there in time: with the glove");
 }
@@ -157,7 +183,10 @@ fn an_outfielder_with_time_in_hand_comes_in_under_control() {
         middle(own.map(|c| c.vel.norm()).collect())
     };
     let (safe, flat_out) = (speed(true), speed(false));
-    assert!(safe < flat_out - 0.7, "{safe:.1} m/s, flat out {flat_out:.1} m/s");
+    assert!(
+        safe < flat_out - 0.7,
+        "{safe:.1} m/s, flat out {flat_out:.1} m/s"
+    );
 }
 
 #[test]
@@ -173,6 +202,9 @@ fn a_runner_near_the_base_leaves_an_outfielder_no_time() {
         sim.safe_deadline(CF, &sim.f[CF], 2) - sim.t
     };
     let (holds, goes) = (time_for(BASE_L, 2.0), time_for(BASE_L + 12.0, 8.0));
-    assert!(holds > goes + 1.0, "holding {holds:.1} s, going {goes:.1} s");
+    assert!(
+        holds > goes + 1.0,
+        "holding {holds:.1} s, going {goes:.1} s"
+    );
     assert!(goes < 1.0, "{goes:.1} s");
 }
