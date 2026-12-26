@@ -77,6 +77,17 @@ fn the_pitcher_is_behind_second_on_a_single_and_behind_third_on_a_longer_hit() {
             assert_eq!(sim.f[P].backs, Some(2), "single to {by}");
             let (far, beside) = past(sim.f[P].target, at, 2);
             assert!((far - BACKUP_M).abs() < 0.1 && beside < 0.1);
+            // On a ball to a corner man the other one is on the same line, deeper, and he stays
+            // there once the ball is fielded.
+            if by != CF {
+                let other = LF + RF - by;
+                let job = (sim.f[other].backs, sim.f[other].target);
+                let (far, beside) = past(job.1, at, 2);
+                assert!(job.0 == Some(2) && far > BACKUP_M + 1.0 && beside < 0.1);
+                sim.t += 1.0;
+                sim.outfielders_come_in();
+                assert_eq!((sim.f[other].backs, sim.f[other].target), job);
+            }
         });
     }
     for (by, x, y) in GAPS {

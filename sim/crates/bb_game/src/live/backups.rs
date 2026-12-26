@@ -42,12 +42,21 @@ impl Sim<'_> {
         let near = (depth + BEHIND_FIELDER_M).max(m::hypot(fd.pos.x, fd.pos.y) * 0.85);
         let read = fd.belief.is_some() && fd.read_ball == self.ball_gen && fd.t_int.is_finite();
         let meets = Vec3::new(fd.int_pt.x, fd.int_pt.y, 0.0);
-        let spot = if read && meets.dot(u) > near { meets } else { u * near };
+        let spot = if read && meets.dot(u) > near {
+            meets
+        } else {
+            u * near
+        };
         if !beside {
             return spot;
         }
         let side = Vec3::new(u.y, -u.x, 0.0);
-        spot + side * if fd.pos.dot(side) < 0.0 { -BESIDE_M } else { BESIDE_M }
+        spot + side
+            * if fd.pos.dot(side) < 0.0 {
+                -BESIDE_M
+            } else {
+                BESIDE_M
+            }
     }
 
     /// Once an outfielder has fielded the ball nobody is needed behind him. Each outfielder with
@@ -111,7 +120,9 @@ impl Sim<'_> {
             Ball::Held { by } if by != 2 => self.f[by].pos,
             Ball::Free { .. } => self.fielding_point()?,
             // The throw is on its way: he keeps to the line he has.
-            Ball::Thrown { receiver, to_base, .. } if receiver != 2 && to_base != 1 => {
+            Ball::Thrown {
+                receiver, to_base, ..
+            } if receiver != 2 && to_base != 1 => {
                 return self.f[2].trails.then_some(self.f[2].target);
             }
             _ => return None,
@@ -122,9 +133,13 @@ impl Sim<'_> {
             return self.f[2].trails.then_some(self.f[2].target);
         }
         let params = self.f[2].a.throw_choice;
-        let batter = self.r.iter().find(|r| r.start == 0 && !r.out && !r.scored)?;
+        let batter = self
+            .r
+            .iter()
+            .find(|r| r.start == 0 && !r.out && !r.scored)?;
         let past = batter.s > 1.25 * BASE_L && batter.rundown.is_none();
-        let on = visible_target(batter, params).is_some_and(|b| b >= 2) || batter.s >= 2.0 * BASE_L - 1e-6;
+        let on = visible_target(batter, params).is_some_and(|b| b >= 2)
+            || batter.s >= 2.0 * BASE_L - 1e-6;
         if !past || !on {
             return None;
         }

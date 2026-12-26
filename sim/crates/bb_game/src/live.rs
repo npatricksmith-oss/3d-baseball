@@ -10084,7 +10084,7 @@ impl<'a> Sim<'a> {
                     jobs.push((3, vec![0]));
                 } else {
                     if o == far_of && free.contains(&o) {
-                        return Some((backups::backup_spot_of(o, from, 2), None));
+                        return Some((backups::backup_spot_of(o, from, 2), Some(2)));
                     }
                     free.retain(|&x| x != far_of);
                     jobs.push((2, vec![0]));

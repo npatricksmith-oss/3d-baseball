@@ -126,20 +126,48 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
             let u = Vec3::new(at.x, at.y, 0.0).normalized();
             let d = Vec3::new(got.pos[i].x, got.pos[i].y, 0.0);
             let k = format!("{on}, {far} to {}, by {}", NAMES[by], NAMES[i]);
-            n.add(format!("6 man behind, m from his spot: {k}"), (got.target[i] - got.pos[i]).norm());
-            n.add(format!("6 man behind, m beside the line: {k}"), (d - u * d.dot(u)).norm());
-            n.add(format!("6 man behind, m past the fielder: {k}"), d.dot(u) - at.norm());
-            n.add(format!("6 man behind, m run: {k}"), (got.pos[i] - ticks[0].pos[i]).norm());
-            n.add(format!("6 man behind, his speed m/s: {k}"), got.vel[i].norm());
-            n.add(format!("6 man behind, m from start to spot: {k}"), (got.target[i] - ticks[0].pos[i]).norm());
-            n.add(format!("6 man behind, s since contact: {k}"), t_got - path.t_start());
+            n.add(
+                format!("6 man behind, m from his spot: {k}"),
+                (got.target[i] - got.pos[i]).norm(),
+            );
+            n.add(
+                format!("6 man behind, m beside the line: {k}"),
+                (d - u * d.dot(u)).norm(),
+            );
+            n.add(
+                format!("6 man behind, m past the fielder: {k}"),
+                d.dot(u) - at.norm(),
+            );
+            n.add(
+                format!("6 man behind, m run: {k}"),
+                (got.pos[i] - ticks[0].pos[i]).norm(),
+            );
+            n.add(
+                format!("6 man behind, his speed m/s: {k}"),
+                got.vel[i].norm(),
+            );
+            n.add(
+                format!("6 man behind, m from start to spot: {k}"),
+                (got.target[i] - ticks[0].pos[i]).norm(),
+            );
+            n.add(
+                format!("6 man behind, s since contact: {k}"),
+                t_got - path.t_start(),
+            );
         }
         // After it: seconds with no job, for the two others and the pitcher.
         let dt = ticks.get(1).map_or(0.0, |w| w.t - ticks[0].t);
         for i in [0usize, 6, 7, 8].into_iter().filter(|&i| i != by) {
             let idle = ticks[k0..].iter().filter(|w| w.job[i] == 0).count() as f64 * dt;
-            let who = if i == 0 { "pitcher" } else { "other outfielders" };
-            n.add(format!("2 seconds with no job after it, {who}: {on}, {far}"), idle);
+            let who = if i == 0 {
+                "pitcher"
+            } else {
+                "other outfielders"
+            };
+            n.add(
+                format!("2 seconds with no job after it, {who}: {on}, {far}"),
+                idle,
+            );
         }
         // Each throw.
         let mut k = k0;
@@ -171,7 +199,11 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
             if order == 1 {
                 for i in (6..9).filter(|&i| i != by) {
                     n.add(
-                        format!("4 at the first throw's end: {sit}: {} {}", NAMES[i], job(&ticks[end], i)),
+                        format!(
+                            "4 at the first throw's end: {sit}: {} {}",
+                            NAMES[i],
+                            job(&ticks[end], i)
+                        ),
                         1.0,
                     );
                 }
@@ -182,7 +214,13 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                     let next = ticks[end + 1..].iter().find(|w| w.holder.is_some());
                     let s = next.map_or(f64::NAN, |x| x.t - w.t);
                     if s > 0.5 {
-                        n.add(format!("5 got away, seconds loose: {kind}, backed {}", back.is_some()), s);
+                        n.add(
+                            format!(
+                                "5 got away, seconds loose: {kind}, backed {}",
+                                back.is_some()
+                            ),
+                            s,
+                        );
                         if list {
                             println!(
                                 "seed {seed} play {} t {:.2}: {sit}: {} {kind} got away {s:.2} s, had by {:?}, behind {:?}; jobs {}",
@@ -191,7 +229,10 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                                 NAMES[thrower],
                                 next.and_then(|x| x.holder).map(|h| NAMES[h]),
                                 back.map(|b| (NAMES[b.0], b.1)),
-                                (0..9).map(|i| format!("{} {}", NAMES[i], job(&ticks[end], i))).collect::<Vec<_>>().join(", ")
+                                (0..9)
+                                    .map(|i| format!("{} {}", NAMES[i], job(&ticks[end], i)))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
                             );
                         }
                     }
