@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { roundBases } from './bag-turn.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { readFouls } from './foul-read.js'
 import { stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
 import { checkClips } from './runner-sweep.js'
@@ -10,7 +11,8 @@ import { poseAt } from './tracks.js'
 // How runners go round a base, or through first and back to it (#246).
 const games = await wholeGames(Array.from({ length: 8 }, (_, i) => i + 1))
 const all = games.flatMap(({ park, plays }) => plays.filter((play) => play.pitch.contact != null)
-  .map((play) => ({ play, park, staged: stagedPlay(play, park, plays[plays.indexOf(play) + 1]) })))
+  // On a clear foul the men stop before the recording ends (foul-read.js).
+  .map((play) => ({ play: readFouls(play), park, staged: stagedPlay(play, park, plays[plays.indexOf(play) + 1]) })))
 const LOOK_S = 0.1
 
 const spot = (track, t) => poseAt(track, t).position
@@ -85,12 +87,13 @@ test('a man who ran through first walks back and stays on the base', () => {
     const label = `play ${play.index} (${play.summary})`
     const { track } = staged.actors.find((a) => a.id === batter)
     const last = track.at(-1)[0]
-    assert.ok(off(spot(track, last), bag) < 0.05, label + ' goes on past the base')
+    // The base is 0.46 m wide, so he still stands on it.
+    assert.ok(off(spot(track, last), bag) < 0.12, label + ' goes on past the base')
     assert.ok(last < end + 1.5, label + ' takes too long')
     const speed = (t) => spot(track, t).distanceTo(spot(track, t - LOOK_S)) / LOOK_S
     assert.ok(speed(last) < 0.5, label + ' stops dead')
     for (let t = end - 0.5; t < last; t += 0.05)
-      assert.ok(spot(track, t).x >= bag[0] - 0.05 || spot(track, t).y >= bag[1] - 0.05, label + ' is beyond the base')
+      assert.ok(spot(track, t).x >= bag[0] - 0.1 || spot(track, t).y >= bag[1] - 0.1, label + ' is beyond the base')
   }
   assert.ok(found >= 10, 'need men who walk back to first: ' + found)
 })

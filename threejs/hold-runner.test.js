@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoulderCap, segmentDistance, solveArm } from './arms.js'
+import { bodyAngles } from './body-angles.js'
 import { bodyCapsules } from './body-tag.js'
 import { soleHeight, studShift } from './legs.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -94,6 +95,20 @@ test('once the pitcher is set he is down and shows him the open mitt', () => {
   }
 })
 
+// The limits are those of upper-body.test.js. A throw over takes the mitt where the ball is.
+test('his mitt hand stays within the reach of a wrist, from the target to his fielding spot', () => {
+  for (const p of some(pitches, 'a pitch with a held runner')) {
+    for (let t = playStart(p.play); t < p.play.deliveryCommit + 0.7; t += 1 / 20) {
+      const pose = p.pose(t)
+      const m = bodyAngles(pose, p.actor).arms[p.glove].m
+      const say = `${p.label} at ${t.toFixed(2)} s`
+      assert.ok(m['wrist toward thumb'] > -47 && m['wrist toward thumb'] < 43, `${say}: sideways ${m['wrist toward thumb'].toFixed(0)}`)
+      assert.ok(m['wrist toward palm'] > -70 && m['wrist toward palm'] < 75, `${say}: bent ${m['wrist toward palm'].toFixed(0)}`)
+      assert.ok(m['palm up'] > -95 && m['palm up'] < 100, `${say}: forearm turned ${m['palm up'].toFixed(0)}`)
+    }
+  }
+})
+
 test('he goes to his fielding spot with his face to the hitter and is set for the pitch', () => {
   for (const p of some(pitches, 'a pitch with a held runner')) {
     const home = (pose) => angle(pose.pelvis.clone().setZ(0).negate())
@@ -118,7 +133,11 @@ test('on a throw over he takes the ball and tags with both shoes where they were
   for (const p of some(throws, 'a throw over')) {
     const event = p.info.events.find((e) => e.actor === p.actor)
     const before = p.pose(-0.1).legs.map(studs)
-    const until = event.tags[0]?.at ?? event.at
+    const [tag] = event.tags
+    // He steps out to a man he cannot reach from his spot, once he has the ball.
+    const far = tag && poseAt(p.play.actors.find((a) => a.id === tag.runner).track, tag.at).position
+      .distanceTo(poseAt(p.actor.track, tag.at).position) > p.scale
+    const until = far ? event.at : tag?.at ?? event.at
     for (let t = 0; t <= until; t += 1 / 60)
       for (const [i, leg] of p.pose(t).legs.entries())
         assert.ok(flat(studs(leg), before[i]) < 0.06, `${p.label}: shoe ${i} moves ${flat(studs(leg), before[i]).toFixed(2)} m at ${t.toFixed(2)}`)

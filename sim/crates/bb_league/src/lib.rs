@@ -19,6 +19,7 @@ pub mod moves;
 pub mod names;
 pub mod nationality;
 pub mod offseason;
+pub mod parks;
 pub mod picks;
 pub mod player;
 pub mod restore;

@@ -484,6 +484,8 @@ test('caption preserves scorer-backed fielder choice, passing, error, and dead-b
   for (const summary of [
     'Miller: Batter out for passing another runner',
     'Clark: Reached on an error (ball hit to short)',
+    'Clark: Reached on a throwing error by shortstop Diaz (ball hit to short), batter takes second',
+    'Miller: Batter out for passing Jones',
     'Lopez: Reached on a throw out of play, bases awarded (ball hit to third)',
   ]) {
     assert.equal(caption({ summary, pitch: { call: 'InPlay' } }), summary)
@@ -499,6 +501,47 @@ test('caption preserves scorer-backed fielder choice, passing, error, and dead-b
     caption(conflict, { signals: [{ at: 1.5, kind: 'out', base: 2 }] }),
     'Swinging strike · Dead ball · Recorded runner result conflicts with call',
   )
+})
+
+test('the line names the man who made an error and the runner a play on the bases got', () => {
+  const family = (name) => name.replace(/^[A-Z]\. /, '')
+  const found = { errors: 0, forces: 0 }
+  for (let seed = 1; seed <= 6 || (Math.min(...Object.values(found)) < 1 && seed <= 40); seed++) {
+    const data = wholeGame(seed)
+    const names = data.plays.map(({ pitch }) => pitch.box.teams.map((team) =>
+      [...team.batters, ...team.pitchers].map((man) => man.name)))
+    data.plays.forEach((play, i) => {
+      const { before } = play.pitch
+      const [bats, fields] = before.top ? names[i] : [names[i][1], names[i][0]]
+      const known = (club, name) => club.some((full) => full.endsWith(' ' + family(name)))
+      const text = play.summary ?? ''
+      const error = text.match(/\berror( by (?:[a-z]+ )+((?:[A-Z]\. )?[A-Z][^,(]*?))?(?= \(|,|$| on pickoff)/)
+      if (error) {
+        assert.ok(error[2] && known(fields, error[2]), `seed ${seed}: ${text}`)
+        found.errors++
+      }
+      if (/Force out at/.test(text)) {
+        const [, runner, men] = text.match(/, ([^,]+) out, ([^,]+)/) ?? []
+        assert.ok(runner && known(bats, runner), `seed ${seed}: ${text}`)
+        for (const man of men.replace(/ unassisted$/, '').split(' to ')) assert.ok(known(fields, man), `seed ${seed}: ${text}`)
+        found.forces++
+      }
+    })
+  }
+  assert.ok(found.errors && found.forces, JSON.stringify(found))
+})
+
+test('a batter who reaches on an error has an at-bat and no hit, whoever made it', () => {
+  const state = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
+  const play = (summary) => ({
+    batter: 1, actors: [{ id: 1, fielding: false }], ball: [], duration: 5, summary,
+    pitch: { before: state, after: state, call: 'InPlay', batter: 'Sam Clark', pitcher: 'P. One' },
+  })
+  for (const how of ['an error', 'a throwing error by shortstop Diaz', 'a fielding error by pitcher Lee',
+    'a missed catch error by first baseman Ford', 'a throw out of play, bases awarded']) {
+    const plays = [play(`Clark: Reached on ${how} (ball hit to short)`), play('Ball')]
+    assert.match(batterDay(plays, 1, false).text, /^0-1/, how)
+  }
 })
 
 test('pitchCounts and pitchesThrown ignore intentional walks and timeouts alongside pickoffs', () => {

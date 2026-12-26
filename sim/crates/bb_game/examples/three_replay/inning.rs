@@ -217,7 +217,7 @@ fn pickoff_replay(
     before: Value,
     after: Value,
 ) -> Result<Value, Box<dyn Error>> {
-    let bytes = timeline::encode_pickoff(pick, &game.st);
+    let bytes = timeline::encode_pickoff(pick, &game.st, &game.rosters);
     let play = flatbuffers::root::<tl::PlayTimeline>(&bytes)?;
     let c = &pick.contest;
     let mut catches = vec![];

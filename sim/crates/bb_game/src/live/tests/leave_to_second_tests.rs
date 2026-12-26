@@ -120,8 +120,9 @@ fn he_fields_a_ball_hit_to_him() {
             );
         }
     }
-    // Also when the second baseman stands right behind him.
-    let job = grounder(1.0, 32.0, |sim| {
+    // Also when the second baseman stands right behind him. The ball is hard, so that he does not
+    // come in for it: he meets one at 32 m/s 3.3 m in front of his spot, this one 2.7 m.
+    let job = grounder(1.0, 34.0, |sim| {
         sim.f[SECOND].pos = sim.f[FIRST].pos + Vec3::new(0.0, 2.0, 0.0);
         his_job(sim)
     });

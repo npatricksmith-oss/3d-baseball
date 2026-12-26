@@ -6,6 +6,7 @@ pub mod errors;
 pub mod game;
 pub mod line;
 pub mod rates;
+pub mod running;
 pub mod scorer;
 mod scorer_v1;
 pub mod streak;
