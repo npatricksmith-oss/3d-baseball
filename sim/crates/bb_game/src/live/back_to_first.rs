@@ -17,11 +17,12 @@ impl Sim<'_> {
     /// in that base's order).
     pub(super) fn back_to_first(&mut self) {
         // (`Chase`: a man who fielded the ball keeps that job after his throw.)
-        if !matches!(
-            self.f[B1].role,
-            Role::Chase | Role::Idle | Role::Backup
-        )
-            || !self.out.released.last().is_some_and(|r| r.1 == self.f[B1].id)
+        if !matches!(self.f[B1].role, Role::Chase | Role::Idle | Role::Backup)
+            || !self
+                .out
+                .released
+                .last()
+                .is_some_and(|r| r.1 == self.f[B1].id)
             || !self.force_pending_at(1)
         {
             return;

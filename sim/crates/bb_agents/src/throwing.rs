@@ -389,7 +389,10 @@ pub const LANE_FEED_DEG: f64 = 25.0;
 /// Whether a feed from the direction `feed_from` comes up the lane of a runner from first, for a
 /// pivot man who throws on along `to_first` (both from second base; lengths do not matter).
 pub fn lane_feed(feed_from: Vec3, to_first: Vec3) -> bool {
-    let (fl, tl) = (m::hypot(feed_from.x, feed_from.y), m::hypot(to_first.x, to_first.y));
+    let (fl, tl) = (
+        m::hypot(feed_from.x, feed_from.y),
+        m::hypot(to_first.x, to_first.y),
+    );
     if fl < 1e-9 || tl < 1e-9 {
         return false;
     }
@@ -400,7 +403,8 @@ pub fn lane_feed(feed_from: Vec3, to_first: Vec3) -> bool {
 /// A pivot man's own catch-to-release before turn and footwork, from his `Transfer` (s).
 /// `lane`: the feed came up the runner's lane ([`lane_feed`]).
 pub fn pivot_s(transfer_s: f64, lane: bool) -> f64 {
-    (PIVOT_S_50 + if lane { LANE_PIVOT_EXTRA_S_50 } else { 0.0 }) * transfer_s / INFIELD_TRANSFER_50_S
+    (PIVOT_S_50 + if lane { LANE_PIVOT_EXTRA_S_50 } else { 0.0 }) * transfer_s
+        / INFIELD_TRANSFER_50_S
 }
 
 /// The relay man's catch-to-release at a `Transfer` grade of 50, s (agent-models §5.5, the
@@ -525,14 +529,27 @@ mod tests {
     /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
     fn a_first_basemans_feed_comes_up_the_runners_lane() {
-        let (home, first, second) = (Vec3::ZERO, Vec3::new(19.4, 19.4, 0.0), Vec3::new(0.0, 38.8, 0.0));
+        let (home, first, second) = (
+            Vec3::ZERO,
+            Vec3::new(19.4, 19.4, 0.0),
+            Vec3::new(0.0, 38.8, 0.0),
+        );
         let up_the_lane = |from: Vec3| lane_feed(from - second, first - second);
         // Within a few steps of his bag, in front of it or behind it.
         for (x, y) in [(19.4, 19.4), (16.0, 16.0), (23.0, 24.0), (17.0, 25.0)] {
-            assert!(up_the_lane(Vec3::new(x, y, 0.0)), "first baseman at ({x}, {y})");
+            assert!(
+                up_the_lane(Vec3::new(x, y, 0.0)),
+                "first baseman at ({x}, {y})"
+            );
         }
         // Second baseman, pitcher, third baseman, shortstop, catcher.
-        for (x, y) in [(11.0, 42.0), (8.0, 36.0), (0.0, 17.0), (-17.0, 27.0), (-10.0, 44.0)] {
+        for (x, y) in [
+            (11.0, 42.0),
+            (8.0, 36.0),
+            (0.0, 17.0),
+            (-17.0, 27.0),
+            (-10.0, 44.0),
+        ] {
             assert!(!up_the_lane(Vec3::new(x, y, 0.0)), "fielder at ({x}, {y})");
         }
         assert!(!up_the_lane(home));

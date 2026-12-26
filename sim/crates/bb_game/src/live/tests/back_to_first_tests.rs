@@ -17,10 +17,15 @@ fn the_pivot_after_a_first_basemans_throw_takes_longer() {
     // With the runner far off, and with him sliding in (which costs any pivot man more).
     for (short_m, slide_s) in [(12.0, 0.0), (2.8, throwing::PIVOT_SLIDE_DELAY_S)] {
         let (sim, caught, _, released) = feed_from(FIRST, in_front_of_first(), bag, 3.0, short_m);
-        assert_eq!(sim.out.pivot_slide.is_some(), short_m < 5.0, "the premise: the slide");
+        assert_eq!(
+            sim.out.pivot_slide.is_some(),
+            short_m < 5.0,
+            "the premise: the slide"
+        );
         let pivot = released - caught;
         assert!(
-            (pivot - throwing::PIVOT_S_50 - throwing::LANE_PIVOT_EXTRA_S_50 - slide_s).abs() <= 0.03 + DT,
+            (pivot - throwing::PIVOT_S_50 - throwing::LANE_PIVOT_EXTRA_S_50 - slide_s).abs()
+                <= 0.03 + DT,
             "runner {short_m} m short: {pivot:.3} s"
         );
     }
@@ -31,7 +36,12 @@ fn the_throw_on_is_expected_from_the_touch_of_second() {
     // The pivot man took the feed off the bag. The man covering first judges when his throw
     // gets there; the world says when he lets it go.
     let fx = fixture(&[(5, 1)]);
-    let runner = |id, base| RunnerIn { id, base, speed: TYPICAL_RUNNER_SPEED, tau_s: RUNNER_TAU };
+    let runner = |id, base| RunnerIn {
+        id,
+        base,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    };
     let inp = input(&fx, vec![runner(fx.st.batter, 0), runner(5, 1)]);
     for off in [1.5, 2.5, 3.5] {
         let mut st = fx.st.clone();
@@ -55,7 +65,10 @@ fn the_throw_on_is_expected_from_the_touch_of_second() {
             (base_pos(1) - sim.f[SHORTSTOP].pos).norm(),
         );
         let expected = touch + throwing::PIVOT_S_50 + flight;
-        assert!((believed - expected).abs() < 0.1, "{off} m off: {believed:.3}, {expected:.3}");
+        assert!(
+            (believed - expected).abs() < 0.1,
+            "{off} m off: {believed:.3}, {expected:.3}"
+        );
     }
 }
 
@@ -63,7 +76,12 @@ fn the_throw_on_is_expected_from_the_touch_of_second() {
 /// way to cover first at `pace`; the ball is in the shortstop's hands at the bag.
 fn thrown_to_second<T>(from: Vec3, pitcher: Vec3, pace: f64, then: impl Fn(&mut Sim) -> T) -> T {
     let fx = fixture(&[(5, 1)]);
-    let runner = |id, base| RunnerIn { id, base, speed: TYPICAL_RUNNER_SPEED, tau_s: RUNNER_TAU };
+    let runner = |id, base| RunnerIn {
+        id,
+        base,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    };
     let inp = input(&fx, vec![runner(fx.st.batter, 0), runner(5, 1)]);
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
@@ -89,7 +107,11 @@ fn he_goes_back_to_first_and_the_pitcher_leaves_it_to_him() {
         sim.back_to_first();
         assert_eq!(sim.f[FIRST].role, Role::Cover(1));
         assert_eq!(sim.f[FIRST].target, base_pos(1));
-        assert_eq!(sim.f[PITCHER].role, Role::Cover(1), "he does not know it yet");
+        assert_eq!(
+            sim.f[PITCHER].role,
+            Role::Cover(1),
+            "he does not know it yet"
+        );
         let_calls_be_heard(sim);
         assert_ne!(sim.f[PITCHER].role, Role::Cover(1), "he has seen it");
         assert_eq!(sim.receiver_for(SHORTSTOP, 1), FIRST);

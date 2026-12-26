@@ -10809,7 +10809,10 @@ impl<'a> Sim<'a> {
                         // the way he is moving, or the feed coming to him; his pivot starts
                         // when he has the bag.
                         fd.pivot = true;
-                        fd.lane_feed = throwing::lane_feed(Vec3::new(-bv.x, -bv.y, 0.0), base_pos(1) - base_pos(2));
+                        fd.lane_feed = throwing::lane_feed(
+                            Vec3::new(-bv.x, -bv.y, 0.0),
+                            base_pos(1) - base_pos(2),
+                        );
                         fd.set_base = throwing::pivot_s(fd.a.transfer_quick, fd.lane_feed);
                         fd.set_quick = fd.set_base;
                         let moving = (m::hypot(fd.vel.x, fd.vel.y) > PIVOT_FACE_MIN_MPS).then(|| Vec3::new(fd.vel.x, fd.vel.y, 0.0));
@@ -15103,7 +15106,11 @@ impl<'a> Sim<'a> {
         // The pivot is his throw on to first only; to another base he throws as any receiver does.
         let pivot = b == 1 && (h.pivot || h.pivot_wait_bag);
         let su = if pivot {
-            SetUp::pivot(throwing::pivot_s(h.a.transfer_quick, h.lane_feed), turn, throwing::exchange_footwork_s(h.catch_seen_vel, to, false))
+            SetUp::pivot(
+                throwing::pivot_s(h.a.transfer_quick, h.lane_feed),
+                turn,
+                throwing::exchange_footwork_s(h.catch_seen_vel, to, false),
+            )
         } else {
             let (base, quick) = if h.catch_received_throw {
                 (
@@ -15144,7 +15151,13 @@ impl<'a> Sim<'a> {
         };
         self.t.max(ready)
             + throw_time(
-                THROW_EFFORT * h.a.arm * if pivot { throwing::PIVOT_SHARE } else { infield_share(by, h.pos, b) },
+                THROW_EFFORT
+                    * h.a.arm
+                    * if pivot {
+                        throwing::PIVOT_SHARE
+                    } else {
+                        infield_share(by, h.pos, b)
+                    },
                 to.norm(),
             )
     }
@@ -29249,8 +29262,18 @@ mod tests {
         // He fielded a ground ball there and throws to second.
         let feeder = sim.f[thrower].id;
         sim.emit(Input::BallTouched { t: 1.2, what: Touch::Ground { x: 10.0, y: 36.0 } });
-        sim.emit(Input::GloveSecured { t: 1.7, fielder: feeder, x: spot.x, y: spot.y });
-        sim.emit(Input::BallReleasedFromGlove { t: 2.0, fielder: feeder, kind: ReleaseKind::Throw, infielder: true });
+        sim.emit(Input::GloveSecured {
+            t: 1.7,
+            fielder: feeder,
+            x: spot.x,
+            y: spot.y,
+        });
+        sim.emit(Input::BallReleasedFromGlove {
+            t: 2.0,
+            fielder: feeder,
+            kind: ReleaseKind::Throw,
+            infielder: true,
+        });
         let from = Vec3::new(spot.x, spot.y, 1.5);
         let to = Vec3::new(at.x, at.y, 1.2);
         let h = Vec3::new(to.x - from.x, to.y - from.y, 0.0);
@@ -29589,7 +29612,10 @@ mod tests {
         let first = sim.set_up_for(B2, base_pos(1)).set_s;
         let third = sim.set_up_for(B2, base_pos(3)).set_s;
         let home = sim.set_up_for(B2, base_pos(4)).set_s;
-        assert!(first >= throwing::pivot_s(tr, false) - 0.12 - 1e-9, "to first {first:.3}");
+        assert!(
+            first >= throwing::pivot_s(tr, false) - 0.12 - 1e-9,
+            "to first {first:.3}"
+        );
         for (name, s) in [("third", third), ("home", home)] {
             assert!(
                 s <= throwing::base_throw_s(tr) + 0.12 + 0.2 + 1e-9,

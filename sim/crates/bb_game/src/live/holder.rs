@@ -153,7 +153,12 @@ impl Sim<'_> {
         if fd.pivot && base == 1 && self.force_pending_at(1) {
             // The double play's throw on: he throws to the glove of a man stretched toward him.
             let set_at = self.cover_reach(receiver, 1, self.t, BAG_TOUCH_M).0;
-            aim = aim + (fd.pos - aim).normalized() * self.stretch_lead(set_at, self.t + throw_time(THROW_EFFORT * fd.a.arm, (fd.pos - aim).norm()));
+            aim = aim
+                + (fd.pos - aim).normalized()
+                    * self.stretch_lead(
+                        set_at,
+                        self.t + throw_time(THROW_EFFORT * fd.a.arm, (fd.pos - aim).norm()),
+                    );
         }
         let flip = self.flip_feed(by, base_pos(base));
         let direct = |at: f64| {
@@ -310,7 +315,14 @@ impl Sim<'_> {
             // the movement he will make (`cover_reach`, timed to this feed; `carry_run` for a
             // feed receiver stepping onto it).
             let (t_bag, arriving) = if (bag - pf.pos).norm() < BAG_TOUCH_M {
-                (if option.carry { option.ball_at } else { caught_at }, None)
+                (
+                    if option.carry {
+                        option.ball_at
+                    } else {
+                        caught_at
+                    },
+                    None,
+                )
             } else if option.carry {
                 (option.ball_at, Some(option.bag_vel))
             } else {
@@ -386,7 +398,11 @@ impl Sim<'_> {
             }
             None => (feed_face, Vec3::ZERO),
         };
-        let su = SetUp::pivot(throwing::pivot_s(pf.a.transfer_quick, self.lane_feed_to(pivot, feed_from)), throwing::turn_extra_s(face, to_first, pf.a.throws), throwing::exchange_footwork_s(vel, to_first, false));
+        let su = SetUp::pivot(
+            throwing::pivot_s(pf.a.transfer_quick, self.lane_feed_to(pivot, feed_from)),
+            throwing::turn_extra_s(face, to_first, pf.a.throws),
+            throwing::exchange_footwork_s(vel, to_first, false),
+        );
         t_bag + su.set_s
     }
 
