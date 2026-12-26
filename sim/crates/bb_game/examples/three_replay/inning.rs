@@ -725,10 +725,23 @@ mod tests {
                         continue;
                     }
                     turns += 1;
-                    if pair[1]["batter"] != pair[0]["onDeck"][0] {
-                        assert_eq!(pair[1]["batterPosition"], "PH");
-                        pinch_hitters += 1;
+                    let (due, up) = (&pair[0]["onDeck"][0], &pair[1]["batter"]);
+                    if up == due {
+                        continue;
                     }
+                    if pair[1]["batterPosition"] == "PH" {
+                        pinch_hitters += 1;
+                        continue;
+                    }
+                    // Without a designated hitter, a new pitcher bats in the old one's place.
+                    let lines = pair[1]["box"]["teams"][side]["batters"].as_array();
+                    let [old, new] = [due, up].map(|name| {
+                        let line = lines.unwrap().iter().find(|b| b["name"] == *name);
+                        let line = line.expect("in the box score");
+                        assert_eq!(line["position"], "P", "{name}");
+                        &line["slot"]
+                    });
+                    assert_eq!(old, new, "{up} bats in the place of {due}");
                 }
             }
         }
