@@ -710,8 +710,15 @@ export function delivery(play, actor, now, style, pose, weight,
     }
     // Once the back foot is down he takes his weight off the front one and
     // picks it up, then does the same with the back one.
-    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
+    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt - 0.05 * hurry, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
     const lifted = walk ? 1 - grip : back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
+    if (back && !walk && grip < 1) {
+      // As he lets go of it, his hips pull the shoe along the dirt.
+      const drag = leg.ankle.clone().sub(leg.hip)
+      const span = Math.sqrt(Math.max(0, (2.015 * length) ** 2 - drag.z ** 2))
+      const over = drag.setZ(0).length() - span
+      if (over > 0) leg.ankle.addScaledVector(drag.normalize(), -over * (1 - grip))
+    }
     withinReach(leg.hip, leg.ankle, length, Math.max(lifted, airborne(leg.ankle, leg.heel)))
     // Turn the knee with the foot as the heel lifts.
     return {
