@@ -1504,13 +1504,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     0.075 * gatherLow -
     0.082 * throwMove * (1 - ease(release, -0.124, 0.019))
   let shoulderFront = 0
+  let armUp = 0
   const shoulderAt = (side) =>
     point(
       neck,
       shoulders,
       side * 0.203 * style.build,
       side === throwingSide ? 0 : shoulderFront,
-      (side === throwingSide ? -shoulderLift : shoulderLift) -
+      (side === throwingSide ? armUp - shoulderLift : shoulderLift - 0.6 * armUp) -
         side * 0.203 * Math.sin(run.body.droop) * rotation -
         (side === throwingSide ? 0.006 : 0.032) * settleGlove -
         LOOSE_SHOULDER * loosely,
@@ -1718,6 +1719,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       }
       beside = body.beside * own
       takenAt = body.pocket
+      // His throwing shoulder comes up with that elbow as he takes the ball to his hip.
+      armUp = 0.14 * style.stature * beside * ease(dt, 0.06, 0.24) * (1 - ease(release, -0.42, -0.2))
       pelvis.lerp(body.pelvis, own)
       neck.lerp(body.neck, own)
     }
@@ -1811,8 +1814,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // against the flat back and dips only a little at the pickup.
     // Under a fly his face stays up until the ball is nearly in the glove.
     headDip(lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054))),
-    -0.08 - checks,
-    Math.max(faceThrow, catcher, ease(dt, 0.018, 0.328)),
+    -0.08 - checks - 0.55 * beside * (1 - ease(dt, 0.32, 0.6)),
+    // He watches a ground ball until it is at his hip.
+    Math.max(faceThrow, catcher, ease(dt, lerp(0.018, 0.14, beside), lerp(0.328, 0.42, beside))),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
   // A man looking where he runs keeps it level too.
@@ -2091,6 +2095,20 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (!actor.fielding) for (const leg of legs) leg.runner = true
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
+  // He funnels a ground ball: the glove is down and open where the ball will be,
+  // then both hands bring it in to his body, and up past the hip and ribs on his
+  // throwing side to that shoulder.
+  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165)) : 0
+  // The glove forearm crosses in front of that thigh and over it, not through it.
+  function overThigh(at) {
+    const { hip, knee } = legs[throwingSide > 0 ? 1 : 0]
+    const thigh = knee.clone().sub(hip)
+    const mid = at.clone().addScaledVector(across(heading), -throwingSide * 0.12 * style.stature)
+    const near = hip.clone().addScaledVector(thigh, clamp(mid.clone().sub(hip).dot(thigh) / thigh.lengthSq(), 0, 1))
+    const off = forward(heading).multiplyScalar(0.8).setZ(0.6)
+    const short = 0.17 * style.stature - mid.sub(near).dot(off)
+    return off.multiplyScalar(0.5 * (short + Math.hypot(short, 0.03)))
+  }
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
   const whip = throws ? ease(release, lerp(-0.5, -0.6, long), lerp(-0.24, -0.42, long)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
@@ -2497,22 +2515,23 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         }
       }
     }
-    // He funnels it: the glove is down and open where the ball will be, then both
-    // hands bring it in to his body, and up past the hip and ribs on his throwing
-    // side to that shoulder.
-    const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165)) : 0
     if (funnel) {
       // The bare hand is beside the glove, so that both arms are long and make a
       // triangle from his shoulders to the ball.
-      const catching = glove ? takenAt.clone() : facing(takenAt, side * 0.085, 0.035, 0.075)
+      const catching = glove ? takenAt.clone() : facing(takenAt, side * lerp(0.085, 0.02, ease(dt, 0, 0.08)), lerp(0.035, 0.06, ease(dt, 0, 0.08)), lerp(0.075, 0.09, ease(dt, 0, 0.08)))
       catching.z += 0.9 * Math.max(0, -dt)
       // Without a stop, for as long as he has until the hands part.
       const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38))
-      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.31, 0.2, up), lerp(-0.27, 0.1, up), lerp(-0.38, -0.2, up))
+      const body = facing(neck, throwingSide * lerp(0.31, 0.2, up), lerp(-0.2, 0.08, up), lerp(-0.35, -0.2, up))
+      body.add(overThigh(body)).add(facing(new V(), side * 0.056, 0, 0))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
       hand.lerp(way, funnel)
     }
     const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
+    // The elbow of the bare arm goes up and out as the ball comes to his hip, so
+    // that the hand is on top of the ball, ready to take it out of the glove. The
+    // other forearm lies across his belly.
+    const elbowUp = funnel * ease(dt, 0.05, 0.22)
     // Let go of the running stroke before the hands come up together.
     const raise = !glove && form?.kind === 'two' ? ease(dt, -0.78, -0.45) * (1 - ease(dt, 0.2, 0.5)) : 0
     const free = swing * (1 - field) * (1 - hold) * (1 - throwMove) * (1 - raise) * (1 - target)
@@ -2552,6 +2571,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pole.lerp(drive, eased)
       if (action) pole.normalize().lerp(action.pole.normalize(), whip)
     }
+    if (elbowUp) pole.normalize().lerp(facing(new V(), side, glove ? -0.3 : -0.4, glove ? 0.1 : 0.35).normalize(), elbowUp)
     if (recover) pole.lerp(facing(new V(), side * 0.29, -0.82, -1.1), recover)
     // Keep a full forearm even when folding the glove to the chest.
     const axis = hand.clone().sub(shoulder).normalize()
@@ -2583,7 +2603,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // A bare hand held out for balance keeps its elbow behind it.
       const both = glove || form?.kind === 'two' ? 1 : 0
       const turned = lowGrounder * ease(dt, -0.55, -0.12) * (1 - ease(dt, 0.08, 0.5)) * (1 - ease(release, -0.4, -0.1))
-      const w = both * turned * bend * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
+      const w = (1 - elbowUp) * both * turned * bend * downward * (flip ? 1 - ease(release, -0.25, -0.1) : 1)
       pole.copy(rotateToward(pole, frontPole, w))
     }
     // Scooping on the run, the near knee drives up past the glove arm as the
@@ -2593,7 +2613,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         lowGrounder *
         ease(dt, -0.02, 0.07) *
         (1 - ease(dt, 0.08, 0.3)) *
-        ease(leg.knee.z - leg.hip.z, -0.3, 0.1)
+        ease(leg.knee.z - leg.hip.z, -0.3, 0.1) * (1 - elbowUp)
       const inside = latH.clone().multiplyScalar(-side)
       inside.addScaledVector(axis, -axis.dot(inside))
       // As the hand crosses the chest the arm points inside by itself.
@@ -2678,6 +2698,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     look,
     arms: [armPose(-1), armPose(1)],
     legs,
+    funnel,
   }
   if (event?.pickoff) {
     if (setHold) {

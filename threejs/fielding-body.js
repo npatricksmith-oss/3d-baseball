@@ -187,7 +187,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     offsets.splice(1, 0, ...early)
   }
   const heights = down.map(([t, share]) => [t, tall - drop * share])
-  const trunk = down.map(([t, share]) => [t, lean(share ** 0.7), aside * share])
+  const trunk = down.map(([t, share]) => [t, lean(share ** lerp(0.7, 0.4, setting)), aside * share])
   // Off his feet for a high ball he falls, gives with the landing and goes on
   // from there.
   const high = Math.max(0, -drop)
@@ -274,10 +274,10 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [throwAt + 0.95, tall],
   )
   trunk.push(
-    [after(0.1, 0.12), lean(0.93), 0.8 * aside],
+    [after(0.1, 0.12), lean(lerp(0.93, 0.98, setting)), 0.8 * aside],
     // Over that foot until the ball is out of the glove.
-    [after(0.27, 0.36), lerp(lerp(0.6, 0.74, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    [before(0.36, 0.38), infield ? lerp(0.52, 0.66, setting) : 0.3, 0],
+    [after(0.27, 0.36), lerp(lerp(0.6, 0.84, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
+    [before(0.36, 0.38), infield ? lerp(0.52, 0.76, setting) : 0.3, 0],
   )
   return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush, tilt, beside: setting, pocket: caught.pocket }
 }
