@@ -16,8 +16,9 @@ use bb_agents::running::AdvanceParams;
 /// to one infielder as to another].
 const INFIELD_IN: [[f64; 3]; 2] = [[0.13, 0.27, 0.70], [0.50, 0.75, 0.75]];
 /// The same with the infield back, when its throw goes to first: on a ball the pitcher may take,
-/// and on any other [E, fitted likewise: 55% and 87%].
-const INFIELD_BACK: [f64; 2] = [0.45, 0.75];
+/// and on any other [E, fitted likewise: he is out at home on 22% of the first, and goes on 87%
+/// of the others]. On the pitcher's ball big-league runners often go later, on his throw.
+const INFIELD_BACK: [f64; 2] = [0.25, 0.75];
 /// Draw key for whether the play is on.
 const CONTACT_PLAY_SUB: u32 = 497;
 /// A ball this far from home is through an infield that is in, m (its men stand 28 to 33 m

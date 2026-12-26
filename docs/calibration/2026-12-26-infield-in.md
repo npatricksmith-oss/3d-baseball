@@ -77,7 +77,38 @@ With none out and the infield in, big-league runners mostly wait until the ball 
 
 The rule (`Sim::contact_play`, agent-models §6.3) has one draw for each play against a share by the
 outs, the men on base and the infield. The shares are fitted to this table. With the infield back he
-goes on 75%, and on 45% of the balls the pitcher may take; on the others he judges the race himself.
+goes on 75%, and on 25% of the balls the pitcher may take; on the others he judges the race himself.
 Once he has broken, only a throw makes him look again.
 
 ## The result
+
+The runner on third on a ground ball to an infielder, percent who score, stay and are out at home:
+
+| On base, outs | Big leagues | Before | After |
+|:---|:---:|:---:|:---:|
+| Third only, 0 | 41, 56, 3 | 68, 32, 1 | 34, 57, 9 |
+| Third only, 1 | 47, 37, 16 | 68, 31, 1 | 45, 38, 17 |
+| Second and third, 0 | 53, 41, 6 | 66, 34, 0 | 51, 39, 10 |
+| Second and third, 1 | 64, 16, 20 | 67, 33, 0 | 61, 19, 20 |
+| First and third, 0 | 78, 11, 10 | 64, 36, 0 | 65, 20, 15 |
+| First and third, 1 | 48, 45, 7 | 42, 58, 0 | 43, 46, 11 |
+| Bases loaded, 0 | 71, 1, 29 | 73, 2, 25 | 63, 2, 35 |
+| Bases loaded, 1 | 50, 36, 14 | 44, 31, 25 | 41, 33, 26 |
+
+About 500 balls a row in our game, 191 to 897 in the big leagues.
+
+Runners put out on the bases in 100 games of both teams (`outs_on_bases`, 300 games from seed 5000,
+beside `analysis/retrosheet/outs_on_bases.py` for 2024):
+
+| Ball first to an infielder | Big leagues | Before | After |
+|:---|---:|---:|---:|
+| Out at home | 8.9 | 1.0 | 11.0 |
+| Out at third | 5.9 | 5.3 | 5.7 |
+| Out at second | 4.5 | 3.3 | 4.3 |
+
+## What is left
+
+- **The pitcher** gets 13 of the 33 outs at home, about twice the big leagues' share. More of our ground
+  balls go back to him, and he throws home where a big-league pitcher often takes the out at first.
+- **Bases loaded, one out:** ours throw home too often. Big-league infielders try for the double play.
+- **Outs at home on balls to the outfield** did not change: 3.3 in 100 games, big leagues 7.8.
