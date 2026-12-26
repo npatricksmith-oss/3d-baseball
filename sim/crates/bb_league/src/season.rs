@@ -883,15 +883,18 @@ impl League {
                 .expect("a startup club has a farm side"),
         )?;
         let money = crate::money::MoneyConfig::default();
-        let books = crate::money::startup_books(
-            &seeds,
-            &opening_lens,
-            &club_ids,
-            &active,
-            season,
-            model,
-            &money,
-        );
+        let books = match s.books {
+            Some(books) => books,
+            None => crate::money::startup_books(
+                &seeds,
+                &opening_lens,
+                &club_ids,
+                &active,
+                season,
+                model,
+                &money,
+            ),
+        };
         let gms = crate::gm::personalities(seeds.stream(), clubs)
             .into_iter()
             .map(|personality| crate::gm::Gm {
