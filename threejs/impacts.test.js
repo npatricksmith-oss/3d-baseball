@@ -280,7 +280,7 @@ test('whole-game scan verifies every umpire and fielder voice cue category and r
     'umpire/strike': 0, 'umpire/strike_three': 0, 'umpire/ball': 0, 'umpire/ball_low': 0,
     'umpire/ball_high': 0, 'umpire/ball_inside': 0, 'umpire/ball_outside': 0, 'umpire/ball_four': 0,
     'umpire/hit_by_pitch': 0, 'umpire/out': 0, 'umpire/safe': 0, 'umpire/foul': 0,
-    'fielder/i_got_it': 0, 'fielder/take_it': 0,
+    'fielder/i_got_it': 0, 'fielder/take_it': 0, 'fielder/cut': 0,
     insideLeft: 0, insideRight: 0, outsideLeft: 0, outsideRight: 0,
   }
   for (let seed = 1; seed <= 15; seed++) {

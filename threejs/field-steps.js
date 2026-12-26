@@ -1,3 +1,4 @@
+import { HOP } from './crow-hop.js'
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { groundDistance } from './tracks.js'
@@ -37,13 +38,16 @@ function footfalls(event, sample) {
     const { plantSide, anchor } = key.bag ? sample(key.at) : {}
     beats.push({ at: key.at, side: plantSide, anchor })
   }
+  // An outfielder's crow hop goes from the front foot to the back one.
+  const hop = event.hop && !event.bag && !touches.length && throwAt - at > 0.6
+  if (hop) beats.push({ at: Math.max(at + 0.02, throwAt + HOP.push - 0.13), side: -throwingSide, hops: true })
   if (throwAt != null) beats.push({ at: throwAt, side: -throwingSide, release: true })
 
   const prints = [beats[0]]
   for (const target of beats.slice(1)) {
     const prev = prints.at(-1)
     // From the set he turns on the back foot and strides with the front.
-    let count = event.pickoff ? 2 : Math.max(
+    let count = event.pickoff || prev.hops ? 2 : Math.max(
       target.release ? 2 : 1,
       Math.round((target.at - prev.at) / (target.release ? 0.218 : 0.216)),
     )
@@ -59,7 +63,7 @@ function footfalls(event, sample) {
     let next = prev.at
     for (let j = 1; j < count; j++) {
       next += beat * (patient && j > 1 ? 1.5 : 1)
-      prints.push({ at: next, side: j % 2 ? -prev.side : prev.side })
+      prints.push({ at: prev.hops ? throwAt + HOP.land + 0.14 : next, side: j % 2 ? -prev.side : prev.side })
     }
     prints.push(target)
   }
@@ -129,6 +133,9 @@ function onTheBall(print, t) {
   return { ...print, toe, ankle }
 }
 
+// How far in front of the foot he took off from he lands in a crow hop, in metres.
+const HOP_PAST = 0.24
+
 const pickups = new WeakMap()
 function plan(event, pose, base) {
   const { throwAt } = event
@@ -136,7 +143,11 @@ function plan(event, pose, base) {
   const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
   const throwStep = release !== null && !release.flip
-  const plant = throwStep ? 1 - ease(release.speed, 0.75, 3.92) : 0
+  // With time he plants his front foot, and the hips ride over it. Hurried or
+  // on the run he takes the short step that comes next.
+  const planted = throwStep ? release.planted ?? 0 : 0
+  const plant = throwStep
+    ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
   for (const [i, { at: t, side, anchor, returning = 0 }] of prints.entries()) {
     const frame = sample(t)
@@ -208,14 +219,15 @@ function plan(event, pose, base) {
     if (i === releaseIndex && event.target) {
       const aim = angle(event.target)
       // A harder throw takes a longer step. Running, he is already moving.
-      const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * ease(speed, 0.75, 3.4))
-      const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer, 0).setZ(0.092)
-      ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * ease(speed, 0.55, 3.4))
+      const longer = (0.05 + 0.1 * (release.effort ?? 0)) * sideOn * (1 - 0.6 * (1 - planted) * ease(speed, 0.75, 3.4))
+      const brace = point(pelvis, aim, side * 0.17, (outfield ? 0.368 : 0.318) + longer - 0.13 * (release?.carry ?? 0), 0).setZ(0.092)
+      ankle.lerp(brace, 1 - (throwStep ? 0.35 : 1) * (1 - planted) * ease(speed, 0.55, 3.4))
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
     // Stay on the push-off foot until the front cleat lands. A
     // moving throw needs an earlier push and a shorter follow-through.
     const drive = throwStep && i === releaseIndex - 1
+    const hops = drive && prints[i - 1]?.hops
     // He plants the back foot across the line of the throw and pushes off
     // its inside edge. The front foot lands a little closed.
     if (sideOn && (drive || i === releaseIndex)) {
@@ -223,14 +235,25 @@ function plan(event, pose, base) {
       toe = lerp(toe, aim + release.throwingSide * (drive ? 1.2 : 0.3), sideOn)
     }
     if (drive) {
-      const still =
+      const still = Math.max(planted,
         (1 - ease(lateral, 0.58, 2.65)) *
         (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
-        (1 - ease(speed, 0.8, 3.25))
+        (1 - ease(speed, 0.8, 3.25)))
       off = lerp(off, throwAt - 0.026, still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
+      if (hops) {
+        // He lands in front of the foot he took off from.
+        land = throwAt + HOP.land
+        const toward = forward(angle(event.target))
+        const last = steps[side > 0 ? 0 : 1].at(-1).ankle
+        const past = ankle.clone().sub(last).dot(toward)
+        // Not so far that no stride is left before the throw.
+        const room = release.pelvis.clone().sub(last).dot(toward) - 0.45
+        ankle.addScaledVector(toward, Math.max(0, clamp(room, 0.05, HOP_PAST) - past))
+      }
     }
+    if (prints[i].hops) off = throwAt + HOP.push
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)
       // He holds it until his hips are leaving it behind, not for a set time: a man who is
@@ -302,6 +325,7 @@ function plan(event, pose, base) {
       run,
       low,
       drive,
+      hop: drive && hops,
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
@@ -429,7 +453,11 @@ export function pickupSteps(event, t, sample, split, base) {
       const ankle = a.ankle.clone().lerp(b.ankle, travel)
       // Swing by the outside of the hip, not straight between two
       // footprints that may be on opposite sides of a turn.
-      const sweep = a.drive
+      // In a crow hop the knee comes up and the shoe goes over in front of the
+      // foot he pushes off from.
+      const sweep = b.hop
+        ? point(pelvis, angle(event.target), -side * 0.2, 0.12, 0)
+        : a.drive
         ? point(
             pelvis,
             turn(hips, angle(event.target), ease(u, 0.19, 0.588)),
@@ -467,14 +495,17 @@ export function pickupSteps(event, t, sample, split, base) {
       ankle.addScaledVector(out, space)
       // Stepping at the target, the lead shoe goes round the shoe he stands
       // on, on the side where it will land, not over the top of it.
-      const stand = b.stride && steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land)?.ankle
-      if (stand) {
+      const under = b.stride ? steps[side > 0 ? 0 : 1].findLast((s) => t >= s.land) : null
+      const stand = under?.ankle
+      // In the air in a crow hop there is no such shoe until the back foot is down.
+      const down = !event.hop ? 1 : under?.hop ? ease(t, under.land, under.land + 0.1) : 0
+      if (stand && down) {
         const aim = angle(event.target)
         const beside = across(aim).multiplyScalar(Math.sign(b.ankle.clone().sub(stand).dot(across(aim))) || side)
         const from = ankle.clone().sub(stand)
         const level = 1 - ease(Math.abs(from.dot(forward(aim))), 0.08, 0.32)
         const margin = 0.21 - from.dot(beside)
-        ankle.addScaledVector(beside, 0.5 * (margin + Math.hypot(margin, 0.03)) * level * lift * b.stride)
+        ankle.addScaledVector(beside, 0.5 * (margin + Math.hypot(margin, 0.03)) * level * lift * b.stride * down)
       }
       // A swinging shoe clears the dirt even from a crouch. Skimming
       // it along the ground at a run reads as sliding.
@@ -483,6 +514,7 @@ export function pickupSteps(event, t, sample, split, base) {
       ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
+      if (b.hop) ankle.z += 0.15 * lift ** 2
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       // After a set outfield return the trailing leg counterbalances
       // the trunk. The heel follows the throw, then swings out and

@@ -301,14 +301,7 @@ fn pitch_replay(
         // Where it would come down at field level with nothing in its way (physics-spec §12).
         p["pitch"]["projectedDistanceM"] = json!(rec.projected_distance_m);
     }
-    let back = dives_back(step);
-    if !back.is_empty() {
-        p["divesBack"] = json!(back);
-    }
-    let missed = missed_dives(step);
-    if !missed.is_empty() {
-        p["missedDives"] = json!(missed);
-    }
+    add_dives(&mut p, step);
     // The first baseman waves the pitcher off: he takes the ball to the bag himself.
     if let Some((at, id, _)) = step.viz.first_base_call {
         p["firstBaseCall"] = json!({"at": at as f32, "id": id});
@@ -424,6 +417,48 @@ mod tests {
             early > 0 && late > 0,
             "early tags {early}, late tags {late}"
         );
+    }
+
+    /// Each throw on a ball in play carries how hurried its own release was, in the order the
+    /// fielders let them go. A man who keeps the ball has none.
+    #[test]
+    fn a_throw_says_how_hurried_it_was() {
+        let (mut set, mut hurried) = (0, 0);
+        for seed in 0..4 {
+            let mut game = Game::new(seed, true);
+            loop {
+                let before = snapshot(&game.st);
+                let side = game.st.half.batting();
+                let Some(action) = game.step_action() else {
+                    break;
+                };
+                let Action::Pitch(step) = action else {
+                    continue;
+                };
+                let v = &step.viz;
+                if v.hurry.is_empty() {
+                    continue;
+                }
+                assert_eq!(v.hurry.len(), v.released.len());
+                let play = pitch_replay(&game, &step, side, before, snapshot(&game.st)).unwrap();
+                for c in play["catches"].as_array().unwrap() {
+                    let Some(at) = c["throwAt"].as_f64() else {
+                        assert!(c["hurry"].is_null());
+                        continue;
+                    };
+                    let k = v
+                        .released
+                        .iter()
+                        .position(|&(t, id)| (t - at).abs() < 1e-4 && c["id"] == id)
+                        .unwrap();
+                    let hurry = c["hurry"].as_f64().unwrap();
+                    assert!((hurry - v.hurry[k].0).abs() < 1e-6);
+                    set += u32::from(hurry == 0.0);
+                    hurried += u32::from(hurry > 0.5);
+                }
+            }
+        }
+        assert!(set > 0 && hurried > 0, "{set} set, {hurried} hurried");
     }
 
     #[test]

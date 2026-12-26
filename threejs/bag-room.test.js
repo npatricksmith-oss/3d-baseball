@@ -102,8 +102,10 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
       dive === play.dive ? pickoffs++ : inPlay++
       for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.05) {
         const gap = between(bodyAt(example, man.id, t), bodyAt(example, dive.runner, t))
-        // The capsules are a little wider than the drawn bodies.
-        assert.ok(gap > -0.08, `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
+        // The capsules are a little wider than the drawn bodies. For a throw that comes in over
+        // the man on the ground he has to lean out over him.
+        const leans = play.catches.some((c) => c.id === man.id && Math.abs(t - c.at) < 0.3)
+        assert.ok(gap > (leans ? -0.12 : -0.08), `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
       }
       smooth((t) => bodyAt(example, man.id, t), Math.max(0, dive.leave - 1), Math.min(dive.up + 1, play.duration), `${label}: man ${man.id}`)
     }

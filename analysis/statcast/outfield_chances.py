@@ -16,7 +16,8 @@ read back from the estimate; going straight back (150 deg and over) Savant takes
   python3 -I outfield_chances.py fixture balls.csv in.csv game.csv > sim/crates/bb_game/tests/fixtures/of_chances.csv
 
 `compare` leaves out balls an infielder of the game caught. The handicap is the feet to add to every run so that Savant's
-grid gives the catches seen: 0 is Savant's average run, + is harder.
+grid gives the catches seen: 0 is Savant's average run, + is harder. How MLB's men made the catches, on their feet or off
+them: outfield_dives.py.
 """
 import collections, csv, glob, json, math, os, random, sys
 
@@ -50,7 +51,7 @@ def match(oaa, bip):
                             pairs.append((math.hypot(ix - x, iy - y) / 30 + a / 5 if res == 'out' else a / 3, id(p), r['game_pk'] + '_' + r['at_bat_number'], p, r, pos, res))
     pairs.sort(key=lambda c: c[0])
     w = csv.writer(sys.stdout, lineterminator='\n')
-    w.writerow('id,ev,la,dir,stand,pos,dist,angle,run_x,run_y,carry,est,caught'.split(','))
+    w.writerow('id,ev,la,dir,stand,pos,dist,angle,run_x,run_y,carry,est,caught,game,inning,fielder,des'.split(','))
     seen, balls, k = set(), set(), 0
     for _, i, g, p, r, pos, res in pairs:
         if i in seen or g in balls:
@@ -64,7 +65,7 @@ def match(oaa, bip):
             dx, dy, h = -sx, -sy, math.hypot(sx, sy)
         ang = abs(math.degrees(math.atan2(-sx * dy + sy * dx, -sx * dx - sy * dy)))
         w.writerow([k, r['launch_speed'], r['launch_angle'], '%.2f' % math.degrees(math.atan2(ix, iy)), r['stand'], pos, d, '%.1f' % ang,
-                    '%.2f' % (dx / h * d), '%.2f' % (dy / h * d), '%.1f' % math.hypot(ix, iy), '%.4f' % p['adj_estimated_success_rate'], int(res == 'out')])  # an error is no catch
+                    '%.2f' % (dx / h * d), '%.2f' % (dy / h * d), '%.1f' % math.hypot(ix, iy), '%.4f' % p['adj_estimated_success_rate'], int(res == 'out'), g, r['inning'], p['target_mlb_id'], r['des']])  # an error is no catch
         k += 1
     print('outfield balls', sum(map(len, plays.values())), 'matched', k, file=sys.stderr)
 
