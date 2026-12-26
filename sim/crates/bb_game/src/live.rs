@@ -38,6 +38,7 @@ mod ground_cue;
 mod holder;
 mod hop;
 mod infield_fly;
+mod jump_throw;
 mod keep_after;
 mod leave_to_second;
 mod misplay;
@@ -3300,6 +3301,8 @@ pub struct LiveOutput {
     pub runner_dives: Vec<RunnerDive>,
     /// Every try at a ball with the bare hand (t, fielder), in time order.
     pub bare_hands: Vec<(f64, AgentId)>,
+    /// Every throw made in a jump (t, fielder), in time order (agent-models §5.5, "Jump throw").
+    pub jump_throws: Vec<(f64, AgentId)>,
     /// The man nearest to where the ball first came down, when the sun had hidden it from him, and
     /// when it did (agent-models §5.1, "Lost in the sun").
     pub sun_in_eyes: Option<(f64, AgentId)>,
@@ -14131,7 +14134,7 @@ impl<'a> Sim<'a> {
         {
             self.f[by].target = base_pos(b);
             self.f[by].step_in = Some(pace);
-        } else if let Some(pace) = self.throws_on_the_run(by, b, margins) {
+        } else if let Some(pace) = self.throws_on_the_run(by, b, margins).or_else(|| self.runs_into_jump(by, b, margins)) {
             // Straight on: a spot he does not get to before the ball is gone.
             self.f[by].target = fd.pos + fd.vel * 2.0;
             self.f[by].step_in = Some(pace);
@@ -14917,7 +14920,7 @@ impl<'a> Sim<'a> {
             SetUp::new(throwing::base_throw_s(fd.a.transfer_quick), turn, footwork)
                 .with_drift(drift)
         } else {
-            SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift)
+            self.jump_set_up(by, tgt, SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift))
         }
     }
 
@@ -14961,6 +14964,8 @@ impl<'a> Sim<'a> {
         let v = self.throw_speed(by, tgt, hurry) * su.speed_mult(hurry);
         if self.flip_throw(by, tgt) {
             v
+        } else if self.jumps(by, tgt, hurry) {
+            self.jump_speed(by, tgt, v)
         } else {
             self.held_to_share(by, tgt, v)
         }
@@ -15082,8 +15087,13 @@ impl<'a> Sim<'a> {
         };
         let len = m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y);
         let slot = Self::has_slot(by) && !flip;
+        let jump = slot && self.jumps(by, tgt, hurry);
         // (From his bare hand on the run he throws lower than any slot.)
-        let release_z = if slot && self.off_the_ground(by) && self.bare_release_z(by).is_none() {
+        let release_z = if jump {
+            self.out.jump_throws.push((self.t, fd.id));
+            self.f[by].target = no_hurry::easy_stop(&self.f[by]);
+            self.jump_release_z(by)
+        } else if slot && self.off_the_ground(by) && self.bare_release_z(by).is_none() {
             self.slot_z_now(by, len)
         } else {
             self.release_z(by)
@@ -15772,6 +15782,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             dives: Vec::new(),
             runner_dives: Vec::new(),
             bare_hands: Vec::new(),
+            jump_throws: Vec::new(),
             sun_in_eyes: None,
             runner_slides: Vec::new(),
             calls: Vec::new(),
@@ -15878,6 +15889,7 @@ impl<'a> Sim<'a> {
                     dives: o.dives.clone(),
                     runner_dives: o.runner_dives.clone(),
                     bare_hands: o.bare_hands.clone(),
+                    jump_throws: o.jump_throws.clone(),
                     sun_in_eyes: o.sun_in_eyes,
                     runner_slides: o.runner_slides.clone(),
                     calls: o.calls.clone(),
@@ -16307,6 +16319,7 @@ mod tests {
     mod left_fly_tests;
     mod liner_freeze_tests;
     mod no_hurry_tests;
+    mod jump_throw_tests;
     mod on_the_run_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
