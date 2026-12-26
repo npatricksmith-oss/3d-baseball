@@ -209,6 +209,7 @@ export function profile(actor) {
     manager,
     bench,
     number: actor.number ?? fallbackNumber,
+    family: !manager && typeof actor.family === 'string' ? actor.family : undefined,
     sleeves: manager ? 0 : pitcher ? (index & 2 ? 3 : 0) : mod(index, 4),
     guard: manager || bench ? false : mod(index, 3) === 0,
     socks: manager ? false : mod(index, 3) !== 1,

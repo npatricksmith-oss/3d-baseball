@@ -190,7 +190,7 @@ const digits = [
   [[-1, 0.38], [-0.62, 0], [0.62, 0], [1, 0.38], [1, 1.65], [0.62, 2], [-0.62, 2], [-1, 2.35], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.35], [0.62, 2], [-0.62, 2], [-1, 1.65], [-1, 0.38]],
 ]
 digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
-function number(add, value, mirror, kit, shirt) {
+function number(add, value, mirror, kit, shirt, top = 0.423) {
   const string = String(value)
   const paths = []
   for (const [i, digit] of [...string].entries()) {
@@ -199,7 +199,7 @@ function number(add, value, mirror, kit, shirt) {
     if (digit === '1') strokes.push([[-0.94, 4], [0.94, 4]])
     if (digit === '3') strokes.push([[-0.39, 2], [0.77, 2]])
     for (const points of strokes)
-      paths.push(points.map(([x, y]) => [centre + 0.036 * x, 0.423 - 0.043 * y]))
+      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - 0.043 * y]))
   }
   sew(add, paths, [
     [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
@@ -215,6 +215,28 @@ function number(add, value, mirror, kit, shirt) {
     drape(point, theta)
     return point
   }, mirror)
+}
+
+// A shallow arch across the shoulder blades. A panel's edge lowers both
+// the surname and the number. Fit the word between the sleeves or straps.
+function jerseyBack(add, style, mirror, kit, shirt, catcher) {
+  const { width, paths } = layout(style.family ?? '')
+  if (!paths.length) return number(add, style.number, mirror, kit, shirt)
+  const top = kit.cut === 'yoke' ? YOKE_Z - 0.016 : 0.484
+  const across = Math.min(0.0175, (catcher ? 0.18 : 0.316) / width)
+  const height = 0.009 + 0.2 * across
+  const stroke = 0.32 * across
+  const radius = 0.82
+  const arch = ([x, y]) => {
+    const angle = (x * across) / radius
+    const r = radius - y * height
+    return [r * Math.sin(angle), top - radius + r * Math.cos(angle)]
+  }
+  sew(add, paths.map((path) => path.map(arch)), [
+    [stroke * 1.4, 0.0037, kit.numeral ? kit.trim : kit.dark],
+    [stroke, 0.0063, kit.numeral ?? ivory],
+  ], (arc, z, offset) => onCloth(shirt, drape, chestAngle(arc), z, offset), mirror, 0.02)
+  number(add, style.number, mirror, kit, shirt, top - 0.106)
 }
 
 // The club name runs around the chest, below the open collar. Long names get
@@ -476,7 +498,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
         seam(kit.trim, 0.003, [badge(side * 0.32, -0.42, 0.005), badge(0, 0, 0.006), badge(-side * 0.33, 0.43, 0.005)])
       oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
-    if (style.number != null) number(add, style.number, mirror, kit, shirt)
+    if (style.number != null) jerseyBack(add, style, mirror, kit, shirt, catcher)
     if (!catcher) return
     for (const s of [-1, 1]) {
       seam((kit.gear ?? kit.dark), 0.02, [
