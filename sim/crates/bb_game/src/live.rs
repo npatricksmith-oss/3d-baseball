@@ -19,9 +19,9 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
-pub mod cut_trace;
 pub mod runner_trace;
 mod come_in;
+pub mod cut_trace;
 mod dive_reach;
 mod easy_fly;
 mod expected_throw;
@@ -9477,8 +9477,16 @@ impl<'a> Sim<'a> {
         // the depth of that outfielder's arm (`relay_depth_m`), and either down beyond
         // `RELAY_DEEP_M` or fielded more than `PAST_OF_M` deeper than the spot of the outfielder
         // nearest where it comes down.
-        let spot = depth((6..9).map(|j| self.home[j]).min_by(|a, c| (*a - l).norm().total_cmp(&(*c - l).norm())).expect("three outfielders"));
-        if depth(fp) < RELAY_FROM_M || (depth(fp) > relay_depth::relay_depth_m(self.f[of].a.arm) && (depth(l) >= RELAY_DEEP_M || depth(fp) > spot + PAST_OF_M)) {
+        let spot = depth(
+            (6..9)
+                .map(|j| self.home[j])
+                .min_by(|a, c| (*a - l).norm().total_cmp(&(*c - l).norm()))
+                .expect("three outfielders"),
+        );
+        if depth(fp) < RELAY_FROM_M
+            || (depth(fp) > relay_depth::relay_depth_m(self.f[of].a.arm)
+                && (depth(l) >= RELAY_DEEP_M || depth(fp) > spot + PAST_OF_M))
+        {
             return None;
         }
         if (0..6).any(|j| {
@@ -14719,9 +14727,16 @@ impl<'a> Sim<'a> {
             .filter(|&i| {
                 let p = self.f[i].pos;
                 let d = m::hypot(p.x - from.x, p.y - from.y);
-                d > 10.0 && (d < to_second || depth > relay_depth::relay_depth_m(self.f[by].a.arm)) && m::hypot(p.x, p.y) < depth - 10.0
+                d > 10.0
+                    && (d < to_second || depth > relay_depth::relay_depth_m(self.f[by].a.arm))
+                    && m::hypot(p.x, p.y) < depth - 10.0
             })
-            .min_by(|&a, &c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c)))
+            .min_by(|&a, &c| {
+                (self.f[a].pos - from)
+                    .norm()
+                    .total_cmp(&(self.f[c].pos - from).norm())
+                    .then(a.cmp(&c))
+            })
     }
 
     /// Whether an infielder holding a batted ball steps toward his throw to `tgt` while he gets
@@ -15036,10 +15051,18 @@ impl<'a> Sim<'a> {
         let deep = self.deep_ball(from);
         let man = (0..6)
             .filter_map(|i| match self.f[i].role {
-                Role::Relay(b) => Some((i, b, (self.f[i].pos - Self::relay_spot(from, b, deep)).norm())),
+                Role::Relay(b) => Some((
+                    i,
+                    b,
+                    (self.f[i].pos - Self::relay_spot(from, b, deep)).norm(),
+                )),
                 _ => None,
             })
-            .min_by(|a, c| (a.1 != base, a.2).partial_cmp(&(c.1 != base, c.2)).expect("finite"));
+            .min_by(|a, c| {
+                (a.1 != base, a.2)
+                    .partial_cmp(&(c.1 != base, c.2))
+                    .expect("finite")
+            });
         cut_trace::push(cut_trace::Throw {
             play: self.inp.play,
             t: self.t,
@@ -15051,7 +15074,9 @@ impl<'a> Sim<'a> {
             caught: self.caught_at.is_some(),
             deep,
             man,
-            contested: self.r.iter().any(|r| !r.out && !r.scored && visible_target(r, self.f[by].a.throw_choice) == Some(base)),
+            contested: self.r.iter().any(|r| {
+                !r.out && !r.scored && visible_target(r, self.f[by].a.throw_choice) == Some(base)
+            }),
             outs: self.st.outs,
         });
     }

@@ -307,7 +307,11 @@ fn a_clear_direct_advantage_beats_the_deep_relay() {
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
-    let from = Vec3::new(0.0, relay_depth::relay_depth_m(inp.fattrs[CF].arm) + 1.0, 0.0);
+    let from = Vec3::new(
+        0.0,
+        relay_depth::relay_depth_m(inp.fattrs[CF].arm) + 1.0,
+        0.0,
+    );
     held_at(&mut sim, CF, from);
     assert!(sim.deep_ball(from));
     let man = sim.deep_relay_man(from, 3);
