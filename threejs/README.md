@@ -1582,7 +1582,9 @@ full dirt circle. These visual changes leave the simulator’s surface calculati
 Press Play to listen from a seat behind home plate. You can hear the fans
 near you, the crowd across the diamond, the fielders and umpires, and an
 occasional vendor in the aisle. Wind and rain follow the weather in the
-replay. Use Mute or the volume slider to adjust sound.
+replay. On a foul ball you hear the bat and see the umpire signal.
+A caught foul tip still gets a strike call. Use Mute or the volume
+slider to adjust sound.
 
 The [original sounds](audio/README.md) ship with the viewer. To replace
 any of them, choose **Sound kit**, then select the local `sfx` folder

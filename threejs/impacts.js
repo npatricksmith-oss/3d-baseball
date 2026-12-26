@@ -152,7 +152,6 @@ const voiceFallbacks = {
   'umpire/hit_by_pitch': null,
   'umpire/out': null,
   'umpire/safe': null,
-  'umpire/foul': null,
   'fielder/i_got_it': null,
   'fielder/take_it': null,
   'fielder/cut': null,
@@ -234,13 +233,12 @@ export function voiceCues(play, info, park, sfxCues = null) {
       add('umpire/out', sig.at)
     } else if (sig.kind === 'safe') {
       add('umpire/safe', sig.at)
-    } else if (sig.kind === 'foul') {
-      add('umpire/foul', sig.at)
     }
   }
 
   const contact = pitch?.contact ?? info?.timing?.contact
-  if (pitch?.call === 'FoulTip' && !hasStrike) {
+  // An uncaught tip gets the umpire’s foul gesture and no voice.
+  if (pitch?.call === 'FoulTip' && !hasStrike && !signals.some(sig => sig.kind === 'foul')) {
     const receive = events.find((e) => e.receive)?.at ?? events[0]?.at
     let callBase = receive
     if (callBase == null && play.ball?.length) {

@@ -108,7 +108,9 @@ The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 
 The contact point along the barrel selects a sweet or off-center hit.
-Pitch and outgoing speed control level. A foul tip has its own tick.
+Pitch and outgoing speed control level. On a foul ball you hear contact
+and see the umpire signal without a spoken call. A foul tip has its own
+tick, followed by a strike call if the catcher holds on.
 Receives and fielding catches use different sounds. A missed swing,
 a slide and a wall hit have separate envelopes. Replay time controls
 each cue. A pause or mute stops active effects. Skips over half a second
@@ -137,7 +139,7 @@ as in §3) and `umpire/<name>/<take>.wav` subfolders work, and the same applies
 to `fielder/`. Supported names are `umpire/strike`, `umpire/strike_three`
 (falls back to `umpire/strike`), `umpire/ball` (fallback for `ball_low`,
 `ball_high`, `ball_inside`, `ball_outside` and `ball_four`),
-`umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`, `umpire/foul`,
+`umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`,
 `fielder/i_got_it`, `fielder/take_it` and `fielder/cut`. A local catch-all
 takes priority over built-in variations. If both the local kit and the
 built-in bank lack a call, that call is silent.

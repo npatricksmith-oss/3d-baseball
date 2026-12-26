@@ -196,7 +196,7 @@ export function stadiumSound(button, slider, kitButton, files) {
       end = play.duration
       seed = hashSeed(gameSeed, play.index)
       // Advance the plate umpire by one take per pitch so consecutive
-      // fouls sound different even when both are called at the same time.
+      // strikes sound different even when both are called at the same time.
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
@@ -216,7 +216,7 @@ export function stadiumSound(button, slider, kitButton, files) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
         if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
-        const plate = /^umpire\/(ball|strike|foul)/.test(cue.kind)
+        const plate = /^umpire\/(ball|strike)/.test(cue.kind)
         const key = plate ? callSeed :
           (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
         if (cue.kind === 'pa') {

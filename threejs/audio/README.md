@@ -7,7 +7,7 @@ They include synthetic voices. The game also makes some effects and the
 stadium reflections in Web Audio. The files contain no music, broadcast
 audio, third-party recordings or samples from the listening references.
 
-- **field.mp3** holds 84 mono takes. Six voices cover two umpires, two
+- **field.mp3** holds 81 mono takes. Six voices cover two umpires, two
   fielders, the vendor and the public address announcer. The physical effects include a wood bat, a foul
   tip, a catcher's mitt, a fielder's glove, the return, a ball skipping in
   dirt and runners sliding. There are also scuffs and rustles in the aisle.
