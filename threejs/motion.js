@@ -127,14 +127,26 @@ function travel(track) {
     // Follow the recorded positions, but choose the running direction
     // from the first stride. The tiny reversal can add an entire spin.
     if (!steps.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
-    steps.push({ start, end, speed, heading: Math.atan2(dy, -dx) })
+    steps.push({ start, end, speed, heading: Math.atan2(dy, -dx), off: Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) })
   }
-  return steps
+  return steps.slice(creeps(steps))
+}
+
+// How many of his first steps are a creep of a few centimetres another way before he
+// runs. He does not turn with them: he would go round the long way to the run.
+const CREEP = { speed: 0.7, ground: 0.2, turned: 1 }
+function creeps(steps) {
+  const run = steps.findIndex(({ off }) => off > CREEP.ground)
+  const other = steps.findLastIndex(({ heading }, i) => i < run && Math.abs(turn(0, heading - steps[run].heading, 1)) > CREEP.turned)
+  return steps.slice(0, other + 1).some(({ speed }) => speed > CREEP.speed) ? 0 : other + 1
 }
 
 // Slower than this (m/s) for at least this long (s), a fielder is
 // shuffling or stepping back under the ball, not running somewhere.
 const DRIFT = { speed: 1.5, time: 0.6 }
+
+// What it costs him to break the long way round from his ready stance, as a square of radians.
+const LONG_WAY = 25
 
 // Turn a fielder no farther round than the play needs. Taking the nearest
 // way at every bend adds up: out for a pop fly, a step back and a step in
@@ -188,7 +200,8 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   // Choose all the turns together, weighing how far round he goes in the
   // whole play against how long each turn is. A few of the best sets of
   // turns so far are enough to carry from one step to the next.
-  let plans = [{ heading: facing, turned: 0, lo: facing, hi: facing, cost: 0 }]
+  const ready = { heading: facing, turned: 0, lo: facing, hi: facing, long: 0, cost: 0 }
+  let plans = [ready]
   for (const { heading, start, thrown } of choices) {
     const next = []
     for (const from of plans) {
@@ -202,7 +215,9 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
         const turned = from.turned + (way - from.heading) ** 2
         const lo = Math.min(from.lo, way)
         const hi = Math.max(from.hi, way)
-        next.push({ heading: way, turned, lo, hi, cost: turned + (hi - lo) ** 2, from })
+        // Out of his ready stance he breaks the short way, even when his route comes round later.
+        const long = from.long + (from === ready && Math.abs(way - facing) > Math.PI ? LONG_WAY : 0)
+        next.push({ heading: way, turned, lo, hi, long, cost: turned + (hi - lo) ** 2 + long, from })
       }
     }
     plans = next.sort((a, b) => a.cost - b.cost).slice(0, 16)

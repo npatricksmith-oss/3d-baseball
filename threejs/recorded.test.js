@@ -163,7 +163,8 @@ checkEvents('a full dive keeps both arms in proportion through the rise',
         }
         previous[j] = { upper, bend }
         if (i >= 0 && i < 12) {
-          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.15)
+          // He is still in the air at the catch, and his legs come up as he lands.
+          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < p.pelvis.z)
           assert.ok(p.legs[j].ankle.z > 0.2)
         }
       }
@@ -328,7 +329,10 @@ checkEvents('underhand feeds on a running turn leave the palm facing up',
     assert.ok(release.hand.z > release.wrist.z + 0.04)
     assert.ok(release.hand.z > release.elbow.z - 0.04)
     assert.ok(sample(-0.035).hand.z < release.hand.z)
-    assert.ok(sample(0.055).hand.z > release.hand.z + 0.1)
+    // The hand goes on up a little after the ball. On film (a second baseman's toss, slow replay,
+    // see "Underhand tosses" in MOTION-REFERENCES.md) it is hardly higher 0.05 s after it than at the release.
+    const rise = sample(0.055).hand.z - release.hand.z
+    assert.ok(rise > 0.02 && rise < 0.16, `hand rises ${rise.toFixed(3)} m`)
     const side = pose(event, event.throwAt).gloveArm ? -1 : 1
     assert.ok(-side * release.palm.elements[10] > 0.83)
   },

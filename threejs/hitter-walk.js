@@ -13,7 +13,8 @@ import { profile } from './profiles.js'
 import { RETURN } from './return-throw.js'
 import { review } from './review.js'
 import { doorwayPoint, sideChangePose, travelTime } from './side-change.js'
-import { playStart, swingBat, swingPose } from './swing.js'
+import { drawnBat } from './bat-look.js'
+import { LONGEST_BACK, playStart, swingBat, swingPose } from './swing.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { umpireSignals, umpireSpot } from './umpires.js'
 
@@ -349,12 +350,12 @@ export function struckOut(play) {
 // After strike three he has time to bring the bat back. He goes the way he came,
 // but slower through the middle, where his swing was fast.
 const UP = new V(0, 0, 1)
-const BACK_S = 1.6
+const BACK_S = 1.75
 const BACK_STEPS = 120
 const BODY_SHARE = 12 // m of the bat's way for each second of the swing
 function bringBack(play, finish) {
   const tip = (t) => {
-    const { position, rotation } = batAt(play.bat, t)
+    const { position, rotation } = batAt(drawnBat(play), t)
     return new V(0.86, 0, 0).applyQuaternion(rotation).add(position)
   }
   const marks = [{ t: finish, way: 0 }]
@@ -397,7 +398,10 @@ function easeShoulders(pose, stature, share) {
     const twist = left.sub(right).dot(forward(eased.chest)) / (2 * HALF_CHEST)
     eased = moveChest(eased, lean, twist)
   }
-  const { neck, chest } = eased
+  const { chest } = eased
+  // His back stays its own length (swing.js).
+  const back = eased.neck.clone().sub(pose.pelvis)
+  const neck = back.clampLength(0, Math.max(LONGEST_BACK * stature, pose.neck.distanceTo(pose.pelvis))).add(pose.pelvis)
   return moveChest(pose, neck.clone().sub(pose.neck).multiplyScalar(share), (chest - pose.chest) * share)
 }
 
@@ -460,7 +464,7 @@ function planExit(play, park) {
     if (t < home) return { ...swinging(t), carriedBat: heldBat(t) }
     const walk = inMirror(sideChangePose(mover, t, { specs }), mirror)
     const body = t < depart ? turning.pose(up, walk, t) : walk
-    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1))
+    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1.2))
     return holdBat(body, hold, k)
   }
   return { actor, team, mover, from: finish, home, pose }
