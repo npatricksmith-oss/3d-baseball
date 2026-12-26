@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { foulSeenAt, FOUL_READ, isFoul } from './foul-read.js'
+import { foulSeenAt, FOUL_READ, isFoul, wayRound } from './foul-read.js'
 import { foulWait } from './hitter-walk.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -62,9 +62,15 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
   ctx.diagnostic(`${stays} stay, ${stops} stop on the way`)
 })
 
-test('runners go back to their bases on a clear foul', (ctx) => {
+test('runners go back to their bases on a clear foul', async (ctx) => {
   let men = 0, flies = 0, back = 0
-  for (const foul of fouls) {
+  // A high foul with a runner on comes about twice a game: read on until there are enough.
+  const high = (foul) => foul.seen != null && since(foul) <= FOUL_READ.stays && foul.raw.pitch.before.outs < 2 &&
+    foul.raw.duration > foul.raw.pitch.contact + 3.8 && foul.raw.pitch.before.bases.some((id) => foul.play.actors.some((a) => id != null && a.id === id))
+  const pool = [...fouls]
+  for (let seed = 5; seed < 65 && pool.filter(high).length < 10; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])))
+  for (const foul of pool) {
     const { raw, play, seen, park } = foul
     if (seen == null || since(foul) > FOUL_READ.stays) continue
     const d = park.base / Math.SQRT2
@@ -74,8 +80,20 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < 0.6 * park.base, `${raw.summary}: ${id} runs on`)
-      if (raw.duration > seen + 1.5) assert.ok(off(raw.duration) < off(seen + 1), `${raw.summary}: ${id} is not on his way back`)
+      // With the pitch he can be on his way already. From where he sees it he goes on no farther
+      // than a second and a half at his speed, and a metre, and never as far as the next base.
+      const pace = Math.max(0, off(seen + 0.2) - off(seen)) / 0.2
+      for (let t = 0; t <= play.duration; t += 0.1)
+        assert.ok(off(t) < Math.min(off(seen) + 1.5 * pace + 1, 0.9 * park.base), `${raw.summary}: ${id} runs on`)
+      // He needs a second or two to stop and turn. From then on he only comes nearer.
+      let turned = seen
+      for (let t = seen; t <= play.duration; t += 0.05) if (off(t) > off(turned)) turned = t
+      if (play.duration > seen + 2.5) {
+        assert.ok(turned < seen + 2.5, `${raw.summary}: ${id} has not turned back`)
+        for (let t = turned; t < play.duration - 0.25; t += 0.25)
+          assert.ok(off(t + 0.25) < Math.max(1.6, off(t) + 0.01), `${raw.summary}: ${id} runs off again`)
+        assert.ok(off(play.duration) < Math.max(1.6, off(turned) - 0.5 * (play.duration - turned - 1)), `${raw.summary}: ${id} is not on his way back`)
+      }
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
         flies++
@@ -109,6 +127,28 @@ test('nobody runs through the hitter who stays', () => {
     }
   }
   assert.ok(passes > 3, 'need men who go round him: ' + passes)
+})
+
+test('a man who comes near the hitter and goes back again keeps off without a jump', () => {
+  // From every side, at a run or a walk, turning back anywhere from beside him to right on top of him.
+  for (const speed of [1, 2, 4]) for (const nearest of [0, 0.01, 0.04, 0.06, 0.3, 0.7]) for (let k = 0; k < 8; k++) for (const bend of [0, 0.6]) {
+    const [x, y] = [0.9, 0.1]
+    const turn = 3
+    const track = Array.from({ length: 121 }, (_, i) => {
+      const t = i / 20
+      const gap = nearest + speed * Math.abs(t - turn)
+      const angle = (k * Math.PI) / 4 + bend * Math.max(-1, Math.min(1, (t - turn) / 0.4))
+      return [t, [x + gap * Math.cos(angle), y + gap * Math.sin(angle), 0], 0]
+    })
+    const moved = wayRound(track, x, y, 0.4, [])
+    assert.ok(moved, 'he is left where he was')
+    const spot = (t) => poseAt(moved, t).position
+    const label = `${speed} m/s, ${nearest} m, side ${k}, bend ${bend}`
+    for (let t = 0.4; t < 5.98; t += 0.01) {
+      assert.ok(Math.hypot(spot(t).x - x, spot(t).y - y) > 0.8, `${label}: too near at ${t.toFixed(2)}`)
+      assert.ok(spot(t + 0.01).distanceTo(spot(t)) < 0.01 * 10.5, `${label}: jumps at ${t.toFixed(2)}`)
+    }
+  }
 })
 
 test('the hitter who stays keeps his bat, watches the ball and is set for the next pitch', (ctx) => {

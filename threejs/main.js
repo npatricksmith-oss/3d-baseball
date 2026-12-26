@@ -1,6 +1,7 @@
 import { attendance, reaction } from './crowd.js'
 import { stadiumSound } from './sound.js'
 import { stagedPlay } from './moment.js'
+import { findRoomAhead } from './room-ahead.js'
 import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
@@ -326,6 +327,7 @@ async function start(initial = null) {
     gameNames = names
     render = loadScene(recording)
     data = recording
+    findRoomAhead(data)
     byId('seed').title = data.park.name ?? ''
     let seconds = 0
     skyStarts = data.plays.map(p => {
@@ -471,11 +473,21 @@ async function start(initial = null) {
   // in a saved play only the play on screen counts.
   const LOOK_BACK = 40
   const closeBefore = new WeakMap()
+  // Getting a play ready can take a while when a man has to find room beside a
+  // runner (bag-room.js), so do it once.
+  const stagedPlays = new WeakMap()
+  function stage(raw, next) {
+    const known = stagedPlays.get(raw)
+    if (known && known.next === next) return known.play
+    const staged = stagedPlay(raw, data.park, next)
+    stagedPlays.set(raw, { next, play: staged })
+    return staged
+  }
   function wasClose(index) {
     const raw = data.plays[index]
     if (!raw.pitch || !raw.catches?.length) return false
     if (!closeBefore.has(raw)) {
-      const staged = stagedPlay(raw, data.park, data.plays[index + 1])
+      const staged = stage(raw, data.plays[index + 1])
       closeBefore.set(raw, !!closePlay(staged, review(staged).events, data.park.base))
     }
     return closeBefore.get(raw)
@@ -862,7 +874,7 @@ async function start(initial = null) {
     drawAgain()
     findEarlierClose()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
-    play = stagedPlay(data.plays[list.value], data.park, nextPlay)
+    play = stage(data.plays[list.value], nextPlay)
     // The next highlight follows at once, so nobody changes sides or walks off in between.
     sideChange = nextPlay && !reel ? breakAfter(data.plays, list.selectedIndex, play, data.park, { hitters: everyPitch() }) : null
     deck = inning ? onDeck(data.plays, list.selectedIndex, play, data.park) : null

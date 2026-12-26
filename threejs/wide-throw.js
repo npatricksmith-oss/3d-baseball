@@ -17,6 +17,7 @@ const LEAST_M = 0.12 // not worth a step for less
 const WIDE_M = 0.3 // nor is a ball he catches with an ordinary reach
 const FRONT_M = [0.15, 0.5] // where he likes the ball: this far in front of him
 const ASIDE_M = 0.3 // and at most this far to a side
+const FROM_OWN_M = 1.4 // never farther from where the recording has him
 const SEES_S = 0.25 // after the release he knows that it is off line
 const GOES_S = 0.62 // his steps take this long
 const STAYS_S = 0.3 // he is still there this long after the ball
@@ -159,6 +160,8 @@ function stepTo(play, actor, by, throwAt, at, home) {
     for (let t = from; t <= move.home; t += 0.05) {
       const here = flat(actor.track, t)
       const there = here.clone().addScaledVector(by, part * share(move, t))
+      // One who has stepped off a bag for a runner (bag-room.js) is some way off already.
+      if (actor.own && there.distanceTo(flat(actor.own, t)) > FROM_OWN_M && there.distanceTo(flat(actor.own, t)) > here.distanceTo(flat(actor.own, t)) + 0.01) return false
       if (others.some((o) => {
         const him = flat(o.track, t)
         const room = him.distanceTo(there)

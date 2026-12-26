@@ -1,4 +1,4 @@
-import { leaveRoom } from './bag-room.js'
+import { leaveRoom, roomFound, useRoom } from './bag-room.js'
 import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { hitterIntoBase, playerPose } from './defense.js'
@@ -28,6 +28,31 @@ import { goToThrows } from './wide-throw.js'
 // anything of the page or the graphics card. scene.js draws it, and
 // recorded-positions.test.js compares it with the game's own reading (#215).
 
+// Finding room beside a runner who dived back can take a quarter of a second. The
+// viewer has it done beforehand, away from the page (room-ahead.js).
+const rooms = new WeakMap()
+export const knowRoom = (recorded, next, room) => rooms.set(recorded, { next, room })
+export function findRoom(recorded, park, next = null) {
+  const ready = getReady(recorded, park, next)
+  return roomFound(ready, makeRoom(ready, recorded, park))
+}
+
+const posesIn = (park) => (play) => {
+  const info = review(play)
+  return (t) => momentAt(play, t, info, park).poseOf
+}
+// What the fielders do for the ball and for each other from there.
+const meetOthers = (play, park) => passBehind(goToThrows(play, park), park)
+const makeRoom = (ready, recorded, park) => leaveRoom(ready, park, recorded, (play) => {
+  const moved = meetOthers(play, park)
+  return [moved, posesIn(park)(moved)]
+})
+function getReady(recorded, park, next) {
+  const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
+  const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
+  return finishScorers(easeDown(finished, park, next), park, next)
+}
+
 // The recording as the viewer shows it. After a man's own recording ends he
 // slows down, walks off or gets the ball back. On a clear foul the hitter stays
 // at the plate and the runners go back. An outfielder hops into his throw.
@@ -35,13 +60,10 @@ import { goToThrows } from './wide-throw.js'
 // round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(recorded, park.base)))), park.base)
-  const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = passBehind(goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park), park)
-  const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
-    const info = review(play)
-    return (t) => momentAt(play, t, info, park).poseOf
-  })
+  const ready = getReady(recorded, park, next)
+  const known = rooms.get(recorded)
+  const roomy = meetOthers(known && known.next === next ? useRoom(ready, known.room) : makeRoom(ready, recorded, park), park)
+  const clear = leaveLane(finishSteals(roomy, park, next), posesIn(park))
   const staged = returnThrow(clear, next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
