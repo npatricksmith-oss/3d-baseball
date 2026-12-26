@@ -23,7 +23,7 @@ pub struct ValueModel {
     /// Which measurement the weights come from (0: the first judgment of 2026-12-14).
     pub version: u32,
     /// A hitter's measured runs count this much in his Value (his bat, legs and glove alike),
-    /// so a hitter's Value run is about 3.3 runs on the field [C]. In plain runs our hitters
+    /// so a hitter's Value run is about 2.5 runs on the field [C]. In plain runs our hitters
     /// differ so much more than our pitchers that no pitcher would be among the 375 best paid.
     /// This number keeps the spread of the regulars' Values, and so the pitchers' part of all
     /// pay, as it was with the first weights.
@@ -81,18 +81,18 @@ impl ValueModel {
     pub fn first() -> Self {
         use Attr::*;
         let bat = vec![
-            (BatSpeed, 17.8),
-            (Vision, 11.4),
-            (Adjustability, 10.0),
-            (Timing, 7.0),
-            (Speed, 4.0),
-            (Discipline, 3.0),
-            (QuickHands, 2.9),
+            (BatSpeed, 9.6),
+            (Vision, 7.6),
+            (Adjustability, 5.6),
+            (Timing, 4.6),
+            (Speed, 3.7),
+            (QuickHands, 2.8),
+            (Discipline, 1.7),
             (BatControl, 1.6),
-            (Acceleration, 0.9),
-            (SpinRecognition, 0.4),
+            (SpinRecognition, 1.0),
+            (Acceleration, 0.4),
         ];
-        let legs = [(Speed, 0.3), (JumpRead, 0.3), (Acceleration, 0.2)];
+        let legs = [(Speed, 1.5), (JumpRead, 0.4), (Acceleration, 0.4)];
         // The glove. A catcher's arm is the steals against him.
         let catcher = [
             (ArmStrength, 7.2),
@@ -157,7 +157,7 @@ impl ValueModel {
         });
         Self {
             version: 1,
-            hitter_scale: 0.30,
+            hitter_scale: 0.40,
             bat,
             hitter,
             pitcher: vec![

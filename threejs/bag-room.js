@@ -108,10 +108,13 @@ export function leaveRoom(play, park) {
         const beside = role <= 6 && role > 1 && !duties(play, fielder.id).length &&
           coveringStance(play, fielder.track, park.base)
         if (beside && !dives.has(runner.id)) continue
+        const own = play.catches.findLast((c) => c.id === fielder.id)
+        const loose = own && own.throwAt == null && own.base == null && !own.tags?.length && !own.touches?.length ? own.at + HELD_S : Infinity
         for (let t = 0, from = null; t <= end + DT; t += DT) {
           const at = flat(fielder.track, t)
-          // Off the bag, he can still walk across a man who lies there after a dive.
-          const across = from != null && downAt(mine, t)?.dive && toBody(mine, at, t) < ACROSS_M
+          // Off the bag, he can still walk across a man who lies there after a dive. So can one
+          // who has just run in after a loose ball and never was on it.
+          const across = (from != null || t > loose) && downAt(mine, t)?.dive && toBody(mine, at, t) < ACROSS_M
           const both = t <= end && (at.distanceTo(bag) < AT_BAG_M || across) && here(t)
           if (both) from ??= t
           else if (from != null) {

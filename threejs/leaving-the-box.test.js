@@ -40,9 +40,11 @@ function apart(p1, q1, p2, q2) {
 const CLEAR = 0.12
 const ran = { first: 0, third: 0 }
 const walked = { first: 0, third: 0 }
+// Few hitters are given first base, so play on until some have walked out of each box.
+const enough = () => ['first', 'third'].every((box) => ran[box] >= 10 && walked[box] >= 2)
 
-for (const seed of [1, 2]) {
-  test('a hitter leaving the box never puts one leg through the other, game ' + seed, () => {
+test('a hitter leaving the box never puts one leg through the other', () => {
+  for (let seed = 1; seed <= 2 || (seed <= 12 && !enough()); seed++) {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const { batting } = review(play)
@@ -61,7 +63,7 @@ for (const seed of [1, 2]) {
       else walked[box]++
       for (let t = from; t <= until; t += 0.01) {
         const [a, b] = swingPose(play, hitter, t, batting, park.base).legs
-        const at = ' at ' + t.toFixed(2) + ' s of play ' + play.index + ' (' + play.summary + ')'
+        const at = ' at ' + t.toFixed(2) + ' s of game ' + seed + ', play ' + play.index + ' (' + play.summary + ')'
         const shins = apart(a.knee, a.ankle, b.knee, b.ankle)
         assert.ok(shins > CLEAR, 'his shins are ' + (shins * 100).toFixed(1) + ' cm apart' + at)
         // The thighs meet at the hips anyway: look below their top part.
@@ -72,8 +74,8 @@ for (const seed of [1, 2]) {
         }
       }
     }
-  })
-}
+  }
+})
 
 test('the games had hitters running and walking out of both boxes to check', () => {
   for (const box of ['first', 'third']) {
