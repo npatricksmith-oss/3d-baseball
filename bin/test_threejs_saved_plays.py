@@ -132,18 +132,24 @@ class Flagged(unittest.TestCase):
               "names": ["Harbors", "Empires"], "kits": [{}, {}], "batting": {"8": {"avg": [3, 9]}}, "inSeason": True}
 
     def test_the_recording_says_by_itself_which_play_it_is(self):
+        practice = "Practice game, BOS @ NYC · Inning 3 · Pitch 9"
         for more, about, codes in (({}, "Seed 42 · Inning 3 · Pitch 9", None),
-                                   (self.LEAGUE, "BOS @ NYC, day 21 · Inning 3 · Pitch 9", ["BOS", "NYC"]),
-                                   (dict(self.LEAGUE, matchup="BOS @ NYC practice, seed 4"),
-                                    "BOS @ NYC practice, seed 4, day 21 · Inning 3 · Pitch 9", ["BOS", "NYC"])):
+                                   (dict(self.LEAGUE, thrown=[16, 17]), "BOS @ NYC, day 21 · Inning 3 · Pitch 9", ["BOS", "NYC"]),
+                                   (dict(self.LEAGUE, day=None, league={"teams": "BOS @ NYC", "practice": True}),
+                                    practice, ["BOS", "NYC"]),
+                                   # A page that was open before #734.
+                                   (dict(self.LEAGUE, matchup="BOS @ NYC practice, seed 4"), practice, ["BOS", "NYC"])):
             with self.subTest(about=about):
                 replay = self.kept(**more)[1]["replay"]
                 self.assertEqual((replay["saved"]["about"], replay["saved"]["note"], replay["saved"]["commit"]),
                                  (about, "What a catch.\nAgain!", "abc1234"))
                 self.assertEqual(replay.get("codes"), codes)
-                for key in ("names", "batting", "inSeason"):
+                for key in ("names", "batting", "inSeason", "thrown"):
                     self.assertEqual(replay.get(key), more.get(key), key)
-        for more, words in (({"names": ["One"]}, "club names"), ({"batting": []}, "batting")):
+                self.assertEqual((replay.get("practice"), replay.get("day")),
+                                 (True, None) if about == practice else (None, more.get("day")))
+        for more, words in (({"names": ["One"]}, "club names"), ({"batting": []}, "batting"),
+                            *(({"thrown": bad}, "pitch counts") for bad in ([1], [1, -1], [1, True], "12"))):
             with self.subTest(more=more), self.assertRaisesRegex(FlagError, words):
                 self.kept(**more)
 

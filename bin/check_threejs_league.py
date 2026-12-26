@@ -713,6 +713,11 @@ def walkthrough(page, session, saves):
     for column in ("vsRight", "vsLeft"):
         page.locator(f"[data-control^={column}][data-control$=down]").first.click()
     screenshot("edit-lineups")
+    # The Save button stays in view at the end of the list (#738).
+    content = page.locator("#hub-content")
+    content.evaluate("(e) => e.scrollTo(0, e.scrollHeight)")
+    assert content.evaluate("(e) => e.scrollTop") > 0
+    expect(page.get_by_role("button", name="Save lineups")).to_be_in_viewport(ratio=1)
     with capture("lineup") as edited:
         click("Save lineups")
     old, before = before["lineup"], edited.value.json()
@@ -847,7 +852,9 @@ def walkthrough(page, session, saves):
     flag_a_play(page, "From a practice game.")
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
-    assert "practice" in practice[0]["league"]["teams"]
+    assert practice[0]["league"] == {"day": None, "teams": practice[0]["matchup"], "practice": True}
+    opened = app.open_flagged_play(practice[0]["name"])["recording"]
+    assert opened["practice"] and "day" not in opened and opened["thrown"][0] >= 0
     skip_through(page, screenshot)
     copied = play_ahead(page, capture, click, screenshot, after, result, saves)
     manage_league_game(page, capture, click, screenshot, copied)
