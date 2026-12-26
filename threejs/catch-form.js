@@ -64,7 +64,7 @@ export function catchForm(event) {
   const twoHands = !special && !overShoulder && !basket && !chase && square &&
     offCentre(event, side) <= CATCH.shoulderWidth && height <= CATCH.overhead &&
     !event.tags?.length && !(event.stretchDistance > CATCH.stretch)
-  const easy = twoHands && !!event.caughtInAir && 
+  const easy = twoHands && !!event.caughtInAir &&
     (height >= CATCH.easyFly || speed >= CATCH.runningFly) && gloveAlone(actor)
   const kind = special ? 'dive' : overShoulder ? 'shoulder' : basket ? 'basket' : chase ? 'chase' : twoHands && !easy ? 'two' : 'one'
   return { kind, from, speed, away, sideways, side, offset, height, fall,

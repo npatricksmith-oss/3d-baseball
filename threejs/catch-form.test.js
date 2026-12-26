@@ -96,10 +96,10 @@ test('no basket or over-the-shoulder catch on a routine play', () => {
 // The rare kinds may not come up in three games. Run one fielder into the
 // same fly at different speeds and heights.
 test('running speed, direction and height choose the kind of catch', () => {
-  const kind = ({ velocity = [0, 0], height = 1.5, incoming = [0, -0.6, 0.6], wide = 0, air = true }) => {
+  const kind = ({ velocity = [0, 0], height = 1.5, incoming = [0, -0.6, 0.6], wide = 0, air = true, playerId = 3, id = 8 }) => {
     const at = 4
     const spot = new Vector3(0, 80, 0)
-    const actor = { id: 8, playerId: 8, fielding: true, physique: { stature: 1, build: 1 }, track: [
+    const actor = { id, playerId, fielding: true, physique: { stature: 1, build: 1 }, track: [
       [at - 2, [-2 * velocity[0], 80 - 2 * velocity[1], 0], 0], [at + 1, [velocity[0], 80 + velocity[1], 0], 0]] }
     return catchForm({ actor, at, height, point: spot.clone().add(new Vector3(wide, 0, height)),
       incoming: new Vector3(...incoming), caughtInAir: air, touches: [], tags: [], stretchDistance: 0 })
@@ -107,6 +107,12 @@ test('running speed, direction and height choose the kind of catch', () => {
   assert.equal(kind({}).kind, 'two', 'waiting under it')
   assert.equal(kind({ velocity: [0, 3] }).kind, 'two', 'drifting back')
   assert.equal(kind({ wide: 0.4 }).kind, 'two', 'a step to one side')
+  // Most outfielders put up the glove alone. An infielder uses both hands.
+  assert.equal(kind({ playerId: 4 }).kind, 'one', 'waiting under it, glove alone')
+  assert.equal(kind({ playerId: 4, velocity: [0, -7], height: 0.9 }).kind, 'one', 'running in on a low one')
+  assert.equal(kind({ playerId: 4, height: 0.9 }).kind, 'two', 'a low one right at him')
+  assert.equal(kind({ playerId: 4, air: false }).kind, 'two', 'a ball on the bounce')
+  assert.equal(kind({ playerId: 4, id: 4 }).kind, 'two', 'a second baseman')
   assert.equal(kind({ velocity: [0, 7] }).kind, 'shoulder', 'sprinting straight back')
   assert.equal(kind({ velocity: [6, 4] }).kind, 'one', 'sprinting across')
   assert.equal(kind({ velocity: [0, -7] }).kind, 'two', 'charging a ball at his chest')

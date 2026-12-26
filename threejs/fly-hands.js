@@ -9,7 +9,8 @@ import { curve } from './kinetics.js'
 
 // The glove stays where it took the ball this long.
 const HANG = 0.3
-const HANG_OVER = 0.42 // over the shoulder: his eyes and the glove stay up longer
+const HANG_RUN = 0.58 // on the run he keeps it there until he slows down
+const HANG_OVER = 0.55 // over the shoulder his eyes stay up longer too
 const DOWN = 0.62 // from there to his belt
 // With a throw to make both hands are at his chest this long before the ball goes.
 const HANDS_S = 0.52
@@ -32,7 +33,8 @@ function plan(event) {
   const over = form.kind === 'shoulder' ? 1 : 0
   const run = Math.max(over, ease(form.speed, 2.5, 5.5))
   const time = throwAt == null ? Infinity : throwAt - at
-  const calm = { hang: over ? HANG_OVER : HANG, end: (over ? HANG_OVER : HANG) + DOWN + 0.2 * over }
+  const stay = over ? HANG_OVER : lerp(HANG, HANG_RUN, run)
+  const calm = { hang: stay, end: stay + DOWN + 0.2 * over }
   // With a throw to make he does all of it sooner.
   const pace = clamp((time - HANDS_S) / calm.end, 0, 1)
   // Low, on the run: his back goes flat over it, the glove swings on under him and
@@ -45,20 +47,24 @@ function plan(event) {
 // The glove hand from his neck: to the glove side, ahead and up. `from` is where
 // it took the ball, all by stature.
 export function gloveAt(plan, dt, from) {
-  const { hang, end, low, throws } = plan
+  const { hang, end, low, over, throws } = plan
   const down = end - hang
   const last = throws ? [0.1, 0.3, -0.21] : [0.17, 0.29, -0.36]
+  // The ball carries a glove far over his head on across it.
+  const on = plan.high * (1 - over)
   const high = curve(dt, [
     [0, ...from],
-    [Math.max(0.05, 0.6 * hang), from[0] + 0.005, from[1] - 0.02, from[2] - 0.03],
+    // It gives a little with the ball.
+    [Math.min(0.09, 0.4 * hang + 0.03), from[0] + 0.005 - 0.07 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
+    [Math.max(0.1, 0.75 * hang), from[0] + 0.01 - 0.18 * on + 0.08 * over, from[1] - 0.035 + 0.05 * over, from[2] - 0.035 - 0.07 * on],
     [hang + 0.4 * down, 0.31, 0.27, Math.min(from[2], -0.03)],
     [Math.max(end, 0.1), ...last],
   ])
   if (!low) return high
   // He is bent over, so his hand is far under his neck.
   const under = curve(dt, [
-    [0, ...from], [0.12, from[0], 0.02, -0.6], [0.25, 0.24, -0.2, -0.6], [0.4, 0.25, 0.1, -0.52],
-    [0.58, 0.24, 0.42, -0.2], [0.8, 0.22, 0.38, -0.16], [1.15, ...last],
+    [0, ...from], [0.11, Math.max(from[0], 0.24), -0.08, -0.62], [0.25, 0.31, -0.46, -0.5], [0.4, 0.3, -0.02, -0.54],
+    [0.56, 0.24, 0.42, -0.2], [0.8, 0.22, 0.38, -0.16], [1.15, ...last],
   ])
   const share = throws ? 0 : low
   return high.map((v, i) => lerp(v, under[i], share))
@@ -75,18 +81,19 @@ export function gloveShare(plan, dt, release) {
 export function bareAt(plan, dt) {
   const { over, run, low, high } = plan
   const hang = [0.09, 0.05, -0.59]
-  const balance = [lerp(0.27, 0.53, over), lerp(-0.13, -0.04, over), lerp(-0.5, -0.24, over)]
+  const balance = [lerp(0.36, 0.58, over), lerp(-0.12, -0.04, over), lerp(-0.54, -0.12, over)]
   // Under a ball far over his head it comes up in front of him.
   const reach = [0.2, 0.26, -0.36]
-  const back = [0.13, -0.42, -0.36]
+  const back = [0.16, -0.58, -0.16]
   const swing = low * ease(dt, -0.2, 0.05)
-  return hang.map((v, i) => lerp(lerp(lerp(v, balance[i], run), reach[i], high * (1 - over) * (1 - 0.6 * run)), back[i], swing))
+  // As he slows down it bends and comes round in front of him.
+  const front = [0.2, lerp(0.32, 0.42, low), lerp(-0.25, -0.02, low)]
+  const slows = Math.max(run, high) * (1 - over) * ease(dt, lerp(0.3, 0.32, low), lerp(0.7, 0.56, low))
+  return hang.map((v, i) =>
+    lerp(lerp(lerp(lerp(v, balance[i], run), reach[i], high * (1 - over) * (1 - 0.6 * run)), back[i], swing), front[i], slows))
 }
 
 export function bareShare(plan, dt, release) {
-  const until = plan.throws ? 0.75 * plan.end : plan.end + 0.05
+  const until = plan.throws ? 0.75 * plan.end : lerp(plan.end + 0.05, plan.hang + 0.2, plan.over)
   return ease(dt, -0.72, -0.4) * (1 - ease(dt, until, until + 0.42)) * (1 - ease(release, -0.72, -0.5))
 }
-
-// His chin stays up as long as the glove does.
-export const chinShare = (plan, dt) => ease(dt, -0.05, 0.02) * (1 - ease(dt, 0.6 * plan.hang, plan.hang + 0.3))
