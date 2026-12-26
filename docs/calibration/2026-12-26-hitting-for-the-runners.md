@@ -57,16 +57,16 @@ In MLB, 5.8 (3.3) points more balls go to the right side with a runner on second
 
 ### Whole games
 
-300 games from seed 0, and in brackets 300 from seed 1000:
+300 games from seed 0, and in brackets 300 from seed 1000, on the version of PR 980:
 
 | | Before | Now |
 | --- | ---: | ---: |
-| Runs, a team and game | 4.78 [4.72] | 4.69 [4.81] |
+| Runs, a team and game | 4.76 [4.70] | 4.73 [4.77] |
 | Strikeouts, % of plate appearances | 20.4 [20.1] | 20.5 [20.0] |
-| Walks, % | 12.6 [12.6] | 12.5 [12.2] |
-| Home runs, % | 2.64 [2.59] | 2.48 [2.69] |
-| Fouls, a game | 33.9 [33.4] | 34.3 [33.3] |
-| Ground balls, % of balls in play | 54.3 [54.3] | 54.6 [54.6] |
+| Walks, % | 12.6 [12.6] | 12.5 [12.3] |
+| Home runs, % | 2.63 [2.55] | 2.48 [2.67] |
+| Fouls, a game | 33.9 [33.3] | 34.2 [33.2] |
+| Ground balls, % of balls in play | 54.3 [54.5] | 54.6 [54.7] |
 
 - Runs go down in one set and up in the other, by less than luck (about 0.18). There is no clear change.
 - There were no rules warnings.
