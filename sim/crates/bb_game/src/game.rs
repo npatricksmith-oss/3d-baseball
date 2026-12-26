@@ -438,7 +438,7 @@ impl Game {
                 mus.len() - 1
             })
         });
-        weather.prepare(&mut mus);
+        weather.prepare(park.ball_rh_pct, &mut mus);
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
         st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
