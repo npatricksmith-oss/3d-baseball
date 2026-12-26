@@ -10,7 +10,7 @@ import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso, tipHips, turnLean } from './gait.js'
+import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso, tipHips, turnLean, shoulderTip } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 import { between as angleTo } from './crew-look.js'
@@ -58,6 +58,8 @@ export const setupStart = -3.2
 // Both times are estimates, in seconds. The first is as long as the sign takes
 // (signs.js). A recording with no such moment has him stop at OLD_SET.
 const LOOK_IN_S = 1.1
+// How far he puts his head back from the line of his trunk, in radians.
+const HEAD_BACK = 0.85
 export const COME_SET_S = 0.65
 const OLD_SET = -2.1
 export const setTime = (play) => play.deliveryStart ?? OLD_SET
@@ -175,7 +177,9 @@ const LEAD_OUT_EASY = 0.12
 // How much higher his back shoe goes as it swings out round the front one (m).
 const SKIM = 0.05
 // How much farther to its own side it stays until it is past that foot (m).
-const WIDE = 0.05
+const WIDE = 0.06
+// How far the heel of that shoe is up when his leg is at its longest.
+const PEEL = 0.95
 // How high a hitter who held up his swing lifts his front foot to step
 // back into his stance, in metres.
 const STEP_BACK = 0.07
@@ -255,7 +259,7 @@ function letGo(last, chest, neck, arm, side) {
 // The trousers are about 7 cm from the bone to the cloth at the knee,
 // so bones closer than this put one leg of them through the other. From the
 // +X box the back leg goes past the other knee, and needs more room.
-const KNEES_APART = 0.11
+const KNEES_APART = 0.124
 const PASSING_KNEES = 0.142
 const ANKLE_SIDE = 0.6
 
@@ -658,7 +662,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
     (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit - trunk.belt * (1 - exit))
-  if (run.box && mirror === 1 && t > finish && gone < 1.2) {
+  if (run.box && mirror === 1 && t > finish && gone < 2) {
     // He reaches out past his front foot with that first step. His hips go
     // out after the shoe, as far as the leg needs.
     const step = run.foot(-1)
@@ -667,7 +671,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const past = Math.hypot(reach.x, reach.y) - spread
     // They start and stop without a jerk.
     const short = (past + Math.hypot(past, 0.04)) / 2
-    reach.setZ(0).setLength(short * (step.initial ? ease(step.travel, 0, 1) : 1 - ease(gone, 0.5, 1.2)))
+    // Once they are over that shoe they run on past it.
+    const ahead = ease(reach.dot(forward(heading)), 0, 0.3)
+    reach.setZ(0).setLength(short * ahead * ease(t, finish, finish + 0.12) * (step.initial ? ease(step.travel, 0, 1) : 1))
     pelvis.add(reach)
     neck.add(reach)
   }
@@ -766,6 +772,24 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       ankle.copy(step.ankle)
       toe = step.toe
       heel = step.heel
+      if (!lead && mirror === 1 && run.box && gone < 2.4) {
+        const first = 1 - ease(gone, 1.6, 2.4)
+        // His hips go away from that first print to the side. The heel comes up
+        // as the leg gets long, before the toe pushes off.
+        const flat = ankle.clone().addScaledVector(forward(toe), -studShift(heel))
+        flat.z -= soleHeight(heel) - soleHeight(0)
+        const long = ease(hip.distanceTo(flat) / (0.88 * stature), 0.95, 1.04)
+        const since = step.landed == null ? 1 : ease(t, step.landed + 0.02, step.landed + 0.12)
+        const peel = PEEL * long * since * first
+        if (peel > heel) {
+          ankle.addScaledVector(forward(toe), studShift(peel) - studShift(heel))
+          ankle.z += soleHeight(peel) - soleHeight(heel)
+          heel = peel
+        }
+        // In the air it comes back under him.
+        const aside = ankle.clone().sub(hip).dot(across(heading))
+        ankle.addScaledVector(across(heading), -0.18 * aside * first * ease(heel, 1, 1.8))
+      }
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
     }
     // Keep the whole sole clear through the crossover as well as in the run.
@@ -776,7 +800,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     legs.push(leg)
 
     const shoulder = neck.clone().addScaledVector(across(shoulderTurn), side * 0.201 * build)
-    shoulder.z -= side * (0.015 + 0.013 * run.sprint) * run.balance * exit
+    shoulder.z -= side * ((0.015 + 0.013 * run.sprint) * run.balance + 0.201 * build * shoulderTip(run)) * exit
     if (!bat && lead && last && letsGo > dropAt && now <= letsGo) {
       arms.push(carryArm(last, { neck, pelvis, chest: torsoTurn, heading, shoulder, stature }, now - dropAt))
       continue
@@ -867,7 +891,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const eyes = seen && (mirror === 1 ? seen
     : { ...seen, facing: Math.PI - seen.facing, turned: -seen.turned, heading: Math.PI - seen.heading })
   const look = heading + bank * 1.35 + (eyes ? headTurn(heading, eyes) : 0)
-  const raise = eyes ? exit * eyes.ball * (eyes.up + 0.08) : 0
+  // Bent over out of the box he cannot put his head far back to see a high ball.
+  const most = Math.max(0, HEAD_BACK - neck.clone().sub(pelvis).angleTo(new V(0, 0, 1)))
+  const wish = eyes ? eyes.ball * (eyes.up + 0.08) : 0
+  const raise = exit * (wish > 0 ? most * Math.tanh(wish / Math.max(0.01, most)) : wish)
   return {
     mirror,
     pelvis,

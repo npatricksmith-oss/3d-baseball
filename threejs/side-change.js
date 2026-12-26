@@ -404,7 +404,7 @@ export function sideChangePose(mover, changeT, plan) {
   const { stature, build } = style
   const motion = moverMotion(mover, changeT)
   const { position, heading, drive, course, yaw } = motion
-  const { solve, cycle, phase, run, travel, balance, pivot, weights } =
+  const { solve, cycle, phase, run, travel, balance, pivot, weights, height: ride } =
     changeSteps(mover, changeT, motion, style, plan?.specs)
   const rest = restMotion(actor.playerId ?? actor.id, changeT)
   const sway = weights.idle * (1 - pivot) * rest.shift
@@ -429,10 +429,9 @@ export function sideChangePose(mover, changeT, plan) {
   const chest = heading + 0.59 * wind + (1 + 0.2 * signature) * body.chest * travel - 0.06 * sway
   const head = course + yaw * ease(elapsed, -0.24, TURN_TIME - 0.14) +
     0.12 * signature * scan + 0.034 * Math.sin(cycle - 0.18) * travel
-  const lift = (0.018 - 0.046 * run) * Math.cos(2 * cycle) * travel
-  const height = 0.94 - 0.031 * run + lift - 0.039 * Math.abs(drive) - 0.029 * pivot - 0.019 * settle
-  const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + stature * height)
-  const lean = 0.031 + 0.066 * run + 0.054 * weights.sprint + 0.141 * drive + 0.016 * settle
+  const height = ride - stature * (0.022 * Math.abs(drive) + 0.034 * pivot + 0.024 * settle)
+  const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + height)
+  const lean = 0.031 + 0.03 * (travel - run) + 0.066 * run + 0.054 * weights.sprint + 0.141 * drive + 0.016 * settle
   const neck = point(pelvis, heading, 0.025 * balance - 0.016 * sway, lean,
     Math.sqrt((0.52 * stature) ** 2 - lean ** 2) + 0.007 * rest.breath * weights.idle)
   const legs = solve(pelvis, hips)
@@ -461,7 +460,7 @@ export function sideChangePose(mover, changeT, plan) {
       roll: 0.31 + 0.12 * Math.sin(cycle - 0.61) * travel + 0.26 * gather,
       hinge: 0.14 + 0.18 * gather,
     } : null,
-    hips, hipPitch, chest, head, look: -0.034 - 0.083 * (1 - scan) * travel + 0.014 * balance + 0.045 * gather, pelvis, neck, arms, legs,
+    hips, hipPitch, chest, head, look: -0.034 - (0.083 * (1 - scan) + 0.07 * (1 - run)) * travel + 0.014 * balance + 0.045 * gather, pelvis, neck, arms, legs,
   }
 
   if (carryBat) {

@@ -18,7 +18,7 @@ function kneeAt(hip, ankle, toe, length, opening) {
   const pole = across(toe + opening).cross(axis)
   if (pole.lengthSq() < 1e-10) pole.copy(forward(toe + opening))
   const flex = length * length - half * half
-  const reach = Math.sqrt(0.5 * (flex + Math.hypot(flex, 0.007)) + 0.00072)
+  const reach = Math.sqrt(0.5 * (flex + Math.hypot(flex, 0.0045)) + 0.0004)
   const bend = Math.min(reach, half * Math.tan(maxBend / 2))
   return hip.clone().lerp(ankle, 0.5).addScaledVector(pole.normalize(), bend)
 }

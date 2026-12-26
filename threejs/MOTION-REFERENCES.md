@@ -1420,6 +1420,38 @@ He dives off one foot with both arms out, and his legs swing up behind him as hi
 Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
 All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.
 
+## Walk and jog beside real players
+
+Compared in December 2026 in rows of eight frames, real over ours, at the same moments of one stride and from the same
+angle. Checkers who were told only which row was real listed what was different. Clips are linked, never copied here.
+
+| Source | One stride (two steps) |
+| --- | --- |
+| Walks: [Goldschmidt](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/10/e236cbc9-d8cfe981-9cc8c442-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Megill](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Skenes](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/aa1d5a2a-610bcdb8-c521283b-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 1.05 to 1.15 s |
+| Home run trots: [Robert](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/0b2bff5d-f839756a-20eb6ea2-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Morel](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/8a8cc451-80b06608-05be8872-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Rodríguez](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-06/05/af7cf3e6-da3cc4f6-468d6f19-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Grisham](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/5d8a71a9-43b9469b-84df629c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 0.62 to 0.77 s |
+
+- **Walk.** The heel lands first in front of an almost straight knee. The back foot rolls up on its toes before it
+  leaves (`HEEL_UP` in `change-steps.js`), and the free foot passes low over the ground (`SKIM`). `SWING.walk` and
+  `CYCLE.walk` in `stride.js` hold the leg and arm angles.
+- **Trot.** The foot lands a little ahead of the hips on an almost straight leg, and the body goes over it. The free heel
+  folds up behind before the knee comes through. The hands stay low, near the ribs.
+
+## Runners beside real players
+
+| Source | What it shows |
+| --- | --- |
+| Full speed: [Carroll](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/10/0bc5bd64-df70f1bf-76e1bcdc-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Crow-Armstrong](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/17/d811ce44-c90e61ad-63b810ee-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Witt](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/30/e0fb464c-0084f821-7067d885-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Langford](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/5a424ad8-18bf384c-c0d359a9-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 0.21 to 0.24 s for a step. The foot lands a little ahead of the hips with the knee bent. The front hand comes to the chest or chin, the back elbow almost to the shoulder, and the arm opens as it passes the hip. |
+| Stops without a slide: [Edman](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/21/349b8e1f-60c7f046-dea3be75-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Wood](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/01/de0fce2d-ca637378-f2b19c4b-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The steps get shorter, the heel lands well ahead, the hips sit low behind the feet and the arms go wide. |
+| Slides, feet first: [Judge](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/20/b7cff811-ef61d3f6-23bf830e-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Chourio](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/13/82ee6110-29590239-fc96debe-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Freeman](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/31/3805e19c-c8062b75-62b868ae-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Ohtani](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/17/660f594d-6c5e10f3-7476440b-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Ozuna](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/06/ba470c1e-504bcf15-35dd2591-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Meadows](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-06/02/e522b643-f801ebac-907532db-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | The hips drop first. One leg goes out long and low, the other folds flat under him with its knee on the dirt. The arm over the leading leg goes up high, the other hand goes down behind him. He gets up over the folded leg in one motion (`feetFirst` in `field-slide.js`). |
+| Slides, head first: [Cruz](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-06/04/1f742903-b8113aac-0ecffd8f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Crow-Armstrong](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/17/d811ce44-c90e61ad-63b810ee-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Kim](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/15/b49646a9-aff0a9d0-85ec4f79-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Springer](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/21/f6bfcab2-1f56ac31-ccfd3e03-csvm-diamondgcp-asset-4000K.mp4) | The chest goes down over the last foot (`bowOver`). The hands meet the ground first, with the legs still up behind (`flying`). Then he pushes his chest up on his arms (`prop`) and a knee comes under him. |
+| Round a base: [Langford](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/5a424ad8-18bf384c-c0d359a9-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [McCarthy](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/16/2b07d72d-7eed7d9c-feac5159-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Carroll](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/a4a04b83-e048f4ba-90285b02-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Chourio](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/18/447d8d86-6d2d319d-6d98b009-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He leans in from the feet up in one line. The inside shoulder drops with the belt (`shoulderTip` in `gait.js`). |
+| Out of the box: [Shaw](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/27/082fb516-91643753-dff7d28d-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Miranda](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/06/b8f2e81b-df1f2ff5-1f816795-csvm-diamondx64-asset_1280x720_59_4000K.mp4), [Greene](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/12/03ee06f3-725e6c6c-34a0c6c2-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | He stays low for four steps with his head level. He does not put his head far back for a high ball (`HEAD_BACK` in `swing.js`). |
+
+The real men differ: Carroll runs more upright than ours and Witt leans more. A trotter's planted foot starts ahead of
+him, so his whole leg leans forward for less of the step than `runner-lean.test.js` asked before. The test now follows
+the film. The angles in `stride.js` are fitted **by eye** to these frames, and so is how low he sits to stop
+(`BRAKE_SINK` in `gait.js`).
+
 ## Tags on a man who slides, the backhand, and the last changes from the checkers (December 26)
 
 | Source | What it shows | In the viewer |
