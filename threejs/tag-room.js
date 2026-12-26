@@ -57,7 +57,11 @@ function tagsOf(play) {
     const [before, after] = [c.tags[i - 1], c.tags[i + 1]].map((other) => other && (other.at + tag.at) / 2)
     const from = Math.max(tag.at - EARLY_S, ...pinned.filter((t) => t <= tag.at), before ?? -Infinity)
     const to = Math.min(...pinned.filter((t) => t > tag.at), after ?? Infinity)
-    return [{ tag, runner, fielder, from, to }]
+    const step = { tag, runner, fielder, from, to }
+    // Right after the tag he can touch a base, with the runner still beside him. From there he
+    // is free again, unless he throws or tags the next man.
+    const then = Math.min(...pinned.filter((t) => t > to), Infinity)
+    return to < tag.at + EARLY_S && !after && to !== c.throwAt ? [step, { ...step, from: to, to: then }] : [step]
   }))
 }
 
