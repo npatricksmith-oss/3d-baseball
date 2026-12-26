@@ -16418,6 +16418,7 @@ mod tests {
     mod give_way_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
+    mod jump_throw_tests;
     mod keep_after_tests;
     mod leave_to_second_tests;
     mod left_fly_tests;
