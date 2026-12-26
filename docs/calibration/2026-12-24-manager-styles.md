@@ -68,8 +68,8 @@ builds.
 
 ## What is not built
 
-- Bunts, steal signs, the hit and run and the other instructions a person can give
-  ([tactics](2026-12-24-manager-tactics.md)).
+- Bunts. (Signs, pitching around a hitter and a deep outfield came on 2026-12-26:
+  [signs note](2026-12-26-manager-signs.md). The table above is from before them.)
 - A bullpen that the computer must warm up: its relievers enter ready.
 - Pinch hitters and relievers chosen for the hand of the opponent.
 - Managers who move to another club or are dismissed.
