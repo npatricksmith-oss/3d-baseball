@@ -1235,7 +1235,9 @@ export function gait(
       )
       // He turns on the spot with his feet close: sideways of one shoe is then
       // along the other. Take the two straight apart.
-      apart.addScaledVector(away, 0.9 * pivot * Math.max(0, 0.3 - ankles))
+      // Beside a bag the prints have their own room.
+      const open = base ? ease(bagDistance(print.ankle, base), 0.53, 0.78) : 1
+      apart.addScaledVector(away, 0.9 * open * pivot * Math.max(0, 0.3 - ankles))
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
@@ -1292,8 +1294,13 @@ export function gait(
     // bevel catches, place this print one shoulder radius farther in.
     if (extent < 0.39) {
       const toward = bagOffset(print.ankle, base)
-      const rise = cleatRise({ ...print, heel: 0, bank: 0 }, toward)
-      if (rise > 0 && rise < 0.064) print.ankle.addScaledVector(toward.normalize(), -0.026)
+      const rise = () => cleatRise({ ...print, heel: 0, bank: 0 }, bagOffset(print.ankle, base))
+      const caught = rise()
+      if (caught > 0 && caught < 0.072) {
+        print.ankle.addScaledVector(toward.normalize(), -0.026)
+        // Still not quite on the flat top, it would rock on and off the edge.
+        if (rise() < 0.0885) print.ankle.addScaledVector(toward, -0.02)
+      }
     }
     return print
   }
