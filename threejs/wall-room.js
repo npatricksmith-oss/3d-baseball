@@ -141,8 +141,8 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
       shift.add(at.sub(start))
     }
   const own = events?.filter((e) => e.actor === actor) ?? []
-  const meets = Math.max(0, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite)
-    .map((at) => 1 - ease(Math.abs(t - at), 0.03, 0.25)))
+  const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
+  const meets = 1 - ease(apart, 0.03, 0.25)
   const lengths = pose.arms.map((a) => (a.shoulder.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand)) / 2)
   if (shift.lengthSq()) {
     pose.neck.add(shift)
@@ -159,6 +159,10 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     const length = lengths[i]
     const bend = elbow.clone().sub(shoulder.clone().lerp(hand, 0.5))
     const moved = clear(hand, sides, HAND_M)
+    // Only as the ball meets or leaves it may the hand stay out of the trunk's reach.
+    const span = hand.clone().sub(shoulder)
+    const over = span.length() - 1.98 * length
+    if (over > 0) hand.addScaledVector(span.normalize(), -over * ease(apart, 0.01, 0.07))
     if (moved || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
     fold(shoulder, elbow, hand, length, sides)
   }
