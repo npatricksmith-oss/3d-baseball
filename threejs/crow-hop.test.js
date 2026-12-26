@@ -9,31 +9,35 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every throw by an outfielder on his feet in six games (#251).
-const throws = []
-for (const { park, plays } of await wholeGames([1, 2, 3, 4, 6, 8])) {
-  for (const recorded of plays) {
-    if (!recorded.catches?.some((c) => (c.id & 127) >= 7 && c.throwAt != null)) continue
-    const play = stagedPlay(recorded, park)
-    const info = review(play)
-    const { timing, events } = info
-    if (!timing) continue
-    for (const e of events) {
-      const { actor, throwAt } = e
-      if ((actor.id & 127) < 7 || throwAt == null || !e.target || e.diving || e.riseAt) continue
-      const hand = actor.throwingSide ?? e.throwingSide ?? 1
-      const was = recorded.actors.find((a) => a.id === actor.id)
-      throws.push({
-        e, actor, was, recorded, play, park, info, throwAt, hop: e.hop,
-        before: review(recorded).events.find((o) => o.actor.id === actor.id && Math.abs(o.at - e.at) < 0.001).throwAt,
-        toward: forward(angle(e.target)),
-        back: hand > 0 ? 1 : 0,
-        pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
-        label: `play ${recorded.index} fielder ${actor.id & 127}`,
-      })
+// Every throw by an outfielder on his feet in some games (#251).
+const read = async (seeds) => {
+  const throws = []
+  for (const { park, plays } of await wholeGames(seeds)) {
+    for (const recorded of plays) {
+      if (!recorded.catches?.some((c) => (c.id & 127) >= 7 && c.throwAt != null)) continue
+      const play = stagedPlay(recorded, park)
+      const info = review(play)
+      const { timing, events } = info
+      if (!timing) continue
+      for (const e of events) {
+        const { actor, throwAt } = e
+        if ((actor.id & 127) < 7 || throwAt == null || !e.target || e.diving || e.riseAt) continue
+        const hand = actor.throwingSide ?? e.throwingSide ?? 1
+        const was = recorded.actors.find((a) => a.id === actor.id)
+        throws.push({
+          e, actor, was, recorded, play, park, info, throwAt, hop: e.hop,
+          before: review(recorded).events.find((o) => o.actor.id === actor.id && Math.abs(o.at - e.at) < 0.001).throwAt,
+          toward: forward(angle(e.target)),
+          back: hand > 0 ? 1 : 0,
+          pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
+          label: `play ${recorded.index} fielder ${actor.id & 127}`,
+        })
+      }
     }
   }
+  return throws
 }
+const throws = await read([1, 2, 3, 4, 6, 8])
 const hops = throws.filter((t) => t.hop)
 const bend = ({ hip, knee, ankle }) =>
   180 - hip.clone().sub(knee).angleTo(ankle.clone().sub(knee)) * (180 / Math.PI)
@@ -81,24 +85,36 @@ test('the back knee gives with the landing and pushes him on', () => {
   }
 })
 
-test('he goes at his target from the hop to the release', () => {
-  let sways = 0
-  for (const { pose, toward, label } of hops) {
+// How far his hips go back on the way from the hop to the release.
+const goesBack = ({ pose, toward }) => {
+  const along = (dt) => pose(dt).pelvis.dot(toward)
+  let farthest = along(HOP.push)
+  let back = 0
+  for (let dt = HOP.push; dt <= 0.1; dt += DT) {
+    const now = along(dt)
+    back = Math.max(back, farthest - now)
+    farthest = Math.max(farthest, now)
+  }
+  return back
+}
+
+test('he goes at his target from the hop to the release', async (ctx) => {
+  for (const hop of hops) {
+    const { pose, toward, label } = hop
     const along = (dt) => pose(dt).pelvis.dot(toward)
-    let farthest = along(HOP.push)
-    let back = 0
-    for (let dt = HOP.push; dt <= 0.1; dt += DT) {
-      const now = along(dt)
-      back = Math.max(back, farthest - now)
-      farthest = Math.max(farthest, now)
-    }
+    const back = goesBack(hop)
     // His hips can sway back over the leg he lands on.
     assert.ok(back < 0.2, `${label}: goes back ${back.toFixed(2)} m`)
-    if (back > 0.05) sways++
     const gone = along(0) - along(HOP.push)
     assert.ok(gone > 0.4, `${label}: goes ${gone.toFixed(2)} m`)
   }
-  assert.ok(sways < 0.15 * hops.length, `${sways} go back`)
+  // Few do. The share needs more hops than those games have: of sixty, one or two decide it.
+  const many = [...hops]
+  for (let seed = 9; seed < 60 && many.length < 200; seed += 4)
+    many.push(...(await read([seed, seed + 1, seed + 2, seed + 3])).filter((t) => t.hop))
+  const sways = many.filter((hop) => goesBack(hop) > 0.05).length
+  ctx.diagnostic(`${sways} of ${many.length} go back`)
+  assert.ok(sways < 0.15 * many.length, `${sways} of ${many.length} go back`)
 })
 
 test('the ball keeps its recorded flight and leaves his hand on it', () => {
