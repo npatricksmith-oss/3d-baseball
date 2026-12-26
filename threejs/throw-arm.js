@@ -74,7 +74,7 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   const angles = curve(release / slow, ACTION)
   if (wide) curve(release / slow, LONG).forEach((a, i) => (angles[i] = lerp(angles[i], a, wide)))
   const low = short * ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
-  const bent = short * ease(release, -0.075, -0.03) * (1 - ease(release, 0.005, 0.07))
+  const bent = short * ease(release, -0.075, -0.03) * (1 - ease(release, -0.022, 0.022))
   const folded = short * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
   const [raise, ahead, laid, bend] = [
     angles[0] + LOAD[0] * load + SHORT[0] * low,
