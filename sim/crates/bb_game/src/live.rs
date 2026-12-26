@@ -43,6 +43,7 @@ mod relay_depth;
 mod rounding;
 mod rundown_behind;
 mod sun_glare;
+mod tag_throw;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
@@ -5968,6 +5969,9 @@ struct Sim<'a> {
     bounce_k: u32,
     /// The man taking a throw on the hop at his bag ([`bag_throw`]).
     hop: Option<bag_throw::Hop>,
+    /// The ball in his glove came up off the ground too late for him to follow it there
+    /// ([`tag_throw`]).
+    short_hop: bool,
     done: bool,
 }
 
@@ -10808,8 +10812,9 @@ impl<'a> Sim<'a> {
                 fd.doubt.take();
                 let thrown_to = match self.ball {
                     Ball::Thrown { to_base, relay, .. } => Some((to_base, relay || cutting)),
-                    _ => self.hop.take().map(|h| (h.base, false)),
+                    _ => self.hop.map(|h| (h.base, false)),
                 };
+                self.short_hop = self.hop.take().is_some_and(|h| self.t - h.landed < tag_throw::SHORT_HOP_S);
                 if let Some((to_base, relay)) = thrown_to {
                     // A receiver steps straight to the bag; a relay man stays put. Either goes
                     // on quickly, already facing his next target.
@@ -11262,6 +11267,11 @@ impl<'a> Sim<'a> {
         // it all the way.
         if let Some(at) = self.first_base_read().and_then(|read| self.bag_spot(bag, &read)) {
             self.f[*receiver].target = at;
+            return;
+        }
+        // With a runner to tag he waits at the bag for a throw he can reach from it.
+        if self.waits_to_tag() {
+            self.f[*receiver].target = Vec3::new(bag.x, bag.y, 0.0);
             return;
         }
         // Elsewhere he keeps the margin for stepping to the weighed spot.
@@ -13895,10 +13905,11 @@ impl<'a> Sim<'a> {
             let on_base = self.safe_off_line(r).unwrap_or_else(|| {
                 nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
             });
-            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
+            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), or for a
+            // throw as long as his glove takes from there to the runner (`catch_to_tag_s`), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86), except one caught in a
             // rundown away from the plate.
-            let tag_s = fd.a.tag_apply_s
+            let tag_s = self.catch_to_tag_s(by, r)
                 + match (r.goal, r.rundown) {
                     (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
                     (4, None) => tag_extra_at(4),
@@ -15046,12 +15057,16 @@ impl<'a> Sim<'a> {
         // (agent-models §5.5); a throw to the cutoff man himself is aimed at him.
         let cut = if relay { None } else { self.cutoff_out(by, b) };
         let aim_env = throw_frame(self.inp.env, tgt - r0);
+        // Where the ball is to come down or pass, and how high there: the bag, or the hop he
+        // means to take before it.
+        let (reach, z) = match (relay, self.long_hop_m(by, b, d)) {
+            (true, _) => (d, THROW_CATCH_Z),
+            (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
+            (false, None) => (d, self.bag_aim_z(b)),
+        };
         let elev = match cut {
-            Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
-            None => {
-                let z = if b == 1 && !relay { FIRST_AIM_Z } else { THROW_CATCH_Z };
-                solve_throw(&aim_env, release_z, z, d, v_aim).map(|s| s.elev)
-            }
+            Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, z, CUT_HEIGHT_M, reach, out, v_aim),
+            None => solve_throw(&aim_env, release_z, z, reach, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
@@ -15672,6 +15687,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         },
         bounce_k: 1000,
         hop: None,
+        short_hop: false,
         done: false,
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
@@ -15777,6 +15793,7 @@ impl<'a> Sim<'a> {
             },
             bounce_k: self.bounce_k,
             hop: self.hop,
+            short_hop: self.short_hop,
             done: self.done,
         }
     }
@@ -16171,6 +16188,7 @@ mod tests {
     mod rundown_behind_tests;
     mod shuffle_stop_tests;
     mod sun_glare_tests;
+    mod tag_throw_tests;
     mod throw_effort_tests;
     mod throw_read_tests;
     use super::*;
