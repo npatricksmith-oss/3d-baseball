@@ -8,10 +8,10 @@ sign, or analytic derivative (the Rust analytic speeds are compared with these f
 differences to 1e-6) shows up here. Standard library only.
 
 What it does NOT check: the design numbers. The stance, launch, finish and extension values
-(`BASE_STANCE`, `follow_*`), the outward slot clearance (0.07 m, the 16u^2(1-u)^2 bell) and
+(`BASE_STANCE`, `follow_*`), the way out and down through the slot (0.36 and 0.12 m, 12 and 15 degrees, the u^4(1-u)^3 bell) and
 the post-contact waypoint blends are the Rust numbers and formulas written out again from
 agent-models §3.6 (as updated 2026-11-30), not derived from a source of their own: this file
-cannot say whether 0.07 m or 33 degrees is right (they are one clip's look, docs/research/swing/
+cannot say whether 0.36 m or 33 degrees is right (they are one clip's look, docs/research/swing/
 13-betts-clip-stance.md). `BASE_STANCE` has launch and finish values only; the stance pose of
 the pre-swing load is not covered here, only by `stance_and_load_bat_clears_neck_and_head` in
 swing.rs. The golden file (golden/swing.json) was produced by running this Python, not by
@@ -248,10 +248,11 @@ class Plan:
                 w = early_decay(u)
                 w_el = 1.0 - smooth5(u)
                 om = 1.0 - u
-                slot_x = 0.07 * self.side * (16.0 * u * u * om * om)
-                knob = add(add(scale(kp, 1.0 - w), scale(self.knob_l, w)), (slot_x, 0.0, 0.0))
-                az = (1.0 - w) * azp + w * self.az_l
-                el = (1.0 - w_el) * elp + w_el * self.el_l
+                bell = 823543.0 / 6912.0 * u**4 * om**3
+                slot = (0.36 * self.side * bell, 0.0, -0.12 * bell)
+                knob = add(add(scale(kp, 1.0 - w), scale(self.knob_l, w)), slot)
+                az = (1.0 - w) * azp + w * self.az_l - 12.0 * DEG * bell
+                el = (1.0 - w_el) * elp + w_el * self.el_l + 15.0 * DEG * bell
                 return knob, sph_axis(az, el, self.side)
             return kp, sph_axis(azp, elp, self.side)
         if tau <= self.t_ext_mid:

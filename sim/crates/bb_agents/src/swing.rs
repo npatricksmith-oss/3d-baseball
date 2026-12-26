@@ -41,12 +41,17 @@ pub const TAKE_RETURN_S: f64 = 0.24;
 // docs/research/swing/13-betts-clip-stance.md): a plausible look, not measured MLB values.
 // They are [E] parameters; the formulas using them are in agent-models §3.6.
 
-/// Peak outward (away from the plate) hand offset through the slot, m [E]: the knob gets
-/// `SLOT_CLEARANCE_M · side · SLOT_BELL_NORM · u²(1−u)²` while the launch blend runs, so the
-/// hands stay in front of the torso instead of diving into the rear armpit.
-pub const SLOT_CLEARANCE_M: f64 = 0.07;
-/// Normalises the slot bell `u²(1−u)²` to 1 at its peak (`u = 1/2`): `1 / (1/2)⁴` [E].
-pub const SLOT_BELL_NORM: f64 = 16.0;
+/// The way through the slot: on top of the launch blend the hands go out from the chest (toward
+/// the plate) and drop, m, and the bat lags behind and stays steeper, rad. Each is multiplied by
+/// `SLOT_BELL_NORM · u⁴(1−u)³` while the blend runs. Fitted to the hands and the bat of 33
+/// professional hitters 110 to 40 ms before contact (Fortenbaugh 2011, Appendix E;
+/// docs/calibration/2026-12-26-hand-path.md, #971).
+pub const SLOT_CLEARANCE_M: f64 = 0.36;
+pub const SLOT_DROP_M: f64 = 0.12;
+pub const SLOT_LAG_RAD: f64 = 12.0 * DEG;
+pub const SLOT_STEEP_RAD: f64 = 15.0 * DEG;
+/// Normalises the slot bell `u⁴(1−u)³` to 1 at its peak (`u = 4/7`): `7⁷ / (4⁴·3³)`.
+pub const SLOT_BELL_NORM: f64 = 823_543.0 / 6_912.0;
 /// Mid-extension knob waypoint, as blends of the splice knob `k_e` and the finish knob [E]:
 /// x = `K_E_X·k_e.x + F_X·knob_f.x`, y = `knob_f.y`, z = `K_E_Z·k_e.z + F_Z·knob_f.z + LIFT_M`.
 /// The hands go most of the way to the finish by the knot, on a tight arc over the lead shoulder.
@@ -715,18 +720,19 @@ impl Swing {
                 let w_el = 1.0 - s_el;
                 let dw_el = -ds_el_u / span;
 
-                // C¹ bell-shaped outward slot clearance (`16 u² (1-u)²`, zero value & slope at
-                // both ends) keeps the hands in front of the torso through the slot instead of
-                // diving back into the rear armpit as the planar circle starts from center_x.
+                // C² bell (value, slope and curvature are zero at both ends): the hands drop and
+                // go round clear of the chest, where the planar circle would take them through
+                // the rear armpit, and the bat lags behind them.
                 let om = 1.0 - u;
-                let slot_x = SLOT_CLEARANCE_M * self.side * (SLOT_BELL_NORM * u * u * om * om);
-                let dslot_x = SLOT_CLEARANCE_M * self.side * (2.0 * SLOT_BELL_NORM * u * om * (1.0 - 2.0 * u)) / span;
-                let knob = knob_p * (1.0 - w) + self.knob_l * w + Vec3::new(slot_x, 0.0, 0.0);
-                let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw + Vec3::new(dslot_x, 0.0, 0.0);
-                let az = (1.0 - w) * az_p + w * self.az_l;
-                let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p);
-                let el = (1.0 - w_el) * el_p + w_el * self.el_l;
-                let del = (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p);
+                let slot = Vec3::new(SLOT_CLEARANCE_M * self.side, 0.0, -SLOT_DROP_M);
+                let bell = SLOT_BELL_NORM * u * u * u * u * om * om * om;
+                let dbell = SLOT_BELL_NORM * u * u * u * om * om * (4.0 - 7.0 * u) / span;
+                let knob = knob_p * (1.0 - w) + self.knob_l * w + slot * bell;
+                let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw + slot * dbell;
+                let az = (1.0 - w) * az_p + w * self.az_l - SLOT_LAG_RAD * bell;
+                let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p) - SLOT_LAG_RAD * dbell;
+                let el = (1.0 - w_el) * el_p + w_el * self.el_l + SLOT_STEEP_RAD * bell;
+                let del = (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p) + SLOT_STEEP_RAD * dbell;
                 (knob, v_knob, az, el, daz, del)
             } else {
                 (knob_p, vk_p, az_p, el_p, daz_p, del_p)
