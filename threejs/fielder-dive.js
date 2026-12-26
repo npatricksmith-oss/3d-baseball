@@ -151,7 +151,7 @@ function lying(dive, t, style, side) {
   const high = Math.max(GLOVE_M, event.point.z)
   // A ball in the air is met with the whole body off the ground. Then he drops.
   // His arm goes down to a low one from a chest that is well up.
-  const lift = clamp(0.6 * high + 0.17, 0.24, 0.72)
+  const lift = clamp(0.6 * high + 0.17, 0.24, 0.6)
   const drop = dt > 0 ? 0.5 * GRAVITY * dt * dt : 0
   const air = Math.max(0, lift - drop)
   const fall = Math.sqrt((2 * lift) / GRAVITY)
@@ -160,7 +160,7 @@ function lying(dive, t, style, side) {
   // He settles from his side onto his chest as he slides.
   const roll = dive.roll * lerp(1, dive.speed > 3 ? 0.35 : 0.6, ease(dt, 0.05, 0.4))
   const neck = new V()
-  neck.z = (0.325 - 0.04 * ease(dt, 0, 0.25) + 0.05 * Math.abs(Math.sin(roll))) * S + air
+  neck.z = (0.325 - 0.07 * ease(dt, 0, 0.25) + 0.05 * Math.abs(Math.sin(roll))) * S + air
   const rise = hand.z - neck.z
   const out = Math.sqrt(Math.max(0.12, (0.655 * S) ** 2 - rise * rise)) - 0.045
   const spot = point(hand, heading, -glove * 0.15 * style.build * Math.cos(roll), -out, 0)
@@ -174,11 +174,11 @@ function lying(dive, t, style, side) {
   // up behind him, one higher than the other, and drop.
   const kick = ease(dt, fall - 0.09, fall + 0.17) * (1 - ease(dt, fall + 0.2, fall + 0.52)) * clamp(dive.speed / 5, 0.35, 1)
   // Some throw up one leg, some both.
-  const split = 0.25 + 0.2 * ((actor.playerId ?? actor.id) % 3)
+  const split = 0.4 + 0.22 * ((actor.playerId ?? actor.id) % 3)
   const feet = [-1, 1].map((s) => {
     const own = s === side ? 1 : split
     const ankle = point(pelvis, heading, s * (0.12 + 0.05 * own), -(0.89 - 0.17 * kick * own) * S, 0)
-    ankle.z = lerp(Math.max(0.2, pelvis.z - 0.2 + 0.12 * own), 0.2, landed) + 0.56 * kick * own
+    ankle.z = lerp(Math.max(0.2, pelvis.z - 0.2 + 0.12 * own), 0.2, landed) + 0.66 * kick * own
     return { ankle, heel: 1.41 + 0.35 * Math.max(kick, 1 - landed), toe: heading + s * 0.1 }
   })
   // The other hand goes out with the glove, and takes his weight as he lands.

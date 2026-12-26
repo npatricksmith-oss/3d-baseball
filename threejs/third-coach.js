@@ -96,6 +96,9 @@ export function clapsAt(play, coachBase, base, events = [], signals = []) {
       return a.track.find(([, [x, y]], i) => away >= 0 && i > away && Math.hypot(x - bag.x, y - bag.y) < 1.2)?.[0] ?? Infinity
     }))
     if (Number.isFinite(reached)) at = Math.max(moment.at, reached) + 0.2
+    // The first-base coach puts his hands down from a sign first: a fly he sent the batter
+    // to second on can be a home run while his arm still winds.
+    if (at != null && coachBase === 1 && play.firstSign) at = Math.max(at, firstSignEnd(play.firstSign) + 0.1)
   }
   if (known) known.set(key, at)
   else applause.set(play, new Map([[key, at]]))

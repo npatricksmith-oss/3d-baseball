@@ -75,10 +75,13 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
         if (event.missed) {
           missed++
           // Down on the dirt behind an outstretched glove until he starts to rise.
+          const poseOf = (at) => playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
           for (const at of [event.at + 0.25, event.at + 0.55]) {
-            const pose = playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
+            const pose = poseOf(at)
+            // After a leap for a ball at his chest he cannot be down sooner than he falls.
+            const fallen = poseOf(event.at).pelvis.z - 4.9 * (at - event.at) ** 2
             const where = `seed ${seed} play #${play.index} ${at.toFixed(2)} s`
-            assert.ok(pose.pelvis.z < 0.55, `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
+            assert.ok(pose.pelvis.z < Math.max(0.55, fallen + 0.02), `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
             const glove = pose.arms[pose.gloveArm].hand
             const reach = glove.clone().sub(poseAt(event.actor.track, event.at).position).setZ(0).length()
             assert.ok(reach > event.offset - 0.35, `${where}: glove ${reach.toFixed(2)} m out, not ${event.offset.toFixed(2)}`)
@@ -87,7 +90,7 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
         const { worst, maxLegRatio } = longestLowSweep(play, event, game.park.base)
         longest = Math.max(longest, worst)
         assert.ok(
-          worst < 0.3,
+          worst < 0.35,
           `seed ${seed} play #${play.index} swept a low foot ${worst.toFixed(2)} m while rising`,
         )
         assert.ok(

@@ -15,13 +15,14 @@ use bb_rules::{AgentId, Event, Input, OutKind, PlayState, ReleaseKind, RulesStat
 use bb_agents::motor::{TRUNC_SIGMA, ThrowNoise, execute_throw};
 use bb_agents::throwing::{self, SetUp};
 
-use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, tag_extra_at};
+use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, held_tag_extra_at, tag_extra_at};
 
 mod behind_ball;
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
 mod back_to_first;
+mod bag_throw;
 mod close_in;
 mod come_in;
 pub mod cut_trace;
@@ -42,11 +43,14 @@ pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
 mod relay_depth;
+mod round_path;
 mod rounding;
 mod rundown_behind;
 mod step_to_cut;
 mod sun_glare;
+mod tag_throw;
 use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
+use round_path::{RoundPath, easy_radius, run_time_rounding};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
 pub use sun_glare::lost_in_sun;
@@ -173,11 +177,11 @@ const RIM: f64 = 0.12;
 const VIEW_NEED_S: f64 = 0.186;
 const VIEW_SPREAD_S: f64 = 0.111;
 /// How much a final path seen too briefly widens the glove's error, at its worst [E, fitted].
-/// No source gives the size. With average hands (`FielderAttrs::hands`, 0.0165 m) 0.7 puts
-/// the infield's glove misses on ground balls, on their feet, at 1.5% of first attempts in
-/// 300 games, where MLB 2024 charged infielders a fielding error on 1.45% of the ground balls
-/// they fielded (docs/calibration/2026-12-05-glove-muffs.md).
-const K_VIEW: f64 = 0.7;
+/// No source gives the size. It is fitted to the errors charged, not to all the balls that a
+/// glove does not hold: a fumble that costs nothing, or that a man makes stretched out, is no
+/// error. With average hands (`FielderAttrs::hands`, 0.0165 m) 1.3 gives a club 39 to 43
+/// fielding errors a season (MLB 2024: 45; docs/calibration/2026-12-26-club-errors.md).
+const K_VIEW: f64 = 1.3;
 /// The diver's estimate of how much speed a knock-down keeps along its path [E]. A belief
 /// only, not the physics: in `glove_deflection` the share kept along the path is
 /// 1.15·sin² − 0.15 (sin = (d − POCKET)/(RIM − POCKET)), about 0.23 averaged over a uniform
@@ -568,23 +572,29 @@ const FACE_MIN_MPS: f64 = 3.0;
 /// late for it crosses it at about 4.7 m/s (`COVER_CROSS_MPS`, agent-models §5.3); either still
 /// faces the way he is moving (agent-models §5.5, Gemini pivot review P2-3): a walk's pace, m/s [E].
 const PIVOT_FACE_MIN_MPS: f64 = 1.0;
-/// Release and catch heights of a throw, m.
+/// Release and catch heights of a throw, m, as everyone on the field pictures one. The ball itself
+/// leaves at the thrower's own height (`Sim::release_z`); between the lowest and the highest the
+/// flight differs by a few thousandths of a second, so nobody times a throw by it.
 const THROW_RELEASE_Z: f64 = 1.8;
 const THROW_CATCH_Z: f64 = 1.3;
+/// How high an infielder's throw to first is meant to reach the bag, m: 2.4 m before it the
+/// middle throw is 1.23–1.30 m up (Statcast 2024, 20,386 throws).
+const FIRST_AIM_Z: f64 = 1.05;
 /// How far to his throwing-arm side of his body's centre a fielder lets go of a throw, m [E]
 /// (a three-quarter arm: the hand is about a forearm outside the shoulder).
 pub const THROW_ARM_OFFSET_M: f64 = 0.35;
 
-/// Where a fielder standing at `pos` releases a throw toward `tgt`: at release height, off
+/// Where a fielder standing at `pos` releases a throw toward `tgt`: `release_z` above the
+/// ground, off
 /// to his throwing-arm side. He faces his target, so a right-hander's hand is to the right
 /// of the line to it and a left-hander's to the left.
-pub fn throw_release_point(pos: Vec3, tgt: Vec3, throws: bb_observe::Hand) -> Vec3 {
+pub fn throw_release_point(pos: Vec3, tgt: Vec3, throws: bb_observe::Hand, release_z: f64) -> Vec3 {
     let h = Vec3::new(tgt.x - pos.x, tgt.y - pos.y, 0.0);
     let n = h.norm();
     // The right of a man facing along h (unit): h × Z.
     let right = if n > 1e-9 { Vec3::new(h.y / n, -h.x / n, 0.0) } else { Vec3::ZERO };
     let side = if throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
-    Vec3::new(pos.x, pos.y, pos.z + THROW_RELEASE_Z) + right * (side * THROW_ARM_OFFSET_M)
+    Vec3::new(pos.x, pos.y, pos.z + release_z) + right * (side * THROW_ARM_OFFSET_M)
 }
 /// How often a receiver re-reads a throw coming to him, s [E].
 const RECEIVE_REPLAN_S: f64 = 0.25;
@@ -726,7 +736,7 @@ fn miss_cost_s(len: f64, sigma: f64) -> f64 {
 /// (agent-models §5.5, §6.4).
 fn read_throw_time(arm: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * arm;
-    direct_time(v, d, cut).min(
+    (direct_time(v, d, cut) + tag_throw::long_hop_cost_s(d, cut)).min(
         throw_time(v, 0.5 * d)
             + throwing::RELAY_S_50
             + throw_time(THROW_EFFORT * TYPICAL_RELAY_ARM, 0.5 * d),
@@ -762,7 +772,7 @@ fn typical_throw_time(d: f64, cut: Cut) -> f64 {
 /// (`throwing::momentum_gain_mps`).
 fn typical_throw_time_with(gain: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * TYPICAL_ARM;
-    direct_time(v + gain, d, cut).min(throw_time(v + gain, 0.5 * d) + throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
+    (direct_time(v + gain, d, cut) + tag_throw::long_hop_cost_s(d, cut)).min(throw_time(v + gain, 0.5 * d) + throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
 }
 
 /// A runner's look at a loose ball (his first look and every relook): noisy motion,
@@ -1731,15 +1741,6 @@ pub(crate) fn runner_brake(field: &Field) -> f64 {
 /// A runner's lateral acceleration on the curve round a base, m/s² [E]: the fielders' grade-50
 /// `a_lat` (agent-models §5.3, the turn law), the same legs turning.
 const RUNNER_A_LAT: f64 = 7.0;
-/// The radius of the curve a runner takes round a base he goes on past, m [E, fitted]
-/// (agent-models §6.2, rounding a base; owner Q88, 2026-12-02): with `RUNNER_A_LAT` it
-/// holds him to √(a_lat·r) through the quarter circle that crosses the bag. Fitted to
-/// Statcast's 2016 league averages (MLB.com; docs/calibration/2026-12-01-extra-base-race.md
-/// §7.2–§8): home to third 12.01 s less home to first 4.6 s, 7.41 s for a run that rounds first
-/// and second. Refitted (2026-12-08, double-race note §9) when the curve became the path he
-/// runs, longer than the line and turned only as hard as his legs allow, so that a league
-/// runner's home-to-third time is what it was.
-const ROUND_RADIUS_M: f64 = 7.5;
 /// The radius of a runner's turn at a bag he did not swing out for, m [E, unfitted: the radius
 /// fitted to Statcast before the runner ran a real path (extra-base note §8)]: rounding his goal
 /// only to decide there whether to go on (the batter's turn too) he comes through it no faster
@@ -1763,231 +1764,6 @@ fn tight_cap(u: f64) -> f64 {
     }
     let vt = tight_turn_speed();
     m::sqrt(vt * vt + 2.0 * BRAKE * -u)
-}
-
-/// The radius of the two bends of his swing out before a base he rounds and back in after it,
-/// m [E, unsourced: no measurement of the swing was found]. The swing takes him
-/// `ROUND_RADIUS_M`·(1 − 1/√2) outside the line, where the quarter circle through the bag
-/// starts (agent-models §6.2).
-const SWING_RADIUS_M: f64 = 12.0;
-
-/// The path a runner runs round a base (agent-models §6.2, rounding a base), in the bag's
-/// frame: `x` along the line into the bag, `y` along the line out of it, the bag at the origin,
-/// and `u` his path coordinate from the bag (the straight line's). From the line `w` before the
-/// bag he bends out (radius `big_r`) and back (the same), which puts him `h` outside the line
-/// heading along it at `u = −a`; a quarter circle of radius `r` through the bag turns him by
-/// `u = a`; then the mirror image takes him back onto the next line by `u = w`. Coming wide
-/// from a base he rounded before (`wide_in`) he is already `h` out and skips the swing out;
-/// going on wide to round the next base too (`wide_out`) he skips the swing back. On each
-/// stretch he runs `lam` metres for each metre of his coordinate.
-struct RoundPath {
-    r: f64,
-    a: f64,
-    h: f64,
-    big_r: f64,
-    phi: f64,
-    w: f64,
-    arc: f64,
-    lam_s: f64,
-    lam_c: f64,
-}
-
-fn round_path() -> RoundPath {
-    let r = ROUND_RADIUS_M;
-    let a = r * core::f64::consts::FRAC_1_SQRT_2;
-    let h = r - a;
-    let big_r = SWING_RADIUS_M;
-    let phi = m::acos(1.0 - h / (2.0 * big_r));
-    let ls = 2.0 * big_r * m::sin(phi);
-    let arc = big_r * phi;
-    RoundPath { r, a, h, big_r, phi, w: a + ls, arc, lam_s: 2.0 * arc / ls, lam_c: r * core::f64::consts::FRAC_PI_2 / (2.0 * a) }
-}
-
-impl RoundPath {
-    /// His stretches about the bag: (from u, to u, metres run per metre of u, bend radius).
-    fn stretches(&self, wide_in: bool, wide_out: bool) -> [(f64, f64, f64, f64); 5] {
-        let mid = 0.5 * (self.w + self.a);
-        let none = (0.0, 0.0, 1.0, f64::INFINITY);
-        let s_in = if wide_in { [none, none] } else { [(-self.w, -mid, self.lam_s, self.big_r), (-mid, -self.a, self.lam_s, self.big_r)] };
-        let s_out = if wide_out { [none, none] } else { [(self.a, mid, self.lam_s, self.big_r), (mid, self.w, self.lam_s, self.big_r)] };
-        [s_in[0], s_in[1], (-self.a, self.a, self.lam_c, self.r), s_out[0], s_out[1]]
-    }
-
-    /// Metres run per metre of his coordinate at `u`.
-    fn lam(&self, u: f64, wide_in: bool, wide_out: bool) -> f64 {
-        self.stretches(wide_in, wide_out).iter().find(|&&(a, b, ..)| u >= a && u < b).map_or(1.0, |x| x.2)
-    }
-
-    /// Metres he runs from coordinate `u0` forward to `u1`.
-    fn run_len(&self, u0: f64, u1: f64, wide_in: bool, wide_out: bool) -> f64 {
-        if u1 <= u0 {
-            return 0.0;
-        }
-        let mut len = u1 - u0;
-        for (a, b, lam, _) in self.stretches(wide_in, wide_out) {
-            let over = (u1.min(b) - u0.max(a)).max(0.0);
-            len += over * (lam - 1.0);
-        }
-        len
-    }
-
-    /// Where he is at coordinate `u`, in the bag's frame.
-    fn at(&self, u: f64, wide_in: bool, wide_out: bool) -> (f64, f64) {
-        if u > self.a {
-            // The way out is the way in's mirror image in the bisector: (x, y) → (−y, −x).
-            let (x, y) = self.at(-u, wide_out, wide_in);
-            return (-y, -x);
-        }
-        if u >= -self.a {
-            let q = -core::f64::consts::FRAC_PI_2 + (u + self.a) / (2.0 * self.a) * core::f64::consts::FRAC_PI_2;
-            return (-self.a + self.r * m::cos(q), self.a + self.r * m::sin(q));
-        }
-        if wide_in {
-            return (u, -self.h);
-        }
-        if u <= -self.w {
-            return (u, 0.0);
-        }
-        let l = (u + self.w) * self.lam_s;
-        let (rr, phi) = (self.big_r, self.phi);
-        if l <= self.arc {
-            let th = l / rr;
-            (-self.w + rr * m::sin(th), -rr + rr * m::cos(th))
-        } else {
-            let p1 = (-self.w + rr * m::sin(phi), -rr * (1.0 - m::cos(phi)));
-            let c2 = (p1.0 + rr * m::sin(phi), p1.1 + rr * m::cos(phi));
-            let q = phi - (l - self.arc) / rr;
-            (c2.0 - rr * m::sin(q), c2.1 - rr * m::cos(q))
-        }
-    }
-
-    /// The most speed he may have at coordinate `u` and still take every bend ahead of him
-    /// round this bag within `RUNNER_A_LAT`, braking at no more than `BRAKE` (agent-models §5.3,
-    /// the turn law), m/s; infinite once they are behind him.
-    fn cap(&self, u: f64, wide_in: bool, wide_out: bool) -> f64 {
-        let mut cap = f64::INFINITY;
-        for (a, b, _, radius) in self.stretches(wide_in, wide_out) {
-            if radius.is_finite() && u < b {
-                let v = m::sqrt(RUNNER_A_LAT * radius);
-                cap = cap.min(m::sqrt(v * v + 2.0 * BRAKE * self.run_len(u, a, wide_in, wide_out)));
-            }
-        }
-        cap
-    }
-}
-
-/// The most speed a runner can carry through a base he rounds, m/s: the turn law's
-/// √(a_lat·r) (agent-models §5.3, §6.2).
-#[cfg(test)]
-fn round_speed() -> f64 {
-    m::sqrt(RUNNER_A_LAT * ROUND_RADIUS_M)
-}
-
-/// One tick of a runner's legs going forward round a bag (agent-models §6.2): the speed law,
-/// held to the path's cap (`RoundPath::cap`) braking at no more than `BRAKE`; his coordinate
-/// moves `1/lam` as fast as he runs. `u` is his coordinate from the bag, `v` his speed;
-/// returns the new `(u, v)`.
-fn round_tick(rp: &RoundPath, u: f64, v: f64, v_max: f64, tau: f64, wide: (bool, bool), on_path: bool) -> (f64, f64) {
-    let mut nv = bb_agents::running::accel_speed(DT, v, v_max, tau);
-    // Held to the bends from where the tick ends too, so that he never enters one faster.
-    let ahead = u + nv * DT / if on_path { rp.lam(u, wide.0, wide.1) } else { 1.0 };
-    // Off the path he turns tight at the bag (`tight_cap`).
-    let cap = if on_path { rp.cap(u, wide.0, wide.1).min(rp.cap(ahead, wide.0, wide.1)) } else { tight_cap(u).min(tight_cap(ahead)) };
-    if nv > cap {
-        nv = cap.max(v - BRAKE * DT).min(nv);
-    }
-    let lam = if on_path { rp.lam(u, wide.0, wide.1) } else { 1.0 };
-    (u + nv * DT / lam, nv)
-}
-
-/// How long a runner at path coordinate `s`, moving forward at `v0` (negative: away), with top
-/// speed `v_max` and time constant `tau`, takes to reach coordinate `to`, rounding each bag in
-/// between on his path, s (agent-models §6.2): the law his legs run in `move_runners`. He stays
-/// wide between two bags he rounds. The straight runs by the speed law, until the path's cap
-/// ([`RoundPath::cap`]) binds or the bends start; round the bag his legs' own ticks
-/// ([`round_tick`]). `path`: the bag whose path he is on now and whether he came to it wide
-/// (`Runner::round_bag`, `Runner::wide_in`).
-fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Option<(u8, bool)>) -> f64 {
-    let rp = round_path();
-    let (mut at, mut v, mut t) = (s, v0, 0.0);
-    if v < 0.0 {
-        // Stop first (as `runner_dist_from`), giving ground.
-        t = -v / BRAKE;
-        at -= v * v / (2.0 * BRAKE);
-        v = 0.0;
-    }
-    v = v.min(v_max);
-    let mut wide_prev: Option<bool> = None;
-    for b in 1..=3u8 {
-        let bs = b as f64 * BASE_L;
-        let mine = path.filter(|p| p.0 == b);
-        let ahead = bs > at + 1e-6;
-        if !((ahead || (mine.is_some() && at < bs + rp.w)) && bs < to - 1e-6) {
-            continue;
-        }
-        let wide_in = match mine {
-            Some((_, w)) => w,
-            None => wide_prev.is_some(),
-        };
-        let wide_out = b < 3 && ((b + 1) as f64) * BASE_L < to - 1e-6;
-        // Already past where the swing starts, off the path: he runs the line and turns tight
-        // at the bag (as his legs do, `tight_cap`).
-        let on_path = mine.is_some() || wide_in || at <= bs - rp.w + 0.3;
-        let wide_out = wide_out && on_path;
-        let wide = (wide_in, wide_out);
-        // The straight run up to where the cap binds or the bends start, whichever is first.
-        let zone = bs - if wide_in { rp.a } else { rp.w };
-        if at < zone {
-            let speed = |tt: f64| bb_agents::running::accel_speed(tt, v, v_max, tau);
-            let t_zone = runner_time_from(zone - at, v, v_max, tau);
-            let t_meet = if v >= rp.cap(at - bs, wide_in, wide_out) {
-                0.0
-            } else if speed(t_zone) <= rp.cap(zone - bs, wide_in, wide_out) {
-                t_zone
-            } else {
-                let (mut lo, mut hi) = (0.0, t_zone);
-                for _ in 0..50 {
-                    let mid = 0.5 * (lo + hi);
-                    if speed(mid) < rp.cap(at + runner_dist_from(mid, v, v_max, tau) - bs, wide_in, wide_out) { lo = mid } else { hi = mid }
-                }
-                hi
-            };
-            (t, at, v) = (t + t_meet, (at + runner_dist_from(t_meet, v, v_max, tau)).min(zone), speed(t_meet));
-        }
-        // His ticks to the end of the bends or to `to`.
-        let end = (bs + if !on_path { 0.0 } else if wide_out { rp.a } else { rp.w }).min(to);
-        let mut u = at - bs;
-        while bs + u < end {
-            let (nu, nv) = round_tick(&rp, u, v, v_max, tau, wide, on_path);
-            if bs + nu >= end {
-                t += DT * (end - bs - u) / (nu - u);
-                u = end - bs;
-                v = nv;
-                break;
-            }
-            (u, v) = (nu, nv);
-            t += DT;
-        }
-        at = bs + u;
-        wide_prev = if on_path && wide_out { Some(true) } else { None };
-    }
-    t + runner_time_from((to - at).max(0.0), v, v_max, tau)
-}
-
-/// Where a runner at path coordinate `s` on base `b`'s path is (agent-models §6.2), or `None`
-/// off its reach.
-fn round_pos(b: u8, wide_in: bool, s: f64) -> Option<Vec3> {
-    let rp = round_path();
-    let u = s - b as f64 * BASE_L;
-    let from = if wide_in { -(BASE_L - rp.a) } else { -rp.w };
-    if !(1..=3).contains(&b) || u < from || u >= rp.w {
-        return None;
-    }
-    let bag = base_pos(b);
-    let din = (bag - base_pos(b - 1)).normalized();
-    let dout = (base_pos(b + 1) - bag).normalized();
-    let (x, y) = rp.at(u, wide_in, false);
-    Some(bag + din * x + dout * y)
 }
 
 /// How fast a fielder may still be moving when he reaches a wall, m/s [E, unsourced: no
@@ -3338,13 +3114,11 @@ struct Runner {
     /// §6.2, "The overthrow"): where he is and his velocity. `s` is then his distance short of
     /// second, and `v` his speed toward it.
     off_line: Option<(Vec3, Vec3)>,
-    /// The base whose curved path he is on (agent-models §6.2, rounding a base): set as he
-    /// comes within `RoundPath::w` of a bag he means to go on past, cleared once he is that far
-    /// from it again. On it he is drawn on the path and his coordinate moves `1/lam` as fast as
-    /// he runs; past the bag he is held to the rest of its bends.
-    round_bag: Option<u8>,
-    /// He came to `round_bag`'s path wide from the base before, which he rounded too.
-    wide_in: bool,
+    /// The curved path round a base he is on (agent-models §6.2, rounding a base): taken as
+    /// soon as he means to go on past that base and has the room, until he takes the next
+    /// base's, reaches the next base or cuts in to a bag. On it he is drawn on the path and
+    /// his coordinate moves `1/lam` as fast as he runs.
+    round: Option<RoundPath>,
     /// Cutting in from his path to a bag at `.1` (path coordinate), from `.0` where he was
     /// `.2` off the line: drawn off the line in proportion to what is left.
     blend: Option<(f64, f64, Vec3)>,
@@ -4223,12 +3997,12 @@ fn rundown_throw_outs(gap: f64, v: f64, front: f64, catch_s: f64, tag_s: f64, re
     false
 }
 
-/// The extra tag time in a rundown (agent-models §6.4, "The rundown"): `tag_extra_at` for a tag
+/// The extra tag time in a rundown (agent-models §6.4, "The rundown"): `held_tag_extra_at` for a tag
 /// closer to `base` than its receiver stands in front of it, nothing out on the base path. The
 /// longer tag at home (owner Q86) is a catcher's sweep at a runner sliding in at the plate.
 fn rundown_tag_extra(base: u8, from_base_m: f64) -> f64 {
     if from_base_m < RUNDOWN_FRONT_M {
-        tag_extra_at(base)
+        held_tag_extra_at(base)
     } else {
         0.0
     }
@@ -5976,6 +5750,11 @@ struct Sim<'a> {
     last_jobs: Vec<(Role, Option<u8>)>,
     out: LiveOutput,
     bounce_k: u32,
+    /// The man taking a throw on the hop at his bag ([`bag_throw`]).
+    hop: Option<bag_throw::Hop>,
+    /// The ball in his glove came up off the ground too late for him to follow it there
+    /// ([`tag_throw`]).
+    short_hop: bool,
     done: bool,
 }
 
@@ -7013,7 +6792,7 @@ impl<'a> Sim<'a> {
                 if b > 4 {
                     break;
                 }
-                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau, if s == r.s { r.round_bag.map(|b| (b, r.wide_in)) } else { None });
+                let at = t0 + run_time_rounding(s, b as f64 * BASE_L, v0, r.vmax, r.tau, if s == r.s { r.round } else { None });
                 let v = self.advance_values(k, b - 1, at);
                 let v = if b == next { v } else { bb_agents::running::AdvanceValues { hold: self.advance_values(k, start, at).hold, ..v } };
                 value = value.max(best(chance(self.pickup_time_to(k, b, at, pred) + tag_b - at), &v));
@@ -10534,15 +10313,38 @@ impl<'a> Sim<'a> {
         let (b, bv) = self.ball_at(self.t);
         let receiver = match self.ball {
             Ball::Thrown { receiver, .. } => Some(receiver),
-            Ball::Free { .. } => None,
+            Ball::Free { .. } => self.hop.map(|h| h.receiver),
             Ball::Held { .. } => return,
         };
         // Catchable height where the ball is: a fielder at the wall can leap.
         let field = self.inp.field;
-        let zmax_at = |p: Vec3| catch_ceiling(field, p);
+        // (A man at a base goes up for a throw, `JUMP_CATCH_Z`.)
+        let at_a_base = matches!(
+            self.ball,
+            Ball::Thrown {
+                relay: false,
+                to_base: 1..=4,
+                ..
+            }
+        );
+        let zmax_at = |p: Vec3| {
+            if at_a_base {
+                catch_ceiling(field, p).max(bag_throw::JUMP_CATCH_Z)
+            } else {
+                catch_ceiling(field, p)
+            }
+        };
         // A force at second still to be made: a feed there is a double-play pivot (§5.5).
         let force_at_second = self.force_pending_at_second();
-        let Some(zmax) = catch_limit(field, b) else { return };
+        let Some(zmax) = catch_limit(field, b).map(|z| {
+            if at_a_base {
+                z.max(bag_throw::JUMP_CATCH_Z)
+            } else {
+                z
+            }
+        }) else {
+            return;
+        };
         // The receiver's stretch at his bag (agent-models §5.8): the bag and how far from it
         // his glove now reaches.
         let bag_stretch = self.bag_stretch();
@@ -10720,7 +10522,9 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let out = if receiver.is_some() || down || extending == Some(true) {
+            let out = if receiver.is_some() {
+                bag_throw::across_from_chest(fd.pos, b, bv)
+            } else if down || extending == Some(true) {
                 horiz
             } else {
                 as_at_shoulder(horiz, b.z)
@@ -10817,8 +10621,12 @@ impl<'a> Sim<'a> {
                 // stopped a man carrying a caught liner metres short of the bag (#596).
                 fd.doubt_read = None;
                 fd.doubt.take();
-                if let Ball::Thrown { to_base, relay, .. } = self.ball {
-                    let relay = relay || cutting;
+                let thrown_to = match self.ball {
+                    Ball::Thrown { to_base, relay, .. } => Some((to_base, relay || cutting)),
+                    _ => self.hop.map(|h| (h.base, false)),
+                };
+                self.short_hop = self.hop.take().is_some_and(|h| self.t - h.landed < tag_throw::SHORT_HOP_S);
+                if let Some((to_base, relay)) = thrown_to {
                     // A receiver steps straight to the bag; a relay man stays put. Either goes
                     // on quickly, already facing his next target.
                     if relay {
@@ -10884,6 +10692,7 @@ impl<'a> Sim<'a> {
                 // A resting ball stays put on a failed pickup, its path unchanged; the runners
                 // still see the fumble and get their look. Otherwise leave from the contact
                 // point and let the surface resolve any hop.
+                self.hop = None;
                 if bv.norm() > 1e-9 || b.z > self.inp.env.ball.radius + 1e-6 {
                     self.set_free(BallState { r: b, v: nv, w: Vec3::ZERO });
                 } else {
@@ -11075,6 +10884,9 @@ impl<'a> Sim<'a> {
             fd.will_dive.set(false);
             (fd.after, fd.laying_out) = (None, false);
         }
+        if self.hop.is_some() {
+            return;
+        }
         #[cfg(test)]
         iso_check(self, "new_ball_assign");
         self.assign();
@@ -11200,14 +11012,9 @@ impl<'a> Sim<'a> {
             .min_by(|a, b| near(&a.0).total_cmp(&near(&b.0)))
     }
 
-    /// The receiver's read of a throw in the air (agent-models §5.5 receiving): a noisy
-    /// estimate of where the ball is and how it is moving now (the batted-ball read model:
-    /// error grows with distance and shrinks with viewing time), flown on with his own throw
-    /// physics. He takes it where it is catchable (from a scoop to a reach overhead) nearest
-    /// the spot he was thrown to: on the bag when he believes it comes through there.
-    /// Returns (where he believes he takes it, weighed against the aim; his read alone; when his
-    /// read alone has it there).
-    fn receiver_read(&self, i: usize, aim: Vec3, err: [f64; 4], t_release: f64, relay: bool) -> (Vec3, Vec3, f64) {
+    /// How receiver `i` sees the throw now: where it is and how it moves, with his errors
+    /// `err`, and how large those are across the throw.
+    fn throw_look(&self, i: usize, err: [f64; 4], t_release: f64) -> ((Vec3, Vec3), (f64, f64)) {
         let fd = &self.f[i];
         let (p, v) = self.ball_at(self.t);
         let view = (self.t - t_release - fd.a.reaction).max(0.0);
@@ -11219,6 +11026,26 @@ impl<'a> Sim<'a> {
         let pe = p + los * (err[0] * sp * DEPTH_STRETCH) + lat * (err[1] * sp) + Vec3::new(0.0, 0.0, err[1] * sp * 0.5);
         let sv = fd.a.read_vel_frac * v.norm() * shrink;
         let ve = v + los * (err[2] * sv * DEPTH_STRETCH * 0.5) + lat * (err[3] * sv) + Vec3::new(0.0, 0.0, err[3] * sv * 0.5);
+        ((pe, ve), (sp, sv))
+    }
+
+    /// The receiver's read of a throw in the air (agent-models §5.5 receiving): a noisy
+    /// estimate of where the ball is and how it is moving now (the batted-ball read model:
+    /// error grows with distance and shrinks with viewing time), flown on with his own throw
+    /// physics. He takes it where it is catchable (from a scoop to a reach overhead) nearest
+    /// the spot he was thrown to: on the bag when he believes it comes through there.
+    /// Returns (where he believes he takes it, weighed against the aim; his read alone; when his
+    /// read alone has it there).
+    fn receiver_read(
+        &self,
+        i: usize,
+        aim: Vec3,
+        err: [f64; 4],
+        t_release: f64,
+        relay: bool,
+    ) -> (Vec3, Vec3, f64) {
+        let (p, _) = self.ball_at(self.t);
+        let ((pe, ve), (sp, sv)) = self.throw_look(i, err, t_release);
         // Flown until a second past the spot he was thrown to (he cares about nothing later).
         let vh = m::hypot(ve.x, ve.y).max(5.0);
         let horizon = m::hypot(aim.x - pe.x, aim.y - pe.y) / vh + 1.0;
@@ -11255,26 +11082,36 @@ impl<'a> Sim<'a> {
                 }
             }
         }
-        let Ball::Thrown { catch_at, read_at, read_t, next_read, receiver, to_base, relay, .. } = &self.ball else { return };
+        let Ball::Thrown {
+            catch_at,
+            read_at,
+            receiver,
+            to_base,
+            relay,
+            ..
+        } = &self.ball
+        else {
+            return;
+        };
         let bag = base_pos(*to_base);
         let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
-        let on_bag = if !*relay && *to_base == 1 && self.wants_bag_stretch(1) {
-            // Plan for the reach he will have when the throw gets there. Until his last
-            // look, a noisy projection alone should not pull him off first. At the last
-            // look the aim must not pin him there for a throw he sees going wide.
-            let fd = &self.f[*receiver];
-            let set_at = if fd.bag_set_since.is_finite() { fd.bag_set_since } else { self.t + settle_time(fd, bag) };
-            let reach = RECEIVE_REACH.max(stretch_at_height(stretch_extent(*read_t - set_at), read_at.z));
-            // If even the weighed point needs a stretch, waiting another read
-            // on a wide throw can cost him the step he needs to catch it.
-            let weighed = distance(catch_at);
-            let can_wait = read_t > next_read && weighed <= BAG_REACH_FRAC * RECEIVE_REACH;
-            weighed <= reach && (can_wait || distance(read_at) <= reach)
-        } else {
-            // Other plays retain the margin for stepping to the weighed spot.
-            let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
-            !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at)
-        };
+        // Holding the bag for a force at first, he goes by where it passes the bag, and watches
+        // it all the way.
+        if let Some(at) = self
+            .first_base_read()
+            .and_then(|read| self.bag_spot(bag, &read))
+        {
+            self.f[*receiver].target = at;
+            return;
+        }
+        // With a runner to tag he waits at the bag for a throw he can reach from it.
+        if self.waits_to_tag() {
+            self.f[*receiver].target = Vec3::new(bag.x, bag.y, 0.0);
+            return;
+        }
+        // Elsewhere he keeps the margin for stepping to the weighed spot.
+        let near = |p: &Vec3| distance(p) <= BAG_REACH_FRAC * RECEIVE_REACH;
+        let on_bag = !*relay && (1..=4).contains(to_base) && near(catch_at) && near(read_at);
         self.f[*receiver].target = if on_bag { Vec3::new(bag.x, bag.y, 0.0) } else { Vec3::new(catch_at.x, catch_at.y, 0.0) };
     }
 
@@ -11282,6 +11119,7 @@ impl<'a> Sim<'a> {
         #[cfg(test)]
         iso_check(self, "receiver_reads");
         self.receiver_reads();
+        self.end_hop();
         #[cfg(test)]
         iso_check(self, "cutoff_men_step_to_the_throw");
         self.cutoff_men_step_to_the_throw();
@@ -11314,6 +11152,7 @@ impl<'a> Sim<'a> {
             // short hop or a throw that got by).
             let mut s = s;
             s.r.z = s.r.z.max(self.inp.env.ball.radius);
+            self.hop = self.takes_on_the_hop(s);
             self.set_free(s);
         }
     }
@@ -11972,7 +11811,17 @@ impl<'a> Sim<'a> {
     /// nor a relay man. His reach opens over `BAG_STRETCH_S` from when he is set.
     fn bag_stretch(&mut self) -> Option<(Vec3, f64)> {
         let on = match self.ball {
-            Ball::Thrown { receiver, to_base, relay: false, .. } if (1..=4).contains(&to_base) => {
+            Ball::Thrown {
+                receiver,
+                to_base,
+                relay: false,
+                ..
+            } if (1..=4).contains(&to_base) => Some((receiver, to_base)),
+            Ball::Free { .. } => self.hop.map(|h| (h.receiver, h.base)),
+            _ => None,
+        };
+        let on = match on {
+            Some((receiver, to_base)) => {
                 let bag = base_pos(to_base);
                 let fd = &self.f[receiver];
                 let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
@@ -12100,7 +11949,7 @@ impl<'a> Sim<'a> {
     /// cannot stop at it (agent-models §6.2, the turn).
     fn base_uncleared_ahead(&self, k: usize, b: u8) -> bool {
         let r = &self.r[k];
-        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)));
+        let mine = run_time_rounding(r.s, b as f64 * BASE_L, (r.direction * r.v).max(0.0), r.vmax, r.tau, r.round);
         self.r.iter().any(|o| {
             // A runner ahead visibly running on through the base clears it for him if he will
             // be past it `FOLLOW_GAP_S` before this runner could be there: on his way home
@@ -12283,8 +12132,8 @@ impl<'a> Sim<'a> {
         if u >= 0.0 {
             return;
         }
-        let d = match r.round_bag {
-            Some(b) if b == g => round_path().run_len(u, 0.0, r.wide_in, false),
+        let d = match r.round {
+            Some(p) if p.bag == g => p.run_len(u, 0.0),
             _ => -u,
         };
         // Where the tight turn's cap starts to hold him, with two ticks to spare.
@@ -12326,7 +12175,7 @@ impl<'a> Sim<'a> {
             // Coming to a bag (his look before it), by the way he will run round it, on the
             // path or turning tight off it: the same legs (agent-models §6.2, `run_time_rounding`).
             None if r.direction > 0.0 && r.v > 0.0 && r.s < at_base as f64 * BASE_L => {
-                run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round_bag.map(|b| (b, r.wide_in)))
+                run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round)
             }
             // From his own speed now, by the law his legs run (a runner arriving at a base
             // at speed carries it on; standing, it is a start from rest).
@@ -12611,7 +12460,7 @@ impl<'a> Sim<'a> {
                 v_fwd,
                 r.vmax,
                 r.tau,
-                r.round_bag.map(|b| (b, r.wide_in)),
+                r.round,
             )
         } else {
             runner_time_from(d_on, v_fwd, r.vmax, r.tau)
@@ -13129,10 +12978,9 @@ impl<'a> Sim<'a> {
             {
                 let bs = b as f64 * BASE_L;
                 let r = &mut self.r[k];
-                if let Some(rb) = r.round_bag {
-                    let off = round_pos(rb, r.wide_in, r.s)
-                        .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, r.s));
-                    (r.round_bag, r.blend) = (None, (off.norm() > 1e-9).then_some((r.s, bs, off)));
+                if let Some(p) = r.round {
+                    let off = p.pos(r.s) - runner_path_pos(r.start, r.s);
+                    (r.round, r.blend) = (None, (off.norm() > 1e-9).then_some((r.s, bs, off)));
                 } else if let Some((from, target, off)) = r.blend
                     && (target - from).abs() > 1e-12
                     && (target - bs).abs() > 1e-6
@@ -13166,6 +13014,8 @@ impl<'a> Sim<'a> {
                 _ => None,
             };
             let swings_out = self.swings_out(k);
+            let loose = matches!(self.ball, Ball::Free { .. });
+            let goal_radius = self.goal_radius(k, swings_out || ball_deep);
             let hard_turn = self.hard_turn(k);
             let (now, tag) = (self.t, self.inp.tag_up);
             let r = &mut self.r[k];
@@ -13248,9 +13098,9 @@ impl<'a> Sim<'a> {
                     stop_step(prev, v, goal_s, r.vmax, tau, brake)
                 };
                 // On his path his coordinate moves 1/lam as fast as he runs (review P3-2).
-                match r.round_bag {
-                    Some(b) if (nxt - goal_s).abs() > 1e-9 => {
-                        let lam = round_path().lam(prev - b as f64 * BASE_L, r.wide_in, false);
+                match r.round {
+                    Some(p) if (nxt - goal_s).abs() > 1e-9 => {
+                        let lam = p.lam(prev - p.bag as f64 * BASE_L);
                         (prev + (nxt - prev) / lam, v)
                     }
                     _ => (nxt, v),
@@ -13273,56 +13123,60 @@ impl<'a> Sim<'a> {
                 let rounds = (nb as u8) < r.goal || (nb as u8 == r.goal && ball_deep && thrown_to != Some(r.goal));
                 let goal = r.goal;
                 let rounds_at = |b: u8| b < goal || (b == goal && ball_deep && thrown_to != Some(goal));
-                let rp = round_path();
                 let mut lam = 1.0;
                 if signed > 0.0 && r.overrun == OverrunPhase::None {
-                    // He takes the path round the bag from where its swing starts; a runner who
-                    // decides to go on later runs the line and turns at the bag.
-                    let round = rounds || swings_out;
-                    if r.round_bag.is_none() && r.blend.is_none() && (1..=3).contains(&nb) && round {
-                        let u = prev - nb as f64 * BASE_L;
-                        if u >= -rp.w && u < -rp.w + 0.3 {
-                            (r.round_bag, r.wide_in) = (Some(nb as u8), false);
+                    // He takes the path round the next bag from wherever he learns that he will
+                    // round it, as wide as his speed asks and the room allows; with no room
+                    // left he runs the line and turns at the bag.
+                    if (rounds || swings_out) && r.blend.is_none() && (1..=3).contains(&nb) {
+                        let nb = nb as u8;
+                        let want = if nb < goal { easy_radius(r.vmax) } else { goal_radius };
+                        let new = match r.round {
+                            // Narrow until now, and now he may go on: wider, if he still can.
+                            Some(p) if p.bag >= nb => p.wider(prev - nb as f64 * BASE_L, want, r.v, r.vmax),
+                            Some(p) => p.next(prev - p.bag as f64 * BASE_L, want, r.v, r.vmax),
+                            None if r.start == 0 && prev < BOX_EXIT_M => None,
+                            None => {
+                                let off = runner_path_pos(r.start, prev) - path_pos(prev);
+                                let out = (base_pos(nb) - base_pos(nb + 1)).normalized();
+                                RoundPath::from_line(nb, prev - nb as f64 * BASE_L, off.dot(out), want, r.v, r.vmax)
+                            }
+                        };
+                        r.round = new.or(r.round);
+                    }
+                    if let Some(p) = r.round {
+                        let u = prev - p.bag as f64 * BASE_L;
+                        // Out from the line, and now stopping at the bag: he cuts in to it. A ball
+                        // he only sees coming to the outfield (`swings_out`) is not there yet.
+                        if u < 0.0 && !p.on_circle(u) && !rounds_at(p.bag) && (!loose || thrown_to == Some(p.bag)) {
+                            let off = p.pos(prev) - runner_path_pos(r.start, prev);
+                            (r.round, r.blend) = (None, Some((prev, p.bag as f64 * BASE_L, off)));
                         }
                     }
-                    if let Some(b) = r.round_bag {
-                        let u = prev - b as f64 * BASE_L;
-                        // Round the bag and going on past the next one too: he stays wide. Only
-                        // take the wide line right at `rp.a`; once he has already swung back
-                        // toward the baseline, finish returning on bag `b` instead of jumping out.
-                        if u >= rp.a && u < rp.a + 0.3 && b < 3 && rounds_at(b + 1) {
-                            (r.round_bag, r.wide_in) = (Some(b + 1), true);
-                        } else if r.wide_in && u < -rp.a && !rounds_at(b) {
-                            // Wide, and now stopping at the bag: he cuts in to it.
-                            let off = round_pos(b, true, prev)
-                                .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, prev));
-                            (r.round_bag, r.blend) = (None, Some((prev, b as f64 * BASE_L, off)));
-                        }
-                    }
-                    // Held to the bends from where the tick ends too, so that he never enters
-                    // one faster.
-                    let mut cap = match r.round_bag {
-                        Some(b) => {
-                            let u = prev - b as f64 * BASE_L;
-                            lam = rp.lam(u, r.wide_in, false);
-                            rp.cap(u, r.wide_in, false).min(rp.cap(u + signed * DT / lam, r.wide_in, false))
-                        }
-                        // Off the path (too late for its swing): he runs the line and turns
-                        // tight at the bag (Opus decide-before-bag review P1-1).
-                        None if (1..=3).contains(&nb) && rounds => {
-                            let u = prev - nb as f64 * BASE_L;
-                            tight_cap(u).min(tight_cap(u + signed * DT))
+                    // Held to the turn from where the tick ends too, so that he never enters it
+                    // faster.
+                    let mut cap = match r.round {
+                        Some(p) => {
+                            let u = prev - p.bag as f64 * BASE_L;
+                            lam = p.lam(u);
+                            p.cap(u).min(p.cap(u + signed * DT / lam))
                         }
                         None => f64::INFINITY,
                     };
+                    if (1..=3).contains(&nb) && rounds && r.round.is_none_or(|p| p.bag < nb as u8) {
+                        // No path round the next bag (yet, or too late for one): he turns tight
+                        // at it (Opus decide-before-bag review P1-1).
+                        let u = prev - nb as f64 * BASE_L;
+                        cap = cap.min(tight_cap(u)).min(tight_cap(u + signed * DT));
+                    }
                     // Rounding his goal to decide there (or to take his turn), he comes through
                     // it no faster than he could still stop or turn back from. The batter-runner
                     // does that at first from the speed of his path if his turn has the room.
                     let slows = rounds && !hard_turn;
                     if (1..=3).contains(&nb) && nb as u8 == goal && slows {
                         let u = prev - nb as f64 * BASE_L;
-                        let d = match r.round_bag {
-                            Some(b) if b == nb as u8 => rp.run_len(u, 0.0, r.wide_in, false),
+                        let d = match r.round {
+                            Some(p) if p.bag == nb as u8 => p.run_len(u, 0.0),
                             _ => -u,
                         };
                         cap = cap.min(m::sqrt(tight_turn_speed() * tight_turn_speed() + 2.0 * BRAKE * d.max(0.0)));
@@ -13334,8 +13188,8 @@ impl<'a> Sim<'a> {
                         // A late decision leaves only a tight turn at the bag.
                         // Test actual speed before the plant, including any
                         // overspeed he could not brake off in time.
-                        let radius = match r.round_bag {
-                            Some(b) if (prev - b as f64 * BASE_L).abs() < rp.a => rp.r,
+                        let radius = match r.round {
+                            Some(p) if p.on_circle(prev - p.bag as f64 * BASE_L) => p.radius(),
                             // A runner who may stop at his goal has not yet
                             // committed to the turn, even if he slowed for one.
                             None if nb < goal as i64 && (1..=3).contains(&nb) && prev + signed * DT >= nb as f64 * BASE_L => TIGHT_TURN_RADIUS_M,
@@ -13390,15 +13244,14 @@ impl<'a> Sim<'a> {
             // Leaving a base.
             let left = (1..=3u8).find(|&b| nxt != prev && (prev - b as f64 * BASE_L).abs() < 1e-9);
             r.s = if !stopping && mdir == dir && crossed(r.goal) { goal_s } else { nxt };
-            if let Some(b) = r.round_bag {
-                if r.s - b as f64 * BASE_L >= round_path().w || r.out || r.overrun != OverrunPhase::None {
-                    r.round_bag = None;
+            if let Some(p) = r.round {
+                if r.s >= (p.bag + 1) as f64 * BASE_L - 1e-9 || r.out || r.overrun != OverrunPhase::None {
+                    r.round = None;
                 } else if mdir < 0.0 {
                     // Turning back on the path: he cuts in to the bag behind him.
-                    let off = round_pos(b, r.wide_in, prev)
-                        .map_or(Vec3::ZERO, |p| p - runner_path_pos(r.start, prev));
+                    let off = p.pos(prev) - runner_path_pos(r.start, prev);
                     let target = ((r.s - 1e-9) / BASE_L).floor() * BASE_L;
-                    (r.round_bag, r.blend) = (None, Some((prev, target, off)));
+                    (r.round, r.blend) = (None, Some((prev, target, off)));
                 }
             }
             if let Some((from, target, off)) = r.blend {
@@ -13493,7 +13346,7 @@ impl<'a> Sim<'a> {
                     let r = &mut self.r[k];
                     // Came in straight to stop on the bag, not on his path, and now going on: he
                     // turns tight at the bag (Opus base-path review P1-1).
-                    if mdir > 0.0 && r.goal > b && r.round_bag != Some(b) {
+                    if mdir > 0.0 && r.goal > b && r.round.is_none_or(|p| p.bag != b) {
                         r.v = r.v.min(tight_turn_speed());
                     }
                     if turning_here {
@@ -13532,8 +13385,8 @@ impl<'a> Sim<'a> {
                 // At rest on a bag he leaves his path round it: going on later he starts from
                 // the bag along the line (Opus base-path review P2-1). At rest short of it
                 // (a turn, a hold) he stays where he is drawn.
-                if r.round_bag.is_some_and(|b| (r.s - b as f64 * BASE_L).abs() < 1e-6) {
-                    r.round_bag = None;
+                if r.round.is_some_and(|p| (r.s - p.bag as f64 * BASE_L).abs() < 1e-6) {
+                    r.round = None;
                 }
                 // At rest he may look before the next bag again (review P3-4).
                 r.early_look = None;
@@ -13899,13 +13752,14 @@ impl<'a> Sim<'a> {
             let on_base = self.safe_off_line(r).unwrap_or_else(|| {
                 nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
             });
-            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), and
+            // A tag takes him `tag_apply_s` from securing the ball (agent-models §6.4), or for a
+            // throw as long as his glove takes from there to the runner (`catch_to_tag_s`), and
             // `HOME_TAG_EXTRA_S` more on a runner going home (owner Q86), except one caught in a
             // rundown away from the plate.
-            let tag_s = fd.a.tag_apply_s
+            let tag_s = self.catch_to_tag_s(by, r)
                 + match (r.goal, r.rundown) {
                     (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
-                    (4, None) => tag_extra_at(4),
+                    (4, None) => held_tag_extra_at(4),
                     _ => 0.0,
                 };
             if !on_base && self.t + 1e-9 >= self.secured_at + tag_s && self.tag_distance(r, fd.pos) < fd.a.throw_choice.tag_reach_m {
@@ -14384,7 +14238,7 @@ impl<'a> Sim<'a> {
                     return 1.0;
                 }
                 let t_run = if b == lo { run_time_to_stop(d, -v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU, runner_brake(self.inp.field)) } else { runner_time_from(d, v_fwd, TYPICAL_RUNNER_SPEED, RUNNER_TAU) };
-                let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + tag_extra_at(b);
+                let carry = self.t.max(ready) + run_time_to(self.inp.field, fd, base_pos(b), 0.6) + fd.a.tag_apply_s + held_tag_extra_at(b);
                 let race = self.throw_race(by, b);
                 let thrown = race.ball_at + self.f[race.receiver].a.tag_apply_s + tag_extra_at(b);
                 phi((self.t + t_run - carry.min(thrown)) / RACE_SIGMA_S)
@@ -14628,11 +14482,12 @@ impl<'a> Sim<'a> {
         );
         // The overhand table starts at 20 m/s and assumes a high release. Solve both
         // flights from the throwing hand so even a close comparison uses the actual speeds.
-        let line = aim - throw_release_point(fd.pos, aim, fd.a.throws);
+        let release_z = self.release_z(by);
+        let line = aim - throw_release_point(fd.pos, aim, fd.a.throws, release_z);
         let env = throw_frame(self.inp.env, line);
         let distance = m::hypot(line.x, line.y);
         let flip_flight = solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, FLIP_MPS)?.t_flight;
-        let snap_flight = solve_throw(&env, THROW_RELEASE_Z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
+        let snap_flight = solve_throw(&env, release_z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
         // Jogging at first with time in hand he tosses it: there is no race to win.
         let easy = fd.closes_in == Some(true) && b == 1;
@@ -14721,12 +14576,15 @@ impl<'a> Sim<'a> {
         let line = to - from;
         let d = m::hypot(line.x, line.y);
         let env = self.inp.env;
+        // (A throw to a man, not to a base, is meant to reach him on the fly.)
+        let to_base = (1..=4).any(|b| m::hypot(base_pos(b).x - to.x, base_pos(b).y - to.y) < BAG_TOUCH_M);
+        let hop = if to_base { tag_throw::long_hop_cost_s(d, cut) } else { 0.0 };
         if d == 0.0 || (env.wind == Vec3::ZERO && (cut == Cut::No || !self.inp.field.wet)) {
-            return direct_time(speed, d, cut);
+            return direct_time(speed, d, cut) + hop;
         }
         let short = match cut {
             Cut::No => return solve_throw(&throw_frame(env, line), THROW_RELEASE_Z, THROW_CATCH_Z, d, speed)
-                .map_or(f64::INFINITY, |s| s.t_flight),
+                .map_or(f64::INFINITY, |s| s.t_flight + hop),
             Cut::Relay => cut_spot(d),
             Cut::Through | Cut::ThroughThird => through_spot(d),
         };
@@ -15022,6 +14880,14 @@ impl<'a> Sim<'a> {
         })
     }
 
+    /// How high the holder `by` lets an overhand throw go, m: lower when he bent for the ball
+    /// on the ground than when he took it in the air (agent-models §5.5).
+    fn release_z(&self, by: usize) -> f64 {
+        let fd = &self.f[by];
+        let grounder = !fd.catch_received_throw && self.caught_at.is_none();
+        fd.a.release_z(by, grounder)
+    }
+
     /// Fielder `by` throws to ground point `tgt` for `receiver` (the ball is headed for base
     /// `b`, through a relay man when `relay`). Let go before he is set, the throw is slower
     /// and wilder (agent-models §5.5).
@@ -15052,7 +14918,7 @@ impl<'a> Sim<'a> {
         } else {
             tgt
         };
-        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
+        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws, self.release_z(by));
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };
         if flip {
@@ -15074,16 +14940,23 @@ impl<'a> Sim<'a> {
         // (agent-models §5.5); a throw to the cutoff man himself is aimed at him.
         let cut = if relay { None } else { self.cutoff_out(by, b) };
         let aim_env = throw_frame(self.inp.env, tgt - r0);
+        // Where the ball is to come down or pass, and how high there: the bag, or the hop he
+        // means to take before it.
+        let (reach, z) = match (relay, self.long_hop_m(by, b, d)) {
+            (true, _) => (d, THROW_CATCH_Z),
+            (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
+            (false, None) => (d, self.bag_aim_z(b)),
+        };
         let elev = match cut {
-            Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d, out, v_aim),
-            None => solve_throw(&aim_env, release_z, THROW_CATCH_Z, d, v_aim).map(|s| s.elev),
+            Some(out) => cut_elev(&aim_env, release_z, z, CUT_HEIGHT_M, reach, out, v_aim),
+            None => solve_throw(&aim_env, release_z, z, reach, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
         let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
-        self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
+        self.launch_throw(throw_state(r0, h, ex.speed, elev + ex.pitch_err), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
         if by >= 6 && cut_trace::enabled() {
             self.trace_cut(by, b, relay);
@@ -15360,8 +15233,8 @@ impl<'a> Sim<'a> {
         } else if let Some((from, target, off)) = r.blend {
             // Cutting in from his path to a bag (agent-models §6.2).
             runner_path_pos(r.start, r.s) + off * ((target - r.s) / (target - from)).clamp(0.0, 1.0)
-        } else if let Some(p) = r.round_bag.and_then(|b| round_pos(b, r.wide_in, r.s)) {
-            p
+        } else if let Some(p) = r.round {
+            p.pos(r.s)
         } else {
             runner_path_pos(r.start, r.s)
         }
@@ -15655,8 +15528,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             overrun: OverrunPhase::None,
             over_m: 0.0,
             off_line: None,
-            round_bag: None,
-            wide_in: false,
+            round: None,
             blend: None,
             dive_to: None,
             dive: None,
@@ -15719,6 +15591,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             calls: Vec::new(),
         },
         bounce_k: 1000,
+        hop: None,
+        short_hop: false,
         done: false,
         last_fact_t: t_c,
         secured_at: f64::INFINITY,
@@ -15823,6 +15697,8 @@ impl<'a> Sim<'a> {
                 }
             },
             bounce_k: self.bounce_k,
+            hop: self.hop,
+            short_hop: self.short_hop,
             done: self.done,
         }
     }
@@ -15944,7 +15820,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             // (or nobody is known to be), the men near it read it again and decide again
             // (calls, agent-models §5.7).
             let far = sim.lead().is_none_or(|l| (Vec3::new(b.x, b.y, 0.0) - sim.f[l].pos).norm() > 8.0);
-            if sim.t >= next_recall && far {
+            if sim.t >= next_recall && far && sim.hop.is_none() {
                 next_recall = sim.t + 1.0;
                 #[cfg(test)]
                 iso_check(&sim, "recall");
@@ -16194,6 +16070,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 mod tests {
     mod back_to_first_tests;
     mod behind_ball_tests;
+    mod bag_throw_tests;
     mod beside_fielder_tests;
     mod bounce_read_tests;
     mod carry_tests;
@@ -16222,6 +16099,7 @@ mod tests {
     mod shuffle_stop_tests;
     mod step_to_cut_tests;
     mod sun_glare_tests;
+    mod tag_throw_tests;
     mod throw_effort_tests;
     mod throw_read_tests;
     use super::*;
@@ -17136,14 +17014,14 @@ mod tests {
     }
 
     // Codex dive-rate review #1: the outfielder weighed his dive with the world's ball. It is
-    // his read that counts: with hands of σ 0.017 m, believing a low liner, only just off
+    // his read that counts: with hands of σ 0.0146 m, believing a low liner, only just off
     // a glove, passes 1.6 m from him he likes his chances of a catch (41%) and goes; believing
     // it 2.3 m out (29%) he does not, wherever the ball really is. (In the air, so the clean
     // catch is what he weighs. Before 2026-12-05 the glove's error grew with the ball's speed,
     // and the read that differed was its speed.)
     #[test]
     fn an_outfielder_weighs_a_dive_by_his_own_read_of_the_ball() {
-        let hands = 0.017;
+        let hands = 0.0146;
         let at = |d: f64| Vec3::new(d, 80.0, 0.5);
         let v = Vec3::new(0.0, -20.0, 0.0);
         for world in [1.6, 2.0, 2.3] {
@@ -19311,7 +19189,11 @@ mod tests {
         let plain = take(1, false, true, 0.0, None, THROW_CATCH_Z);
         assert!(plain.1 <= step, "no force to make: taken as it reaches him, {:.2} m from the bag", plain.1);
         let full = take(1, false, false, 0.0, None, THROW_CATCH_Z);
-        assert!(full.1 > RECEIVE_REACH && full.1 <= RECEIVE_REACH + 0.6, "set on the bag for the force: taken {:.2} m from it", full.1);
+        assert!(
+            full.1 > RECEIVE_REACH && full.1 <= RECEIVE_REACH + BAG_STRETCH_GAIN_M,
+            "set on the bag for the force: taken {:.2} m from it",
+            full.1
+        );
         assert!(full.3, "the out at first comes as he takes it");
         let gain = plain.0 - full.0;
         let saved = (full.1 - plain.1) / full.2;
@@ -19365,7 +19247,7 @@ mod tests {
 
     // A cross-diamond throw aimed at first, missing sideways. Let the receiver
     // move on every read so that an early step off the bag costs him his stretch.
-    fn take_wide_throw_at_first(miss: f64) -> (f64, f64, bool) {
+    fn take_wide_throw_at_first(miss: f64, speed: f64) -> (f64, f64, bool) {
         let fx = fixture(&[]);
         let inp = input(&fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let mut st = fx.st.clone();
@@ -19378,20 +19260,24 @@ mod tests {
         sim.f[2].a.hands = 1e-9;
         let from = bag - Vec3::new(36.0, 0.0, 0.0);
         let line = bag + Vec3::new(0.0, miss, 0.0) - from;
-        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), 36.0).unwrap().elev;
-        sim.launch_throw(throw_state(from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z), line, 36.0, elev), bag, 1, 2, false);
+        let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, line.norm(), speed)
+            .unwrap()
+            .elev;
+        sim.launch_throw(
+            throw_state(
+                from + Vec3::new(0.0, 0.0, THROW_RELEASE_Z),
+                line,
+                speed,
+                elev,
+            ),
+            bag,
+            1,
+            2,
+            false,
+        );
         if let Ball::Thrown { read_err, .. } = &mut sim.ball {
             *read_err = [0.0; 4];
         }
-        // Before the next look the raw read is wide but the weighted one is
-        // reachable. It must not start him running off first.
-        if let Ball::Thrown { read_at, read_t, catch_at, next_read, .. } = &mut sim.ball {
-            *read_at = bag + Vec3::new(0.0, 3.0, THROW_CATCH_Z);
-            *catch_at = bag + Vec3::new(0.0, 1.0, 0.0);
-            *read_t = *next_read + 0.7;
-        }
-        sim.receiver_reads();
-        assert_eq!(sim.f[2].target, bag);
         let mut drift = 0.0_f64;
         for _ in 0..180 {
             sim.update_thrown();
@@ -19411,15 +19297,21 @@ mod tests {
 
     #[test]
     fn first_baseman_keeps_his_foot_on_for_a_throw_only_the_stretch_can_reach() {
-        let (drift, reach, touch) = take_wide_throw_at_first(1.95);
+        let (drift, reach, touch) = take_wide_throw_at_first(1.95, 36.0);
         assert!(drift < BAG_TOUCH_M && touch, "drift {drift}, touch {touch}");
-        assert!(reach > RECEIVE_REACH && reach <= 2.1, "reach {reach}");
+        assert!(
+            reach > RECEIVE_REACH && reach <= RECEIVE_REACH + BAG_STRETCH_GAIN_M,
+            "reach {reach}"
+        );
     }
 
     #[test]
     fn first_baseman_leaves_for_a_throw_beyond_his_stretch() {
-        let (drift, reach, touch) = take_wide_throw_at_first(3.2);
-        assert!(drift > BAG_TOUCH_M && !touch && reach > 2.1, "drift {drift}, touch {touch}, reach {reach}");
+        let (drift, reach, touch) = take_wide_throw_at_first(3.0, 20.0);
+        assert!(
+            drift > BAG_TOUCH_M && !touch && reach > RECEIVE_REACH + BAG_STRETCH_GAIN_M,
+            "drift {drift}, touch {touch}, reach {reach}"
+        );
     }
 
     // Codex momentum review #4: a throw aimed at second that passes 1.6 m to the side of the
@@ -19665,7 +19557,7 @@ mod tests {
         let inp = double_cut_input(&fx);
         let at = Vec3::new(0.0, 112.0, 0.0);
         let throw_at = |sim: &Sim, to: Vec3| {
-            let r0 = throw_release_point(sim.f[CF].pos, to, sim.f[CF].a.throws);
+            let r0 = throw_release_point(sim.f[CF].pos, to, sim.f[CF].a.throws, THROW_RELEASE_Z);
             let d = m::hypot(to.x - r0.x, to.y - r0.y);
             let v = 32.0;
             let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, v).expect("within reach").elev;
@@ -23219,7 +23111,13 @@ mod tests {
         let fd = &sim.f[i];
         let mut rng = rng(sim.inp.seed, sim.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
         let norm = m::hypot(rng.truncated_normal(4.0), rng.truncated_normal(4.0));
-        let sigma = glove_sigma_mult(sim.view_time(sim.t), 0.0, Take::Standing);
+        let (b, v) = sim.ball_at(sim.t);
+        let out = if matches!(sim.ball, Ball::Thrown { .. }) {
+            bag_throw::across_from_chest(fd.pos, b, v)
+        } else {
+            0.0
+        };
+        let sigma = glove_sigma_mult(sim.view_time(sim.t), out, Take::Standing);
         sim.f[i].a.hands = miss / (norm * sigma);
         sim.try_captures();
         sim.f[i].a.hands = 0.0;
@@ -26172,8 +26070,10 @@ mod tests {
                 z < CATCH_MAX_Z,
                 "from {from:?} at {arm} m/s the throw reaches the man at {z:.2} m: catchable"
             );
-            assert_eq!(
-                went, 0,
+            // (He counts on a tag that takes a little longer after a throw, so one look in
+            // thousands can still send him.)
+            assert!(
+                went <= 4,
                 "from {from:?} at {arm} m/s he went on {went} of 4,096 looks"
             );
             if from.y > 100.0 {
@@ -26204,11 +26104,12 @@ mod tests {
         assert!(sim.runner_forced(1, 1) && sim.runner_forced(2, 2) && sim.runner_forced(0, 0), "all three forced at contact");
         assert_eq!(sim.race_tag_s(1, 1), 0.0, "from first to second: a force");
         assert_eq!(sim.race_tag_s(2, 2), 0.0, "from second to third: a force");
-        assert_eq!(sim.race_tag_s(0, 1), tag, "the batter-runner from first to second: a tag play");
-        assert_eq!(sim.race_tag_s(1, 2), tag, "the runner from first, from second to third: a tag play");
+        let tag_away = tag + crate::play::THROWN_TAG_EXTRA_S;
+        assert_eq!(sim.race_tag_s(0, 1), tag_away, "the batter-runner from first to second: a tag play");
+        assert_eq!(sim.race_tag_s(1, 2), tag_away, "the runner from first, from second to third: a tag play");
         assert_eq!(sim.race_tag_s(2, 3), tag + crate::play::HOME_TAG_EXTRA_S, "the runner from second, from third home: a tag play at home (owner Q86)");
         sim.r[0].out = true;
-        assert_eq!(sim.race_tag_s(1, 1), tag, "with the batter out nobody is forced");
+        assert_eq!(sim.race_tag_s(1, 1), tag_away, "with the batter out nobody is forced");
     }
 
     // Review 2026-11-23, P3-2: the path all three runners put out from first took. One out, a
@@ -26451,7 +26352,7 @@ mod tests {
         let runner_s = run_time_from(BASE_L, 8.1, 8.2, bb_agents::running::LEAGUE_TAU_S);
         let ball_s = |d: f64| {
             let (at, home) = (dir * d, base_pos(4));
-            let origin = throw_release_point(at, home, lf.throws);
+            let origin = throw_release_point(at, home, lf.throws, THROW_RELEASE_Z);
             let flight = solve_throw(&fx0.env, origin.z, THROW_CATCH_Z, m::hypot(home.x - origin.x, home.y - origin.y), lf.arm).expect("in reach").t_flight;
             lf.transfer + flight
         };
@@ -26513,7 +26414,7 @@ mod tests {
         let tag_s = bb_agents::running::TagUpParams::default().typical_tag_s + tag_extra_at(3);
         let ball_s = |d: f64| {
             let (at, third) = (dir * d, base_pos(3));
-            let origin = throw_release_point(at, third, rf.throws);
+            let origin = throw_release_point(at, third, rf.throws, THROW_RELEASE_Z);
             rf.transfer
                 + solve_throw(
                     &fx0.env,
@@ -27924,11 +27825,11 @@ mod tests {
         let p0 = track[0].1;
         assert!((p0 - Vec3::new(-0.95, 0.30, 0.0)).norm() < 0.05, "starts at {p0:?}");
         // Past his first few strides he is on the line from home to first (x = y), until he
-        // swings out to round first (agent-models §6.2: the ball is deep).
-        let swing = (BASE_L - round_path().w) * core::f64::consts::FRAC_1_SQRT_2;
-        let on_line: Vec<_> = track.iter().filter(|(_, p)| p.x > 4.0 && p.x < swing && p.y < swing).collect();
-        assert!(!on_line.is_empty());
-        assert!(on_line.iter().all(|(_, p)| (p.x - p.y).abs() < 1e-9), "{on_line:?}");
+        // swings out into foul ground to round first (agent-models §6.2: the ball is deep).
+        let to_first: Vec<_> = track.iter().map(|(_, p)| *p).take_while(|p| p.x + p.y < 18.0 * core::f64::consts::SQRT_2).filter(|p| p.x > 3.0).collect();
+        let on_line = to_first.iter().take_while(|p| (p.x - p.y).abs() < 1e-9).count();
+        assert!(on_line < to_first.len(), "he never swings out: {to_first:?}");
+        assert!(to_first[on_line..].windows(2).all(|w| w[1].x - w[1].y > (w[0].x - w[0].y).max(0.0)), "{to_first:?}");
         // And no step along the way is longer than a sprinter covers in 0.1 s.
         assert!(track.windows(2).all(|w| (w[1].1 - w[0].1).norm() <= 11.0 * (w[1].0 - w[0].0) + 1e-9));
     }
@@ -28352,7 +28253,7 @@ mod tests {
     // thrower and throw number), so the two differ exactly by the model's factors. On balance a
     // rush does not pay here (see `a_fielder_on_balance_short_of_time_waits_for_his_exchange`),
     // so he throws set (hurry 0: full arm, direction error ×1); off balance, fully hurried, 0.82
-    // of his arm and ×3.
+    // of his arm and ×1.8.
     #[test]
     fn an_off_balance_hurried_throw_is_slower_and_wilder() {
         let from = Vec3::new(-8.0, 38.0, 0.0);
@@ -28365,7 +28266,7 @@ mod tests {
             assert!(was_off == off && after < if off { 0.88 * 0.65 } else { 0.65 } + DT + 1e-9, "after {after:.3}");
             let (_, v) = sim.ball_at(sim.t);
             // Signed angle off the line from his hand to the bag.
-            let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right);
+            let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right, THROW_RELEASE_Z);
             let yaw = m::atan2(line.x * v.y - line.y * v.x, line.x * v.x + line.y * v.y);
             (hurry, v.norm(), yaw)
         };
@@ -28373,8 +28274,8 @@ mod tests {
         // Off balance he let go on the first tick after his earliest, a shade under full hurry.
         let speed = |h: f64, loss: f64| 1.0 - h * loss;
         assert!((v_off / v_on - speed(h_off, 0.18) / speed(h_on, 0.10)).abs() < 1e-9, "speeds {v_on:.2} and {v_off:.2}");
-        assert!((yaw_off / yaw_on - (1.0 + 2.0 * h_off) / (1.0 + h_on)).abs() < 1e-6, "errors {yaw_on:.5} and {yaw_off:.5}");
-        assert!(v_off < 0.95 * v_on && yaw_off.abs() > 1.3 * yaw_on.abs());
+        assert!((yaw_off / yaw_on - (1.0 + (throwing::K_RUSH + throwing::K_OFF) * h_off) / (1.0 + throwing::K_RUSH * h_on)).abs() < 1e-6, "errors {yaw_on:.5} and {yaw_off:.5}");
+        assert!(v_off < 0.95 * v_on && yaw_off.abs() > 1.2 * yaw_on.abs());
     }
 
     // The glove hand (agent-models §5.5): a first baseman who fields a grounder facing the
@@ -28403,15 +28304,15 @@ mod tests {
         use bb_observe::Hand;
         let at = Vec3::new(5.0, 30.0, 0.0);
         // Toward center field (+Y): his right is first-base side (+X).
-        let r = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(5.35, 30.0, 1.8)).norm() < 1e-12, "{r:?}");
-        let l = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Left);
+        let l = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Left, THROW_RELEASE_Z);
         assert!((l - Vec3::new(4.65, 30.0, 1.8)).norm() < 1e-12, "{l:?}");
         // Across the diamond toward first (+X), as from third: his right is toward the plate (−Y).
-        let r = throw_release_point(at, Vec3::new(25.0, 30.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(25.0, 30.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(5.0, 29.65, 1.8)).norm() < 1e-12, "{r:?}");
         // Home (toward −Y from the outfield): his right is third-base side (−X).
-        let r = throw_release_point(at, Vec3::new(5.0, 0.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(5.0, 0.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(4.65, 30.0, 1.8)).norm() < 1e-12, "{r:?}");
     }
 
@@ -28533,7 +28434,7 @@ mod tests {
     // 33.115 m, unit (0.82734, -0.56174). A man facing along (hx, hy) has his right at
     // (hy, -hx), here (-0.56174, -0.82734). Right-hander: (-8, 38) + 0.35·that =
     // (-8.19661, 37.71043); left-hander, the mirror about the body's centre:
-    // (-7.80339, 38.28957). Release height 1.8 m (`THROW_RELEASE_Z`).
+    // (-7.80339, 38.28957). Release height after a ground ball: 0.84 of his 1.84 m, 1.5456 m.
     #[test]
     fn a_left_handed_fielder_releases_from_his_left_and_a_right_handed_one_from_his_right() {
         use bb_observe::Hand;
@@ -28544,10 +28445,10 @@ mod tests {
             path.at(sim.t).0
         };
         let (r, l) = (release(Hand::Right), release(Hand::Left));
-        assert!((r - Vec3::new(-8.19661, 37.71043, 1.8)).norm() < 2e-5, "right-hander {r:?}");
-        assert!((l - Vec3::new(-7.80339, 38.28957, 1.8)).norm() < 2e-5, "left-hander {l:?}");
+        assert!((r - Vec3::new(-8.19661, 37.71043, 1.5456)).norm() < 2e-5, "right-hander {r:?}");
+        assert!((l - Vec3::new(-7.80339, 38.28957, 1.5456)).norm() < 2e-5, "left-hander {l:?}");
         // Mirrored about his centre, each 0.35 m out.
-        assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 1.8)).norm() < 1e-9);
+        assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 1.5456)).norm() < 1e-9);
         assert!((m::hypot(r.x - ss.x, r.y - ss.y) - 0.35).abs() < 1e-9);
     }
 
@@ -32060,7 +31961,7 @@ mod tests {
     /// fielder holding the ball deep (nothing new for him to look at), stepped until he is
     /// past `until` or stops: (the time taken, his speed as he crossed second, the hardest
     /// slowing of any step).
-    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64, Option<(u8, bool)>)) {
+    fn run_round_second(s0: f64, v: f64, goal: u8, until: f64) -> (f64, f64, f64, (f64, f64, Option<RoundPath>)) {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
         let inp = input(fx, vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }, RunnerIn { id: 0x0007, base: 1, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S }]);
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
@@ -32085,33 +31986,29 @@ mod tests {
                 break;
             }
         }
-        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v, sim.r[1].round_bag.map(|b| (b, sim.r[1].wide_in))))
+        (sim.t - t0, at_second, hardest, (sim.r[1].s, sim.r[1].v, sim.r[1].round))
     }
 
-    // Owner Q88 (agent-models §6.2, rounding a base; real path 2026-12-08, double-race note §9):
-    // a runner going on past second comes round it on his path, no faster through the bag
-    // than his grip allows on its quarter circle, braking no harder than `BRAKE`, and runs
-    // longer than the line. Going on to third with the ball deep he stays wide after it.
+    // Owner Q88 (agent-models §6.2, rounding a base): a runner going on past second comes
+    // round it on his path, which is longer than the line. Nathan, 2026-12-26: at full speed the
+    // curve goes out so that he keeps his speed. Going on to third with the ball deep he goes
+    // from the one path to the next.
     #[test]
-    fn a_runner_rounds_second_on_the_curve_at_a_real_cost() {
-        let vr = round_speed();
-        let rp = round_path();
-        let end = 2.0 * BASE_L + rp.a + 1.0;
+    fn a_runner_rounds_second_at_full_speed_on_a_longer_way() {
+        let end = 2.0 * BASE_L + 14.0;
         let (t, at_second, hardest, (_, _, path)) = run_round_second(BASE_L, 8.2, 3, end);
-        assert!(at_second <= vr + 2.0 * BRAKE * DT + 1e-9, "through second (the speed he carried into the crossing tick) at {at_second:.2} m/s, the bend's {vr:.2}");
-        assert!(hardest <= BRAKE + 1e-6, "slowed at {hardest:.2} m/s²");
-        assert_eq!(path, Some((3, true)), "wide on to third");
+        assert!(at_second > 8.1, "through second at {at_second:.2} m/s");
+        assert!(hardest < 0.1, "slowed at {hardest:.2} m/s²");
+        assert_eq!(path.map(|p| p.bag), Some(3), "on his path round third");
         let straight = run_time_from(end - BASE_L, 8.2, 8.2, bb_agents::running::LEAGUE_TAU_S);
-        assert!(t > straight + 0.05, "the curve cost {:.3} s", t - straight);
+        assert!(t > straight + 0.1, "the curve cost {:.3} s", t - straight);
     }
 
     // The fit (double-race note §9): a league runner's home to third less home to first, by
-    // his legs, against Statcast's 2016 league average 7.41 s (extra-base note §7.2). Measured
-    // this way main gave 7.58 s with the curve fitted in games to 7.40 s; the real path keeps
-    // it within a tenth of a second of that, and well under the 8.2 s that the lab sprinters'
-    // grip would give.
+    // his legs, against Statcast's 2016 league average 7.41 s (extra-base note §7.2). The
+    // narrower path before 2026-12-26 gave 7.58 s: he lost speed in each turn.
     #[test]
-    fn home_to_third_less_home_to_first_stays_at_the_old_statcast_fit() {
+    fn home_to_third_less_home_to_first_is_near_statcast() {
         let tau = bb_agents::running::LEAGUE_TAU_S;
         let v = bb_agents::running::LEAGUE_TOP_SPEED_MPS;
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
@@ -32143,9 +32040,7 @@ mod tests {
         );
         let diff = sim.t - t0 - run_time_from(BASE_L, 0.0, v, tau);
         let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) - run_time_from(BASE_L, 0.0, v, tau);
-        // 7.58 s is main's value by this probe, whose games gave Statcast's 7.41 s: an
-        // old-against-new bound, not Statcast itself.
-        assert!((diff - 7.58).abs() < 0.1, "home to third less home to first {diff:.3} s (main 7.58 s by this probe)");
+        assert!((diff - 7.41).abs() < 0.1, "home to third less home to first {diff:.3} s (Statcast 7.41 s)");
         assert!((diff - planned).abs() < 3.0 * DT, "legs {diff:.3} s, planned {planned:.3} s");
     }
 
@@ -32192,14 +32087,13 @@ mod tests {
         let r = &mut sim.r[1];
         // From behind first, as if from home: he rounds first and second.
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) = (BASE_L - 22.0, 8.2, 1.0, 4, None, false);
-        let rp = round_path();
         let mut pts = vec![sim.runner_pos(&sim.r[1])];
         for _ in 0..600 {
             sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
             sim.move_runners();
             sim.t += DT;
             pts.push(sim.runner_pos(&sim.r[1]));
-            if sim.r[1].s >= 3.0 * BASE_L - rp.w - 1.0 {
+            if sim.r[1].s >= 2.0 * BASE_L + 14.0 {
                 break;
             }
         }
@@ -32219,7 +32113,9 @@ mod tests {
             widest = widest.max((s_line - line) * core::f64::consts::FRAC_1_SQRT_2);
             assert!(s_line >= line - 0.01, "inside the diamond at ({:.2}, {:.2})", p.x, p.y);
         }
-        assert!(widest > 0.9 * rp.h && widest < rp.h + 0.05, "widest {widest:.2} m out, the circle's {:.2}", rp.h);
+        // The circle goes r·(1 − 1/√2) outside the line.
+        let h = easy_radius(8.2) * (1.0 - core::f64::consts::FRAC_1_SQRT_2);
+        assert!(widest > 0.9 * h && widest < h + 0.05, "widest {widest:.2} m out, the circle's {h:.2}");
         let mut hardest: f64 = 0.0;
         for w in pts.windows(3) {
             let v1 = (w[1] - w[0]) / DT;
@@ -32230,17 +32126,6 @@ mod tests {
             hardest = hardest.max(lat);
         }
         assert!(hardest <= RUNNER_A_LAT * 1.05, "sideways at {hardest:.2} m/s²");
-    }
-
-    // The path slows him only from where his swing starts: before that he runs at full speed.
-    #[test]
-    fn the_curve_does_not_slow_a_runner_in_the_middle_of_the_baseline() {
-        let rp = round_path();
-        let brake_m = rp.w;
-        assert!(rp.cap(-rp.w, false, false) > 8.2, "the bends ahead do not slow him where the swing starts");
-        let (t, _, _, _) = run_round_second(2.0 * BASE_L - 20.0, 8.2, 3, 2.0 * BASE_L - brake_m - 0.5);
-        let free = (20.0 - brake_m - 0.5) / 8.2;
-        assert!((t - free).abs() < 2.0 * DT, "{t:.3} s against {free:.3} s at full speed");
     }
 
     // Review P3-1 + owner's 67906/17: a dive chosen on a close look stands when the runner is
@@ -32903,8 +32788,8 @@ mod tests {
         }
     }
 
-    // Issue #309: a runner who already swung back past `rp.a` after rounding second while
-    // `rounds_at(3)` was false must not snap sideways onto the `wide_in` path to third if
+    // Issue #309: a runner who already swung back toward the line after rounding second while
+    // `rounds_at(3)` was false must not snap sideways onto the path round third if
     // `rounds_at(3)` becomes true mid-leg (e.g., throw to third ends or coach waves him home).
     #[test]
     fn late_round_decision_past_second_does_not_jump_sideways_to_wide_path() {
@@ -32930,22 +32815,21 @@ mod tests {
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
-        let rp = round_path();
         sim.t = 4.0;
         sim.r[0].out = true;
-        // Ball starts shallow (so `rounds_at(3)` is false when he passes `2*BASE_L + rp.a`,
-        // while `r.goal = 3` and `r.round_bag = Some(2)` keep him on second's exit swing).
+        // Ball starts shallow (so he does not go round third as he comes off second, and
+        // second's path takes him back toward the line).
         held_at(&mut sim, 5, Vec3::new(-10.0, 25.0, 0.0));
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
-            (2.0 * BASE_L + rp.a - 0.2, 6.5, 1.0, 3, None, false);
-        (r.round_bag, r.wide_in) = (Some(2), false);
+            (2.0 * BASE_L + 7.0, 6.5, 1.0, 3, None, false);
+        r.round = RoundPath::from_line(2, -BASE_L, 0.0, easy_radius(8.2), 6.5, 8.2);
         let mut prev_pos = sim.runner_pos(&sim.r[1]);
         let mut max_step = 0.0f64;
         let mut flipped = false;
         for _ in 0..400 {
             sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
-            if !flipped && sim.r[1].s >= 2.0 * BASE_L + rp.a + 8.0 {
+            if !flipped && sim.r[1].s >= 2.0 * BASE_L + 13.0 {
                 // Now the ball is deep and he is sent home: `rounds_at(3)` turns true well
                 // after he already began returning to the baseline.
                 held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
@@ -32957,11 +32841,11 @@ mod tests {
             let pos = sim.runner_pos(&sim.r[1]);
             max_step = max_step.max((pos - prev_pos).norm());
             prev_pos = pos;
-            if sim.r[1].s >= 2.0 * BASE_L + rp.w + 1.0 {
+            if sim.r[1].s >= 3.0 * BASE_L + 14.0 {
                 break;
             }
         }
-        assert!(flipped, "runner must reach past rp.a + 8.0 m");
+        assert!(flipped, "runner must reach past 13 m");
         assert!(
             max_step <= 10.5 * DT,
             "runner jumped {max_step:.3} m in one tick ({:.2} m/s)",
@@ -32969,10 +32853,10 @@ mod tests {
         );
     }
 
-    // Issue #309: diving back to second from the `wide_in` path to third must blend smoothly to
-    // second instead of dropping off `round_pos` onto the baseline by `rp.h` (~2.2 m) in one tick.
+    // Issue #309: diving back to second from the path round it must blend smoothly to
+    // second instead of dropping onto the baseline (2 to 4 m) in one tick.
     #[test]
-    fn dive_back_from_wide_in_path_blends_without_sideways_jump() {
+    fn dive_back_from_the_path_blends_without_sideways_jump() {
         let fx: &'static Fixture = Box::leak(Box::new(fixture(&[(0x0007, 1)])));
         let tau = bb_agents::running::LEAGUE_TAU_S;
         let inp = input(
@@ -32995,14 +32879,13 @@ mod tests {
         let inp: &'static LiveInput<'static> = Box::leak(Box::new(inp));
         let st: &'static mut RulesState = Box::leak(Box::new(fx.st.clone()));
         let mut sim = new_sim(inp, st);
-        let rp = round_path();
         sim.t = 4.0;
         sim.r[0].out = true;
         held_at(&mut sim, 6, Vec3::new(-75.0, 75.0, 0.0));
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
-            (2.0 * BASE_L + rp.a + 1.0, 4.0, -1.0, 2, None, false);
-        (r.round_bag, r.wide_in, r.dive_to) = (Some(3), true, Some(2));
+            (2.0 * BASE_L + 6.3, 4.0, -1.0, 2, None, false);
+        (r.round, r.dive_to) = (RoundPath::from_line(2, -BASE_L, 0.0, easy_radius(8.2), 4.0, 8.2), Some(2));
         let mut prev_pos = sim.runner_pos(&sim.r[1]);
         let mut max_step_pre_touch = 0.0f64;
         for _ in 0..400 {
@@ -33024,7 +32907,7 @@ mod tests {
             max_step_pre_touch / DT
         );
         assert!(
-            sim.r[1].round_bag.is_none() && sim.r[1].blend.is_none(),
+            sim.r[1].round.is_none() && sim.r[1].blend.is_none(),
             "path cleared upon return to second"
         );
         assert!(
@@ -33065,8 +32948,8 @@ mod tests {
         held_at(&mut sim, 5, Vec3::new(-10.0, 25.0, 0.0));
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
-            (2.0 * BASE_L + 10.0, 5.0, 1.0, 3, None, false);
-        (r.round_bag, r.wide_in) = (Some(3), true);
+            (2.0 * BASE_L + 14.0, 5.0, 1.0, 3, None, false);
+        r.round = RoundPath::from_line(3, 10.0 - BASE_L, 0.0, easy_radius(8.2), 5.0, 8.2);
         let mut prev_pos = sim.runner_pos(&sim.r[1]);
         let mut max_step = 0.0f64;
         // First tick starts the forward blend toward third.
@@ -33135,7 +33018,7 @@ mod tests {
         let r = &mut sim.r[1];
         (r.s, r.v, r.direction, r.goal, r.hold_s, r.reading_contact) =
             (3.0 * BASE_L + 3.0, 1.0, -1.0, 3, None, false);
-        (r.round_bag, r.wide_in) = (Some(3), false);
+        r.round = RoundPath::from_line(3, -BASE_L, 0.0, easy_radius(8.2), 1.0, 8.2);
         let prev_pos = sim.runner_pos(&sim.r[1]);
         sim.r[1].looked = (sim.out.secured.len(), sim.out.released.len());
         sim.move_runners();

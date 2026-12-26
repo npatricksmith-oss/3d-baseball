@@ -4,9 +4,7 @@ import { layout, onCloth, sew } from './lettering.js'
 import { part } from './shapes.js'
 
 // Where a head sits and how it is turned. A helmet and a mask are drawn from here.
-// `headTip` is toward his left shoulder.
-export const headAngles = (p) => new Euler(p.headTip ?? 0, p.look, -p.head, 'ZYX')
-export const headTurnOf = (p) => new Quaternion().setFromEuler(headAngles(p))
+export const headTurnOf = (p) => new Quaternion().setFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
 export const headCentre = (pivot, turned) => new Vector3(-0.004, 0, 0.039).applyQuaternion(turned).add(pivot)
 // The top of the neck for a man in a helmet. Keep the helmet centre used by bat
 // clearance and the mask.

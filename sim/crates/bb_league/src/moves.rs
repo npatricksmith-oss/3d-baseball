@@ -146,6 +146,11 @@ impl League {
         let men = men(lens, club, &self.clubs[c], model);
         let next_day = self.next_day();
         let held = |id| self.return_day.get(&id).is_some_and(|d| *d > next_day);
+        // Nobody goes down again on the morning he comes up.
+        let mut today: Vec<PlayerId> = (self.moves.iter())
+            .filter(|m| m.club == club && m.day == next_day)
+            .map(|m| m.up)
+            .collect();
         let youth = self.gms[c].personality == Personality::YouthBuilder;
         let (mut active, mut farm): (Vec<Man>, Vec<Man>) = men
             .into_iter()
@@ -162,7 +167,7 @@ impl League {
                 for d in 0..active.len() {
                     let down = active[d];
                     // Pitchers for pitchers and hitters for hitters, but to fill a hole.
-                    if made.iter().any(|m| m.0 == down.id())
+                    if today.contains(&down.id())
                         || now.holes == 0 && up.pitches() != down.pitches()
                     {
                         continue;
@@ -198,6 +203,7 @@ impl League {
             }
             let Some((_, _, u, d)) = best else { break };
             made.push((farm[u].id(), active[d].id()));
+            today.push(farm[u].id());
             std::mem::swap(&mut farm[u], &mut active[d]);
         }
         made

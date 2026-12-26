@@ -62,7 +62,9 @@ function brakeHome(track, k, bat) {
   const [end] = track.at(-1)
   const slower = brakeOnto(track, k, bat, true, true)
   const cut = slower.findIndex(([t]) => t >= end)
-  if (slower === track || cut < 0) return slower
+  if (slower === track) return slower
+  // At rest a moment before the end: he stays there until it.
+  if (cut < 0) return [...slower, [end, ...slower.at(-1).slice(1)]]
   const { position, yaw } = poseAt(slower, end)
   return [...slower.slice(0, cut), [end, position.toArray(), yaw]]
 }

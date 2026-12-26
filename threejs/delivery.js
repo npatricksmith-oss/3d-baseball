@@ -692,7 +692,7 @@ export function delivery(play, actor, now, style, pose, weight,
   pose.look = lerp(pose.look, -0.065 - 0.18 * ease(t, 0, 0.31) + 0.14 * ease(t, 0.31, 0.8), weight)
 
   // The head goes some way over with the trunk.
-  pose.headTip = -0.65 * Math.asin(pose.neck.clone().sub(pose.pelvis).normalize().dot(across(pose.head))) * weight
+  pose.tip = -0.65 * Math.asin(pose.neck.clone().sub(pose.pelvis).normalize().dot(across(pose.head))) * weight
 
   const lifted = ease(t, m.lift, m.top) * (1 - ease(t, m.hold, -0.14))
   const stride = ease(t, m.split, -0.14)
@@ -801,9 +801,19 @@ export function delivery(play, actor, now, style, pose, weight,
     }
     // Once the back foot is down he takes his weight off the front one and
     // picks it up, then does the same with the back one.
-    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt - 0.05, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
+    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt - 0.1, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
     const lifted = walk ? 1 - grip : back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
     const swinging = !back && t < PLANT ? 1 : airborne(leg.ankle, leg.heel)
+    if (back && !walk && grip < 1) {
+      // As he lets go of it, his hips pull the shoe along the dirt.
+      const drag = leg.ankle.clone().sub(leg.hip)
+      const span = Math.sqrt(Math.max(0, (2.015 * length) ** 2 - drag.z ** 2))
+      const over = drag.setZ(0).length() - span
+      // It comes up off its studs as it slides.
+      const slid = Math.max(0, over) * (1 - grip)
+      leg.ankle.addScaledVector(drag.normalize(), -slid)
+      leg.ankle.z += Math.min(slid, 0.03)
+    }
     withinReach(leg.hip, leg.ankle, length, Math.max(lifted, swinging))
     // Turn the knee with the foot as the heel lifts.
     return {

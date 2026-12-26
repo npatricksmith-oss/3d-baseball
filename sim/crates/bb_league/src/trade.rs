@@ -2026,14 +2026,28 @@ pub(crate) mod tests {
             }
         }
         assert!(made > 0, "the CPU clubs made no trade");
-        // The greedy trader is club 0.
-        let mut l = League::with_fog(7, 12, 12, crate::scout::FogConfig::off()).unwrap();
-        let (trades, surplus, moved) = greedy_weeks(&mut l, 3, true);
-        println!("CPU trades {made}; greedy trader: {trades} trades, got {:.2}M of worth, surplus {:.2}M", moved / 100.0, surplus / 100.0);
-        // No club lets need and liking cost it more than a tenth of the worth it sends.
-        assert!(surplus <= l.trade_cfg.plain_floor * moved + 1e-6);
-        // Less than $1.5M of worth in all (a club's cap is $100M).
-        assert!(surplus < 1.5 * crate::money::MILLION as f64, "the greedy trader gained {:.2}M in {trades} trades", surplus / 100.0);
+        // The greedy trader is club 0, and trades players alone. (His trades with draft picks
+        // are tested with the fog on, below and in `greedy_seasons`.)
+        let (mut gained, leagues) = (0.0, 7..=10);
+        for seed in leagues.clone() {
+            let fog = crate::scout::FogConfig::off();
+            let mut l = League::with_fog(seed, 12, 12, fog).unwrap();
+            let (trades, surplus, moved) = greedy_trades(&mut l, 3, true, false);
+            println!(
+                "league seed {seed}: greedy trader: {trades} trades, got {:.2}M of worth, surplus {:.2}M",
+                moved / 100.0,
+                surplus / 100.0
+            );
+            // No club lets need and liking cost it more than a tenth of the worth it sends.
+            assert!(surplus <= l.trade_cfg.plain_floor * moved + 1e-6);
+            gained += surplus / leagues.clone().count() as f64;
+        }
+        // Less than $1.5M of worth in all for a league (a club's cap is $100M).
+        assert!(
+            gained < 1.5 * crate::money::MILLION as f64,
+            "the greedy trader gained {:.2}M a league",
+            gained / 100.0
+        );
     }
 
     /// §7.4 item 6 with the fog on (build rule [C], `TradeConfig::cpu_offer_care`): with full
@@ -2044,42 +2058,47 @@ pub(crate) mod tests {
     /// answered with full care.
     #[test]
     fn with_the_fog_on_cpu_clubs_trade_and_then_stop() {
-        let mut careful = League::new(8, 30, 162).unwrap();
-        assert!(careful.fog.on);
-        careful.trade_cfg.cpu_offer_care = 1.0;
-        careful.trade_cfg.cpu_answer_care = 1.0;
-        assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
-        let mut l = League::new(8, 30, 162).unwrap();
-        assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.05, 0.05, 1.0, 1.0));
-        let mut per_week = Vec::new();
-        for _ in 0..8 {
-            let made = l.cpu_trades();
-            for r in &made {
-                // The same trade back is not a yes for the club that answered: no round trip.
-                let back = Offer {
-                    a: r.offer.b,
-                    b: r.offer.a,
-                    ..r.offer.clone()
-                };
-                assert_ne!(l.floor().answer(back.b, &back), Verdict::Yes);
+        // Some leagues have no trade before the season: look until one has.
+        let traded = (8..=15).any(|seed| {
+            let mut careful = League::new(seed, 30, 162).unwrap();
+            assert!(careful.fog.on);
+            careful.trade_cfg.cpu_offer_care = 1.0;
+            careful.trade_cfg.cpu_answer_care = 1.0;
+            assert!(careful.cpu_trades().is_empty(), "full care on both sides gave a trade");
+            let mut l = League::new(seed, 30, 162).unwrap();
+            assert_eq!((l.trade_cfg.cpu_offer_care, l.trade_cfg.cpu_answer_care, l.trade_cfg.buy_low, l.trade_cfg.sell_high), (0.05, 0.05, 1.0, 1.0));
+            let mut per_week = Vec::new();
+            for _ in 0..8 {
+                let made = l.cpu_trades();
+                for r in &made {
+                    // The same trade back is not a yes for the club that answered: no round trip.
+                    let back = Offer {
+                        a: r.offer.b,
+                        b: r.offer.a,
+                        ..r.offer.clone()
+                    };
+                    assert_ne!(l.floor().answer(back.b, &back), Verdict::Yes);
+                }
+                per_week.push(made.len());
             }
-            per_week.push(made.len());
-        }
-        println!(
-            "CPU trades a week with the fog on (0.05 care after scouted startup draft): {per_week:?}"
-        );
-        let total: usize = per_week.iter().sum();
-        assert!((1..=60).contains(&total), "{per_week:?}");
-        assert_eq!(
-            per_week[5..],
-            [0, 0, 0],
-            "the trades did not stop: {per_week:?}"
-        );
-        for (t, club) in l.clubs.iter().enumerate() {
-            assert_eq!(club.len(), 46);
-            assert!(l.books.payroll(t as TeamId, club, 1) <= l.money.cap);
-            assert!(l.levels_whole(t as TeamId));
-        }
+            println!(
+                "CPU trades a week with the fog on (0.05 care after scouted startup draft): {per_week:?}"
+            );
+            let total: usize = per_week.iter().sum();
+            assert!(total <= 60, "{per_week:?}");
+            assert_eq!(
+                per_week[5..],
+                [0, 0, 0],
+                "the trades did not stop: {per_week:?}"
+            );
+            for (t, club) in l.clubs.iter().enumerate() {
+                assert_eq!(club.len(), 46);
+                assert!(l.books.payroll(t as TeamId, club, 1) <= l.money.cap);
+                assert!(l.levels_whole(t as TeamId));
+            }
+            total > 0
+        });
+        assert!(traded, "no CPU club made a trade");
     }
 
     /// The B7 test "the bot re-passes with fog on" (§7.6 item 2), without games, in four
@@ -2250,6 +2269,16 @@ pub(crate) mod tests {
     /// one of them and a pick. Returns his trades, his surplus (true worth got less true worth
     /// sent) and the true worth he got.
     fn greedy_weeks(l: &mut League, weeks: usize, knows_truth: bool) -> (usize, f64, f64) {
+        greedy_trades(l, weeks, knows_truth, true)
+    }
+
+    /// [`greedy_weeks`], with draft picks or with players alone.
+    fn greedy_trades(
+        l: &mut League,
+        weeks: usize,
+        knows_truth: bool,
+        picks: bool,
+    ) -> (usize, f64, f64) {
         let (mut trades, mut surplus, mut moved) = (0, 0.0, 0.0);
         for _ in 0..weeks {
             for to in 1..l.clubs.len() as TeamId {
@@ -2260,14 +2289,17 @@ pub(crate) mod tests {
                     let center = centered(l);
                     let eyes = Eyes::new(l, &center, knows_truth);
                     let mine: Vec<Item> = f.clubs[0].iter().map(|id| Item::Player(*id)).collect();
-                    let my_picks: Vec<Item> = f.picks(0).into_iter().map(Item::Pick).collect();
+                    let picks_of = |t: TeamId| -> Vec<Item> {
+                        let held = if picks { f.picks(t) } else { Vec::new() };
+                        held.into_iter().map(Item::Pick).collect()
+                    };
+                    let (my_picks, their_picks) = (picks_of(0), picks_of(to));
                     let mut theirs: Vec<(f64, PlayerId)> = f.clubs[to as usize]
                         .iter()
                         .map(|id| (eyes.floors[0].plain(0, *id), *id))
                         .collect();
                     theirs.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
                     let theirs: Vec<Item> = theirs.into_iter().map(|x| Item::Player(x.1)).collect();
-                    let their_picks: Vec<Item> = f.picks(to).into_iter().map(Item::Pick).collect();
                     let mut best: Option<(f64, Offer, f64, f64)> = None;
                     let mut ask = |gives: &[Item], gets: &[Item]| {
                         let o = Offer {

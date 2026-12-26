@@ -215,6 +215,10 @@ export function catcherDown(play, actor, event, t, contact) {
   if (event?.receive) return 1
   // Another fielder's play, or a ball still in the dirt in front of him.
   if (!event && readPitch(play, event, contact).landed) return 1
+  // To throw he comes up with the ball, and is on his feet half way to the release.
+  if (event && readPitch(play, event, contact).thrown) {
+    return 1 - ease(t, event.at - 0.03, event.at + 0.42 * (event.throwAt - event.at))
+  }
   return 1 - ease(t, contact + 0.065, contact + 0.51)
 }
 
@@ -266,7 +270,14 @@ function rollOver(a, b, forearm, throwing, u, left, leaving) {
     return { roll: lerp(roll, plain, w), wrist: wrist.slerp(new Quaternion(), w) }
   })
   return rolled(forearm, throwing, lerp(from.roll, to.roll, u))
-    .multiply(new Matrix4().makeRotationFromQuaternion(from.wrist.slerp(to.wrist, u)))
+    .multiply(new Matrix4().makeRotationFromQuaternion(bend(from.wrist, to.wrist, u)))
+}
+
+// From one bend of the wrist to another by way of a straight hand. A slerp takes the
+// short way round, and for two bends far apart that way can change between two frames.
+function bend(a, b, u) {
+  const [p, q] = [a, b].map((e) => e.toArray().map((v) => (e.w < 0 ? -v : v)))
+  return new Quaternion(...p.map((v, i) => lerp(v, q[i], u))).normalize()
 }
 
 // A wrist bends back a long way but only a little to either side. Swing the
