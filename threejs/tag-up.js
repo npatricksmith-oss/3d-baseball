@@ -64,7 +64,7 @@ export function tagUp(play, actor, contact, base) {
     plans.set(track, plan)
     // Most of the turn is done as he gets there, or his shoe would come down
     // on the base long after he has stopped.
-    if (plan) faceOnward(track, plan.from + 0.04, plan.leave, plan.line, plan.side)
+    if (plan) faceOnward(track, plan.from - 0.02, plan.leave, plan.line, plan.side)
   }
   return plans.get(track)
 }
