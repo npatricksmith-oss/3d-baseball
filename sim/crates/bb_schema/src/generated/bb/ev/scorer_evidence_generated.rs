@@ -38,6 +38,7 @@ impl<'a> ScorerEvidence<'a> {
   pub const VT_TOUCHES: ::flatbuffers::VOffsetT = 38;
   pub const VT_HAS_BATTER_ETA: ::flatbuffers::VOffsetT = 40;
   pub const VT_BATTER_ETA_S: ::flatbuffers::VOffsetT = 42;
+  pub const VT_MISPLAYS: ::flatbuffers::VOffsetT = 44;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -54,6 +55,7 @@ impl<'a> ScorerEvidence<'a> {
     builder.add_handling_s(args.handling_s);
     builder.add_first_touch_s(args.first_touch_s);
     builder.add_clean_play_margin_s(args.clean_play_margin_s);
+    if let Some(x) = args.misplays { builder.add_misplays(x); }
     if let Some(x) = args.touches { builder.add_touches(x); }
     if let Some(x) = args.carries { builder.add_carries(x); }
     if let Some(x) = args.throws { builder.add_throws(x); }
@@ -213,6 +215,13 @@ impl<'a> ScorerEvidence<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f64>(ScorerEvidence::VT_BATTER_ETA_S, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn misplays(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ScorerMisplay<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ScorerMisplay>>>>(ScorerEvidence::VT_MISPLAYS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ScorerEvidence<'_> {
@@ -241,6 +250,7 @@ impl ::flatbuffers::Verifiable for ScorerEvidence<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ScorerTouch>>>>("touches", Self::VT_TOUCHES, false)?
      .visit_field::<bool>("has_batter_eta", Self::VT_HAS_BATTER_ETA, false)?
      .visit_field::<f64>("batter_eta_s", Self::VT_BATTER_ETA_S, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<ScorerMisplay>>>>("misplays", Self::VT_MISPLAYS, false)?
      .finish();
     Ok(())
   }
@@ -266,6 +276,7 @@ pub struct ScorerEvidenceArgs<'a> {
     pub touches: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ScorerTouch<'a>>>>>,
     pub has_batter_eta: bool,
     pub batter_eta_s: f64,
+    pub misplays: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<ScorerMisplay<'a>>>>>,
 }
 impl<'a> Default for ScorerEvidenceArgs<'a> {
   #[inline]
@@ -291,6 +302,7 @@ impl<'a> Default for ScorerEvidenceArgs<'a> {
       touches: None,
       has_batter_eta: false,
       batter_eta_s: 0.0,
+      misplays: None,
     }
   }
 }
@@ -381,6 +393,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ScorerEvidenceBuilder<'a, 'b,
     self.fbb_.push_slot::<f64>(ScorerEvidence::VT_BATTER_ETA_S, batter_eta_s, 0.0);
   }
   #[inline]
+  pub fn add_misplays(&mut self, misplays: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<ScorerMisplay<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ScorerEvidence::VT_MISPLAYS, misplays);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ScorerEvidenceBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ScorerEvidenceBuilder {
@@ -418,6 +434,7 @@ impl ::core::fmt::Debug for ScorerEvidence<'_> {
       ds.field("touches", &self.touches());
       ds.field("has_batter_eta", &self.has_batter_eta());
       ds.field("batter_eta_s", &self.batter_eta_s());
+      ds.field("misplays", &self.misplays());
       ds.finish()
   }
 }

@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #875 · Fielders in the viewer now reach for a high ball with a straight arm and go up on their toes, and jump only when the ball is out of reach.
+- 2026-12-25 · #869 · The game now counts every fielder's putouts, assists and errors, and runs that score because of an error no longer count against the pitcher's ERA.
 - 2026-12-25 · #868 · Fielders can lose a fly ball in the sun, as real ones do, and league games now start by day or at night.
 - 2026-12-25 · #872 · Fielders near a wall now lean back as they slow down, feel for the padding with a free hand, and go into it if they come too fast.
 - 2026-12-25 · #870 · In the 3D viewer, a fielder now goes after a wild throw with his glove out, and steps over to a wide throw that he catches.

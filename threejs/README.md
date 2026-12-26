@@ -990,6 +990,12 @@ when the recorded play moves him off it. The recorded play also decides
 where he stands and how fast he arrives, so a fielder who runs through a
 grounder in the replay still runs through it here.
 
+For a ball over his head he does only what the height needs. He gets under it and
+straightens his arm (up to about 2.25 m for a man of 1.81 m), then goes up on his toes
+(about 2.4 m), and jumps only for the rest. That is mostly at a wall, where the game lets
+him reach 3 m. An easy fly he waits for is taken at chest to eye height, because the
+game plans it there (`overHead` and `tallFor` in `defense.js`, #254).
+
 On a high diving catch, his whole body is off the ground as the glove gets to
 the ball, and then he drops.
 On 7, the fly comes in at chest level in the replay. The outfielder
