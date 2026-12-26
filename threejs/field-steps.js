@@ -280,7 +280,10 @@ function plan(event, pose, base) {
       const pushOff = steps[side > 0 ? 0 : 1].at(-1)
       if (sideOn && pushOff) {
         const stride = ankle.clone().sub(pushOff.ankle).dot(forward(aim))
-        ankle.addScaledVector(forward(aim), sideOn * planted * clamp(LEAST_STRIDE * release.stature - stride, 0, 0.2))
+        // An outfielder who comes round on the spot has no pace to stride out with.
+        const goes = pelvis.clone().sub(sample(t - 0.4).pelvis).dot(forward(aim))
+        const strides = sideOn * planted * (outfield ? ease(goes, 0.1, 0.4) : 1)
+        ankle.addScaledVector(forward(aim), strides * clamp(LEAST_STRIDE * release.stature - stride, 0, 0.2))
       }
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))
     }
