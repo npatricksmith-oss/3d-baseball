@@ -360,8 +360,10 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
   const lean = forward(heading).multiplyScalar(f).addScaledVector(across(heading), s)
   if (throwAt != null) {
     const [toward, over] = curve(t - throwAt, line)
-    const most = Math.max(BOWED, curve(0, line)[0] * size + rush)
-    const bent = clamp(most - toward * size, 0, rush) * (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
+    // Bent already as his arm goes back, he does not sit up before he throws.
+    const [held, more] = t < throwAt ? [0, 1.8] : [BOWED, 1]
+    const most = Math.max(held, curve(0, line)[0] * size + rush)
+    const bent = clamp(most - toward * size, 0, more * rush) * (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
     // An infielder who took it at his back foot stays bent over it longer, and comes
     // up into the throw itself.
