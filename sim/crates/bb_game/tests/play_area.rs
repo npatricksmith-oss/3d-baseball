@@ -74,6 +74,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::BaseTouched { t, .. }
         | Input::BaseLeft { t, .. }
         | Input::TagContact { t, .. }
+        | Input::PitchGotAway { t, .. }
         | Input::PlayEndCheck { t } => Some(t),
         Input::StartGame => None,
     }
