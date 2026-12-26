@@ -107,7 +107,8 @@ test('the call, the outs and the score are the same as in the game', () => {
 // recording that ends between two others (#247, ease-down.test.js). On a clear foul the hitter and
 // the runners stop when they see it, and the fielders go round him (#248, foul-read.test.js). An
 // outfielder who hops into his throw goes on toward his target (#251, crow-hop.test.js). A man
-// goes to a throw that is off line (#252, wide-throw.test.js). The rest stay on their paths.
+// goes to a throw that is off line (#252, wide-throw.test.js) and round a teammate who is in his way
+// (#255, pass-behind.test.js). The rest stay on their paths.
 function movedOnPurpose({ recorded, play, park }, actor, t) {
   const own = recorded.actors.find((a) => a.id === actor.id).track
   if (t > own.at(-1)[0] && own.length > 1) return 'done'
@@ -116,6 +117,7 @@ function movedOnPurpose({ recorded, play, park }, actor, t) {
   if (actor.beside) return 'beside'
   if (actor.own && play.catches?.some((c) => c.hop && c.id === actor.id && t > c.at)) return 'hops'
   if (actor.toThrow?.some((move) => t > move.from && t < move.home)) return 'to a throw'
+  if (actor.passes?.some((move) => t > move.from && t < move.home)) return 'round a teammate'
   if (play.foulStay != null && actor.fielding && t > play.pitch.contact) return 'goes round'
   if (play.foulSeen != null && !actor.fielding && (actor.id === play.foulStay || t > play.foulSeen)) return 'foul'
   const cut = keepRunning(recorded, park.base).actors.find((a) => a.id === actor.id).track
