@@ -262,9 +262,11 @@ function phases(event, t, flip) {
   const overhead = ease(event?.height ?? 0, 1.54, 2.08)
   const hang = 0.032 * overhead
   const stay = event?.reachOnly || (event?.terminal && !keepsGoing(event))
+  // On a long stretch the glove goes out last (footwork.js).
+  const lastly = event?.bag && event.throwAt == null ? ease(event.stretchDistance, 1.1, 2.1) : 0
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
-    ease(dt, -0.4, -0.028) *
+    ease(dt, -0.4 + 0.1 * lastly, -0.028) *
     lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
@@ -1256,6 +1258,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // The shoulders of a man who walks, or stands with nothing to do, drop.
   const loosely = Math.max(run.weights.walk * (1 - shuffle), 0.6 * loose) *
     (1 - ready) * (1 - set) * (1 - field) * (1 - throwMove)
+  // His hips are out between his feet before he reaches.
+  const out = Math.max(stretch, split?.early && dt < 0
+    ? ease(event.stretchDistance, 1.1, 2.1) * split.early * ease(dt, -0.5, -0.13) : 0)
   const pelvis = facing(
     root,
     0.038 * rock + 0.039 * sway + 0.064 * returning * balance,
@@ -1263,7 +1268,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       0.1 * low -
       0.045 * under +
       0.14 * reach +
-      0.55 * stretch -
+      0.55 * out -
       0.086 * load +
       0.082 * stepThrough,
     lerp(
@@ -1271,7 +1276,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         (actor.fielding ? 0 : 0.044 * run.stand) -
         sink -
         0.098 * reach -
-        0.137 * stretch +
+        0.137 * out +
         0.047 * high +
         bob -
         0.069 * load -
