@@ -44,8 +44,8 @@ export function listenTo(play, info, park) {
       const signal = calls.find(s => s.at === at)
       return signal?.umpire ? signal.point : null
     }
-    if (kind === 'fielder/cut') return null
-    if (kind.startsWith('fielder/')) return info.events.find(e => e.at > at)?.point
+    // A caller's spot comes with the cue. Never pan to a future catch.
+    if (kind.startsWith('fielder/')) return null
     return play.ball?.length ? ballAt(play.ball, at) : null
   }
   return { levels, reactions, point, lull }

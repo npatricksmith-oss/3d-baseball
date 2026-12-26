@@ -174,11 +174,12 @@ strike zone (`threejs/strike-zone.js`) and the batter's box side (`+x`
 first-base side for left-handed hitters, `-x` third-base side for
 right-handed hitters) to pick low, high, inside or outside. The built-in umpire usually says
 “Ball” and occasionally adds the location. Plate calls leave a little
-time after the mitt pop. On a ball caught
-in the air at least 2.5 s after contact (with no prior bounce), the fielder
-making the catch calls `fielder/i_got_it` at `max(contact + 1.2, catch - 2.2)`
-seconds, and the nearest other fielder within 20 m of the catch (and not much
-further from it than the caller) answers `fielder/take_it` 0.45 s later.
+time after the mitt pop. On a high fly, the nearest fielder calls
+`fielder/i_got_it` if the flight so far puts the ball within reach.
+He waits at least 1.2 s after contact and expects at least 2.5 s of
+total flight, with 0.8 to 2.2 s left. A teammate close to the same spot
+can answer `fielder/take_it` 0.45 s later while the ball is still in the air.
+Neither voice gives away whether anyone will catch it.
 Take selection is deterministic per play seed and cue so replays pick the same
 take. Pause, mute, speeds above 2× and skips over half a second silence voices
 and avoid any burst of missed calls.
