@@ -443,6 +443,10 @@ function plan(event, pose, base) {
   return { steps, prints, base, switchAt }
 }
 
+// How far a man takes the lead foot out of its way before his step into a throw, in metres
+// for each second that the foot is off the ground. By eye.
+const QUICK_LIFT = 1.7
+
 export function pickupSteps(event, t, sample, split, base) {
   if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
   const pickup =
@@ -582,6 +586,12 @@ export function pickupSteps(event, t, sample, split, base) {
       if (b.stride) {
         const lifted = point(pelvis, angle(event.target), -side * 0.18, 0.02, 0)
         sweep.lerp(lifted.setZ(0.092), b.stride)
+        // With little time, and when it comes down near where it was, he brings it only part
+        // of the way back to that leg. A long stride goes past that leg anyway.
+        const detour = sweep.clone().sub(ankle).setZ(0).length()
+        const time = QUICK_LIFT * (b.land - a.off)
+        const near = 1 - ease(distance, 0.4, 0.9)
+        if (detour > time) sweep.lerp(ankle.clone().setZ(sweep.z), b.stride * near * (1 - time / detour))
       }
       const leave = lerp(0.39, 0.291, run)
       // Start a long step back into the throwing drive early, and a long

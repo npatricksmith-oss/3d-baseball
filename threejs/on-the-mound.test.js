@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { momentAt, stagedPlay } from './moment.js'
 import { fitMound, moundHeight } from './mound.js'
+import { fromTheMound } from './on-the-mound.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 
@@ -16,7 +17,7 @@ const catches = (await wholeGames([1, 2, 3, 4, 5, 6])).flatMap(({ plays, park })
   }
   return info.events
     .filter((e) => (e.actor.id & 127) === 1 && e.at > 0 && moundHeight(e.point.x, e.point.y, park) > 0.05)
-    .map((event) => ({ event, at, park, label: `play ${recorded.index} at ${event.at.toFixed(2)}` }))
+    .map((event) => ({ event, seen: fromTheMound(play, info.events, info.contact, park), at, park, label: `play ${recorded.index} at ${event.at.toFixed(2)}` }))
 }))
 
 test('a pitcher on the mound has the ball in his glove or his hand, as it is drawn', () => {
@@ -44,4 +45,19 @@ test('he goes from the pitch to the ball without a jump', () => {
       ;[before, last] = [last, now]
     }
   }
+})
+
+// Seen from the dirt he stands on, the play must stay the same play. The slope once made
+// the ball in his glove look like one that comes up with a man who was down, and he caught
+// a chop at the height of his head in a split.
+test('the slope of the mound does not put him on the ground', () => {
+  let looked = 0
+  for (const { event, seen, label } of catches) {
+    const same = seen?.events.find((e) => e.actor === event.actor && e.at === event.at)
+    if (!same) continue
+    looked++
+    for (const key of ['riseAt', 'throwAt', 'diving'])
+      assert.equal(same[key], event[key], `${label}: ${key} is not the same from the mound`)
+  }
+  assert.ok(looked, 'no play is seen from the mound')
 })
