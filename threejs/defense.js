@@ -102,7 +102,17 @@ const REACH_ENDS_S = 0.75
 function eventFor(actor, events, t) {
   if (!Array.isArray(events)) return events?.actor === actor ? events : null
   const plays = events.filter((e) => e.actor === actor)
-  return plays.find((e) => (e.throwAt ?? e.touches?.at(-1)?.at ?? e.at) + (e.reached ? REACH_ENDS_S : 0.5) > t) ?? plays.at(-1)
+  plays.forEach((e, i) => ends.set(e, playEnds(e, plays[i + 1])))
+  return plays.find((e) => ends.get(e) > t)
+}
+const ends = new WeakMap()
+
+// He comes all the way up from one play before he starts on the next, if he has
+// the time.
+function playEnds(event, next) {
+  const last = event.throwAt ?? event.touches?.at(-1)?.at ?? event.at
+  if (!next) return Infinity
+  return last + clamp(next.at - 1 - last, event.reached ? REACH_ENDS_S : 0.5, event.reached ? REACH_ENDS_S : 0.95)
 }
 
 // Turn to the ball over the last steps, or on pulling up under a fly.
@@ -118,9 +128,10 @@ const tagAfter = (event) =>
   event?.throwAt == null && !event?.bag && event?.tagToward?.length() > 0.3 &&
     event.tags[0].at - event.at > 0.3 ? event.tags[0].at : null
 
-function headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact) {
+// The way he goes when nothing else turns him.
+function headingAlong(actor, contact, cover) {
   const initial = actor.fielding ? angle(new V(...actor.track[0][1]).negate()) : (3 * Math.PI) / 4
-  function headingAt(at) {
+  return (at) => {
     const route = course(actor.track, at, 0.45)
     if (!route) return initial
     const first = route.watched ? route.first : turn(initial, route.first, 1)
@@ -132,16 +143,28 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
       ease(at, from, from + 0.41),
     )
   }
+}
+
+// How he faces to take the ball and then to throw it, counted on in one turn.
+// He comes side-on first and then opens to his target: a relay man turns to his
+// glove side for that, all in one direction. `sideways` is how far, in radians.
+const SIDE_ON = 0.9
+function facings(actor, event, headingAt, incoming, outgoing, sideways) {
+  const ready = headingAt(squareFrom(event) + 0.35)
+  const receive = event.reached
+    ? turn(ready, incoming - event.beyond, 1) + event.beyond
+    : receiving(actor.track, event.at, incoming, ready)
+  return { receive, aim: turn(receive, outgoing + sideways, 1) - sideways }
+}
+
+function headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact, sideways = 0) {
+  const headingAt = headingAlong(actor, contact, cover)
   // Choose a turn direction at the start of each transition. Choosing it
   // afresh at every frame can jump by pi halfway through a moving pivot.
   let heading = headingAt(t)
   if (event && square) {
     const end = event.throwAt ?? event.riseAt ?? event.at
-    const ready = headingAt(squareFrom(event) + 0.35)
-    const receive = event.reached
-      ? turn(ready, incoming - event.beyond, 1) + event.beyond
-      : receiving(actor.track, event.at, incoming, ready)
-    const aim = turn(receive, outgoing, 1)
+    const { receive, aim } = facings(actor, event, headingAt, incoming, outgoing, sideways)
     const reset = headingAt(end + 0.41)
     const returnTo = turn(aim, reset, 1) + heading - reset
     heading = lerp(heading, receive, square)
@@ -1070,6 +1093,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lag = phaseLag()
   const hipCoil = 0.817 - 1.231 * ease(release, -0.214, 0.012)
   const coilAt = (delay) => 1.054 - 1.807 * ease(release - delay, -0.214, 0.005)
+  const sideways = event?.target && !event.pickoff && !flip ? SIDE_ON * throwingSide : 0
+  const aimed = sideways && actor.fielding ? facings(actor, event, headingAlong(actor, contact, cover), incoming, outgoing, sideways).aim : null
   const heading = event?.pickoff
     ? // Whole body together: his arms work from the chest he has turned so
       // far, not from the way he will face at the throw.
@@ -1079,7 +1104,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         setHold,
       )
     : actor.fielding
-    ? headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact)
+    ? headingFor(actor, root, t, event, incoming, outgoing, cover, square, contact, sideways)
     : // Waiting between the bags, he turns his chest part of the way to the
       // ball: most for a ball level with his shoulder, and not at all for
       // one straight behind him, where a turn either way is as far.
@@ -1263,7 +1288,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const finish = throwMove * (1 - toss) * followThrough(release)
   const twist = (from, keys, delay) =>
     windUp
-      ? lerp(from, turn(heading, outgoing, 1) + throwingSide * curve((release - delay) / lerp(1.3, 1, effort), keys)[0] * Math.PI / 180, windUp)
+      ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / lerp(1.3, 1, effort), keys)[0] * Math.PI / 180, windUp)
       : from
   const hipTurn = twist(
     heading + 0.039 * sway +
@@ -1333,7 +1358,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const behind = setBack * goesBack * (1 - ease(release, 0, flip ? 0.62 : lerp(0.283, 0.52, throughIt)))
     // Away from his target, not from where he looks: he would swing round the
     // ball as he turns.
-    const away = event.bag ? forward(outgoing) : front
+    const away = forward(outgoing)
     pelvis.addScaledVector(away, -(flip ? 1 : 0.81) * behind)
     neck.addScaledVector(away, -behind)
     // He bends over the toss from the hips: the belt stays behind the ball
@@ -1353,7 +1378,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const set = held ? 0 : 1 - ease(speed, 0.75, 3.9)
     const gathered =
       THROW_SHIFT * style.stature * set * (event.hop ? 0.35 : 1) * ease(dt, 0, 0.12) *
-      ease(release, -0.4, -0.26) * (1 - ease(release, -0.22, -0.035))
+      ease(release, -0.4, -0.26) * (1 - ease(release, -0.22, -0.035)) *
+      // Already far back for the release, he does not go back as much again.
+      (1 - ease(behind, 0.3, 0.8))
     const toward = forward(outgoing)
     pelvis.addScaledVector(toward, -gathered)
     neck.addScaledVector(toward, -0.8 * gathered)
@@ -1421,7 +1448,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (!event.riseAt) {
         // He stays behind it the way he faced at the catch. If he turns to throw
         // from a base, he would otherwise go round the ball in a circle.
-        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact)) : front
+        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
         const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
@@ -1556,6 +1583,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       root, heading, bob, stature: style.stature, contact, side: throwingSide, effort, track: actor.track,
       key: base, throws: event.throwAt != null && Boolean(event.target) && !flip,
       ball: event.throwAt == null ? null : ballAt(play.ball, event.throwAt),
+      until: ends.get(event) ?? Infinity,
       sample: (at) => poseFor(play, actor, at, contact, event, base, null, undefined, { raw: true }),
     })
     if (body) {

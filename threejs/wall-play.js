@@ -236,10 +236,10 @@ function shiftTrunk(pose, hips, neck) {
 // His trunk as he pulls up for the wall and goes into it. Not while his glove
 // or his throwing hand has to be at the recorded place of the ball.
 export function meetTheWall(pose, actor, t, park, plan) {
-  if (!plan || pose.prone) return
+  if (!plan || pose.prone === 1) return
   const wall = wallBy(park, poseAt(actor.track, t).position)
   if (!wall || wall.gap > LEAN_FROM_M) return
-  let free = 1
+  let free = 1 - (pose.prone ?? 0)
   for (const e of plan.own)
     for (const at of [e.at, e.throwAt]) if (at != null) free *= ease(Math.abs(t - at), 0.12, 0.45)
   if (!free) return
@@ -270,7 +270,7 @@ export function meetTheWall(pose, actor, t, park, plan) {
 // The open palm on the padding. With the wall on the side of his glove he uses
 // the glove, if he does not need it.
 export function handToTheWall(pose, actor, t, park, plan, keep) {
-  const weight = plan && !pose.prone ? handWeight(plan, t) : 0
+  const weight = plan ? handWeight(plan, t) * (1 - (pose.prone ?? 0)) : 0
   if (!weight) return
   const spot = poseAt(actor.track, t).position
   let wall = wallBy(park, spot)

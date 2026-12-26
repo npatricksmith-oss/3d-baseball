@@ -188,13 +188,15 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
 // replaces. `root` is his recorded place and `bob` the bounce of his stride.
-export function fieldingBody(event, t, { root, heading, bob, stature, key, ...given }) {
+export function fieldingBody(event, t, { root, heading, bob, stature, key, until, ...given }) {
   let made = plans.get(event)
   if (!made || made.key !== key || made.track !== given.track) {
     made = { key, track: given.track, ...plan(event, { stature, ...given }) }
     plans.set(event, made)
   }
-  const { start, end, offsets, heights, trunk, long, throwAt, aim, size, time } = made
+  const { start, offsets, heights, trunk, long, throwAt, aim, size, time } = made
+  // Sooner when his next play comes at once.
+  const end = Math.min(made.end, until)
   const weight = ease(t, start, start + 0.3 * made.quick) * (1 - ease(t, end - 0.4, end))
   if (!weight) return null
   const [x, y] = curve(t, offsets)

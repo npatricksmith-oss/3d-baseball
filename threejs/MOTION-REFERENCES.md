@@ -787,6 +787,11 @@ Coaches also want him side-on, with the throwing arm to the outfielder. The
 viewer keeps him square until the catch, and he turns with his throw. When he
 raises and lowers his hands is our estimate, with no source.
 
+[Dugout Captain, Cuts and Relays](https://www.dugoutcaptain.com/?p=236): "Turn
+Gloveside – ALWAYS turn to glove". The viewer now turns every thrower the way
+that brings him side-on to his target first. Before, some went 250° one way and
+90° back. How far past the target he counts as side-on (52°) is our choice.
+
 ## Heads, idle fielders and a steady jog (#227)
 
 | Source | What it says | In the viewer |

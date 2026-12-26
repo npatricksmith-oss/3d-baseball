@@ -1050,6 +1050,13 @@ down in front of his chest and waits for the ball (`relay-ready.js`). If he is
 still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
+With the ball he turns to his glove side, comes side-on and throws, all in one
+direction. His body goes back from the target and not round the ball.
+
+A man who tags a runner leans out in time for the tag and comes back after it
+(`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
+(`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose
+body jumps from one picture to the next.
 
 An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
 toward home the catcher holds both hands up, calls for the cut and points to the
