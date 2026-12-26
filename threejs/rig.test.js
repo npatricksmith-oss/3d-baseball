@@ -535,8 +535,10 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       const lift = sample(-0.084)
       const release = sample(0)
       const finish = sample(0.145)
-      assert.ok(load.separation < lift.separation && lift.separation > 0.65)
-      assert.ok(lift.separation > release.separation)
+      assert.ok(lift.separation > 0.65 && lift.separation > release.separation)
+      // An outfielder is wound up the most while his long arm is still behind him.
+      const outfielder = [7, 8, 9].includes(actor.id & 127)
+      assert.ok(outfielder ? load.separation > 0.65 : load.separation < lift.separation)
       // The hand lies back behind the elbow until the last few hundredths.
       assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > 0.1)
       assert.ok(lift.bend > 80 && lift.bend < 120)
