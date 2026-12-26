@@ -133,6 +133,10 @@ test('on the run to his throwing side he takes a grounder backhand, with the bar
     const bare = pose.arms[1 - pose.gloveArm].hand.clone().sub(pose.neck)
     assert.ok(glove.dot(out) > 0.1, `${name}: glove ${glove.dot(out).toFixed(2)} m over`)
     assert.ok(bare.dot(forward(pose.chest)) < -0.1, `${name}: bare hand ${bare.dot(forward(pose.chest)).toFixed(2)} m ahead`)
+    for (const leg of pose.legs) {
+      const past = event.point.clone().sub(leg.ankle).dot(forward(pose.chest))
+      assert.ok(past > 0.15, `${name}: glove only ${past.toFixed(2)} m past a foot`)
+    }
     assert.equal(form.kind, 'one')
   }
 })
