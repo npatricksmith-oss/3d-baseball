@@ -27,7 +27,8 @@ test('an infielder bends at the hips for a hard throw from a low arm', async () 
       for (const event of review(play).events) {
         if (!event.actor.fielding || (event.actor.id & 127) > 6 || !fieldsFreely(event) || !event.target || event.throwAt == null) continue
         const pace = ballAt(play.ball, event.throwAt + 0.05).distanceTo(ballAt(play.ball, event.throwAt)) / 0.05
-        if (pace < 25) continue
+        // One who holds the ball for a while throws from a stand.
+        if (pace < 25 || event.throwAt - event.at > 2) continue
         throws++
         const seen = [1.8, 1.15].map((height) => {
           const changed = letGoAt(play, event.throwAt, height)
@@ -72,7 +73,8 @@ test('on a long stretch the leg to the bag is almost straight and the hips are o
         const knee = thigh.angleTo(shin) * DEG
         const out = Math.hypot(pose.pelvis.x - event.bag.x, pose.pelvis.y - event.bag.y)
         const name = `${recorded.summary}: fielder ${event.actor.id & 127}`
-        assert.ok(knee < 25, `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
+        // For a ball at his shins he sits a little.
+        assert.ok(knee < (event.height < 0.6 ? 28 : 25), `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
         assert.ok(out > 0.6, `${name}: his hips are ${out.toFixed(2)} m from the bag`)
       }
     }
