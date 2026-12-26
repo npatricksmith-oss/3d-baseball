@@ -285,7 +285,8 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
       const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
       if (e.heldAt && e.height < 0.3) {
         assert.ok(pose(e.heldAt).look < -0.25)
-        assert.ok(pose(e.at + 0.35).look > -0.15)
+        // His eyes stay on the ball until it is at his hip.
+        assert.ok(pose(e.at + 0.5).look > -0.15)
       }
       const end = Math.min(play.duration, (e.throwAt ?? e.at) + 0.4)
       let prev = pose(e.at - 0.86)
