@@ -1396,12 +1396,32 @@ The glove is then out in front of the chest, away from the target, and the ball 
 major leagues, does the same. `infieldHips` and `infieldChest` in `defense.js`, `LEAD_TURNED` and `ROUND` in
 `throw-arm.js` follow them, and meet the measured angles above as the front foot lands. He is up out of the pickup
 0.34 s before the release, his back toe stays down until the ball goes, and his arm comes down past his chest over a
-longer time. A side-arm throw has the same turn and stride.
+longer time.
 
 One checker found four large differences between two of these infielders and another found seven between two others. Ours
 next to a real one had five or six. **Still different:** two of the men step out later and shorter, one sits deeper
 before the step, and all hold the glove closer after the ball. After a toss he stops, because the recording does not take
 him farther.
+All angles are **by eye**.
+
+**Low and high throws of infielders.** Statcast's [first-base receiving data](https://baseballsavant.mlb.com/leaderboard/first-base-receiving)
+gives the height at which each throw to first left the hand, so the clips are chosen by it. Low: [De La Cruz](https://bdata-producedclips.mlb.com/de3cdb42-0f4a-48e8-99c7-2efc22483321.mp4)
+(1.15 m, release at 6.36 s), [Witt](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-09/27/918f4858-4239518f-20adf791-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (1.11 m, 3.56 s), [Turner](https://bdata-producedclips.mlb.com/d3093b95-0cad-4afd-965c-0e1181b7d5e7.mp4) (1.04 m, 6.28 s),
+[Winn](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-05/10/1808e210-f70c8a73-5d2bbd15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) (0.93 m, 4.55 s) and [McNeil](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-05/30/b4d94d45-2e570d12-fdceda11-csvm-diamondx64-asset-4000K.mp4) (1.15 m, 6.37 s). High: [Correa](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/01/6a9ac85a-0ad310eb-53cd27e4-csvm-diamondx64-asset-4000K.mp4) (2.22 m, 6.10 s).
+
+| In the films | In the viewer |
+| --- | --- |
+| For a low one he is bent over his back leg 0.2 s before the release, hips first, and then stands up. He does not bend down to the ball's height as it leaves. | `BESIDE` in `fielding-body.js` |
+| The elbow goes up first with the hand hanging from it. The hand is beside the cap 0.13 s before the release, lies back level with the elbow at 0.05 s, and comes round at the belt with a long arm. | `SIDE` and `LOWEST` in `throw-arm.js` |
+| The glove goes out long at the target, below the shoulder, and stays there until the ball is gone | `LEAD_BESIDE` in `throw-arm.js` |
+| His chest stays about side-on. It does not turn past that. | `closed` in `defense.js` |
+| The front foot is down 0.18 s before the release, and the back one is off the ground 0.06 to 0.09 s before it | `ownSlot` in `field-steps.js` |
+| For a high one the elbow opens as soon as the forearm is back: a long line up and away from the head | `HIGH` in `throw-arm.js` |
+
+Three rounds of checkers: 5 or 6 large differences at first, 4 or 5 at the end, and 4 between Turner and McNeil. After the
+last round the shoulder on the throwing side was put lower at the release and the back shoe kicks up less. **Still
+different:** the feet come together about 0.1 s later than on film, he looks at the target earlier, and the high throw
+rests on one close film, in which the glove goes up in front of the face. Ours keeps it in front of the chest.
 All angles are **by eye**.
 
 ## Outfielders taking a fly

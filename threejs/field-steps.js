@@ -2,6 +2,7 @@ import { HOP } from './crow-hop.js'
 import { across, angle, bagDistance, clamp, ease, forward, lerp, point, stepTurn, turn } from './motion.js'
 import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
+import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { bareHanded } from './bare-hand.js'
@@ -207,6 +208,12 @@ function plan(event, pose, base) {
   const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose)
   const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
+  // Film of throws from well below the shoulder and from far above the cap: the front foot is
+  // down sooner, and the back one is off the ground before the ball is.
+  const slots = [release?.stature ?? 1].flatMap((tall) => [sideArm(slotOf(event.releaseHeight ?? 1.7, tall)), highArm(event.releaseHeight ?? 1.7, tall)])
+  const ownSlot = release && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? Math.max(...slots) : 0
+  // How much sooner that front foot goes, when he has the time.
+  const sooner = 0.028 * ownSlot * ease(throwAt - event.at, 0.65, 0.9)
   const throwStep = release !== null && !release.flip && releaseIndex < Infinity
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
@@ -359,7 +366,8 @@ function plan(event, pose, base) {
         (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
         (1 - ease(speed, 0.8, 3.25)))
       // His back toe drags until the ball is about to go.
-      off = lerp(off, throwAt + (outfield ? -0.01 : 0.015), still)
+      // With a low or a high arm it is off the ground before that.
+      off = lerp(off, throwAt + (outfield ? -0.01 : 0.015 - 0.08 * ownSlot), still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
       // Hips that go on toward the target need this foot farther out in front of them.
@@ -399,7 +407,7 @@ function plan(event, pose, base) {
       const set = event.bag || event.touches?.length || event.diving
         ? 0
         : Math.max(plant * ease(time, 0.42, 0.62), 0.5 * sideOn)
-      land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14), set)
+      land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14 + sooner), set)
     }
     if (throwStep && i === releaseIndex + 1) {
       land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4), plant)
@@ -486,7 +494,7 @@ function plan(event, pose, base) {
     // Set to throw across the infield he keeps the front foot down until the short, quick step.
     if (throwStep && i === releaseIndex - 2 && !outfield && !prints[i].hops && (event.actor.id & 127) !== 2) {
       const past = (at) => sample(at).pelvis.sub(ankle).dot(forward(angle(event.target))) / release.stature
-      const late = lerp(off, throwAt - 0.36, sideOn * planted)
+      const late = lerp(off, throwAt - 0.36 - 1.75 * sooner, sideOn * planted)
       while (off < late && Math.abs(past(off + 0.01) + 0.1) < 0.5) off += 0.01
     }
     // A long stride takes his hips away from the foot he pushes off. It leaves
@@ -524,6 +532,7 @@ function plan(event, pose, base) {
       runs: prints[i].runs,
       swings: Boolean(prints[i - 1]?.runs),
       stature: frame.stature,
+      ownSlot,
       hops: prints[i].hops,
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
@@ -617,6 +626,10 @@ function plan(event, pose, base) {
 // for each second that the foot is off the ground. By eye.
 const QUICK_LIFT = 1.7
 
+// Into a crow hop he goes up off the toes of the front foot (heel pitch in radians, by eye).
+// A flat shoe is left behind by a man who runs into the hop, and drags over the grass.
+const HOP_TOES = 0.6
+
 // The ball is this far outside that foot and past its ankle, and the foot goes at most
 // this far from where his stride would put it (m). By eye from the same films.
 const BARE_BESIDE = 0.2
@@ -699,6 +712,7 @@ export function pickupSteps(event, t, sample, split, base) {
       const push = Math.max(
         (lerp(0.414, 0.95, a.throws) * a.push + a.rolling * (0.46 + 0.3 * a.jog)) * ease(a.off - a.land, 0.04, 0.13),
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
+        a.hops ? HOP_TOES * ease(a.off - a.land, 0.04, 0.13) : 0,
       )
       // In a quick shuffle he stays on the ball of his foot. The shoe
       // starts to roll as soon as it is down.
@@ -835,7 +849,7 @@ export function pickupSteps(event, t, sample, split, base) {
       // Leave running feeds and bags alone.
       const finish = a.push && !a.runs && !event.pickoff
         ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
-          ease(t - event.throwAt, -0.02, 0.2) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22), b.land)) *
+          ease(t - event.throwAt, -0.02 - 0.08 * (a.ownSlot ?? 0), 0.2 - 0.08 * (a.ownSlot ?? 0)) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22), b.land)) *
           ease(u, 0, 0.29)
         : 0
       if (a.runs) {
@@ -844,9 +858,9 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       if (finish) {
         const aim = angle(event.target)
-        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4) * finish)
+        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0)) * finish)
         ankle.addScaledVector(across(aim), side * 0.096 * finish)
-        ankle.z += (a.outfield ? 0.44 : 0.54) * finish
+        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0)) * finish
       }
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel = 0.264 * finish - 0.4 * reaches * ease(u, 0.3, 0.6) * (1 - ease(u, 0.86, 1)) +

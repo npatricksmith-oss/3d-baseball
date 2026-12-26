@@ -6,6 +6,7 @@ import { momentAt, stagedPlay } from './moment.js'
 import { fitToBase } from './motion.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
+import { onTheRun } from './run-throw.js'
 import { ballAt } from './tracks.js'
 
 const DEG = 180 / Math.PI
@@ -19,7 +20,9 @@ function letGoAt(play, at, height) {
   return copy
 }
 
-test('an infielder bends at the hips for a hard throw from a low arm', async () => {
+// On film he is bent over his back leg as the arm goes back, and stands up as he unwinds: see
+// MOTION-REFERENCES.md. Only a catcher stays down.
+test('an infielder is bent as he loads a low arm and stands up as he lets the ball go', async () => {
   let throws = 0
   for (const { plays, park } of await wholeGames([21, 24])) {
     for (const recorded of plays.filter((p) => p.pitch?.call === 'InPlay')) {
@@ -39,6 +42,11 @@ test('an infielder bends at the hips for a hard throw from a low arm', async () 
           const arm = pose.arms[1 - pose.gloveArm]
           return {
             bend: Math.acos(spine.z / spine.length()) * DEG,
+            before: (() => {
+              const loading = at(event.throwAt - 0.2)
+              const back = loading.neck.clone().sub(loading.pelvis)
+              return Math.acos(back.z / back.length()) * DEG
+            })(),
             ball: arm.hand.distanceTo(ballAt(changed.ball, event.throwAt)),
             raised: (() => {
               const loaded = at(event.throwAt - 0.1)
@@ -47,7 +55,12 @@ test('an infielder bends at the hips for a hard throw from a low arm', async () 
           }
         })
         const name = `${recorded.summary}: fielder ${event.actor.id & 127}`
-        assert.ok(seen[1].bend > seen[0].bend + 10, `${name}: ${seen.map((s) => s.bend.toFixed(0))} degrees`)
+        if ((event.actor.id & 127) === 2) {
+          assert.ok(seen[1].bend > seen[0].bend + 10, `${name}: ${seen.map((s) => s.bend.toFixed(0))} degrees`)
+        } else if (!onTheRun(event)) {
+          assert.ok(seen[1].bend < 15, `${name}: bent ${seen[1].bend.toFixed(0)} degrees as he lets it go`)
+          assert.ok(seen[1].before > 25, `${name}: bent only ${seen[1].before.toFixed(0)} degrees before it`)
+        }
         assert.ok(seen[1].raised > 0.2, `${name}: tosses a hard throw underhand`)
         assert.ok(seen[1].ball < seen[0].ball + 0.05, `${name}: his hand is ${seen[1].ball.toFixed(2)} m from the ball`)
       }
