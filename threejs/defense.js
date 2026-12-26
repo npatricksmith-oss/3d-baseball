@@ -2190,6 +2190,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         else if (form?.kind === 'one' && !event.bag && !event.tags?.length)
           target = facing(neck, side * 0.4, 0.06 + 0.16 * low, -0.33)
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
+        // At full stretch it goes out low to the side.
+        if (stretch) target = target.clone().lerp(facing(neck, 0.68 * side, 0.02, -0.3), stretch)
       }
       hand.lerp(target, field)
     }
