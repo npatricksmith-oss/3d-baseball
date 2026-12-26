@@ -104,9 +104,9 @@ const hipKeys = [
   // His back leg follows the hips round, so they turn well past the plate.
   [0.08, -21],
   [0.2, -46],
-  [0.32, -56],
-  [0.43, -40],
-  [0.6, -8],
+  [0.32, -60],
+  [0.43, -48],
+  [0.6, -14],
   [0.8, 0],
 ]
 // The swinging leg pulls him round until he has his side to the plate.
@@ -225,12 +225,12 @@ const gloveKeys = (split, { lead, show, flies }) => [
   [-0.3, 80 + lead, 14, -36 + show, 48],
   [-0.185, 90 + 0.8 * lead, 4, -36 + show, 54],
   [-0.145, 68 + 0.4 * lead, 0, -32 + 0.4 * show, 100],
-  [-0.105, 42, -8, -26, 136],
-  [0, 34, -2, -22, 142],
-  [0.12, 22 + 6 * flies, 44, -40 + 20 * flies, 120 - 20 * flies],
+  [-0.105, 42, -4, -6, 136],
+  [0, 36, 10, 16, 142],
+  [0.12, 22 + 6 * flies, 44, 2 - 10 * flies, 122 - 22 * flies],
   // Some keep it on the chest, some let it swing out to balance the leg.
-  [0.285, 28 + 22 * flies, 58 - 28 * flies, -56 + 50 * flies, 102 - 56 * flies],
-  [0.42, 38 + 28 * flies, 50 - 28 * flies, -46 + 40 * flies, 100 - 50 * flies],
+  [0.285, 28 + 22 * flies, 58 - 28 * flies, -24 + 18 * flies, 106 - 60 * flies],
+  [0.42, 38 + 28 * flies, 50 - 28 * flies, -24 + 18 * flies, 100 - 50 * flies],
   [0.6, 26 + 14 * flies, 36, -10, 100 - 30 * flies],
   [0.8, 25, 40, 20, 100],
 ]
