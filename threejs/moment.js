@@ -102,7 +102,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === fielding?.actor) return fielding.pose
     const role = actor.fielding ? actor.id & 127 : 0
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
-    return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events)
+    return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
   return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

@@ -175,7 +175,10 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         play: v["play"].as_u64().unwrap() as u32,
         record: true,
         runner_start: Default::default(),
-        tag_up: Default::default(), advance: Default::default(), of_home: Some(old_of_spots()),
+        tag_up: Default::default(),
+        advance: Default::default(),
+        of_home: Some(old_of_spots()),
+        sun: None,
     };
     let (out, mut choices) = capture(|| simulate_live(&inp, &mut st));
     // "decide" is the two-out choice as he makes it, for the probes. These read what he did.
