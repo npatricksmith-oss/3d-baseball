@@ -30,6 +30,7 @@ use bb_game::pa::ArsenalPitch;
 use bb_game::play::{FielderAttrs, arm_strength_50_mps};
 use bb_game::roster::Player as GamePlayer;
 use bb_game::spec::PlayerSpec;
+use bb_math::m;
 
 /// `b_D` per 10 grade points below 50 (agent-models §10; `BatterGrades::apply`).
 pub const DISCIPLINE_B_PER_10: f64 = 0.25;
@@ -49,6 +50,29 @@ fn on_base(attrs: &Attrs, a: Attr, role: Role, base: f64) -> f64 {
         Scale::Linear { mu, .. } | Scale::Style { mu, .. } => base + (v - mu),
         Scale::Ratio { v50, .. } => base * v / v50,
     }
+}
+
+/// How the time constant τ of a fielder's speed-up grows with his top speed: with this power of
+/// it, so that a fast man's first push is not stronger in full proportion [S: Statcast's running
+/// splits, 1,404 player seasons of 2023 to 2025. A man 1 ft/s faster is 0.034 s quicker over the
+/// first 30 ft. With τ the same for all, he was 0.047 s quicker]. Outfielders' first 3 s after a
+/// fly agree (Savant's Outfielder Jump). docs/calibration/2026-12-26-fielders-speed.md.
+pub const FIELDER_START_BY_SPEED: f64 = 0.5;
+/// The same for a runner, whose push builds up in another way (`bb_agents::running`) [S: the
+/// same splits: 0.017 s quicker over 15 ft, 0.034 s over 30 ft and 0.111 s over 90 ft].
+pub const RUNNER_START_BY_SPEED: f64 = 0.3;
+/// How much of the §10 step of `Acceleration` (8% of τ for ten grades) shows on the field [S:
+/// the same splits. Between players of one top speed, the part of the 30 ft time that comes back
+/// the next year has an sd of 0.021 s, which is 3% of τ]. The stored value keeps the §10 scale,
+/// so the grades of a saved league stay as they are.
+pub const START_BY_ACCELERATION: f64 = 0.4;
+
+/// The time constant of his speed-up, s, from the game's average man's (`base`): longer for a
+/// man with a high top speed (`by_speed`), shorter for a quick one.
+fn start_tau(attrs: &Attrs, role: Role, base: f64, by_speed: f64) -> f64 {
+    let of_50 = |a: Attr| attrs.get(a) / anchor(a, role).0;
+    base * m::pow(of_50(Attr::Speed), by_speed)
+        * m::pow(of_50(Attr::Acceleration), START_BY_ACCELERATION)
 }
 
 /// His strike judgment (the cap is in the module header).
@@ -110,9 +134,10 @@ pub fn arsenal(p: &Person) -> Vec<ArsenalPitch> {
 pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
     let (a, role) = (&p.attrs, p.player.role);
     let base = FielderAttrs::average(pos);
+    let speed = on_base(a, Attr::Speed, role, base.speed);
     let f = FielderAttrs {
-        speed: on_base(a, Attr::Speed, role, base.speed),
-        tau_a: on_base(a, Attr::Acceleration, role, base.tau_a),
+        speed,
+        tau_a: start_tau(a, role, base.tau_a, FIELDER_START_BY_SPEED),
         a_lat: on_base(a, Attr::Agility, role, base.a_lat),
         reaction: on_base(a, Attr::Reaction, role, base.reaction),
         hands: on_base(a, Attr::Hands, role, base.hands),
@@ -123,6 +148,12 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
         arm_sigma: a.get(Attr::ArmAccuracy),
         transfer: on_base(a, Attr::Transfer, role, base.transfer),
         transfer_quick: on_base(a, Attr::Transfer, role, base.transfer_quick),
+        // Straight in and straight back he runs as the ball lets him, not flat out: he loses the
+        // same share of his top speed as the average man does, so faster legs help him less
+        // there (Savant's catches of 2023 to 2025 by direction;
+        // docs/calibration/2026-12-26-fielders-speed.md).
+        in_slow: base.in_slow * speed / base.speed,
+        back_slow: base.back_slow * speed / base.speed,
         throws: p.player.throws,
         ..base
     };
@@ -131,7 +162,10 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
 
 /// His top speed on the bases, m/s, and the time constant of his acceleration, s.
 pub fn running(attrs: &Attrs, role: Role) -> (f64, f64) {
-    (on_base(attrs, Attr::Speed, role, LEAGUE_TOP_SPEED_MPS), on_base(attrs, Attr::Acceleration, role, LEAGUE_TAU_S))
+    (
+        on_base(attrs, Attr::Speed, role, LEAGUE_TOP_SPEED_MPS),
+        start_tau(attrs, role, LEAGUE_TAU_S, RUNNER_START_BY_SPEED),
+    )
 }
 
 /// The whole player for one game: `position` is 1–9, or 10 for the designated hitter;
@@ -274,5 +308,92 @@ mod tests {
         let low = with(Attr::Discipline, 40.0).discipline;
         assert!(low.c < 1.0 && low.b > 0.0);
         assert_eq!(with(Attr::Discipline, 70.0).discipline, Discipline::default());
+    }
+
+    /// Statcast's running splits, 2023 to 2025: how much quicker a man 1 ft/s faster is over the
+    /// first 15, 30 and 90 ft, and what ten grades of `Acceleration` are over 30 ft, as a runner
+    /// and as a fielder.
+    #[test]
+    fn quick_and_fast_men_start_as_statcasts_do() {
+        let p50 = at_50(someone(Role::CF));
+        let man = |a: Attr, v: f64| {
+            let mut p = p50.clone();
+            p.attrs.set(a, v);
+            p
+        };
+        let runs = |p: &Person, ft: f64| {
+            let (top, tau) = running(&p.attrs, Role::CF);
+            let (dt, mut t, mut x) = (0.0005, 0.0, 0.0);
+            while x < ft * 0.3048 {
+                x += dt * bb_agents::running::accel_speed(t, 0.0, top, tau);
+                t += dt;
+            }
+            t
+        };
+        let fields = |p: &Person, ft: f64| {
+            let f = fielder(p, 7);
+            bb_game::play::run_time(ft * 0.3048, f.speed, f.tau_a)
+        };
+        let mu = value_of(Attr::Speed, Role::CF, 50.0);
+        let (plain, fast) = (man(Attr::Speed, mu), man(Attr::Speed, mu + 0.3048));
+        let of = |g| {
+            man(
+                Attr::Acceleration,
+                value_of(Attr::Acceleration, Role::CF, g),
+            )
+        };
+        let (slack, quick) = (of(40.0), of(60.0));
+        let near =
+            |x: f64, mlb: f64, off: f64| assert!((x - mlb).abs() < off, "{x:.4} s, MLB {mlb}");
+        near(runs(&plain, 15.0) - runs(&fast, 15.0), 0.017, 0.002);
+        near(runs(&plain, 30.0) - runs(&fast, 30.0), 0.034, 0.002);
+        near(runs(&plain, 90.0) - runs(&fast, 90.0), 0.111, 0.004);
+        near(fields(&plain, 30.0) - fields(&fast, 30.0), 0.034, 0.002);
+        near(
+            0.5 * (runs(&slack, 30.0) - runs(&quick, 30.0)),
+            0.021,
+            0.002,
+        );
+        near(
+            0.5 * (fields(&slack, 30.0) - fields(&quick, 30.0)),
+            0.021,
+            0.002,
+        );
+    }
+
+    /// Savant's Outfielder Jump, 2023 to 2025, 642 seasons: an outfielder with 1 ft/s more
+    /// sprint speed covers 0.18 +- 0.06 ft more in the first 1.5 s from the pitch's release and
+    /// 0.83 +- 0.05 ft more in the next 1.5 s. Here on a straight run, without the read, which
+    /// takes a little off both.
+    #[test]
+    fn a_faster_outfielder_gains_the_ground_statcast_measures() {
+        use bb_game::play::run_dist;
+        let ground = |v: f64, t: f64| {
+            let mut p = at_50(someone(Role::CF));
+            p.attrs.set(Attr::Speed, v);
+            let f = player_spec(&p, 8, 1, 7).fielder;
+            // The pitch is 0.41 s on its way.
+            run_dist(t - 0.41 - f.reaction, f.speed, f.tau_a) / 0.3048
+        };
+        let mu = value_of(Attr::Speed, Role::CF, 50.0);
+        let more = |t: f64| ground(mu + 0.3048, t) - ground(mu, t);
+        let (first, second) = (more(1.5), more(3.0) - more(1.5));
+        assert!((0.10..0.26).contains(&first), "{first:.2} ft");
+        assert!((0.75..1.00).contains(&second), "{second:.2} ft");
+    }
+
+    /// Straight in and straight back an outfielder is slowed by the same share of his top
+    /// speed, whatever it is.
+    #[test]
+    fn a_fast_outfielder_loses_the_same_share_in_line_with_the_ball() {
+        let of = |g: f64| {
+            let mut p = at_50(someone(Role::LF));
+            p.attrs.set(Attr::Speed, value_of(Attr::Speed, Role::LF, g));
+            player_spec(&p, 7, 1, 7).fielder
+        };
+        let (slow, fast) = (of(30.0), of(70.0));
+        assert!(fast.speed > slow.speed && slow.back_slow > 0.0 && slow.in_slow > 0.0);
+        assert!((slow.back_slow / slow.speed - fast.back_slow / fast.speed).abs() < 1e-12);
+        assert!((slow.in_slow / slow.speed - fast.in_slow / fast.speed).abs() < 1e-12);
     }
 }

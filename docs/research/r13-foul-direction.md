@@ -159,6 +159,7 @@ By outcome, with depth measured as the intercept point **relative to that batter
   - The authors warn against extrapolating to game speed.
 - **SHS 2003:** μ ≈ 0.50 for wood. Within 0.35–0.50, μ "does not affect batted ball spin, velocity, or launch angle". Optimum fastball undercut is 2.65 cm with an upward swing of 0.159 rad.
 - **Consequence for the sim:** the physics-spec §8.1 solver with its defaults sticks at least as far as the measured cases. As a derived check for an infinitely heavy bat, the spec's own stick condition gives tan ψ ≤ μ(1 + e_n)(1 + 1/α)/(1 + e_t) ≈ 0.5 · 1.45 · 3.5 / 1.4 ≈ 1.8, so ψ ≈ 61° with α = 0.4. That matches KNS's 60°. **No published game-speed data say that glancing contact slides more than the sim lets it.** Making the ball slide to create fouls would be a Tier A change with no evidence behind it, so this note does not propose one.
+- **Update 2026-12-26.** There is evidence after all: the exit speed of the fouls themselves (point 6 below). Balls that grip leave about 10 mph slower than Statcast's high fouls. The friction is now 0.22 (physics-spec §8.2.2, [note](../calibration/2026-12-26-thin-tips-slide.md)).
 
 ## What this implies for our model
 
