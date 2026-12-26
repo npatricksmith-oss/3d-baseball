@@ -745,7 +745,8 @@ export function pickupSteps(event, t, sample, split, base) {
       if (b.hop) ankle.z += 0.15 * lift ** 2
       if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       // After a set throw the trailing leg counterbalances the trunk. The heel
-      // follows the throw, then swings out and down to the original print.
+      // follows the throw, then swings out and down to the original print. On film the knee
+      // comes up beside the front one before the shoe kicks up behind it.
       // Leave running feeds and bags alone.
       const finish = a.push && !event.pickoff
         ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
@@ -754,7 +755,7 @@ export function pickupSteps(event, t, sample, split, base) {
         : 0
       if (finish) {
         const aim = angle(event.target)
-        ankle.addScaledVector(forward(aim), (a.outfield ? -0.56 : -0.66 * (1 - 0.3 * ease(t - event.throwAt, 0.1, 0.22))) * Math.sqrt(finish))
+        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4) * finish)
         ankle.addScaledVector(across(aim), side * 0.096 * finish)
         ankle.z += (a.outfield ? 0.44 : 0.54) * finish
       }
