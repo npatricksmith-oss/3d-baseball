@@ -335,6 +335,8 @@ async function start(initial = null) {
     })
     showWarnings(warnings)
     weather = gameWeather(data.park)
+    // The light a game was played in. A game with no start time keeps the last choice.
+    if (weather?.firstPitch != null) lighting.value = weather.night ? 'night' : 'day'
     const row = byId('weather')
     row.textContent = weather?.label ?? ''
     row.hidden = !weather
@@ -859,7 +861,7 @@ async function start(initial = null) {
     const at = Number(list.value)
     breakBanner = sideChange?.pitchers
       ? pitcherBanner(data.plays[at], data.plays[at + 1], sideChange.pitchers, gameNames ?? gameCodes)
-      : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
+      : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, weather?.firstPitch ?? FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
   function select() {
     card.hide()

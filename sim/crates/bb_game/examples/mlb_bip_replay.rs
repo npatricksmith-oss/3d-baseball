@@ -110,6 +110,7 @@ fn main() {
                                 tag_up: Default::default(),
                                 advance: Default::default(),
                                 of_home: None,
+                                sun: None,
                             },
                             &mut st,
                         );

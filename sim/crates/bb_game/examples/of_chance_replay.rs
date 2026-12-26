@@ -7,7 +7,8 @@
 //! his spot to where the ball came down). The launch is moved from the measured one until the
 //! game's typical ball of that launch comes down after `hang_s` at `carry_ft`, and he starts that
 //! run away from where it lands; the other outfielders start at their usual spots. Balls with no
-//! such launch are left out.
+//! such launch are left out. A line may go on with `sun,<height>,<bearing>` (degrees, clockwise
+//! from centre field): the ball is then hit in that sun (#148, analysis/statcast/lost_in_sun.py).
 //!
 //! out: `id,land_s,land_m,wall,caught,who,catch_s,catch_z,dove`: landing time after contact and
 //! distance from home, whether a wall came first, whether it was caught, by whom, when, how high,
