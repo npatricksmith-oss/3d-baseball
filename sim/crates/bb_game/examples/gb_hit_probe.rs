@@ -25,7 +25,7 @@ fn main() {
         f
     };
     println!(
-        "seed,play,ev,la,spray,side,outs,bases,result,outs_made,first_pos,t_touch,x,y,r_glove,dive,t_through,t_release,to_x,to_y,t_first,hurry,v_take,h_take,miss_pos,miss_d,need_pos,need_m,need_t,went_m"
+        "seed,play,ev,la,spray,side,outs,bases,result,outs_made,first_pos,t_touch,x,y,r_glove,dive,t_through,t_release,to_x,to_y,t_first,hurry,v_take,h_take,miss_pos,miss_d,need_pos,need_m,need_t,went_m,sx,sy"
     );
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, true).with_fielders(core::array::from_fn(man));
@@ -146,10 +146,12 @@ fn main() {
                 }
                 u += 0.02;
             }
-            let went = spots
+            // Where the man who fielded it stood, and how far he went.
+            let (sx, sy) = spots
                 .iter()
                 .find(|s| s.0 == pos)
-                .map_or(n, |s| (x - s.1.x).hypot(y - s.1.y));
+                .map_or((n, n), |s| (s.1.x, s.1.y));
+            let went = (x - sx).hypot(y - sy);
             let rel = step
                 .viz
                 .released
@@ -177,7 +179,7 @@ fn main() {
             });
             let (mp, md) = miss.map_or((0, n), |c| (c.i + 1, c.d));
             println!(
-                "{seed},{},{:.1},{:.1},{:.1},{side},{},{bases},{result},{outs_made},{pos},{tt:.3},{x:.2},{y:.2},{r:.2},{dive},{:.3},{trel:.3},{:.1},{:.1},{:.3},{hurry:.2},{v:.2},{h:.2},{mp},{md:.3},{},{:.2},{:.3},{went:.2}",
+                "{seed},{},{:.1},{:.1},{:.1},{side},{},{bases},{result},{outs_made},{pos},{tt:.3},{x:.2},{y:.2},{r:.2},{dive},{:.3},{trel:.3},{:.1},{:.1},{:.3},{hurry:.2},{v:.2},{h:.2},{mp},{md:.3},{},{:.2},{:.3},{went:.2},{sx:.2},{sy:.2}",
                 step.play,
                 ev / 0.44704,
                 la.to_degrees(),
