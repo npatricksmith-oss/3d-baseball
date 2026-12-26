@@ -663,7 +663,7 @@ const BARE_BESIDE = 0.2
 const BARE_BEHIND = 0.12
 const BARE_MOST = 0.42
 const BACKHAND_PAST = 0.45
-const TRAILS = -0.03 // when his back foot leaves the ground, from the catch (s)
+const TRAILS = 0.01 // when his back foot leaves the ground, from the catch (s)
 
 export function pickupSteps(event, t, sample, split, base) {
   if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
