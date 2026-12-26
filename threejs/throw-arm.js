@@ -191,6 +191,10 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
   if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
   if (leaps) {
+    // In the air the ball goes with the hand still a little behind his cap.
+    const behind = ease(at, -0.03, -0.004) * (1 - ease(at, 0.002, 0.03))
+    made[1] -= 14 * behind
+    made[2] += 20 * behind
     const on = (0.4 + 0.6 * high) * ease(at, 0, 0.035)
     curve(at, FOLLOW).forEach((a, i) => (made[i] = lerp(made[i], a, on)))
   }
