@@ -1,7 +1,7 @@
 import { restMotion } from './locomotion.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
-import { airborne, HIP_HALF, legTarget, overFeet, soleHeight, studShift, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
@@ -1713,7 +1713,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const on = longStretch * ease(dt, 0, 0.13) * (1 - ease(dt, 0.16, 0.42))
       const way = split.stride(0, -throwingSide).sub(split.anchor(throwingSide, 0)).setZ(0).setLength(on * style.stature)
       pelvis.addScaledVector(way, 0.05).z -= 0.035 * on * style.stature
-      neck.addScaledVector(way, 0.09).z -= 0.06 * on * style.stature
+      neck.addScaledVector(way, 0.05).z -= 0.03 * on * style.stature
     }
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.
@@ -2128,6 +2128,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const out = event.point.clone().sub(shoulderAt(-throwingSide))
     const lack = out.length() - 0.67 * style.stature
     if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4))))
+    // His back does not get longer, so his hips go along.
+    const spine = neck.clone().sub(pelvis)
+    const over = spine.length() - 0.575 * style.stature
+    if (over > 0) {
+      spine.setLength(over)
+      pelvis.add(spine)
+      for (const leg of legs) {
+        leg.hip.add(spine)
+        solveLeg(leg)
+      }
+    }
   }
   if (weightShift?.body) return { pelvis, neck, chest, shoulder: shoulderAt(throwingSide) }
   if (!actor.fielding) for (const leg of legs) leg.runner = true

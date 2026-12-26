@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 as V } from 'three'
+import { Line3, Matrix4, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { across, ease, forward, lerp } from './motion.js'
 import { physique, profile } from './profiles.js'
@@ -147,6 +147,14 @@ export function bodyTag(tag, event, runner, end, poses) {
     toward.normalize()
     const offset = firstTouch(solids(body, style), aim, toward, low).sub(root(tag.at))
     const moved = (t) => apart(t).sub(met)
+    // The place on him nearest to `point`, with the glove on it from the fielder's side.
+    const onLeg = (point, { body, fielder }) => {
+      const aim = body.legs.flatMap(({ hip, knee, ankle }) => [[hip, knee], [knee, ankle]])
+        .map(([a, b]) => new Line3(a, b).closestPointToPoint(point, true, new V()))
+        .sort((a, b) => a.distanceToSquared(point) - b.distanceToSquared(point))[0]
+      const down = aim.clone().sub(fielder.arms[fielder.gloveArm].shoulder).normalize()
+      return firstTouch(solids(body, style), aim, down, low)
+    }
     // Stay on him until he has gone past, or for a moment if he stops.
     let off = 0
     while (off < HOLD_S && moved(tag.at + off).length() < GIVE_M) off += 0.01
@@ -162,13 +170,15 @@ export function bodyTag(tag, event, runner, end, poses) {
       wanted(t, now) {
         if (t <= tag.at) {
           // In from outside. A runner going away is caught up from behind.
-          const back = Math.max(0, -moved(t).dot(toward)) + 0.24 * Math.tanh(18 * (tag.at - t))
+          const back = Math.max(0, -moved(t).dot(toward)) + (kneels ? 0.07 : 0.24) * Math.tanh(18 * (tag.at - t))
           return offset.clone().addScaledVector(toward, -back)
         }
         // Give with him, less and less as the arm runs out. Then lift.
         const ride = moved(t)
         const far = ride.length()
         if (far > 1e-6) ride.multiplyScalar((GIVE_M * Math.tanh(far / GIVE_M)) / far)
+        // From his knee he slides the glove up the leg that goes past under it.
+        if (kneels) ride.multiplyScalar(0.4).copy(onLeg(ride.add(offset).add(root(t)), now)).sub(root(t)).sub(offset)
         return ride.add(offset).lerp(showing(now.fielder).sub(root(t)), raised(t, lift))
       },
       clear(point, t, now) {

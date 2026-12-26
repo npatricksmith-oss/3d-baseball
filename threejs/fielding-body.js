@@ -305,7 +305,10 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
     const most = Math.max(BOWED, curve(0, THROUGH)[0] * size + rush)
     const bent = clamp(most - toward * size, 0, rush) * (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
     const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * size * tilt)
-    lean.lerp(through, ease(t, throwAt - Math.min(0.42, 0.5 * time), throwAt - Math.min(0.14, 0.2 * time)))
+    // An infielder who took it at his back foot stays bent over it longer, and comes
+    // up into the throw itself.
+    const late = 0.09 * made.beside
+    lean.lerp(through, ease(t, throwAt - Math.min(0.42, 0.5 * time) + late, throwAt - Math.min(0.14, 0.2 * time) + late))
   }
   lean.clampLength(0, LEVEL)
   // His back is as long at the catch as it is in the ordinary pose there: a high
