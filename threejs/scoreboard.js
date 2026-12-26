@@ -475,7 +475,7 @@ function parsePlateAppearance(play) {
   if (/^Single\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
   }
-  if (/^(?:Reached on an error|Reached on a throw out of play)\b/i.test(body)) {
+  if (/^Reached on an? (?:(?:throwing |fielding |missed catch )?error|throw out of play)\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0 }
   }
   if (/^(?:Double play|Triple play):/i.test(body)) {
@@ -799,7 +799,8 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       const matchupEl = find('.bug-matchup', strip)
       if (matchupEl) matchupEl.textContent = matchupText
       const lastEl = find('.last-play', strip)
-      if (lastEl) lastEl.textContent = 'Last  ·  ' + previous.result
+      // The whole line on hover too, for a window that cuts it.
+      if (lastEl) lastEl.title = lastEl.textContent = 'Last  ·  ' + previous.result
     }
     return previous
   }

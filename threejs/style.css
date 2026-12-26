@@ -645,6 +645,19 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   text-overflow: ellipsis;
   color: var(--gold);
 }
+/* The last play names the men in it, so it needs a line of its own where the window is not
+   wide. The line is always there: the picture must not change size in the middle of a pitch. */
+@media (min-width: 681px) and (max-width: 1400px) {
+  #game-info {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  #game-info .last-play {
+    order: 1;
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
 #steps {
   display: flex;
   flex-wrap: wrap;

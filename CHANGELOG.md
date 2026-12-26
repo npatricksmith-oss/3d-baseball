@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #903 · The line that tells the last play now names the men in it: who made an error, who was out on the bases, who threw to whom, and whom a runner passed.
+- 2026-12-26 · #911 · The record of game numbers now has the results of the change to how fielders slow down.
+- 2026-12-26 · #894 · Fielders who cover a base or back up under a fly ball no longer sprint there and stop dead: with time to spare they slow down over a few steps.
 - 2026-12-26 · #902 · The first-base coach now shows the batter with his arms whether to round first or go for second, and the viewer shows what the batter chose.
 - 2026-12-26 · #904 · The record of game numbers now has the results of the first baseman and outfielder change.
 - 2026-12-26 · #880 · The first baseman now leaves a ground ball to the second baseman when that man can make the play, and two outfielders no longer run into each other under a fly that nobody called.
