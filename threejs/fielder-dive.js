@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { missedDives } from './events.js'
-import { legTarget, soleHeight } from './legs.js'
+import { HIP_HALF, legTarget, soleHeight } from './legs.js'
 import { sideOf } from './axes.js'
 import { across, angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -384,7 +384,7 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
     const u = t < at ? 1 - off : downs[first ? 0 : 1]
     const own = leg.hip.clone().sub(base.pelvis)
     const local = new V(own.dot(across(base.hips)), own.dot(forward(base.hips)), own.z)
-    local.lerp(new V(s * 0.109 * style.build, 0, 0), w)
+    local.lerp(new V(s * HIP_HALF * style.build, 0, 0), w)
     const hip = pelvis.clone().addScaledVector(belt, local.x).addScaledVector(forward(hips), local.y)
     hip.z += local.z
     const foot = shape.feet[i]

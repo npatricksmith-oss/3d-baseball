@@ -40,12 +40,24 @@ const SLOWEST = 1.7
 // for a low, short arm. It is gone before the arm comes through.
 const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0 }, hard) {
+// An infielder's arm is shorter through the ball: the elbow stays level with
+// his shoulders, still bent as he lets go, and the hand passes beside his cap
+// and not over it. On the way up the hand stays near his head too.
+const SHORT = [-14, 34, 24] // upper arm, bend at the release, bend on the way up, in degrees
+
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
   const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
   const angles = curve(release / slow, ACTION)
-  const [raise, ahead, laid, bend] =
-    [angles[0] + LOAD[0] * load, angles[1], angles[2] + LOAD[1] * load, angles[3] + LOAD[2] * load].map((a) => a * deg)
+  const low = short * ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
+  const bent = short * (0.3 + 0.7 * hard) * ease(release / slow, -0.075, -0.03) * (1 - ease(release / slow, -0.028, 0.02))
+  const folded = short * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))
+  const [raise, ahead, laid, bend] = [
+    angles[0] + LOAD[0] * load + SHORT[0] * low,
+    angles[1],
+    angles[2] + LOAD[1] * load,
+    angles[3] + LOAD[2] * load + SHORT[1] * bent + SHORT[2] * folded,
+  ].map((a) => a * deg)
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)

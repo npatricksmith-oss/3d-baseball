@@ -76,15 +76,31 @@ change sides, listen for a public address announcement after the top of
 the first or the end of the fourth. The wind follows the
 park's reported speed. Raindrops are audible only in games with rain.
 
-Fans react to what they can see. Two strikes against a visiting hitter can
-bring out a few claps before the pitch. A deep drive draws attention before
-anyone knows where it will land. Home fans cheer a big play for their side,
-and can groan at a costly out or a run against them. They respond to a
-home run when the ball leaves the park. A grand slam that puts the home
-club ahead keeps the crowd roaring as the runners circle the bases.
-A close game from the seventh on
-brings a stronger response. The audience size affects both the hum and
-the reactions.
+The home fans follow the count, the runners, the outs and the score. A
+full count with the tying run in scoring position can bring the crowd to
+its feet. Listen for claps from nearby seats as the pitcher gets set, then
+a hush as the ball comes in. The same count in a lopsided game draws much
+less attention. Close games build toward the later innings. The number of
+fans in the seats affects both the hum and the reactions.
+
+At normal speed, listen between pitches for a section of home fans to
+start a chant. With runners on second or third, they might call “Bring
+him home!” With two strikes on a visiting hitter you can hear “Strike him
+out!” or, late in the game with two away, “One more!” The section can
+answer a nearby fan, clap twice after each call, or start a round of
+claps that get faster as the pitcher gets set. They leave the first
+pitch to the new hitter and finish before the ball leaves the hand.
+
+The seats and the sound follow the same events. A deep drive draws
+attention as it carries. Fans wait for the catch or the ball clearing
+the fence. A hit through the infield and a runner scoring on it can
+draw two distinct responses. The second out of a double play, a diving
+catch and a big strikeout with runners aboard get extra cheers. A
+visiting homer draws groans and a stray whoop from the visitors' fans.
+The home fans applaud their hitter for fouling off a two-strike pitch.
+A routine safe call lets a scoring cheer continue. An out on the next
+runner can turn the mood. A home loss leaves the stands subdued.
+If the home team walks it off, the roar lasts through the celebration.
 
 The listening position stays fixed through camera cuts. Field sounds pan
 from third on the left to first on the right. Distant catches are softer
@@ -92,8 +108,11 @@ and less bright. Short echoes off the stands and a diffuse tail follow
 the direct sound. A soft limit keeps loud sounds from clipping the mix.
 
 Mute and the volume slider control the full mix. Pauses, inning cards
-and speeds above 2× silence it. If the browser cannot decode a sound bank,
-the other bank and the built-in synthesized effects remain available.
+and speeds above 2× silence it. A whole game leaves at least 3.4 seconds
+after the final out call to hear the response. The mix fades over the
+last 0.65 seconds before the final card. You can still skip or replay.
+If the browser cannot decode a sound bank, the other bank and the built-in
+synthesized effects remain available.
 
 ### Field effects
 
@@ -102,8 +121,14 @@ folder that also holds optional `umpire/` and `fielder/` voice folders). The
 browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
 `backstop`, `bounce_track` and `return` folders. To replace a background
 layer use a seamless WAV in `crowd`, `stands`, `breeze`, `rain`, `applause`,
-`cheer` or `roar`. The viewer loops the first readable take in each. `groan`,
-`eruption`, `aisle`, `vendor` and `pa` take one or more individual effects. Files stay on the device.
+`cheer` or `roar`. The viewer loops the first readable take in each. The groups
+`groan`, `eruption`, `clapping`, `whoop`, `whistle`, `surge`, `aisle`, `vendor`
+and `pa` take one or more individual effects. For the coordinated claps,
+put single beats up to 560 ms long in `rallyClap`. For `chant`, use pairs
+of calls up to 1.66 seconds each. Name the eight files in order from
+`01.wav` to `08.wav`, two each for “Let's go!”, “Bring him home!”,
+“One more!” and “Strike him out!”
+Files stay on the device.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 

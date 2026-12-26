@@ -9,6 +9,8 @@ import { across, forward } from './motion.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 
+const deg = 180 / Math.PI
+
 // Steady strides, clear of any bag. Sample both legs over several steps so
 // a single high knee or a lucky choice of support foot cannot decide the test.
 function steadyRun(speed, turn, position) {
@@ -38,6 +40,8 @@ function strides(speed, turn, position) {
     const feet = pose.legs[0].ankle.clone().lerp(pose.legs[1].ankle, 0.5)
     const lower = pose.pelvis.clone().sub(feet)
     const lowerLean = Math.atan2(lower.dot(forward(heading)), lower.z) * 180 / Math.PI
+    // From his right hip to his left one, which is the high one in a right turn.
+    const belt = pose.legs[0].hip.clone().sub(pose.legs[1].hip)
     for (const { ankle, hip, knee, heel } of pose.legs) {
       const foot = ankle.clone().sub(pose.pelvis)
       samples.push({
@@ -47,6 +51,11 @@ function strides(speed, turn, position) {
         ahead: foot.dot(forward(heading)),
         inside: foot.dot(across(heading)) * Math.sign(turn),
         drop: hip.z - knee.z,
+        // How far the belt, the trunk and the line from the shoes to the
+        // hips tip toward the inside of the turn.
+        belt: Math.asin(belt.z / belt.length()) * deg * Math.sign(turn),
+        trunk: Math.atan2(spine.dot(across(heading)), spine.z) * deg * Math.sign(turn),
+        body: Math.atan2(lower.dot(across(heading)), lower.z) * deg * Math.sign(turn),
       })
     }
   }
@@ -120,6 +129,21 @@ function checkRun(position) {
       const inside = mean(steps.map(s => s.inside))
       assert.ok(inside < -0.10, `feet only ${-inside} m outside hips on turn ${turn}`)
     }
+  })
+
+  // Sprinters on a bend: MOTION-REFERENCES.md, "Leaning into a turn".
+  test('the belt tips into a turn with the legs and the chest', () => {
+    for (const speed of [5.5, 8]) for (const turn of [-0.5, 0.5]) {
+      const steps = stepsAt(speed, turn)
+      const [belt, trunk, body] = ['belt', 'trunk', 'body'].map((part) => mean(steps.map((s) => s[part])))
+      const where = `at ${speed} m/s, turn ${turn}: belt ${belt.toFixed(1)}, chest ${trunk.toFixed(1)}, legs ${body.toFixed(1)}`
+      assert.ok(trunk > 8, 'he leans ' + where)
+      assert.ok(belt > 0.5 * trunk && belt < 0.9 * trunk, 'the belt goes with him ' + where)
+      // One line from the shoes to the neck, without a hinge at the waist.
+      assert.ok(Math.abs(body - trunk) < 6, 'legs and chest in one line ' + where)
+    }
+    const level = mean(stepsAt(8, 0).map((s) => s.trunk))
+    assert.ok(Math.abs(level) < 1.5, `leans ${level} on a straight run`)
   })
 }
 

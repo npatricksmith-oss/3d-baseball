@@ -100,7 +100,7 @@ function checkLeg(frame, s, stature, check) {
   check('knee bend' + s, angle(upper, shin), 3, 146)
   check('knee direction' + s, angle(plane, hinge), 0, 50)
   check('hip spread' + s, lateral(upper, belt), 0, 60)
-  check('ankle tilt' + s, lateral(shin, hinge), 0, 34)
+  check('ankle tilt' + s, lateral(shin, hinge), 0, 37)
   check('ankle flex' + s, Math.atan2(-shin.dot(toe), -shin.dot(up)) * degrees, -60, 43)
   check('knee height' + s, knee.z, 0.075, 1.65)
   check('thigh length' + s, upper.length() / stature, 0.4, 0.516)

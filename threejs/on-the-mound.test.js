@@ -17,7 +17,7 @@ const catches = (await wholeGames([1, 2, 3, 4, 5, 6])).flatMap(({ plays, park })
   }
   return info.events
     .filter((e) => (e.actor.id & 127) === 1 && e.at > 0 && moundHeight(e.point.x, e.point.y, park) > 0.05)
-    .map((event) => ({ event, seen: fromTheMound(play, info.events, info.contact, park), at, park, label: `play ${recorded.index} at ${event.at.toFixed(2)}` }))
+    .map((event) => ({ event, seen: fromTheMound(play, info.events, info.timing?.contact, park), at, park, label: `play ${recorded.index} at ${event.at.toFixed(2)}` }))
 }))
 
 test('a pitcher on the mound has the ball in his glove or his hand, as it is drawn', () => {

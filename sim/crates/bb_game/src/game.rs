@@ -356,6 +356,8 @@ pub struct Game {
     pub(crate) checks: u32,
     /// Throws over since the last advance or start of this plate appearance.
     pub(crate) disengagements: u8,
+    /// What the runner on each base has seen of the pitcher from there.
+    pub(crate) watch: [crate::running::Watch; 3],
     pub(crate) play: u32,
     pub(crate) prev: Option<PitchType>,
     pub(crate) last_v: Option<f64>,
@@ -486,6 +488,7 @@ impl Game {
             advance: Default::default(),
             checks: 0,
             disengagements: 0,
+            watch: Default::default(),
             play: 0,
             prev: None,
             last_v: None,
@@ -612,6 +615,9 @@ impl Game {
             return Some(crate::running::Action::ThrowOver(p));
         }
         self.checks = 0;
+        for base in 1..=3 {
+            self.watched(base, 1.0);
+        }
         let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
         let (call, field_call) = (self.pitch_call(), self.field_call());
         let advance = self.board.sides[self.st.half.batting()]
@@ -658,8 +664,13 @@ impl Game {
         // on the ball. His speed comes from `runner_speed`, the same source `RunnerIn` uses.
         let bases_before = st.bases;
         let (shuffle, leads, going, steal_go) = (plan.shuffle, plan.leads, plan.going, plan.starts);
-        let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
-        let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle.off(base) };
+        let primary = |base: u8| {
+            crate::live::primary_s(base, leads[base as usize]) + plan.extra_lead_m[base as usize]
+        };
+        let shuffle_of = |base: u8| bb_agents::running::ShuffleParams {
+            steal_go_s: steal_go[base as usize],
+            ..shuffle.off(base)
+        };
         if record {
             let fside = 1 - side as u16;
             let home = crate::play::positions_called(
@@ -969,6 +980,7 @@ impl Game {
                     covers: plan.covers,
                     hold_first: Some(plan.delivery.hold_first),
                     sizes: Some(leads),
+                    extra_lead_m: plan.extra_lead_m,
                     shuffle,
                     going: Some(going),
                     steal_go: Some(steal_go),
@@ -995,24 +1007,34 @@ impl Game {
             // The clean play is scorer evidence only. It cannot influence the live simulation.
             // The batter's arrival is his actual touch or, when the play ended first (a throw out
             // of play, a walk-off), when he would have touched, running as he was.
-            let margin = first_touch.or(out.batter_first_eta).zip(secured).and_then(|(arrival, (t, fielder, at))| {
-                let pos = (fielder & 0x7f).checked_sub(1)? as usize;
-                if pos >= 9 { return None; }
-                let avg = FielderAttrs::average(pos);
-                let target = crate::play::base_pos(1);
-                let origin = crate::live::throw_release_point(at, target, self.fattrs[fside as usize][pos].throws);
-                let flight = reference_throw_time(&mu.env, &self.field, origin, target, avg.arm);
-                // The reference fielder is set as the actual one was at the catch (the get-up
-                // after a dive, transfer, turn, footwork) with a grade-50 transfer.
-                let mut ref_at = t + out.ref_set_s.unwrap_or(avg.transfer) + flight;
-                if pos == 2 {
-                    // A first baseman takes the bag himself if that is quicker than a flip to
-                    // the man covering it.
-                    let d = bb_math::m::hypot(target.x - at.x, target.y - at.y);
-                    ref_at = ref_at.min(t + crate::play::run_time(d, avg.speed, avg.tau_a));
-                }
-                Some(arrival - ref_at)
-            });
+            let margin = first_touch.or(out.batter_first_eta).zip(secured).and_then(
+                |(arrival, (t, fielder, at))| {
+                    let pos = (fielder & 0x7f).checked_sub(1)? as usize;
+                    if pos >= 9 {
+                        return None;
+                    }
+                    let avg = FielderAttrs::average(pos);
+                    let target = crate::play::base_pos(1);
+                    let origin = crate::live::throw_release_point(
+                        at,
+                        target,
+                        self.fattrs[fside as usize][pos].throws,
+                        avg.release_z(pos, true),
+                    );
+                    let flight =
+                        reference_throw_time(&mu.env, &self.field, origin, target, avg.arm);
+                    // The reference fielder is set as the actual one was at the catch (the get-up
+                    // after a dive, transfer, turn, footwork) with a grade-50 transfer.
+                    let mut ref_at = t + out.ref_set_s.unwrap_or(avg.transfer) + flight;
+                    if pos == 2 {
+                        // A first baseman takes the bag himself if that is quicker than a flip to
+                        // the man covering it.
+                        let d = bb_math::m::hypot(target.x - at.x, target.y - at.y);
+                        ref_at = ref_at.min(t + crate::play::run_time(d, avg.speed, avg.tau_a));
+                    }
+                    Some(arrival - ref_at)
+                },
+            );
             let touches = out.facts.iter().filter_map(|f| match f { Input::BaseTouched { t, agent, base, holding_ball: false } => Some((*agent, *base, *t)), _ => None }).collect();
             let book = crate::scorekeeping::Scorekeeper {
                 env: &mu.env,

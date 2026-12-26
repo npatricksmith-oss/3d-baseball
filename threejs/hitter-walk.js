@@ -156,7 +156,10 @@ export function onDeck(plays, index, play, park) {
   const team = teamOf(actor)
   const specs = dugoutSpecs(park)
   const mirror = man.box ?? sideOf(actor)
-  const stance = (man.play && stanceOf(man.play, park.base)) ?? stanceOf(play, park.base)
+  // Nobody bats while the pitcher throws to a base, so look on to the next pitch, or back.
+  const around = [man.play, play, ...plays.slice(index + 1, index + 6), ...plays.slice(0, index).slice(-6).reverse()]
+  let stance = null
+  for (const other of around) if ((stance = stanceOf(other, park.base))) break
   if (!stance) return null
   const deck = { actor, team, specs, mirror, stance, play, spot: onDeckCircle(team, park), dodge: null }
 

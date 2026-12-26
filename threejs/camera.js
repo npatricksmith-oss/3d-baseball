@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { moverMotion } from './change-steps.js'
-import { crest, glide, planPath, planSteps } from './camera-path.js'
+import { crest, glide, PATH_STEP, planPath, planSteps } from './camera-path.js'
 import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
 import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
@@ -499,15 +499,17 @@ function pitcherShot({ pitchers: { old, relief }, specs }, since) {
   }
 }
 
-// The next hitter on his way from the circle, from the end of the dugout he faces when he
-// is in the box (#235). After a strikeout it starts on the man who walks off and turns to
-// the next one as they pass.
-const WALK_OFF_S = 0.8
-const PAN_S = 1.6
+// After strike three, shoot the retiring hitter from his own dugout. The
+// next man can still be waiting across the field. Cut to the other camera
+// once he's walking instead of sweeping a tight lens through empty grass.
 function batterShot({ walkUp, struck, specs }, since) {
-  const at = moverMotion(walkUp, since).position
-  if (struck) at.lerp(moverMotion(struck, since).position, 1 - ease(since - struck.depart, WALK_OFF_S, WALK_OFF_S + PAN_S))
-  return { mode: 'broadcast-batter', index: 0, dugout: specs[walkUp.to.x < 0 ? 1 : 0], at }
+  const shot = (man, side, index) => ({
+    mode: 'broadcast-batter', index, dugout: specs[side], afterStrikeout: !!struck,
+    at: moverMotion(man, since).position,
+  })
+  if (!struck) return shot(walkUp, walkUp.to.x < 0 ? 1 : 0, 0)
+  const cut = Math.min(struck.arrive, Math.max(struck.depart + 1.6, walkUp.depart + .35))
+  return since < cut ? shot(struck, struck.team, 0) : shot(walkUp, 1 - struck.team, 1)
 }
 
 // Stay on a man this long after he crosses the plate before a cut to a base.
@@ -930,7 +932,10 @@ const WATCH_FOV = 46
 // A runner near the camera moves fast across the frame, so stand a little farther back.
 const WATCH_ROOM = 4
 const WATCH_DIP = Math.atan(0.42)
-function watchAction(play, events, analysis, aspect, base, metrics) {
+// Metres that the camera flies to this shot or back for each second of smoothing
+// either way, at most. At 60 pictures a second it then moves about 1.4 m a picture.
+const WATCH_PACE = 75
+function watchAction(play, events, analysis, aspect, base, metrics, placeAt) {
   const watch = runnerWatch(play, events, analysis, base)
   if (!watch) return null
   const from = analysis.contact
@@ -983,7 +988,15 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
   const shot = watch.wide?.trailing && frame(watch.wide.points)
   const still = shot && holds(shot) ? shot : null
   const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => frame(points), still)
-  return values && ((t) => glide({ from, values }, t, ACTION_REACH))
+  if (!values) return null
+  // How far he has to fly to this shot or back: a long way takes more time.
+  const far = Math.max(0, ...values.map(([weight, x, y, z], i) => {
+    if (!i || weight === values[i - 1][0]) return 0
+    return new V(x, y, z).distanceTo(placeAt(from + i * PATH_STEP))
+  }))
+  const reach = Math.max(ACTION_REACH, far / WATCH_PACE)
+  const weights = { from, values: values.map(([weight]) => [weight]) }
+  return (t) => [glide(weights, t, reach)[0], ...glide({ from, values }, t, ACTION_REACH).slice(1)]
 }
 
 function planAction(play, events, aspect, base, metrics) {
@@ -1066,7 +1079,8 @@ function planAction(play, events, aspect, base, metrics) {
     const lens = lerp(lerp(41, 46, wide), 31, fly) + 6 * ease(live.z, 6, 22)
     return [...position.toArray(), ...target.toArray(), lerp(start.fov, lens, away)]
   })
-  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics)
+  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics,
+    (t) => new V(...glide(moves, t, ACTION_REACH, true)))
   const moveAt = (t) => {
     let v = glide(moves, t, ACTION_REACH, true)
     const [weight, ...seen] = watching?.(t) ?? [0]
@@ -1173,8 +1187,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     const { at, dugout } = shot
     position.copy(dugout.mid).addScaledVector(dugout.awayAlong, dugout.length / 2 + 2)
       .addScaledVector(dugout.face, 2.5).setZ(2.6)
-    target.copy(at).setZ(0.95)
-    const wide = 2 * Math.atan(2.1 / position.distanceTo(target)) * 180 / Math.PI
+    // Give the helmet and carried bat room on the walk off and the cut back.
+    target.copy(at).setZ(shot.afterStrikeout ? 1.1 : 0.95)
+    const height = shot.afterStrikeout ? 2.65 : 2.1
+    const wide = 2 * Math.atan(height / position.distanceTo(target)) * 180 / Math.PI
     return { position, target, fov: Math.min(50, wide * fit) }
   }
 

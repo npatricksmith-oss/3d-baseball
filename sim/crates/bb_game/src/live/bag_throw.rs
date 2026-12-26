@@ -1,5 +1,5 @@
-//! A throw to a man holding a base for a force (agent-models §5.8, issue #908): when he leaves
-//! the bag for it, and how he takes one that skips up to him.
+//! A throw to a man holding a base (agent-models §5.8, issue #908): when he leaves the bag for
+//! it with a force there, and how he takes one that skips up to him.
 use super::*;
 
 /// How far to one side of its spot an infielder's throw typically passes, as a fraction of its
@@ -18,6 +18,8 @@ pub(super) const JUMP_CATCH_Z: f64 = 2.75;
 const OFF_BAG_REACH: f64 = 0.7;
 /// A throw that comes down farther than this from the bag he goes to meet, m [E].
 const HOP_M: f64 = 6.0;
+/// ... or, a long throw for a tag, which is meant to come in on a hop, farther than this, m [E].
+const LONG_HOP_M: f64 = 15.0;
 /// ... and so he does one that is slower than this off the ground, m/s [E].
 const HOP_MIN_MPS: f64 = 5.0;
 
@@ -29,6 +31,8 @@ const CHEST_Z: f64 = 1.2;
 pub(super) struct Hop {
     pub receiver: usize,
     pub base: u8,
+    /// When it came down.
+    pub landed: f64,
 }
 
 /// Where a man on a bag believes a throw will pass it.
@@ -65,7 +69,7 @@ impl Sim<'_> {
     /// Where the man at `bag` believes the throw he sees at `p`, moving at `v`, will pass it.
     /// `sp` and `sv` are the errors of his look across the throw; half of them up and down
     /// (`throw_look`). He weighs the look against where throws of this length mostly come.
-    fn bag_read(
+    pub(super) fn bag_read(
         &self,
         bag: Vec3,
         from: Vec3,
@@ -134,9 +138,11 @@ impl Sim<'_> {
         else {
             return None;
         };
-        if !(1..=4).contains(&base) || !self.force_pending_at(base) {
+        let tag = self.tag_play_at(base);
+        if !(1..=4).contains(&base) || !(tag || self.force_pending_at(base)) {
             return None;
         }
+        let farthest = if tag { LONG_HOP_M } else { HOP_M };
         let bag = base_pos(base);
         let on_bag = |p: Vec3| m::hypot(p.x - bag.x, p.y - bag.y) < BAG_TOUCH_M;
         let fd = &self.f[receiver];
@@ -145,9 +151,13 @@ impl Sim<'_> {
         (on_bag(fd.pos)
             && on_bag(fd.target)
             && side <= reach
-            && (0.0..=HOP_M).contains(&along)
+            && (0.0..=farthest).contains(&along)
             && m::hypot(s.v.x, s.v.y) >= HOP_MIN_MPS)
-            .then_some(Hop { receiver, base })
+            .then_some(Hop {
+                receiver,
+                base,
+                landed: self.t,
+            })
     }
 
     /// The hop is over once the ball has gone by the man or has all but stopped: everybody plays

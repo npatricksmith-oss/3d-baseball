@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [thin tips slide off the bat](calibration/2026-12-26-thin-tips-slide.md) (#166, PR #884).** On main with this work and all before it (`81496e6f`): runs per team-game 4.71 [4.66], K 20.7% [20.6%], BB 12.2% [12.3%], HR/PA 2.33% [2.39%], reached on BIP 32.4% [32.0%], GB hit .256 [.249] (MLB .242), LD hit .681 [.671], FB hit .109 [.113] (MLB .129), fouls 34.0 [33.2] a game. The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.75], fouls 30.3 → 33.7 [30.2 → 33.4]. No rules warnings. See §3.
+
 **2026-12-26, [the cutoff man steps to a throw that comes past him](calibration/2026-12-26-step-to-the-cut.md) (#155, PR #905).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.6% [19.3%], BB 11.7% [12.0%], HR/PA 2.28% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .112 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889, and neither has #888, #894 or #901. Throws with no play that go past the cutoff man: 23 → 6 of 131 in 100 games. No rules warnings. See §3.
 
 **2026-12-26, [the pitcher with a ball hit back to him goes toward first and tosses it](calibration/2026-12-26-pitcher-comebacker.md) (#258, PR #888).** On main with this work and all before it (`356292f6`): runs per team-game 4.51 [4.57], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.26% [2.44%], reached on BIP 31.3% [30.7%], GB hit .244 [.236] (MLB .242), FB hit .113 [.103] (MLB .129). The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.50]. No rules warnings. See §3.
@@ -387,6 +389,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (thin tips slide off the bat, #166, PR #884)
+
+The friction between ball and bat goes from 0.50 to 0.22, fitted to the speed of the high fouls of MLB, so a ball that the bat only touches slides past and keeps more of its speed and direction ([note](calibration/2026-12-26-thin-tips-slide.md)). The spin that fielders expect is fitted again. Before is PR #876; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 | Main `81496e6f`, seed 0 [1000] |
+| --- | --- | --- | --- |
+| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.75 | 4.71 [4.66] |
+| K% | 19.6 → 20.6 | 19.4 → 20.2 | 20.7 [20.6] |
+| BB% | 11.6 → 12.1 | 12.0 → 12.3 | 12.2 [12.3] |
+| HR/PA | 2.38 → 2.43 | 2.34 → 2.35 | 2.33 [2.39] |
+| Reached on BIP | 31.5 → 32.0 | 30.7 → 31.9 | 32.4 [32.0] |
+| GB hit | .243 → .250 | .235 → .248 | .256 [.249] |
+| LD hit | .696 → .681 | .677 → .672 | .681 [.671] |
+| FB hit | .120 → .106 | .107 → .116 | .109 [.113] |
+| Pop-ups, share of balls in play | 9.3 → 7.8 | 8.9 → 7.8 | 7.9 [7.9] |
+| Fouls/game | 30.3 → 33.7 | 30.2 → 33.4 | 34.0 [33.2] |
+| PA/team-game | 39.4 → 39.8 | 39.0 → 39.6 | 39.9 [39.6] |
+| Pitches/game | 291 → 299 | 289 → 297 | 300 [296] |
+
+Cause: thin tips that stayed fair as pop-ups now go foul, so there are more fouls, longer plate appearances and more strikeouts and walks. The last column also has PRs #867, #871, #880, #887, #888, #889, #894, #901 and #905; main before this change and #887 and #905 (`356292f6`) had 4.51 [4.57] runs. Open: ground balls become hits a little more often than in MLB; fouls are still too few (#166), and balls still go too far to the opposite field (#167).
 
 ### 2026-12-26 (the cutoff man steps to a throw, #155, PR #905)
 

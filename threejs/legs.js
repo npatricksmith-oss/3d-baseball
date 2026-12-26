@@ -1,6 +1,9 @@
 import { Vector3 } from 'three'
 import { across, clamp, ease, forward, turn } from './axes.js'
 
+// Half the distance between the centres of the hip joints, in metres.
+export const HIP_HALF = 0.092
+
 // Radians in replay space. At a full squat the knee approaches 145°.
 // A small bend at extension prevents the straight-leg singularity.
 const maxBend = (145 * Math.PI) / 180
@@ -77,7 +80,8 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
 // ground, for each leg to reach its own shoe. `lift` is how much higher
 // than its print a shoe on a bag is drawn, and `grip` how firmly he still
 // stands on it. A shoe in the air asks for nothing: it is brought in by
-// `withinReach` instead. In between it asks for only part of the way.
+// `withinReach` instead. In between it asks for only part of the way, and for less
+// and less, or hips held far back would jump as the shoe leaves the ground.
 const LET_GO = 0.12
 export function overFeet(legs) {
   const shift = new Vector3()
@@ -88,7 +92,7 @@ export function overFeet(legs) {
       if (!held) continue
       const span = print.clone().sub(hip).sub(shift)
       span.z += lift
-      const over = span.length() - 2.015 * length - LET_GO * (1 - held)
+      const over = span.length() - 2.015 * length - LET_GO * (1 - held) * (1 + (1 - held) ** 3 / held)
       if (over <= 0) continue
       far = Math.max(far, over)
       shift.addScaledVector(span.normalize(), over)

@@ -163,13 +163,24 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
             return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
           })
         }
-        // One who creeps up to it sets his foot a little later.
-        const rests = at + 0.15
-        const set = shoes(rests)
-        const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
-        for (let t = rests; t < at + 1; t += 0.05)
-          shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
-        assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
+        // One who creeps up to it sets his foot a little later. One who turns as he stops
+        // may then bring his other foot round, but never moves both at once.
+        const label = `play ${raw.index} (${raw.summary}) runner ${id}`
+        const on = ([x, y, z]) => z > 0.15 && distance([x, y], bag) < 0.45
+        const settled = at + 0.4
+        let set = null
+        let still = [true, true]
+        let last = shoes(at + 0.25)
+        for (let t = at + 0.3; t < at + 1; t += 0.05) {
+          const now = shoes(t)
+          assert.ok(now.some((shoe, n) => on(shoe) && on(last[n]) && distance(shoe, last[n]) < 0.015),
+            label + ' moves both feet at once after he has stopped on the bag')
+          last = now
+          if (t < settled - 1e-6) continue
+          set ??= now
+          still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.03)
+        }
+        assert.ok(still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
       }
     }
   }

@@ -16,7 +16,7 @@ const MITT = { reach: 0.13, radius: 0.06, halfWidth: 0.13 }
 // by side. All radii are to the outside of the uniform, in metres.
 const TRUNK = { side: 0.075, radius: 0.085 }
 const HEAD = 0.12 // with his helmet on
-const LIMBS = { upper: 0.055, lower: 0.045, thigh: 0.065, shin: 0.06 }
+const LIMBS = { upper: 0.068, lower: 0.045, thigh: 0.065, shin: 0.06 }
 // Farther than this the recording has no tag he could reach with his glove.
 export const TAG_REACH_M = 2.4
 const HOLD_S = 0.3

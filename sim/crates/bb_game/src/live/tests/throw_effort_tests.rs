@@ -40,6 +40,18 @@ fn an_outfielder_lobs_it_in_unless_a_runner_could_go_on() {
 }
 
 #[test]
+fn an_outfielder_throws_hard_at_a_runner_he_could_only_just_miss() {
+    // The batter past second at full speed, step by step on his way to third.
+    let to_third: Vec<f64> = (0..=9)
+        .map(|k| lob((2.0 + 0.1 * k as f64) * BASE_L, 8.0))
+        .collect();
+    // Third is not given up while the race is close: his whole arm. Once the runner is all but
+    // there, home is the base to hold, and the ball comes in softly.
+    assert_eq!(to_third[0], 1.0, "{to_third:?}");
+    assert!(to_third.contains(&throwing::LOB_EFFORT), "{to_third:?}");
+}
+
+#[test]
 fn a_hurried_feed_is_no_harder_than_a_set_one() {
     // A feed to second is thrown under the arm he has: letting go early costs him speed only
     // once what is left of his arm is less than that.
@@ -58,4 +70,52 @@ fn a_hurried_feed_is_no_harder_than_a_set_one() {
     assert!((sim.release_speed(SS, bag, &su, 1.0) - set).abs() < 1e-9);
     // Not to a base: no share.
     assert!(sim.infield_throw(SS, Vec3::new(5.0, 20.0, 0.0)).is_none());
+}
+
+/// How high the ball leaves the hand of the average fielder `by`, m, thrown to first from 30 m
+/// away after a ball on the ground, or taken in the air from a teammate (`received`).
+fn let_go_at(by: usize, received: bool) -> f64 {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    held_at(&mut sim, by, Vec3::new(-8.0, 38.0, 0.0));
+    sim.f[by].catch_received_throw = received;
+    sim.throw_to(by, base_pos(1), 1, 2, false, 1.0);
+    sim.out.scorer_throws.last().expect("he threw").origin.z
+}
+
+#[test]
+fn each_man_lets_go_at_his_own_height() {
+    use throwing::{RELEASE_CATCHER, RELEASE_GROUNDER, RELEASE_OUTFIELD, RELEASE_UPRIGHT};
+    let tall = |by: usize| FielderAttrs::average(by).height;
+    let cases = [
+        (0, false, RELEASE_GROUNDER),
+        (1, false, RELEASE_CATCHER),
+        (5, false, RELEASE_GROUNDER),
+        (5, true, RELEASE_UPRIGHT),
+        (LF, false, RELEASE_OUTFIELD),
+    ];
+    for (by, received, share) in cases {
+        let z = let_go_at(by, received);
+        assert!((z - share * tall(by)).abs() < 1e-9, "fielder {by}: {z}");
+    }
+}
+
+#[test]
+fn nobody_need_time_a_throw_by_its_release_height() {
+    // From the lowest hand to the highest, the same throw takes as long as the one everybody
+    // pictures, to well under the 0.02 s a play is decided by.
+    let fx = fixture(&[]);
+    let time = |z: f64, d: f64| {
+        solve_throw(&fx.env, z, THROW_CATCH_Z, d, 36.0)
+            .expect("in reach")
+            .t_flight
+    };
+    for d in [10.0, 25.0, 40.0, 60.0] {
+        for z in [1.45, 2.0] {
+            let off = time(z, d) - time(THROW_RELEASE_Z, d);
+            assert!(off.abs() < 0.01, "{d} m from {z} m: {off:.4} s");
+        }
+    }
 }

@@ -5,7 +5,9 @@
 //! as it left the hand (m), `z`: its height 8 ft from the bag or where it was caught before that
 //! (m), `kind` (Statcast's zones; Beyond: never within 8 ft), `out` at first, `margin`: how long
 //! after the ball got there the batter did (s), `hurry`, `off` balance, `stood`: how far from the
-//! bag its catcher was (m, −1 nobody within 3 s), `by` whom, `error` (the scorer's kind, 0 none).
+//! bag its catcher was (m, −1 nobody within 3 s), `by` whom, `speed` of the throw (m/s), the
+//! height of its `release` (m), how far he `ran` to the ball (m, + to his right), `error` (the
+//! scorer's kind, 0 none).
 use bb_game::play::base_pos;
 use bb_stats::errors::fielding_errors;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,7 +22,9 @@ fn main() {
         .collect();
     let games = a.first().copied().unwrap_or(100);
     let first = a.get(1).copied().unwrap_or(0);
-    println!("seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,error");
+    println!(
+        "seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,speed,release,ran,error"
+    );
     let next = AtomicU64::new(first);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     std::thread::scope(|sc| {
@@ -111,18 +115,25 @@ fn game(seed: u64) -> String {
                 .unwrap();
             ((p.1.x - bag.x).hypot(p.1.y - bag.y), s.1 & 0x7f)
         });
+        let gone = path[0][1..].iter().zip(&path[2][1..]).map(|(a, b)| (b - a).powi(2));
+        let speed = gone.sum::<f64>().sqrt() / (path[2][0] - path[0][0]);
+        let man = &viz.actors.iter().find(|a| a.0 == id).unwrap().1;
+        let (from, to) = (man[0].1, man[man.partition_point(|p| p.0 < t).min(man.len() - 1)].1);
+        let right = ((to.x - from.x) * -from.y - (to.y - from.y) * -from.x) / from.x.hypot(from.y);
+        let ran = (to.x - from.x).hypot(to.y - from.y).copysign(right);
         let out = step.calls.iter().any(|c| c.base == 1 && c.t_out > t);
         rows.push((
             viz.play,
             pos,
             t,
             format!(
-                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2}",
+                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2},{speed:.2},{:.2},{ran:.2}",
                 viz.play,
                 out as u8,
                 batter - path[at][0] - off(&path[at]).min(NEAR) / 30.0,
                 viz.hurry[0].0,
-                viz.hurry[0].1 as u8
+                viz.hurry[0].1 as u8,
+                path[0][3]
             ),
         ));
     }

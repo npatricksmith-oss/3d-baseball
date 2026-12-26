@@ -43,6 +43,30 @@ pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
 }
 
+/// How high a fielder lets a throw go, as a share of his standing height (agent-models §5.5;
+/// docs/calibration/2026-12-26-throw-release-height.md). A pitcher or an infielder after a ground
+/// ball [S]: 0.838 ± 0.035, 16 college infielders throwing to first (Miyanishi & Endo 2015).
+pub const RELEASE_GROUNDER: f64 = 0.84;
+/// A catcher [S]: 0.949 ± 0.049, 13 college catchers (Miyanishi & Endo 2015).
+pub const RELEASE_CATCHER: f64 = 0.95;
+/// An outfielder [S]: 1.79 ± 0.09 m by 8 college outfielders 1.733 m tall, who fielded a ground
+/// ball and threw 60 m home (Umeno et al. 2024).
+pub const RELEASE_OUTFIELD: f64 = 1.03;
+/// An infielder who took a throw or a ball in the air, so did not bend for it: a relay, a pivot
+/// [E, not measured]: 1.80 m for a man of 1.85 m, the height every throw had until 2026-12-26.
+pub const RELEASE_UPRIGHT: f64 = 0.973;
+
+/// The release share for the fielder at `pos` (zero-based: P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8),
+/// who has fielded a ground ball (`grounder`) or taken the ball in the air.
+pub fn release_share(pos: usize, grounder: bool) -> f64 {
+    match pos {
+        1 => RELEASE_CATCHER,
+        6.. => RELEASE_OUTFIELD,
+        _ if grounder => RELEASE_GROUNDER,
+        _ => RELEASE_UPRIGHT,
+    }
+}
+
 /// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
 /// usual footwork for that throw (`transfer_quick` and turn; `SetUp::routine`) [E, inferred]: he skips his hop and keeps his stride (owner,
 /// 2026-12-07). Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1):
@@ -385,9 +409,38 @@ pub fn sliding_into_second(distance_m: f64, speed_mps: f64) -> bool {
     speed_mps >= 5.0 && distance_m >= 0.04 && distance_m <= speed_mps * 0.42
 }
 
+/// How much longer the pivot takes at a `Transfer` grade of 50 when the feed comes up the
+/// runner's lane from the first-base side, s (agent-models §5.5): on 2022–2026 MLB video, timed
+/// one way, 19 pivots after a first baseman's throw took 0.74 s in the middle and 13 after
+/// other infielders' throws 0.62 s (docs/calibration/2026-12-26-first-base-double-plays.md).
+/// The pivot man reaches toward first for the ball, with the runner between him and his target,
+/// and steps out of the lane before he throws back up it. Only the difference is used: by that
+/// clock [`PIVOT_S_50`] itself is short, and the game's feeds reach second late by as much.
+pub const LANE_PIVOT_EXTRA_S_50: f64 = 0.12;
+/// How far off the line from second to first a feed can come from and still come up the
+/// runner's lane, degrees [E]: a first baseman up to about 12 m from his bag; not a second
+/// baseman, nor a pitcher or catcher in front of the plate.
+pub const LANE_FEED_DEG: f64 = 25.0;
+
+/// Whether a feed from the direction `feed_from` comes up the lane of a runner from first, for a
+/// pivot man who throws on along `to_first` (both from second base; lengths do not matter).
+pub fn lane_feed(feed_from: Vec3, to_first: Vec3) -> bool {
+    let (fl, tl) = (
+        m::hypot(feed_from.x, feed_from.y),
+        m::hypot(to_first.x, to_first.y),
+    );
+    if fl < 1e-9 || tl < 1e-9 {
+        return false;
+    }
+    let cos = (feed_from.x * to_first.x + feed_from.y * to_first.y) / (fl * tl);
+    cos >= m::cos(LANE_FEED_DEG.to_radians())
+}
+
 /// A pivot man's own catch-to-release before turn and footwork, from his `Transfer` (s).
-pub fn pivot_s(transfer_s: f64) -> f64 {
-    PIVOT_S_50 * transfer_s / INFIELD_TRANSFER_50_S
+/// `lane`: the feed came up the runner's lane ([`lane_feed`]).
+pub fn pivot_s(transfer_s: f64, lane: bool) -> f64 {
+    (PIVOT_S_50 + if lane { LANE_PIVOT_EXTRA_S_50 } else { 0.0 }) * transfer_s
+        / INFIELD_TRANSFER_50_S
 }
 
 /// The relay man's catch-to-release at a `Transfer` grade of 50, s (agent-models §5.5, the
@@ -508,17 +561,48 @@ impl SetUp {
 #[cfg(test)]
 mod tests {
 
+    /// agent-models §5.5: which feeds come up the lane, and that only they cost the extra time.
+    #[test]
+    fn a_first_basemans_feed_comes_up_the_runners_lane() {
+        let (home, first, second) = (
+            Vec3::ZERO,
+            Vec3::new(19.4, 19.4, 0.0),
+            Vec3::new(0.0, 38.8, 0.0),
+        );
+        let up_the_lane = |from: Vec3| lane_feed(from - second, first - second);
+        // Within a few steps of his bag, in front of it or behind it.
+        for (x, y) in [(19.4, 19.4), (16.0, 16.0), (23.0, 24.0), (17.0, 25.0)] {
+            assert!(
+                up_the_lane(Vec3::new(x, y, 0.0)),
+                "first baseman at ({x}, {y})"
+            );
+        }
+        // Second baseman, pitcher, third baseman, shortstop, catcher.
+        for (x, y) in [
+            (11.0, 42.0),
+            (8.0, 36.0),
+            (0.0, 17.0),
+            (-17.0, 27.0),
+            (-10.0, 44.0),
+        ] {
+            assert!(!up_the_lane(Vec3::new(x, y, 0.0)), "fielder at ({x}, {y})");
+        }
+        assert!(!up_the_lane(home));
+        assert!(!lane_feed(Vec3::ZERO, first - second));
+        assert!((pivot_s(0.65, true) - pivot_s(0.65, false) - LANE_PIVOT_EXTRA_S_50).abs() < 1e-12);
+    }
+
     /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
     /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
-        let g70 = pivot_s(0.65 * transfer_scale(70.0));
+        assert!((pivot_s(0.65, false) - 0.45).abs() < 1e-12);
+        let g70 = pivot_s(0.65 * transfer_scale(70.0), false);
         assert!(
             (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
             "{g70}"
         );
-        assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
+        assert!(pivot_s(0.65 * transfer_scale(30.0), false) < 0.6);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for

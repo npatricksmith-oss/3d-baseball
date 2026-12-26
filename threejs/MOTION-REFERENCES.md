@@ -1166,3 +1166,75 @@ first brings down the hands that he held up for the outfielder. `footwork.js` ke
 the ball comes to the hitter's side.
 
 **By eye, with no source:** the times, and how much he bends his knees.
+
+## Leaning into a turn
+
+Before, the belt of a man who ran a curve stayed level and only his chest leaned, so he looked bent at the waist.
+
+| Source | What it gives |
+| --- | --- |
+| [Churchill, Salo and Trewartha 2011](https://ojs.ub.uni-konstanz.de/cpa/article/download/4874/4513), sprinters on a bend | The whole body leans in from the shoe. The pelvis tips about three quarters as far as the body |
+| [Judson and others 2019](https://shura.shu.ac.uk/25564/3/Judson-KinematicModificationsLower%28AM%29.pdf), bend and straight at full speed | The legs lean too, and the inside leg most |
+| [Kovše and others 2026](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC12852323/) | On a straight run the pelvis also rocks a few degrees in each step |
+| [Langford rounds a base](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/5a424ad8-18bf384c-c0d359a9-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 6.0-7.2 s and 23.4-26.7 s | By eye: his body leans 19 to 27 degrees and his belt tips 8 to 22 degrees |
+| [Duran](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/f9803a6d-f7c8834b-a8afcbbf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 6.0 s, [Witt](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/86a5089a-22619d2b-3ee40042-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 11.4 s | More runners in a turn |
+
+**In the viewer.** `turnLean` in `gait.js` moves the hips in over the shoes and lets them down a little, and `tipHips`
+rolls the belt by 0.75 of the lean of the legs. At 7 m/s and more the belt now tips 6, 13 and 18 degrees where the
+speed and the curve ask for a lean of 10, 20 and 30 degrees. Fielders do the same. The belt of a batter-runner
+now also rocks on a straight run, as that of the other men did.
+
+**By eye:** the legs lean 0.9 as far as the trunk. Close to a base the hips do not come down, because the leg must
+still reach the bag.
+
+## How close the legs pass
+
+Before, there was a clear gap between the thighs at a walk and at a run. The body and the motion were both wrong.
+
+| Source | What it gives | Before | Now |
+| --- | --- | ---: | ---: |
+| [D'Amico and others 2017](https://pmc.ncbi.nlm.nih.gov/articles/PMC5480974/), men; [Kramer and others 2023](https://pmc.ncbi.nlm.nih.gov/articles/PMC10112780/) | Hip joints 16.7 cm and 18.8 cm apart | 21.9 cm | 18.4 cm |
+| [Howard 2015](https://hdl.handle.net/10211.3/158473), walking | Shoes land 6.5 to 13 cm apart, closer when faster | 26 cm | 10 cm |
+| [Stiffler-Joachim and others 2018](https://doi.org/10.1249/01.mss.0000537173.88205.d4), college runners | Men land within 1 cm of one line at 3.4 to 4.5 m/s | 26 cm | 4 cm |
+| [Nagahara and others 2016](https://www.scitepress.org/PublishedPapers/2016/60585/60585.pdf), sprinters | 34 cm at the start of a sprint, 8 cm at top speed | 19 cm | 7 cm at 8 m/s |
+| [CMU motion capture](http://mocap.cs.cmu.edu/), walk and jog | The knees pass 14 to 18 cm apart | 28 to 35 cm | 16 to 21 cm |
+
+The thigh bone also [slopes in 8 to 11 degrees](http://www.christine-tardieu.fr/Tardieu%20&%20Trinkaus%201994%20AJPA.pdf)
+from the hip to the knee, so the knees are closer than the hips.
+
+**In the viewer.** `HIP_HALF` in `legs.js` is the hip joint of every man on the field. `HALF_WIDTH` in `gait.js`
+gives the step width for each speed. Shoes on closer lines can touch, so `besideShoe` takes a swinging shoe round the
+planted one. The knees at a walk are still a little wide. If they come closer, the trousers go through each other.
+
+**No source found** for how thick the thighs of ballplayers are. Those of the model are about 60 cm round.
+
+## Fielding films
+
+Public films used only to compare body positions. Do not put films or pictures from them in this repository.
+
+| Film | Use |
+| --- | --- |
+| [Lindor on fielding](https://www.youtube.com/shorts/hsFj-L1UlHo), [Winn's mechanics](https://www.youtube.com/shorts/Y7_CZOOrpuI) | Shortstop, ready to throw |
+| [A ground ball in 60 seconds](https://www.youtube.com/watch?v=OPg_PMXBnjU), [fielding mechanics](https://www.youtube.com/watch?v=hH9utNx6N4o), [Ripken's tip](https://www.youtube.com/watch?v=GfqSNwFVv1s), [Bregman's footwork](https://www.youtube.com/watch?v=o62E2M0lMGc), [making the routine play](https://www.youtube.com/watch?v=9c34Sj0IEqo) | Ground balls at an infielder |
+| [Barney in slow motion](https://www.youtube.com/watch?v=jJEdvKcGeh0), [Hoerner](https://www.youtube.com/watch?v=v8vWdgO_cqE) | Ready hop, ground ball, throw |
+| [Rollins on the slow roller](https://www.youtube.com/watch?v=Q97Pr6yxjno) | A scoop and a throw on the run |
+| [Dickerson on double plays](https://www.youtube.com/watch?v=3N-aeO5n1ro), [Ripken's pivot](https://www.youtube.com/watch?v=hvcNIPyAB78) | The turn at second |
+| [Peña on first base](https://www.youtube.com/watch?v=-yvJBXEcDes) | The first baseman's stretch |
+
+**What they show, and what the viewer does now**
+
+| In the films | Before | Now |
+| --- | --- | --- |
+| Both feet are down and wide at the pickup. The hips stay well above the knees and the back is level | A squat: hips 67 cm up, knees at 65 to 104 degrees, often with one foot in the air | Hips 74 cm up, trunk 87 to 88 degrees from upright, knees at 107 to 135 degrees |
+| The face stays in view as the ball comes in. He looks down with his eyes | The cap hid the face | The head tips 16 degrees down at most from the level |
+| He stays bent until the ball is at his throwing shoulder | He stood up with the glove at his chest | Bent until the last step |
+| The elbow is level with the shoulders, and the hand passes beside the cap | The arm went up nearly straight | `SHORT` in `throw-arm.js` |
+| In a hurry he throws from a trunk that leans at the target | He stood up first | `RUSHED` in `fielding-body.js` |
+| The back leg swings through behind him | The foot stayed near the ground | The foot comes up about 27 cm |
+| A pitcher bends over long legs too | A deep squat, hips about 50 cm up | The same motion as the infielders, hips about 75 cm up |
+
+These numbers come from five plays, for a man of 1.81 m. **By eye:** all the settings. The films give positions, not
+measurements.
+
+**Still different:** the game lets the ball go 1.80 m above the ground, which is high for an infielder. The hand must
+be on the ball, so his arm goes a little higher than in the films.

@@ -10,6 +10,9 @@ import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { ballAt, poseAt } from './tracks.js'
 
+// How tall a man is drawn at this stature, m (three_replay/body.rs).
+const drawnHeight = stature => 1.81 + 1.43 * (stature - 1)
+
 test('fielders present the web, give with the catch and recover the glove after throwing', ctx => {
   const { park, plays } = wholeGame(3)
   let high = 0, throws = 0
@@ -141,7 +144,7 @@ test('the fingers close inside the pocket before the ball leaves the glove', ctx
 test('the pocket faces the receiving wrist across frame sizes and throwing sides', ctx => {
   const { park, plays } = wholeGame(3)
   const frames = BUILD.flatMap(build => STATURE.map(stature => ({ build, stature })))
-  let count = 0
+  let count = 0, reached = 0
   for (const play of plays) {
     const { events, timing } = review(play)
     if (!timing) continue
@@ -154,7 +157,14 @@ test('the pocket faces the receiving wrist across frame sizes and throwing sides
         assert.ok(held(event.at).ball.distanceTo(event.point) < 1e-6)
         const release = playerPose(play, actor, event.throwAt, timing.contact, sequence, park.base)
         const hand = release.arms[1 - release.gloveArm]
-        assert.ok(hand.hand.distanceTo(ballAt(play.ball, event.throwAt)) < 1e-6)
+        // The throw was made by a man of his own height, who lets go at up to 1.03 of it
+        // (docs/calibration/2026-12-26-throw-release-height.md). A much shorter frame put in
+        // his place cannot reach that high.
+        const thrown = ballAt(play.ball, event.throwAt)
+        if (thrown.z < 1.1 * drawnHeight(physique.stature)) {
+          assert.ok(hand.hand.distanceTo(thrown) < 1e-6)
+          reached++
+        }
 
         // Find the change of possession independently of the animation keys.
         let lo = event.at, hi = event.throwAt
@@ -181,6 +191,6 @@ test('the pocket faces the receiving wrist across frame sizes and throwing sides
       }
     }
   }
-  assert.ok(count)
+  assert.ok(reached > count / 2, `the hand was checked on ${reached} of ${count}`)
   ctx.diagnostic(count + ' transfers with different frames and throwing sides')
 })

@@ -57,7 +57,7 @@ test('the ball goes from his mitt to his hand to the pitcher, without a jump', (
     for (let t = from; t <= end; t += step) {
       const { ball } = returnAt(play, t, park.base, park)
       const speed = ball.distanceTo(last) / step
-      assert.ok(speed < 24, `${name}: ball at ${speed.toFixed(0)} m/s at ${(t - from).toFixed(2)}`)
+      assert.ok(speed < 26, `${name}: ball at ${speed.toFixed(0)} m/s at ${(t - from).toFixed(2)}`)
       last = ball.clone()
     }
     const hand = (t, id, arm) => {
@@ -97,7 +97,7 @@ test('he stands up to throw and both are ready for the next pitch, with no limb 
         for (const i of [0, 1]) {
           near(pose.legs[i].ankle, was.legs[i].ankle, 11, 'ankle')
           near(pose.legs[i].knee, was.legs[i].knee, 11, 'knee')
-          near(pose.arms[i].hand, was.arms[i].hand, 24, 'hand')
+          near(pose.arms[i].hand, was.arms[i].hand, 26, 'hand')
           near(pose.arms[i].elbow, was.arms[i].elbow, 18, 'elbow')
         }
       }

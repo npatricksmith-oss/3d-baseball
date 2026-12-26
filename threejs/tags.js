@@ -335,5 +335,13 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
     // and his back foot comes off the ground when they have gone too far on.
     if (stride) withinReach(leg.hip, leg.print, leg.length, 1, 1)
     solveLeg(leg)
+    // A shoe that comes back from a long step goes round his hip, not under it, where
+    // even a leg bent all the way is too long.
+    const near = stride ? 0.32 * stature - leg.hip.distanceTo(leg.ankle) : 0
+    if (near > 0) {
+      const beside = leg.hip.clone().sub(pose.pelvis).setZ(0).normalize()
+      leg.print.addScaledVector(beside, 2 * near)
+      solveLeg(leg)
+    }
   }
 }

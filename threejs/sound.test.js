@@ -199,3 +199,77 @@ test('consecutive plate calls vary, replay repeats a take and a skip cancels a p
   sound.update(true, 0, .8, 1.3)
   assert.ok(ctx.nodes.at(-1).stopped)
 })
+
+test('a section starts and answers at normal speed, then stops chanting when playback speeds up', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  const chant = 'kit/sfx/chant/one.wav'
+  const clap = 'kit/sfx/rallyClap/hands.wav'
+  await load(files, chant, clap)
+  const before = { inning: 9, top: true, balls: 3, strikes: 2, outs: 2, bases: [null, 0, null], score: [2, 3] }
+  const pitch = { before, after: { ...before, outs: 3 }, call: 'CalledStrike', decision: .45 }
+  const start = () => sound.select({ index: 0, pitch, ball: [], duration: 4 }, { events: [] }, {})
+  const heard = () => ctx.nodes.filter(n => n.buffer === chant || n.buffer === clap)
+  function tick(from, to, rate) {
+    for (let i = from; i <= to; i++) sound.update(true, 0, .9, i / 10, rate)
+  }
+  for (const speed of [2, .5]) {
+    start()
+    tick(-50, 0, speed)
+    assert.equal(heard().length, 0)
+  }
+  start()
+  tick(-50, -44, 1)
+  assert.deepEqual(heard().map(n => n.buffer), [chant])
+  tick(-43, 0, 2)
+  assert.ok(heard()[0].stopped)
+  assert.equal(heard().length, 1)
+  start()
+  tick(-50, 0, 1)
+  assert.deepEqual(heard().slice(1).map(n => n.buffer), [chant, clap, clap, chant, clap, clap])
+})
+
+test('the last reaction fades into the final card, with normal volume on replay and immediate mute', t => {
+  const { sound, mute, contexts } = mixer(t)
+  const { master } = contexts.at(-1)
+  sound.finalCardAt(4)
+  const level = elapsed => {
+    sound.update(true, 0, .8, elapsed)
+    return master.value
+  }
+  const full = level(3)
+  assert.ok(full > 0)
+  assert.ok(0 < level(3.7) && level(3.7) < full)
+  assert.equal(level(4), 0)
+  assert.equal(level(.2), full)
+  mute.onclick()
+  assert.equal(level(.3), 0)
+  mute.onclick()
+  assert.equal(level(3), full)
+  sound.select({ ball: [], duration: 5 }, { events: [] }, {})
+  assert.equal(level(4), full)
+})
+
+test('a jump stops the home crowd’s groan and replay brings it back only after the call', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  const path = 'kit/sfx/groan/row.wav'
+  await load(files, path)
+  const before = { inning: 9, top: false, outs: 2, strikes: 2, score: [2, 2], bases: [null, 0, null] }
+  const pitch = { before, after: { ...before, outs: 3 }, call: 'CalledStrike', decision: .45 }
+  sound.select({ pitch, ball: [], duration: 4 }, { events: [] }, {})
+  const active = () => ctx.nodes.filter(n => n.buffer === path && !n.stopped)
+  const play = time => sound.update(true, 0, .9, time)
+  for (let replay = 0; replay < 2; replay++) {
+    play(.2)
+    play(.6)
+    assert.equal(active().length, 0)
+    play(1.08)
+    assert.equal(active().length, 1)
+    play(2.5)
+    assert.equal(active().length, 0)
+  }
+  play(.2)
+  play(1.1)
+  assert.equal(active().length, 0, 'skipping over the call must not queue missed reactions')
+})
