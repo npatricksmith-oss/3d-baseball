@@ -42,7 +42,7 @@ const DRIVE = 0.42
 // rear leg, then the chest comes over a firm front leg and on past it.
 const THROUGH = [
   [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.06, 0.24],
-  [0, 0.27, 0.44], [0.08, 0.47, 0.44], [0.19, 0.62, 0.27], [0.34, 0.58, 0.14], [0.55, 0.33, 0.05], [0.85, 0.14, 0],
+  [0, 0.27, 0.44], [0.08, 0.42, 0.42], [0.19, 0.48, 0.26], [0.34, 0.41, 0.13], [0.55, 0.22, 0.05], [0.85, 0.14, 0],
 ]
 
 // An outfielder leans back farther, with his front shoulder up, and bows deeper after
@@ -288,6 +288,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const carried = root(throwAt).sub(root(throwAt - 0.24)).dot(way)
   const short = DRIVE * size * ease(time, 0.4, 0.8) - (letGo.dot(way) + carried - back.dot(way))
   if (short > 0 && !event.hop) back.addScaledVector(way, -short)
+  // Still running at the target he has less left to drive with: nobody's hips go faster than he runs.
+  if (!infield && short < -0.5) back.addScaledVector(way, -0.6 * (short + 0.5))
   // But no farther from his place than his legs take him.
   back.setZ(0).clampLength(0, Math.max(FURTHEST * stature, Math.hypot(letGo.x, letGo.y)))
   // How far his hips go on after the ball: even a soft throw takes him over his front foot.

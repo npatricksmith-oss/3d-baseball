@@ -342,7 +342,7 @@ function plan(event, pose, base) {
       // Hips that go on toward the target need this foot farther out in front of them.
       if (!hops && !outfield) {
         const way = forward(angle(event.target))
-        const left = release.pelvis.clone().sub(ankle).dot(way) - 1.12 * release.stature
+        const left = release.pelvis.clone().sub(ankle).dot(way) - 1.12 * (release.stature ?? 1)
         ankle.addScaledVector(way, sideOn * planted * clamp(left, 0, 0.45))
       }
       if (hops) {

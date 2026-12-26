@@ -262,6 +262,9 @@ const ARM_OUT = 0.765 // from his neck to the ball
 const TOSS_UP = [0.4, 0.8]
 // It leaves his hand low and slowly. A hard ball from as low is thrown sidearm.
 const TOSS_PACE = 20
+// How far his chest goes out over his feet for it, in metres. Read from a slow replay of a
+// second baseman's toss: his back stays halfway down to level, over legs that are not deeply bent.
+const TOSS_BOW = 0.3
 const isFlip = (play, event) => {
   if (!event?.target || event.throwAt == null) return false
   const from = ballAt(play.ball, event.throwAt)
@@ -357,13 +360,14 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, dr
   return flip
     ? path(release, [
         [-0.31, aim(0.19, 0.24, -0.3)],
-        [-0.17, aim(0.385, -0.076, -0.376)],
-        [-0.076, aim(0.41, -0.102, -0.486)],
+        // The ball comes out of the glove low in front of his knees and goes straight from there.
+        [-0.17, aim(0.3, 0.1, -0.55)],
+        [-0.076, aim(0.32, 0.1, -0.56)],
         [0, releasePoint],
-        // It goes on toward the target at the height of his shoulder, clear of his face.
-        [0.106, follow(0.27, 0.57, -0.13, 0.2)],
-        [0.22, follow(0.26, 0.61, -0.02, 0.26)],
-        [0.4, follow(0.25, 0.57, -0.03, 0.2)],
+        // It goes on toward the target, below his face.
+        [0.106, follow(0.27, 0.57, -0.3, 0.06)],
+        [0.22, follow(0.26, 0.58, -0.34, 0.04)],
+        [0.4, follow(0.25, 0.45, -0.42, -0.06)],
         [0.8, aim(0.19, 0.12, -0.5)],
       ])
     : path(sweep, [
@@ -412,10 +416,10 @@ const throwChest = [
   [-0.105, 85],
   [-0.071, 54],
   [-0.035, 27],
-  [0, 8],
-  [0.05, -10],
-  [0.1, -24],
-  [0.2, -40],
+  [0, 9],
+  [0.05, -4],
+  [0.1, -15],
+  [0.2, -34],
 ]
 
 // How far a fielder turns side-on before he throws, and how hard the throw
@@ -1307,7 +1311,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watch = actor.fielding ? 0 : (run.watch ?? 0)
   const crouch = (0.444 + 0.021 * squat) * catcher - 0.012 * rock ** 2
   const sink =
-    (0.126 + 0.05 * ease(release, -0.24, 0)) * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
+    0.15 * toss + leadSquat * Math.max(ready, run.low ?? 0) + (WATCH_SINK * watch + TAG_UP.sink * (run.set ?? 0)) * style.stature + crouch + 0.39 * low + bend + athletic
   const outfield = role >= 7
   const load = throwMove * (1 - ease(release, -0.178, 0.021))
   const stepThrough = throwMove * follow
@@ -1495,7 +1499,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (flip) {
       const spine = neck.clone().sub(pelvis)
       const length = spine.length()
-      spine.addScaledVector(front, 0.13 * toss).setLength(length)
+      spine.addScaledVector(front, TOSS_BOW * toss).setLength(length)
       pelvis.copy(neck).sub(spine)
     }
     // A throw is driven from the ground. The weight gathers over the
@@ -1520,6 +1524,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       pelvis.z += rise
       neck.z += rise
       const aside = across(outgoing).multiplyScalar(-throwingSide * style.stature * ease(release, -0.22, 0) * (1 - ease(release, 0.12, 0.5)))
+      // And he stays up: his chest does not go down over the front leg after the ball.
+      const stays = style.stature * ease(release, -0.04, 0.12) * (1 - ease(release, 0.3, 0.7))
+      pelvis.addScaledVector(away, 0.05 * stays)
+      neck.addScaledVector(away, -0.13 * stays)
       pelvis.addScaledVector(aside, TURN_ASIDE[0])
       neck.addScaledVector(aside, TURN_ASIDE[1])
     }
@@ -2552,7 +2560,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         ? ease(event.throwAt - event.at, 0.42, 0.62) * (1 - ease(speed, 0.75, 3.92)) : 0
       const target = glove
         // For a toss it gets out of the way, so that the other man sees the ball.
-        ? flip ? aim(0.3, 0.2, -0.36) : aim(
+        ? flip ? aim(0.24, 0.12, -0.6) : aim(
             -0.08 + 0.366 * tuck,
             0.58 + 0.084 * early - 0.444 * tuck + 0.2 * long * (1 - tuck),
             -0.08 + 0.099 * early - 0.201 * tuck,
@@ -2839,7 +2847,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     stride: run.stride,
     hipPitch: run.hipPitch + 0.17 * scoop.carry + 0.14 * fold,
     chest,
-    head,
+    // Until the ball goes his face is turned a little to the side his chest is on.
+    head: leading ? head - throwingSide * 0.24 * leading * (1 - ease(release, -0.03, 0.08)) : head,
     look,
     // His head goes over to the glove side, out of the way of the arm that comes through.
     tip: leading ? -throwingSide * 0.48 * leading * ease(release, -0.13, -0.02) * (1 - ease(release, 0.08, 0.28)) : 0,

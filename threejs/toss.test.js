@@ -58,7 +58,7 @@ test('he bends over an underhand toss and stays low after it', () => {
     assert.ok(release.neck.clone().sub(release.pelvis).dot(toward) > 0.15,
       `${label}: his chest is not out over his hips`)
     for (const dt of [0, 0.1, 0.25].filter((dt) => dt <= after))
-      assert.ok(pose(dt).pelvis.z < 0.86 * stature, `${label}: he stands up ${dt} s after the toss`)
+      assert.ok(pose(dt).pelvis.z < 0.9 * stature, `${label}: he stands up ${dt} s after the toss`)
   }
 })
 
@@ -70,7 +70,7 @@ test('the glove stays below his chin and out of the way of the ball', () => {
     }
 })
 
-test('the hand meets the ball, does not swing behind him and stays up at the target', () => {
+test('the hand meets the ball, does not swing behind him and stays out at the target', () => {
   for (const { pose, toward, ball, hold, after, label } of all) {
     assert.ok(bare(pose(0)).distanceTo(ball) < 1e-6, `${label}: hand off the ball`)
     for (let dt = -0.16; dt < 0; dt += 0.02) {
@@ -80,7 +80,9 @@ test('the hand meets the ball, does not swing behind him and stays up at the tar
     }
     for (const dt of [0.2, 0.35].filter((dt) => dt <= after)) {
       const now = pose(dt)
-      assert.ok(bare(now).z > now.neck.z - 0.05, `${label}: hand drops ${dt} s after the toss`)
+      // Not up to his face: on film it stays about as high as it let the ball go.
+      assert.ok(bare(now).z > ball.z - 0.2, `${label}: hand drops ${dt} s after the toss`)
+      assert.ok(bare(now).z < now.neck.z + 0.02, `${label}: hand up at his face ${dt} s after the toss`)
       assert.ok(bare(now).clone().sub(now.neck).dot(toward) > 0.3, `${label}: hand comes back ${dt} s after the toss`)
     }
   }

@@ -552,8 +552,10 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
       assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)
       assert.ok(release.front.z < 0.093 && release.back.z > 0.1)
-      // The glove goes from out in front of him to his chest. On a base it is folded there all the time.
-      assert.ok(load.glove - release.glove > 0.08)
+      // An outfielder's glove comes from out in front of him to his ribs. On film an infielder's
+      // stays up in front of his chest until the ball is gone, and on a base it is folded there.
+      const where = `play ${play.index} fielder ${actor.id}: glove ${load.glove.toFixed(2)} to ${release.glove.toFixed(2)}`
+      assert.ok(outfielder ? load.glove - release.glove > 0.08 : release.glove < 0.45, where)
       assert.ok(finish.hand.z < release.hand.z - 0.56)
       assert.deepEqual(sample(0), release)
     }

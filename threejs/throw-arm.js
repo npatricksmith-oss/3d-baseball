@@ -167,10 +167,10 @@ const LEAD = [
   [-0.26, 103, -6, -68, 28],
   [-0.21, 99, -4, -84, 44],
   [-0.17, 87, 0, -82, 70],
-  [-0.13, 64, 2, -62, 94],
-  [-0.09, 40, -5, -42, 104],
-  [-0.05, 30, 0, -28, 106],
-  [0, 26, 12, -16, 108],
+  [-0.13, 71, 2, -64, 88],
+  [-0.09, 52, -3, -46, 98],
+  [-0.05, 38, 0, -30, 104],
+  [0, 29, 12, -16, 108],
   [0.08, 26, 32, -6, 110],
   [0.2, 26, 40, -2, 108],
   [0.36, 20, 28, -8, 86],
@@ -210,6 +210,10 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const high = hangs * ease(at, -0.46, -0.34) * (1 - ease(at, -0.24, -0.14))
   angles[2] -= 16 * high
   angles[3] += 34 * high
+  // An infielder has it higher, in front of his chest, until the ball is gone.
+  const held = (1 - hangs) * ease(at, -0.18, -0.1) * (1 - ease(at, 0.02, 0.12))
+  angles[0] += 16 * held
+  angles[2] += 34 * held
   // An infielder and a catcher finish with the glove up in front of the chest.
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
