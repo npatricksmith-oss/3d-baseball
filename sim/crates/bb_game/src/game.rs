@@ -222,6 +222,7 @@ pub struct PlayViz {
     pub contests: Vec<crate::running::Contest>,
     pub first_base_call: Option<(f64, u16, bb_math::Vec3)>,
     pub home_decisions: Vec<crate::live::HomeDecision>,
+    pub first_sign: Option<crate::live::FirstSign>,
     pub pivot_slide: Option<crate::live::PivotSlide>,
     pub play: u32,
     pub label: String,
@@ -1033,6 +1034,7 @@ impl Game {
                 viz.actors = out.actors.clone();
                 viz.first_base_call = out.first_base_call;
                 viz.home_decisions = out.home_decisions.clone();
+                viz.first_sign = out.first_coach.sign;
                 viz.pivot_slide = out.pivot_slide;
                 viz.secured = out.secured.clone();
                 viz.released = out.released.clone();

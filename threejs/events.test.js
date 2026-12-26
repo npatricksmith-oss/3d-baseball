@@ -86,7 +86,7 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
     const single = { ...p, catches: undefined, summary: 'Single to short' }
     const safe = review(single)
     // The coach at third can have a sign of his own to give after it.
-    const lastPlay = ({ cues }) => cues.filter((c) => c.name !== 'Coach').at(-1).name
+    const lastPlay = ({ cues }) => cues.filter((c) => !c.name.startsWith('Coach')).at(-1).name
     assert.equal(lastPlay(safe), 'Reach')
     assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
     const wide = structuredClone(p)

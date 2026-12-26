@@ -31,7 +31,8 @@ fn third_coach_round_trip_and_recording_parity() {
             }
             let bytes = timeline::encode(&step, &game.st, &game.rosters);
             let tl = flatbuffers::root::<tl::PlayTimeline>(&bytes).unwrap();
-            let rows = tl.beliefs().unwrap().runners().unwrap();
+            // The first-base coach's sign and its answer follow the third-base coach's rows.
+            let rows: Vec<_> = tl.beliefs().unwrap().runners().unwrap().iter().filter(|r| matches!(r.coach_signal(), 1 | 2)).collect();
             assert_eq!(rows.len(), decisions.len());
             for (row, d) in rows.iter().zip(decisions) {
                 let a = d.advice.unwrap();

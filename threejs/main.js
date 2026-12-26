@@ -24,7 +24,7 @@ import { createViewer } from './scene.js'
 import { statsScreen } from './stats.js'
 import { HIGHLIGHT_GAP_S, highlightRecording, highlightsMenu, inningText, pickHighlights, wholeGame } from './highlights.js'
 import { computeBoxScore } from './box-score.js'
-import { signAt } from './third-coach.js'
+import { firstSignText, signAt } from './third-coach.js'
 import { UMPIRE_TITLES, activeCall, umpireSignals } from './umpires.js'
 import { isSideChange } from './side-change.js'
 import { onDeck } from './hitter-walk.js'
@@ -997,6 +997,7 @@ async function start(initial = null) {
     )
     const changing = Boolean(sideChange && t > play.duration)
     const sign = changing ? null : signAt(play, t)
+    const firstSign = changing ? null : firstSignText(play, t)
     const call = changing ? null : activeCall(signals, t)
     const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
     banner.show(changing ? breakBanner : null, clubs)
@@ -1009,7 +1010,7 @@ async function start(initial = null) {
         ? `Coach ${sign.go ? 'sends' : 'stops'} · Runner ${sign.runnerGo ? 'goes' : 'holds'}`
         : call
           ? `${UMPIRE_TITLES[call.umpire]} · ${call.label}`
-          : t < 0 ? 'Animated setup' : 'Rust replay'
+          : firstSign ?? (t < 0 ? 'Animated setup' : 'Rust replay')
     const boardTime = Math.min(t, play.duration)
     const readout = pitchReadout(play, boardTime, info)
     byId('strip-mph').textContent = readout.text
