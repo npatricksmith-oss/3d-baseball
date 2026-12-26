@@ -16,6 +16,7 @@ export const HOP = {
 }
 const TIME_S = 0.75 // from the catch to the throw, at the least: before that he is still coming up from the ball
 const TRAVEL_M = [0.75, 1.15] // forward in the last 0.7 s, for a soft and for a hard throw
+const HIGHEST_M = 2.25 // the ball leaves his hand no higher than this: a steep throw soon rises out of his reach
 const REACH_M = 0.25 // the ball leaves his hand about this far in front of the middle of his path
 const GOES_S = 0.72
 const STOPS_S = 0.36 // after the release
@@ -77,8 +78,12 @@ function plan(play, actor, c) {
   // Let it go where the flight has it once he has gone that far.
   let later = 0
   for (let i = 0; i < 4; i++) later = clamp((wanted * ease(throwAt + later, from, to)) / ease(throwAt, from, to) / speed, 0, 0.06)
-  const next = play.ball.find(([t]) => Math.abs(t - throwAt - later) < 0.012)
+  const freely = later
+  while (later > 0 && ballAt(play.ball, throwAt + later).z > Math.max(HIGHEST_M, release.z)) later -= 0.001
+  const next = play.ball.find(([t, p]) => Math.abs(t - throwAt - later) < 0.012 && p[2] <= HIGHEST_M)
   const leaves = next?.[0] ?? throwAt + later
+  // Too steep to go on with the ball: he throws as recorded.
+  if (leaves - throwAt < 0.7 * freely) return null
   if (leaves <= throwAt) return {}
   const gone = ballAt(play.ball, leaves).sub(release).setZ(0).length()
   return { released: throwAt, throwAt: leaves, from, to, on: toward.multiplyScalar(gone / ease(leaves, from, to)) }
