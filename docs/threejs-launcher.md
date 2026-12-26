@@ -541,6 +541,7 @@ runs. Sounds missed during the interruption stay skipped.
 - In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
   `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again, with the clubs and
   your note. It does not need the league file. This also works while the players walk back.
+  A practice game is not saved in the league, so this recording is the only one, and the report says so.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be

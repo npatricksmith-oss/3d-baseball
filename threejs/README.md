@@ -937,8 +937,14 @@ shortens the gather. Tags and pivots on the bag keep their own timing.
 On a quick double-play turn (0.3 s or more from catch to release) the man at
 second still takes his steps: glove foot, foot on the bag, glove foot, then the
 back foot after the throw. If he has less than half a second, he starts the
-first step before the ball arrives. On an underhand feed he stays far enough
-behind the ball that the hand swings forward from an elbow at the ribs.
+first step before the ball arrives.
+
+On an underhand toss he stays low. His hips stay behind the ball and his chest
+goes out over his front foot. The glove drops to his waist, so that the other
+man sees the ball. The hand swings past the thigh, not behind it, and stays up
+at the target for 0.4 s. Unless he runs at full speed, across the toss or away
+from it, he steps at the target with the glove-side foot just before the toss.
+For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
 
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
@@ -1020,6 +1026,12 @@ A fielder who waits for a throw goes to the ball when it is off line
 (`wide-throw.js`). He steps over to have it in front of him. If it gets by him,
 he goes after it with his glove out and turns to see where it went. The ball
 flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+Fielders do not run through each other (`pass-behind.js`). The game has no bodies,
+so two men can cross the same spot. The man with the ball keeps his line. The
+other one slows down and goes round him, on the far side from home when he can.
+At a base the man who does not need it stands beside it. A man who catches a fly
+on the run takes a few steps to stop (`ease-down.js`).
 
 A fielder who comes to a wall leans back as he slows down (`wall-play.js`). Under
 a ball in the air he feels for the wall with his free hand. One who gets there too
