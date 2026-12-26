@@ -209,32 +209,33 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                 }
             }
             // Did it get away: nobody has it at the next tick.
-            if let Some(w) = ticks.get(end + 1) {
-                if w.holder.is_none() && w.throw.is_none() {
-                    let next = ticks[end + 1..].iter().find(|w| w.holder.is_some());
-                    let s = next.map_or(f64::NAN, |x| x.t - w.t);
-                    if s > 0.5 {
-                        n.add(
-                            format!(
-                                "5 got away, seconds loose: {kind}, backed {}",
-                                back.is_some()
-                            ),
-                            s,
+            if let Some(w) = ticks.get(end + 1)
+                && w.holder.is_none()
+                && w.throw.is_none()
+            {
+                let next = ticks[end + 1..].iter().find(|w| w.holder.is_some());
+                let s = next.map_or(f64::NAN, |x| x.t - w.t);
+                if s > 0.5 {
+                    n.add(
+                        format!(
+                            "5 got away, seconds loose: {kind}, backed {}",
+                            back.is_some()
+                        ),
+                        s,
+                    );
+                    if list {
+                        println!(
+                            "seed {seed} play {} t {:.2}: {sit}: {} {kind} got away {s:.2} s, had by {:?}, behind {:?}; jobs {}",
+                            step.play,
+                            w.t - path.t_start(),
+                            NAMES[thrower],
+                            next.and_then(|x| x.holder).map(|h| NAMES[h]),
+                            back.map(|b| (NAMES[b.0], b.1)),
+                            (0..9)
+                                .map(|i| format!("{} {}", NAMES[i], job(&ticks[end], i)))
+                                .collect::<Vec<_>>()
+                                .join(", ")
                         );
-                        if list {
-                            println!(
-                                "seed {seed} play {} t {:.2}: {sit}: {} {kind} got away {s:.2} s, had by {:?}, behind {:?}; jobs {}",
-                                step.play,
-                                w.t - path.t_start(),
-                                NAMES[thrower],
-                                next.and_then(|x| x.holder).map(|h| NAMES[h]),
-                                back.map(|b| (NAMES[b.0], b.1)),
-                                (0..9)
-                                    .map(|i| format!("{} {}", NAMES[i], job(&ticks[end], i)))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            );
-                        }
                     }
                 }
             }
