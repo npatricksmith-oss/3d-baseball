@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
+import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
 import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
@@ -393,10 +394,11 @@ test('the relay changes support feet over second, then steps toward first', () =
     fitToBase(back, park.base)
     assert.ok(Math.abs(back.ankle.z - 0.182) < 1e-6)
     // Glove foot, bag foot, glove foot at the target. The back foot then swings
-    // through after the ball. On a quick turn the first step comes before the catch.
+    // through after the ball. On a quick turn the first step comes before the catch,
+    // and a man who runs in for it gets his other foot onto the bag just before that.
     const at = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
     const lifts = []
-    for (let t = e.at - 0.25; t <= e.throwAt + 0.25; t += 1 / 240)
+    for (let t = e.at - 0.12; t <= e.throwAt + 0.25; t += 1 / 240)
       for (const [i, { ankle }] of at(t).legs.entries()) {
         const last = lifts.findLast((l) => l.i === i)
         if (ankle.z < 0.15) { if (last) last.down = true }
@@ -411,7 +413,8 @@ test('the relay changes support feet over second, then steps toward first', () =
       const s = pose(i / 120)
       const [a, b] = s.legs
       assert.ok(a.ankle.distanceTo(b.ankle) > 0.18)
-      assert.ok(Math.min(a.ankle.z, b.ankle.z) < 0.093)
+      // One shoe is on the ground, flat or rolled up on its studs.
+      assert.ok(s.legs.some(({ ankle, heel }) => ankle.z - soleHeight(heel) < 0.001))
       for (const [j, leg] of s.legs.entries()) {
         const last = prev.legs[j]
         // He steps, however quick the throw. A shoe never jumps to its next place.
