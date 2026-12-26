@@ -638,7 +638,12 @@ function computeSignals(play, events, base) {
   }
   for (const ev of events) {
     if (ev.receive) continue
-    if (ev.base >= 1 && ev.base <= 4) baseTouches.push({ at: ev.at, base: ev.base })
+    // Making room beside a runner clears the bag marker for the pose.
+    // It cannot undo the recorded force used by the umpire and crowd.
+    const recorded = ev.base == null && ev.actor?.beside && fieldingOuts > 0
+      ? play.source?.catches?.find(c => c.id === ev.actor.id && c.at === ev.at) : null
+    const bag = ev.base ?? recorded?.base
+    if (bag >= 1 && bag <= 4) baseTouches.push({ at: ev.at, base: bag })
     for (const touch of ev.touches ?? []) {
       if (touch.base >= 1 && touch.base <= 4) baseTouches.push({ at: touch.at, base: touch.base })
     }
