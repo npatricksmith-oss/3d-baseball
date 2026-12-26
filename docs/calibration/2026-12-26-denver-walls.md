@@ -1,6 +1,6 @@
 # Denver gets normal walls
 
-**Denver's walls go from 29.5 ft all around to 13, 12 and 14 ft, as first designed. Scoring there stays the same. Home runs nearly double, and there are fewer doubles and triples.**
+**Denver's walls go from 29.5 ft all around to 13, 12 and 14 ft, as first designed. Scoring there stays the same. Home runs nearly double, and there are fewer doubles and triples. With league players, Denver scores 1.31 ± 0.06 times normal; Coors Field is at 1.25.**
 
 ## Why
 
@@ -26,12 +26,23 @@ All in feet. For comparison, Coors Field is [347/415/350](https://statsapi.mlb.c
 
 Against the walls before, game by game: runs +0.10 ± 0.22, home runs +1.13 ± 0.08, doubles −1.09 ± 0.10, triples −0.40 ± 0.08. Each ± is one standard error.
 
+## Is Denver's scoring too high? No
+
+The table above compares Denver with one other field, and all players are average. Baseball Savant's figure for Coors Field compares it with all major league parks, with real players in real weather. So the same clubs (one new league, 12 clubs, 220 pairs of games) played each game once in Denver and once in one of the other 29 parks in turn, each in its own weather. Outfielders already threw as in the [note on hard throws](2026-12-26-hard-throw-on-triples.md).
+
+| Times normal | Runs | Singles | Doubles | Triples | Home runs | Strikeouts |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Denver | **1.31 ± 0.06** | 1.03 ± 0.03 | 1.54 ± 0.08 | 4.0 ± 0.6 | 1.16 ± 0.08 | 0.97 ± 0.02 |
+| Coors Field, [2023 to 2025](https://baseballsavant.mlb.com/leaderboard/statcast-park-factors?type=year&year=2025&batSide=&stat=index_wOBA&condition=All&rolling=3) | **1.25** | 1.16 | 1.20 | 2.01 | 1.05 | 0.90 |
+
+- **Runs agree with Coors Field** inside the error of the test. The [full season of 2026-12-26](2026-12-26-full-season.md) gave 1.18 for one season, before the hard throws. So 1.48 says more about the test than about Denver. Which part of the test makes it higher (average players, the one field, or the calm air) is not measured.
+- **The thin air is right.** The game carries a fly ball of 98.5 mph and 28° 22.5 ft farther at 5,190 ft than at 450 ft. Savant gives 23.5 ft for the height of Coors Field in 2025.
+- **Triples rose from about 0.3 to about 2 a game in Denver on 2026-12-24**, when outfielders began to lob the ball in (PR #761). The note on hard throws corrects a part of that.
+
 ## What is still not like the major leagues
 
-- **Scoring in Denver is too high, with the old walls too.** The test of 2026-12-20 gave 1.23. Main now gives 1.47 with the same walls. The change came from work merged since then. Which work is not traced.
-- Coors Field from 2023 to 2025: runs 1.25, home runs 1.05, doubles 1.20, triples 2.01 times normal ([Baseball Savant](https://baseballsavant.mlb.com/leaderboard/statcast-park-factors?type=year&year=2025&batSide=&stat=index_wOBA&condition=All&rolling=3)). Ours now: 1.48, 1.38, 1.29 and about 11. The triples are far off.
-- **One likely cause is the humidor.** Since 2002 the Rockies keep their baseballs in one, which makes them a little less lively. Before it, Coors Field gave 1.53 times normal runs, and 1.30 in the five years after ([ESPN](https://www.espn.com/fantasy/baseball/story/_/id/22542055)). The drug tests that began in 2003 can be a part of that fall. Our game has no humidor. This is not tested here.
-- The triples need their own check: how deep the outfielders stand in a large park, and how they play a ball that goes past them.
+- Denver has too many doubles and triples and too few singles. Two causes are possible and not tested: how deep outfielders stand in Denver (the game uses the major league average spots in every park), and the shape of the field.
+- The game has no humidor. Since 2002 the Rockies keep their baseballs in one, which makes them a little less lively. Coors Field gave 1.53 times normal runs before it and 1.30 in the five years after ([ESPN](https://www.espn.com/fantasy/baseball/story/_/id/22542055)). The drug tests that began in 2003 can be a part of that fall. The runs above give no reason to add one now.
 
 ## To measure again
 
