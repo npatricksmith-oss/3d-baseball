@@ -22480,7 +22480,8 @@ mod tests {
         })));
         v.push(("peel".into(), Box::new(|f: &mut Fielder| f.peel = if f.peel.is_some() { None } else { Some(f.pos) })));
         let ball = sim.ball_gen;
-        v.push(("gave way".into(), Box::new(move |f: &mut Fielder| f.gave_way = if f.gave_way.is_some() { None } else { Some(ball) })));
+        let gave_way = move |f: &mut Fielder| f.gave_way = f.gave_way.xor(Some(ball));
+        v.push(("gave way".into(), Box::new(gave_way)));
         for c in 0..=3u8 {
             if c != sim.f[j].call {
                 v.push((format!("call {c}"), Box::new(move |f: &mut Fielder| f.call = c)));

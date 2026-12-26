@@ -6,6 +6,7 @@ import { Line3, Vector3 } from 'three'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
+import { studShift } from './legs.js'
 import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
@@ -317,7 +318,10 @@ test('the glove-side leg strides out while the other stays on first', () => {
     const gap = cleatRise(s.legs[1 - g], bagOffset(anchor, park.base))
     assert.ok(gap <= 1e-6 && gap >= -0.001, `gap at first ${gap} m`)
     if (!s.legs[1 - g].bank && !s.legs[1 - g].heel) assert.ok(Math.abs(anchor.z - 0.182) < 1e-6)
-    assert.ok(anchor.clone().setZ(0).distanceTo(e.bag) < 0.16)
+    // The ankle goes forward over the studs as the heel comes up.
+    const { toe, heel } = s.legs[1 - g]
+    const studs = anchor.clone().addScaledVector(forward(toe), studShift(0) - studShift(heel)).setZ(0)
+    assert.ok(studs.distanceTo(e.bag) < 0.16, `${studs.distanceTo(e.bag)} m from the middle of the bag`)
     assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)

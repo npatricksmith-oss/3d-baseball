@@ -50,4 +50,6 @@ The first trial let the man go on who was first by the order for a ball that all
 
 Runs 4.65 → 4.74 [4.50 → 4.52] a team-game, hits on ground balls .243 → .245 [.235 → .236] ([ledger](../metrics-ledger.md)). Nothing moves beyond chance.
 
+The changed games showed the viewer tests one real drawing fault: on a full stretch of 2 m the first baseman's back shoe slid 1 cm along the bag. Now that leg goes nearly straight and the shoe stays. Four other tests measured something that a new play made untrue, such as a coach's sign after the last catch; they now measure what they are for.
+
 Probe: `examples/saved_plays_probe.rs -- <first seed> <games>` (100 games take about 80 s).
