@@ -722,7 +722,7 @@ hips 45, and both shoes pointed at the target.
 
 | Source | Measured | In the viewer (full-effort throw) |
 | --- | --- | --- |
-| [Miyanishi, Sakurai and Endo 2015](https://doi.org/10.5432/jjpehss.14108), 16 college infielders, shortstop to first | As the front foot lands: chest 109 ± 10 degrees closed, hips 83 ± 17. At release: chest 22 ± 7 past square, hips about square. | Chest 100, hips 75, 175 ms before release. Chest 13 past square, hips 4. |
+| [Miyanishi, Sakurai and Endo 2015](https://doi.org/10.5432/jjpehss.14108), 16 college infielders, shortstop to first | As the front foot lands: chest 109 ± 10 degrees closed, hips 83 ± 17. At release: chest 22 ± 7 past square, hips about square. | Chest 115, hips 81, 177 ms before release. At release: chest and hips 4 past square. |
 | The same | Fastest turn: hips 688 ± 139 degrees a second, chest 1058 ± 120. The hips peak first (42% and 60% of the way from landing to release). | Hips peak about 30 ms before the chest. |
 | [Miyanishi and Endo 2015](https://ojs.ub.uni-konstanz.de/cpa/article/download/6602/5963) | Front foot down 177 ms before release. Hips already 93 degrees closed as the back foot lands, 176 ms earlier. | Front foot down 140 ms before release, as set in PR #520. Back foot down 340 ms before release. |
 | [Perry Hill's infield manual](https://goldglovedefense.com/wp-content/uploads/2020/04/Perry-Hills-Infield-System-Training-Manual.pdf) and [a coaching workbook](https://cdn1.sportngin.com/attachments/document/0090/1480/Villages_baseball_fundamentals_workbook.pdf) | Back foot to front foot, then front foot to the target. The back foot is across the line of the throw. | The lead foot lifts beside the back leg, then steps out. The back shoe starts 69 degrees closed and turns on its ball. |
@@ -1295,9 +1295,18 @@ and the toss under [Underhand tosses](#underhand-tosses-256).
 As a check, one more checker compared two of the real outfielders with each other. It found four large differences
 between them, the same number as between either of two outfielders and ours. The lists alone cannot show much below that.
 
-**Still different:** some real infielders have their back to the target as they take the ball and turn all the way
-round. Ours face it sooner, as the play has them. The game lets most balls go near 1.80 m, so an infielder throws over
-the top more often than on film. After a toss he stops, because the recording does not take him farther.
+**An infielder's turn.** Three of the infielders are filmed from in front, about 30 degrees to the side of the throw. Seen
+from there, all three turn past side-on: from 0.5 s to 0.26 s before the release a part of the back shows to the target.
+The glove is then out in front of the chest, away from the target, and the ball is already behind him. A fourth, in the
+major leagues, does the same. `infieldHips` and `infieldChest` in `defense.js`, `LEAD_TURNED` and `ROUND` in
+`throw-arm.js` follow them, and meet the measured angles above as the front foot lands. He is up out of the pickup
+0.34 s before the release, his back toe stays down until the ball goes, and his arm comes down past his chest over a
+longer time. A side-arm throw has the same turn and stride.
+
+One checker found four large differences between two of these infielders and another found seven between two others. Ours
+next to a real one had five or six. **Still different:** two of the men step out later and shorter, one sits deeper
+before the step, and all hold the glove closer after the ball. After a toss he stops, because the recording does not take
+him farther.
 All angles are **by eye**.
 
 ## Outfielders taking a fly

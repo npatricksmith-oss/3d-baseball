@@ -101,7 +101,7 @@ const SHORT = [-14, 22, 6] // upper arm, bend at the release, bend on the way up
 // From lower than the first height the arm drops as well: 1 at the second. In
 // metres for a man of ordinary size.
 const SLOT = [1.8, 0.95]
-const DROPPED = [-26, 22] // upper arm, bend on the way up, in degrees
+const DROPPED = [-26, 17] // upper arm, bend on the way up, in degrees
 export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
 
 // A softer throw is slower through the ball. The way up to it takes as long as ever.
@@ -227,9 +227,9 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   angles[3] += 34 * high
   // An infielder has it higher, in front of his chest, until the ball is gone.
   const held = (1 - hangs) * ease(at, -0.18, -0.1) * (1 - ease(at, 0.02, 0.12))
-  angles[0] += 16 * held
-  angles[2] += 34 * held
-  angles[3] += 28 * held
+  angles[0] += 13 * held
+  angles[2] += 16 * held
+  angles[3] += 20 * held
   // An infielder and a catcher finish with the glove up in front of the chest.
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
