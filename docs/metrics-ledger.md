@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the pitcher with a ball hit back to him goes toward first and tosses it](calibration/2026-12-26-pitcher-comebacker.md) (#258, PR #888).** On main with this work and all before it (`356292f6`): runs per team-game 4.51 [4.57], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.26% [2.44%], reached on BIP 31.3% [30.7%], GB hit .244 [.236] (MLB .242), FB hit .113 [.103] (MLB .129). The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.50]. No rules warnings. See §3.
+
 **2026-12-26, [the relay man goes out by the outfielder's arm](calibration/2026-12-26-relay-man-by-arm.md) (#153, PR #901).** Runs per team-game 4.44 → 4.42 [4.53 → 4.51], K 19.7% [19.4%], BB 11.8% [12.0%], HR/PA 2.27% [2.42%], reached on BIP 31.1% [30.7%], GB hit .241 [.236] (MLB .242), FB hit .108 [.101] (MLB .129). Both versions are without PRs #880, #889 and #894. On flies with a runner on third and arms 6 mph stronger than average, runners sent at 250–275 ft: 70% → 56%. No rules warnings. See §3.
 
 **2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151, PR #894).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.7% [19.3%], BB 11.8% [11.9%], HR/PA 2.27% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .113 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,371 → 17 in 40 games. No rules warnings. See §3.
@@ -383,6 +385,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (the pitcher with a ball hit back to him, #258, PR #888)
+
+With time in hand he holds the ball until the first baseman is on the bag, and mostly he runs toward first with it and tosses it ([note](calibration/2026-12-26-pitcher-comebacker.md)). The outs are the same, so the numbers stay where they were; the small moves are games that go another way after such a play. Before is main `89162d2`; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.66 → 4.66 | 4.49 → 4.50 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.6 → 11.6 | 12.0 → 12.0 |
+| HR/PA | 2.38 → 2.39 | 2.34 → 2.35 |
+| Reached on BIP | 31.5 → 31.5 | 30.7 → 30.8 |
+| GB hit | .243 → .242 | .235 → .234 |
+| LD hit | .696 → .694 | .677 → .679 |
+| FB hit | .120 → .120 | .107 → .107 |
+| PU hit | .003 → .003 | .003 → .003 |
+| GB fielder's choice | .029 → .029 | .030 → .030 |
+| GB 2+ outs | .058 → .058 | .057 → .058 |
+| PA/team-game | 39.4 → 39.3 | 39.0 → 39.1 |
+| Pitches/game | 291 → 291 | 289 → 289 |
+
+On main with all the work merged before it (`356292f6`, which has PRs #880, #889, #894 and #901 too), the same runs give 4.51 runs [4.57], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.26% [2.44%], reached on BIP 31.3% [30.7%], GB hit .244 [.236], LD hit .686 [.676], FB hit .113 [.103], PU hit .003 [.002], 39.4 [38.9] PA and 292 [287] pitches.
 
 ### 2026-12-26 (the relay man goes out by the outfielder's arm, #153, PR #901)
 
