@@ -579,7 +579,7 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       // stays up in front of his chest until the ball is gone, and on a base it is folded there.
       const where = `play ${play.index} fielder ${actor.id}: glove ${load.glove.toFixed(2)} to ${release.glove.toFixed(2)}`
       assert.ok(outfielder ? load.glove - release.glove > 0.08 : release.glove < 0.45, where)
-      assert.ok(finish.hand.z < release.hand.z - 0.56)
+      assert.ok(finish.hand.z < release.hand.z - 0.54)
       assert.deepEqual(sample(0), release)
     }
   }

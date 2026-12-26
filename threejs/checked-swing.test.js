@@ -102,7 +102,8 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
       assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
       assert.ok(now.pelvis.z > 0.88 * stature, 'he crouches' + at(t))
       for (const leg of now.legs)
-        assert.ok(leg.ankle.z < 0.55, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
+        // On film the shin of a jogger is level behind him, or a little higher (MOTION-REFERENCES.md, "Walk and jog").
+        assert.ok(leg.ankle.z < 0.72, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
     }
   }
 })

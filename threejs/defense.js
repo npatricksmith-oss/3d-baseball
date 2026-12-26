@@ -2314,6 +2314,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const out = event.point.clone().sub(shoulderAt(-throwingSide))
     const lack = out.length() - 0.67 * style.stature
     if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4))))
+    // Nor does his back get shorter as his chest goes down to a low one: his hips give way.
+    const least = neck.clone().sub(pelvis)
+    const squeezed = Math.max(0, 0.475 * style.stature - least.length())
+    pelvis.addScaledVector(least.normalize(), -squeezed)
     // His back does not get longer, so his hips go along.
     const spine = neck.clone().sub(pelvis)
     const over = spine.length() - 0.575 * style.stature
