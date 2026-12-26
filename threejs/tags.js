@@ -2,6 +2,7 @@ import { canGather, gatherBall } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
+import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
 import { across, angle, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
@@ -22,6 +23,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   if (!event) return null
   const { actor, at, throwAt, tags } = event
   const pose = playerPose(play, actor, t, contact, events, base)
+  if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, ball: ballInHand(pose, event, t) }
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
   const catchWeight = pose.received || pose.prone ? 0 : 1 - ease(Math.abs(t - at), 0, gather)
@@ -77,8 +79,20 @@ function sweep(play, event, t, pose, base, contact, events) {
     reach(pose, actor, point, weight, { plant, offset, step: weight * out, lunge: lunge * ease(weight, 0, 1) })
     layMitt(pose, actor, laid.arm, weight, laid.fingers)
     pose.glove.close = Math.max(pose.glove.close, weight)
+    if (pose.twoHands) bothHands(pose, actor, weight * pose.twoHands)
     return
   }
+}
+
+// He tags with the bare hand at the back of the glove.
+function bothHands(pose, actor, weight) {
+  const arm = pose.arms[1 - pose.gloveArm]
+  const length = 0.343 * profile(actor).stature
+  const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
+  const at = pose.arms[pose.gloveArm].hand.clone()
+    .add(point(new V(), pose.chest, pose.gloveArm ? -0.12 : 0.12, -0.1, 0.05)).sub(arm.shoulder).clampLength(0, 1.97 * length)
+  arm.hand.lerp(at.add(arm.shoulder), weight)
+  arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
 }
 
 // How far the glove is out of his arm's reach.
@@ -126,7 +140,7 @@ function tagAim(play, event, i, t, pose, base, contact, events) {
   if (upright && !plan) return null
   const held = plan && tagGlove(plan, t, pose, poseAt(event.actor.track, t).position)
   const weight = ease(t, start, tag.at) *
-    (held ? held.weight : 1 - ease(t, tag.at, Math.min(end, tag.at + 0.29)))
+    (held ? held.weight : 1 - ease(t, tag.at + 0.14 * (pose.kneels ?? 0), Math.min(end, tag.at + 0.29 + 0.25 * (pose.kneels ?? 0))))
   if (!weight) return null
   const { actor } = event
   const plant = poseAt(actor.track, tag.at).position

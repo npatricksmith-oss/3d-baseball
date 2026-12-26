@@ -3,7 +3,7 @@ import { shoulderCap } from './arms.js'
 import { across, basis, ease, forward, lerp } from './axes.js'
 import { gripChain } from './bat-arm.js'
 import { joint } from './motion.js'
-import { batDepth, batReach, batSlant } from './grips.js'
+import { BOTTOM_GRIP, batDepth, batReach, batSlant } from './grips.js'
 
 // A hitter running out a swing does not leave his bat where the swing ends.
 // His top hand lets go there. The bottom hand brings the bat down off his
@@ -12,12 +12,13 @@ import { batDepth, batReach, batSlant } from './grips.js'
 // from the end of the swing: when he lets go, and when the bat is down.
 export const CARRY_S = 0.42
 const LOWER_S = 0.4
-// Knob to the middle of the bottom hand, in metres.
-export const BOTTOM_GRIP = 0.077
 
 const UP = new V(0, 0, 1)
 // The bat's handle in the frame of the hand that holds it (bat-arm.js).
-const HANDLE = new V(Math.sin(batSlant), Math.cos(batSlant), 0)
+function handle(slide) {
+  const slant = lerp(...batSlant, slide)
+  return new V(Math.sin(slant), Math.cos(slant), 0)
+}
 // At his side the arm hangs a little behind the hip and clear of it: out,
 // forward and up from the shoulder, then the share of the arm's length.
 const HANG = [0.3, -0.24, -0.92, 0.54]
@@ -54,6 +55,7 @@ function bendElbow(cap, wrist, pole, upper, lower) {
 // is his pose as the swing ends, and the rest is where his body is now.
 export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature }, since) {
   const start = last.arms[1]
+  const { slide = 1 } = start
   const from = gripChain(start, 1, stature)
   const turned = new Quaternion().setFromAxisAngle(UP, last.chest - chest)
   const u = ease(since, 0, LOWER_S)
@@ -82,15 +84,15 @@ export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature
   // farther round than it can (#228).
   const held = forearm({ cap, elbow, wrist }).multiply(
     forearm(from).invert().multiply(new Quaternion().setFromRotationMatrix(from.palm)).slerp(HANGS, u))
-  const grip = HANDLE.clone().applyQuaternion(held)
-  const hand = new V(batReach, 0, -batDepth).applyQuaternion(held).add(wrist)
+  const grip = handle(slide).applyQuaternion(held)
+  const hand = new V(lerp(...batReach, slide), 0, -batDepth).applyQuaternion(held).add(wrist)
   // The same arm as the rest of the pose has it, from shoulder joint to palm.
   const joints = start.shoulder.clone().sub(last.neck).applyQuaternion(turned).add(neck).lerp(shoulder, u)
   const bent = start.elbow.clone().sub(start.shoulder.clone().lerp(start.hand, 0.5)).applyQuaternion(turned)
     .normalize().lerp(pole, u)
   bent.projectOnPlane(hand.clone().sub(joints))
   return {
-    shoulder: joints, elbow: joint(joints, hand, bent, 0.34 * stature), hand, grip, release: 0,
+    shoulder: joints, elbow: joint(joints, hand, bent, 0.34 * stature), hand, grip, release: 0, slide,
     // How far the bat has turned since the swing, for the bat itself.
     turned: held.clone().multiply(new Quaternion().setFromRotationMatrix(from.palm).invert()),
     carry: {

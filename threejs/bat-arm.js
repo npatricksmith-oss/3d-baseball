@@ -4,7 +4,7 @@ import { across, basis, clamp, ease, forward, lerp } from './axes.js'
 import { corrections } from './pose-fit.js'
 import { solveArm, shoulderCap } from './arms.js'
 import { batDepth, batReach, batSlant } from './grips.js'
-import { interval } from './tracks.js'
+import { batAt, interval } from './tracks.js'
 
 // Carry a radial direction down the recorded bat path. In particular,
 // do not rebuild one by projecting the forearm onto the handle. They
@@ -34,6 +34,26 @@ function handleReference(track, mirror, grip, t) {
   return radial.clone().applyQuaternion(new Quaternion().setFromUnitVectors(shaft, grip))
 }
 
+// The bat also rolls a little about its own length on the way, not the same
+// amount in each swing. So his hands are read from the ground up where it
+// matters, at contact and at the finish: how far up is round the handle from
+// the direction above at those two moments.
+const ground = new V(0, 0, 1)
+export function handleTurns(track, mirror, { contact, finish }) {
+  return [contact, finish].map((t) => {
+    const grip = new V(1, 0, 0).applyQuaternion(batAt(track, Math.min(t, track.at(-1)[0])).rotation)
+    grip.x *= mirror
+    const radial = handleReference(track, mirror, grip, t)
+    return Math.atan2(cross(radial, ground).dot(grip), radial.dot(ground))
+  })
+}
+// What they are in the middle swing, which `cues` is written for (radians).
+const MIDDLE = [0.4, -0.45]
+export function rolled([hit, end], dt) {
+  const through = ease(dt, 0.02, 0.16)
+  return (hit - MIDDLE[0]) * ease(dt, -0.2, -0.05) * (1 - through) + (end - MIDDLE[1]) * through
+}
+
 // The same direction when he turns away from a pitch and takes the bat with
 // him: `yaw` is how far he has turned from the recorded path.
 function turnedReference(track, mirror, grip, t, yaw = 0) {
@@ -45,24 +65,46 @@ function turnedReference(track, mirror, grip, t, yaw = 0) {
 // Seconds from contact. For each arm, angle around the handle,
 // forearm roll, wrist flex and deviation, then elbow bend (degrees).
 const cues = [
-  [-0.46, -19, 75, -18, 6, 133, 66, 31, -16, 15, 85],
-  [-0.24, -11, 67, -21, 10, 139, 84, 23, -10, 21, 85],
-  [-0.18, -5, 63, 0, 17, 135, 88, 20, -4, 32, 68],
-  [-0.14, 3, 61, 6, 21, 128, 96, 25, 0, 35, 59],
-  [-0.09, 26, 76, 9, 35, 123, 118, 47, -1, -2, 69],
-  [-0.042, 67, 97, 3, 33, 104, 159, 84, -12, -34, 81],
-  [0.006, 112, 100, -16, -8, 63, 202, 101, -20, -41, 54],
-  [0.056, 154, 101, -18, -40, 75, 249, 82, -53, -4, 71],
-  [0.105, 171, 100, -30, -39, 78, 277, 67, -67, 1, 132],
-  [0.154, 179, 96, -10, -40, 64, 287, 54, -60, -1, 138],
-  [0.204, 193, 86, 5, -40, 53, 293, 51, -45, 8, 135],
-  [0.253, 208, 65, 14, -39, 42, 301, 55, -31, 19, 130],
-  [0.303, 218, 48, 20, -39, 38, 314, 61, -17, 25, 121],
-  [0.336, 227, 42, 21, -39, 36, 321, 68, -9, 23, 116],
+  [-0.46, 8, 47, -37, -14, 126, 36, -23, -12, 15, 89],
+  [-0.24, 30, 35, -37, -14, 121, 57, -6, -12, 25, 70],
+  [-0.18, 34, 27, -40, -14, 122, 61, -9, -10, 25, 73],
+  [-0.14, 31, 32, -45, -14, 133, 58, -15, -10, 18, 87],
+  [-0.09, 39, 26, -47, -10, 148, 66, -18, -8, -10, 115],
+  [-0.06, 72, 26, -50, 4, 149, 99, 22, -8, -28, 125],
+  [-0.035, 106, 52, -50, 5, 142, 133, 57, -10, -33, 121],
+  [-0.015, 120, 67, -48, -6, 122, 147, 62, -10, -34, 102],
+  [0.004, 129, 83, -45, -20, 89, 156, 70, -10, -35, 70],
+  [0.025, 150, 92, -36, -34, 53, 184, 75, -15, -40, 42],
+  [0.05, 185, 95, -18, -42, 42, 245, 55, -20, -34, 45],
+  [0.08, 205, 95, -17, -42, 56, 280, 40, -25, -25, 90],
+  [0.115, 215, 95, -13, -42, 54, 300, 46, -28, -16, 115],
+  [0.154, 220, 90, -8, -40, 49, 305, 52, -28, -8, 113],
+  [0.204, 220, 82, -3, -38, 44, 309, 60, -26, -2, 107],
+  [0.253, 222, 70, 3, -36, 38, 315, 66, -20, 0, 105],
+  [0.336, 224, 60, 9, -36, 34, 326, 68, -8, 1, 101],
 ]
 const deg = Math.PI / 180
-const min = [-Infinity, -106 * deg, -68 * deg, -46 * deg, 10 * deg, -0.32]
-const max = [Infinity, 106 * deg, 68 * deg, 42 * deg, 146 * deg, 0.57]
+// How far each upper arm points up (above 0) or down, in degrees, for the top
+// and the bottom hand: elbows up in his stance, the back one tucked to his ribs
+// as the bat comes round, and neither over his hands at contact. Read from MLB
+// clips, with Fortenbaugh 2011 for the back arm (docs/research/swing).
+const slopes = [
+  [-0.46, -14, -30],
+  [-0.2, -14, -24],
+  [-0.14, -22, -22],
+  [-0.09, -50, -24],
+  [-0.045, -68, -32],
+  [0, -60, -36],
+  [0.05, -45, -25],
+  [0.1, -28, -12],
+  [0.16, -15, -4],
+  [0.34, -5, 0],
+]
+const min = [-Infinity, -98 * deg, -68 * deg, -46 * deg, 10 * deg, -0.32]
+// The bat lies slantwise in his bottom hand, so that wrist lets the barrel go on
+// farther before it stops.
+const lowest = [min, [...min.slice(0, 3), -56 * deg, ...min.slice(4)]]
+const max = [Infinity, 98 * deg, 68 * deg, 42 * deg, 146 * deg, 0.57]
 function armCue(t, side) {
   const offset = side > 0 ? 5 : 0
   const x = curve(t, cues).slice(offset, offset + 5).map(angle => angle * deg)
@@ -77,13 +119,15 @@ const cross = (v, w) => new V().crossVectors(v, w)
 function chain(arm, side, stature, x) {
   const { hand, grip, radial } = arm
   const [angle, roll, flex, deviation, bend, stretch] = x
+  const lead = side === 1 ? 1 : 0
   const base = radial.clone().applyAxisAngle(grip, angle)
   const z = cross(base, grip).normalize()
-  const axis = base.applyAxisAngle(z, batSlant)
+  const { slide = lead } = arm
+  const axis = base.applyAxisAngle(z, lerp(...batSlant, slide))
   const y = cross(z, axis)
   const wrist = hand
     .clone()
-    .addScaledVector(axis, -batReach)
+    .addScaledVector(axis, -lerp(...batReach, slide))
     .addScaledVector(z, side * batDepth)
   const thumb = y.clone().applyAxisAngle(z, -deviation)
   const fore = axis
@@ -98,6 +142,13 @@ function chain(arm, side, stature, x) {
   const palm = new Matrix4().makeBasis(axis, y, z)
   return { cap, elbow, wrist, palm, fore, upper, thumb, normal, z }
 }
+
+// As his arms go out after the ball the heel of the top hand comes off the
+// handle and the bat lies along his hand, as it does in the other one.
+const slides = (dt) => ease(dt, 0, 0.04)
+// The lead hand holds it across the fingers while he waits, or his front arm
+// would not reach back to it, and has it along the hand by contact.
+const settles = (dt) => ease(dt, -0.16, -0.04)
 
 // The same chain for a hand still on the bat, or one that has carried it.
 export const gripChain = (arm, side, stature) => arm.carry ?? chain(arm, side, stature, arm.cue)
@@ -206,43 +257,57 @@ function obstacles(fit, at, p, d, row) {
     const [dx, dy] = [away.dot(out) / WAIST[0], away.dot(front) / WAIST[1]]
     const [a, b, c] = [dx * dx + dy * dy, x * dx + y * dy, r * r - 1]
     fit.plane(at, d.joint.map((v, i) => i === 0 ? v.clone().lerp(d.hand, share) : v.clone().multiplyScalar(1 - share)),
-      away, (Math.sqrt(b * b - a * c) - b) / a, w(0.017))
+      away, (Math.sqrt(b * b - a * c) - b) / a, w(0.01))
   }
 }
 
 // Relative tolerances for pose, speed and acceleration. Positions
 // are metres, angles radians, timing in 60 Hz frame intervals.
-const posture = [0.44, 0.58, 0.61, 0.44, 0.53, 0.44]
-const stride = [0.37, 0.24, 0.27, 0.26, 0.36, 0.33]
-const accel = [0.139, 0.122, 0.131, 0.106, 0.138, 0.164]
+const posture = [0.5, 0.7, 0.36, 0.3, 0.8, 0.44]
+const stride = [1, 0.24, 0.27, 0.26, 0.36, 0.33]
+const accel = [0.4, 0.122, 0.131, 0.106, 0.138, 0.164]
 const margin = [0, 0.065, 0.062, 0.054, 0.046, 0.069]
 const w = (v) => 1 / (v * v)
+
+// How far the bottom hand is turned round the handle from the top hand. His
+// hands do not turn on the bat before he hits the ball.
+const KNUCKLES = 27 * deg
+const HELD = w(0.05)
 
 // How far below that line his top elbow hangs at the end of a swing, in metres.
 const HANG = 0.05
 
-function plan(keys, i, stature) {
+// Where his elbow is on the circle that his shoulder and his wrist leave it, with
+// his upper arm at this slope: on the outside of his body.
+const ELBOW = w(0.06)
+function elbowFor(cap, wrist, slope, out, stature) {
+  const [upper, fore] = [0.315 * stature, 0.272 * stature]
+  const line = wrist.clone().sub(cap)
+  const reach = Math.min(line.length(), (upper + fore) * 0.995)
+  line.normalize()
+  const along = (upper * upper - fore * fore + reach * reach) / (2 * reach)
+  const radius = Math.sqrt(Math.max(0, upper * upper - along * along))
+  const rise = new V(0, 0, 1).projectOnPlane(line)
+  const steep = rise.length()
+  if (steep < 1e-3 || radius < 1e-3) return cap.clone().addScaledVector(line, along)
+  rise.divideScalar(steep)
+  const side = cross(line, rise)
+  if (side.dot(out) < 0) side.negate()
+  const c = clamp((upper * Math.sin(slope) - along * line.z) / (radius * steep), -0.98, 0.98)
+  return cap.clone().addScaledVector(line, along).addScaledVector(rise, radius * c)
+    .addScaledVector(side, radius * Math.sqrt(1 - c * c))
+}
+
+function plan(keys, i, stature, together) {
   const side = i ? 1 : -1
-  const rows = keys.map(([t, s]) => {
+  const rows = keys.map(([t, s], j) => {
     const arm = s.arms[i]
     const cap = shoulderCap(s, arm)
     const cue = armCue(arm.dt, side)
     const dt = arm.dt
     const keep = i ? ease(dt, 0.164, 0.258) : ease(dt, -0.18, -0.08) * (1 - ease(dt, -0.01, 0.067))
-    const guide = i
-      ? w(0.071) * ease(dt, 0.141, 0.249)
-      : w(0.064) * ease(dt, -0.23, -0.11) * (1 - ease(dt, -0.006, 0.08))
-    if (i) {
-      const finish = ease(dt, 0.14, 0.34)
-      cue[0] += finish * 0.23
-      cue[2] += finish * 0.29
-      cue[3] += finish * 0.19
-    } else {
-      const seat = ease(dt, -0.19, -0.097) * (1 - ease(dt, -0.016, 0.049))
-      cue[0] -= 0.17 * seat
-      cue[2] -= 0.489 * seat
-      cue[3] += 0.2 * seat
-    }
+    cue[0] += arm.rolled
+    if (together) cue[0] = lerp(together.angle[j], cue[0], ease(dt, 0.035, 0.09))
     const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
     head.z += 0.09
     return {
@@ -251,9 +316,11 @@ function plan(keys, i, stature) {
       cap,
       cue,
       head,
-      x: cue.slice(),
+      x: together ? together.from[j].slice() : cue.slice(),
+      hold: together ? HELD * (1 - ease(dt, 0.035, 0.09)) : 0,
       keep,
-      guide,
+      slope: curve(dt, slopes)[i] * deg,
+      firm: 1 - 0.9 * ease(dt, 0.01, 0.04) * (1 - ease(dt, 0.1, 0.18)),
       hang: i ? 0 : ease(dt, 0.1, 0.2),
       neck: s.neck,
       out: across(s.chest).multiplyScalar(side),
@@ -268,7 +335,7 @@ function plan(keys, i, stature) {
   // Damped Gauss–Newton. Increase the cost of approaching a stop
   // in stages, then project each knot into the permitted interval.
   // Linear interpolation also stays inside those bounds.
-  const iterations = 10
+  const iterations = 14
   for (let k = 0; k < iterations; k++) {
     const soft = k < 3 ? 0.38 : k < 7 ? 3 : 30
     fit.clear()
@@ -281,20 +348,20 @@ function plan(keys, i, stature) {
       const d = derivatives(p, arm, side, stature)
       for (let m = 0; m < 6; m++) {
         const dx = cue[m] - x[m]
-        fit.target(at + m, dx, w(posture[m]))
+        fit.target(at + m, dx, w(posture[m]) + (m ? 0 : row.hold))
         fit.target(at + m, 0, 12)
-        const limit = clamp(x[m], min[m], max[m])
+        const limit = clamp(x[m], lowest[i][m], max[m])
         if (x[m] !== limit) fit.target(at + m, limit - x[m], soft * w(margin[m]))
         if (j) {
           const v = x[m] - last.x[m]
           const delta = (t - last.t) * 60
           const acc = j > 1 ? v - last.x[m] + rows[j - 2].x[m] : 0
           fit.path(at + m, v, acc, w(stride[m] * delta), j > 1 ? w(accel[m] * delta * delta) : 0)
-          if (m === 0 && Math.abs(v) > 0.29) fit.path(at, v - clamp(v, -0.29, 0.29), 0, w(0.052), 0)
+          if (m === 0 && Math.abs(v) > 0.9) fit.path(at, v - clamp(v, -0.9, 0.9), 0, w(0.052), 0)
         }
       }
       const error = cap.clone().sub(p.cap)
-      fit.point(at, d.cap, error, w(0.021))
+      fit.point(at, d.cap, error, w(0.007))
       obstacles(fit, at, p, d, row)
       // Also regularize the shoulder offset and the three arm axes
       // during the fast crossing, when a stationary wrist can hide a
@@ -331,16 +398,16 @@ function plan(keys, i, stature) {
         const line = p.wrist.clone().sub(p.cap).normalize()
         const down = new V(0, 0, -1).addScaledVector(line, line.z).normalize()
         const drop = p.elbow.clone().sub(p.cap).dot(down)
-        if (drop < HANG) fit.plane(at, d.joint, down, HANG - drop, row.hang * w(0.03))
+        if (drop < HANG) fit.plane(at, d.joint, down, HANG - drop, row.hang * w(0.0095))
       }
-      fit.point(at, d.joint, arm.elbow.clone().sub(p.elbow), w(0.197) + row.guide)
+      fit.point(at, d.joint, elbowFor(cap, p.wrist, row.slope, row.out, stature).sub(p.elbow), ELBOW * row.firm)
     }
     const dx = fit.solve()
     for (let j = 0; j < rows.length; j++) {
       const x = rows[j].x
       for (let m = 0; m < 6; m++) {
         x[m] += clamp(0.63 * dx[6 * j + m], -0.216, 0.216)
-        if (k === iterations - 1) x[m] = clamp(x[m], min[m], max[m])
+        if (k === iterations - 1) x[m] = clamp(x[m], lowest[i][m], max[m])
       }
     }
   }
@@ -366,25 +433,30 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose, batYa
   for (const [i, arm] of arms.entries()) {
     arm.radial = radial
     arm.cue = angles.slice(6 * i, 6 * (i + 1))
+    arm.slide = timing.take ? 0 : (i ? settles : slides)(Math.min(t, timing.finish) - timing.contact)
   }
 }
 function armPlan(plans, track, mirror, timing, stature, pose, from, until) {
   if (!plans.has(track)) {
     const keys = []
+    const turns = timing.take ? null : handleTurns(track, mirror, timing)
     function sample(t) {
       const s = pose(t)
       const radial = turnedReference(track, mirror, s.arms[0].grip, t, s.batYaw)
       for (const arm of s.arms) {
         arm.radial = radial
         arm.dt = Math.min(t, timing.finish) - timing.contact
+        arm.rolled = turns ? rolled(turns, arm.dt) : 0
+        arm.slide = turns ? (arm === s.arms[0] ? slides : settles)(arm.dt) : 0
       }
       keys.push([t, s])
     }
     for (let t = from; t < -0.01; t += 1 / 15) sample(t)
     const count = Math.max(1, Math.ceil(until * 60))
     for (let j = 0; j <= count; j++) sample(until * (j / count))
-    const a = plan(keys, 0, stature),
-      b = plan(keys, 1, stature)
+    const free = [0, 1].map((i) => plan(keys, i, stature))
+    const angle = keys.map(([, s]) => (armCue(s.arms[0].dt, -1)[0] + armCue(s.arms[1].dt, 1)[0] - KNUCKLES) / 2 + s.arms[0].rolled)
+    const [a, b] = free.map((from, i) => plan(keys, i, stature, { from, angle: angle.map((x) => x + i * KNUCKLES) }))
     plans.set(
       track,
       keys.map(([t], i) => [t, ...a[i], ...b[i]]),
@@ -466,3 +538,4 @@ export function swingArm(p, arm, cap, side, stature) {
     ),
   )
 }
+export const armCues = (t) => curve(t, cues)

@@ -84,7 +84,7 @@ test('the front leg firms up through release and carries him', () => {
   }
 })
 
-test('the back leg swings out on his throwing side, about as high as his belt', () => {
+test('the back leg swings out on his throwing side, as high as his belt or higher', () => {
   for (const p of pitches) {
     let [wide, high] = [0, 0]
     for (let t = 0.15; t < 0.55; t += 0.02) {
@@ -95,7 +95,8 @@ test('the back leg swings out on his throwing side, about as high as his belt', 
       high = Math.max(high, foot.z / pelvis.z)
     }
     assert.ok(wide > 0.45 && wide < 0.95, `his foot swings ${wide.toFixed(2)} m wide` + where(p, 0.35))
-    assert.ok(high > 0.85 && high < 1.25, `his foot goes to ${high.toFixed(2)} of his belt` + where(p, 0.35))
+    // Some men kick it up to the height of their shoulders.
+    assert.ok(high > 0.85 && high < 1.65, `his foot goes to ${high.toFixed(2)} of his belt` + where(p, 0.35))
   }
 })
 

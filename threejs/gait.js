@@ -210,8 +210,20 @@ function breakTime(track, leadUntil) {
       break
     }
   }
+  // A man who steals third is on the move before he goes. He is low, with his
+  // chest to the plate, until he drives (MLB clips of 2025: Carroll, Peña).
+  if (sprintAt - go > CREEP_TIME)
+    for (let at = sprintAt; at > go; at -= 0.02)
+      if (speedAt(track, at) < CREEP_SPEED) {
+        go = at
+        break
+      }
   return Math.min(leadUntil, go + 0.18)
 }
+// He creeps off second no faster than this, m/s, and a man who runs from a
+// standing start is at a sprint sooner than this, s.
+const CREEP_SPEED = 1.15
+const CREEP_TIME = 1
 
 // How a runner off a base is drawn until he turns and runs (owner,
 // 2026-12-21). He leads with his chest to the infield and his feet along
@@ -264,7 +276,7 @@ const RUN_SPEED = 3.45
 // goes, then lands square.
 export const LEADS = [
   { open: 0, sink: 0.16, lean: 0.27, turn: 0 },
-  { open: 0.3, sink: 0.115, lean: 0.21, turn: 0 },
+  { open: 0.3, sink: 0.115, lean: 0.245, turn: 0 },
   { open: 0.1, sink: 0.14, lean: 0.24, turn: 0.6 },
 ]
 const plans = new WeakMap()
@@ -338,7 +350,10 @@ function leadPlan(track, base, leadUntil) {
   // and when he reached the lead he held until then (`setAt`).
   let goAt = leadUntil
   while (goAt > track[0][0] && speedAt(track, goAt) > 0.25) goAt -= 0.02
+  // A man who creeps off second goes when he drives, not when he creeps.
+  if (stealing && breakAt - goAt > CREEP_TIME / 2) goAt = breakAt - 0.18
   let setAt = goAt
+  while (setAt > track[0][0] && speedAt(track, setAt) > 0.25) setAt -= 0.02
   while (setAt > track[0][0] && speedAt(track, setAt) <= 0.25) setAt -= 0.02
   const plan = {
     leadUntil, base, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
@@ -367,7 +382,7 @@ const BOX_SWING = 0.19
 // along and across that angle, in metres: BOX_AHEAD is past its toe with
 // room for a heel, BOX_BESIDE to the stepping foot's own side.
 // BOX_APART is how wide of that ankle it passes on the way.
-const BOX_BESIDE = 0.14
+const BOX_BESIDE = 0.19
 const BOX_AHEAD = 0.3
 export const BOX_OPEN = 2.2
 export const BOX_APART = 0.36
@@ -459,23 +474,38 @@ function joinRun(side, run, anchor, breakAt) {
   return steps.concat(run.slice(best.r))
 }
 
-// The jump of a runner who steals (#243). He stands in his lead until he goes.
-// Then he turns on his right shoe while the left one crosses over, and it
-// comes down past the right one as he starts to drive. Before, his right foot
-// first went back under him, and he took two or three short steps on the spot.
-// JUMP is how far his hips have come when that left shoe lands, and JUMP_STEP
-// how far past the right one it is, both as shares of stature. JUMP_SWING is how
-// long it is in the air and JUMP_TURN how long the right one takes to turn, s.
+// The jump of a runner who steals (#243), from MLB clips of 2025 (Carroll and
+// Peña stealing third, seen from behind the plate at 60 frames a second) and
+// Kato's count of first steps, where 48 of 52 top base stealers jab. He sinks in
+// his lead before he goes. With his left shoe still wide behind him his hips
+// start for the base, and the right shoe takes a short step back in under them,
+// turned up the line. Then he drives off the left one, which crosses over and
+// comes down past the right.
+// JUMP is how far his hips have come when that left shoe lands, JAB how far in
+// front of his hips the right one comes down, and JUMP_STEP how far past it the
+// left one is. JUMP_WIDE is how much wider the left one is than in a
+// common lead. All are shares of stature. JUMP_SWING is how long before that
+// landing he pushes off the left shoe and JAB_LEAD how long before it the right
+// one is down, after JAB_SWING in the air. JUMP_TURN is how long the right one takes to turn the rest, s.
 // The steps after it get back to their own time over the next JUMP_FADE.
-const JUMP = 0.66
-const JUMP_STEP = 0.5
-const JUMP_SWING = 0.4
-const JUMP_TURN = 0.36
+const JUMP = 1
+const JAB = 0.15
+const JUMP_WIDE = 0.1
+const JUMP_STEP = 0.7
+const JUMP_SWING = 0.25
+const JAB_LEAD = 0.27
+const JAB_SWING = 0.16
+const JUMP_TURN = 0.2
 const JUMP_FADE = 6
 // How high the heels come up as he pushes off the left and then the right, rad.
-const JUMP_HEEL = [0.45, 0.85]
+const JUMP_HEEL = [0.6, 0.85]
 // He keeps his hips down this long after he has turned to run, in seconds.
 const JUMP_LOW = 1.1
+// How far he sinks and leans over his knees before he goes, as shares of
+// stature, and how long before it he starts to, s.
+const JUMP_SINK = 0.2
+const JUMP_LEAN = 0.36
+const COIL = 0.8
 const BALL_AHEAD = 0.13 // from his ankle to the studs he turns on, m
 function jump(track, steps, plan, rightFirst, stature) {
   const go = plan.goAt
@@ -489,17 +519,18 @@ function jump(track, steps, plan, rightFirst, stature) {
   // The last step of his walk out to the lead. He needs time to stand there.
   const last = steps.findLastIndex((at) => at <= plan.setAt + 0.1)
   if (land > go + 0.9 || last < 0 || near < last + 2 || go - steps[last] < 0.5) return steps
-  const still = go - 0.03
-  // The left shoe comes to rest last but one, the right one last.
+  const still = go - 0.06
+  // The left shoe comes to rest last, wide of the right one.
   const wanted = Math.round((still - steps[last]) / 0.32)
-  const count = Math.max(1, right(last + wanted) ? wanted : wanted - 1 || 2)
+  const count = Math.max(1, right(last + wanted) ? wanted - 1 || 2 : wanted)
   const beat = (still - steps[last]) / count
   const next = steps.slice(0, last + 1)
   for (let i = 1; i <= count; i++) next.push(steps[last] + beat * i)
-  next.push(land)
+  next.push(land - JAB_LEAD, land)
   for (let j = near + 1; j < steps.length; j++)
     next.push(steps[j] + (land - steps[near]) * Math.max(0, 1 - (j - near) / JUMP_FADE))
-  next.jump = last + count + 1
+  next.jump = last + count + 2
+  next.waits = last - 1
   return next
 }
 
@@ -835,11 +866,12 @@ export function gait(
   // The turn of the hips and chest, and the arms, follow the same stride. A man
   // driving out of a start pumps his arms as he does at full speed.
   // Taken over a third of a second, so that his hands come up in one movement.
-  const armPace = [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].reduce((sum, d, i) => {
+  // After a dead stop they come down more slowly than he stops.
+  const armPace = Math.max(0.5 * velocity(t - 0.3), [-0.15, -0.09, -0.03, 0.03, 0.09, 0.15].reduce((sum, d, i) => {
     const pace = velocity(t + d)
     const hard = Math.max(pace, lerp(pace, 7, 0.75 * ease(driveAt(t + d), 0.1, 0.8) * ease(pace, 0.3, 2)))
     return sum + hard * [1, 2, 3, 3, 2, 1][i] / 12
-  }, 0)
+  }, 0))
 
   function footprint(j, side) {
     const at = steps[j]
@@ -1114,9 +1146,17 @@ export function gait(
       const extent = (Math.abs(offset.x) + Math.abs(offset.y)) / Math.SQRT2
       if (extent > 0.21) ankle.addScaledVector(offset, 0.21 / extent - 1)
     }
+    // A man who is going to steal waits with his left shoe a little wider.
+    if (jumpAt != null && side < 0 && j >= steps.waits && j < jumpAt)
+      ankle.addScaledVector(forward(plan.along), side * JUMP_WIDE * stature)
+    // The jab comes down just in front of his hips, half turned up the line.
+    if (jumpAt != null && j === jumpAt - 1) {
+      ankle.copy(point(center(at), plan.along, side * 0.069, JAB * stature, 0.092))
+      toe = turn(plan.face + LEAD_TOE + LEAD_TOE_OUT, direction(at + 0.3), 0.5)
+    }
     // The crossover comes down past the shoe he turned on.
     if (j === jumpAt) {
-      const past = point(center(steps[j - 1]), plan.along, 0, leadStance(0) * stature + JUMP_STEP * stature, 0)
+      const past = point(center(steps[j - 1]), plan.along, 0, (JAB + JUMP_STEP) * stature, 0)
       const short = past.sub(ankle).dot(forward(plan.along))
       if (short > 0) ankle.addScaledVector(forward(plan.along), short)
     }
@@ -1175,15 +1215,17 @@ export function gait(
 
   // The two shoes he goes from stay down until they push off.
   function jumpOff(print, j) {
-    if (jumpAt == null || j !== jumpAt - 1 && j !== jumpAt - 2) return print
+    if (jumpAt == null || j < jumpAt - 3 || j >= jumpAt) return print
+    // The right one stays where it is until the quick jab.
+    if (j === jumpAt - 3) return { ...print, hold: Math.max(print.hold, steps[jumpAt - 1] - JAB_SWING - steps[j]) }
     const leads = j === jumpAt - 1
     const up = leads ? steps[jumpAt] - 0.02 : Math.max(steps[jumpAt - 1] + 0.02, steps[jumpAt] - JUMP_SWING)
     const heel = JUMP_HEEL[Number(leads)]
-    return { ...print, hold: up - steps[j], push: heel, rise: heel, flat: 0, heelStart: leads ? 0 : 0.36 * stature,
-      off: (leads ? 0.36 : 0.5) * stature, turns: leads ? steps[j] : null }
+    return { ...print, hold: up - steps[j], push: heel, rise: heel, flat: 0, heelStart: leads ? 0 : (0.4 + JUMP_WIDE) * stature,
+      off: (leads ? 0.36 : 0.58 + JUMP_WIDE) * stature, turns: leads ? steps[j] : null }
   }
 
-  // He turns on the studs of the right shoe, with its heel just off the dirt.
+  // The right shoe turns the rest of the way to the next base on its studs.
   function onStuds(print, at) {
     const u = ease(at, print.turns, print.turns + JUMP_TURN)
     if (!u) return print
@@ -1730,6 +1772,11 @@ export function gait(
   const leaves = plan && waitsOnBase(track, base) ? track[1][0] : -Infinity
   const waits = 1 - ease(t, leaves, leaves + 0.7)
   const tall = Math.max(rise, 0.8 * waits)
+  // He sinks over his knees just before he steals.
+  const coil = jumpAt == null ? 0 : ease(t, plan.goAt - COIL, plan.goAt - 0.1) * (1 - ease(t, plan.goAt + 0.2, plan.goAt + 1))
+  // As the left shoe comes down for the first time, the left arm is thrown long
+  // behind him and the right hand is up at his face.
+  const fling = jumpAt == null ? 0 : ease(t, steps[jumpAt] - 0.2, steps[jumpAt]) * (1 - ease(t, steps[jumpAt] + 0.03, steps[jumpAt] + 0.24))
   // Soften the knees as each shoe takes the load. On the easiest
   // returns he straightens his back nearly all the way.
   const lead = plan && {
@@ -1737,8 +1784,9 @@ export function gait(
     back,
     // His eyes come back to the catcher before his shoulders square.
     glance: back ? back * (0.25 + 0.08 * Math.sin(seed)) * ease(track.at(-1)[0] - t, 0.24, 0.86) : 0,
-    sink: lerp(plan.style.sink, 0.035, tall) + 0.012 * back * supportWave,
-    lean: lerp(plan.style.lean, 0.016, tall) + 0.009 * back * supportWave,
+    sink: lerp(lerp(plan.style.sink, JUMP_SINK, coil), 0.035, tall) + 0.012 * back * supportWave,
+    lean: lerp(lerp(plan.style.lean, JUMP_LEAN, coil), 0.016, tall) + 0.009 * back * supportWave,
+    coil,
   }
   const stand =
     (1 - ease(speed, 1.82, 4.62)) *
@@ -1764,7 +1812,10 @@ export function gait(
     face: plan ? stance + (heading - stance) * (1 - shuffle) : heading,
     lead,
     // Low out of a steal, for as long as he drives hard.
-    low: jumpAt == null ? 0 : lerp(0.95, 0.5, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
+    fling,
+    // Until then the right arm hangs.
+    hang: jumpAt == null ? 0 : 1 - ease(t, steps[jumpAt] - 0.18, steps[jumpAt] - 0.01),
+    low: jumpAt == null ? 0 : lerp(0.95, 0.65, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
     watch,
     speed,
     runOut,
@@ -1823,7 +1874,7 @@ const LEAD_ELBOW_MOVING = 0.42
 // The arms of a man walking or running, from motion capture (stride.js). The
 // elbow is bent about a right angle at a run. It closes as the hand comes up in
 // front and opens a little as the hand passes the hip on the way back.
-function strideArm(shoulder, heading, side, run, style) {
+export function strideArm(shoulder, heading, side, run, style) {
   const { arm, out, elbow, fore } = side < 0 ? run.body : run.right
   // Standing, both arms hang.
   const going = ease(run.armSpeed, 0.15, 1.3)
@@ -1831,8 +1882,10 @@ function strideArm(shoulder, heading, side, run, style) {
   const size = going * (1 - 0.35 * braking)
   // He pumps them harder while he gains speed.
   const pump = 1 + 0.3 * ease(run.drive, 0.15, 0.6) * (1 - run.shuffle)
-  const upper = lerp(0.02, arm * pump, size)
-  const bend = lerp(0.24, elbow, going) + 0.1 * braking
+  const fling = run.fling ?? 0
+  const hang = side < 0 ? 0 : (run.hang ?? 0)
+  const upper = lerp(lerp(lerp(0.02, arm * pump, size), 0.1, hang), side < 0 ? -1.6 : 0.62, fling)
+  const bend = lerp(lerp(lerp(0.24, elbow, going) + 0.1 * braking, 0.4, hang), side < 0 ? 0.35 : 2.3, fling)
   const wide = lerp(0.13, out, going) + 0.2 * braking + 0.1 * Math.max(0, style.build - 1)
   const inward = lerp(0.06, fore, going) + 0.12 * braking
   // On a curve the arms hang along the leaning trunk, not straight down.
@@ -1848,8 +1901,15 @@ function strideArm(shoulder, heading, side, run, style) {
   }
   const joint = segment(shoulder, upper, wide)
   const quick = run.weights.jog + run.weights.sprint
+  const hand = segment(joint, upper + bend, inward)
+  // The drawn arm starts lower than this shoulder (arms.js). Loose, it hangs
+  // its whole length down from there. A bent arm of a run does not.
+  // Even then the elbow keeps a little bend.
+  const lower = 0.04 * (1 - ease(bend, 0.7, 1.25))
+  hand.sub(shoulder).clampLength(0, 0.655 * style.stature).add(shoulder)
+  hand.z -= lower
   return {
-    shoulder, elbow: joint, hand: segment(joint, upper + bend, inward),
+    shoulder, elbow: joint, hand,
     open: lerp(0.57, 0.34, quick), roll: 0.12 * quick * going, hinge: 0,
   }
 }
@@ -1879,7 +1939,8 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   const out = across(hips).multiplyScalar(side)
   const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
   const length = arm.shoulder.distanceTo(arm.elbow)
-  const most = Math.max(1.98 * length, arm.hand.distanceTo(arm.shoulder) * (1 - share))
+  const lower = arm.elbow.distanceTo(arm.hand)
+  const most = Math.max(0.99 * (length + lower), arm.hand.distanceTo(arm.shoulder) * (1 - share))
   // Twice, because the end of his reach can bring the hand back toward the thigh.
   for (let i = 0; i < 2; i++) {
     const gap = arm.hand.clone().sub(hip)
@@ -1895,11 +1956,12 @@ export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
     arm.hand.copy(arm.shoulder).add(span).addScaledVector(out, wide)
   }
   const axis = arm.hand.clone().sub(arm.shoulder)
-  const half = axis.length() / 2
+  const reach = axis.length()
+  const along = clamp((reach ** 2 + length ** 2 - lower ** 2) / (2 * reach), -length, length)
   axis.normalize()
   const bend = arm.elbow.clone().sub(arm.shoulder)
-  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(Math.max(0, length ** 2 - half ** 2)))
-  arm.elbow.lerp(arm.shoulder.clone().lerp(arm.hand, 0.5).add(bend), Math.min(1, 3 * share))
+  bend.addScaledVector(axis, -bend.dot(axis)).setLength(Math.sqrt(length ** 2 - along ** 2))
+  arm.elbow.lerp(arm.shoulder.clone().addScaledVector(axis, along).add(bend), Math.min(1, 3 * share))
   return arm
 }
 
@@ -1914,6 +1976,8 @@ function ownArm(shoulder, heading, side, run, style) {
   // Let the arms drop and swing loosely with the side steps back.
   // The wrist follows the elbow on the same clock as the feet.
   const back = run.lead?.back ?? 0
+  // His hands come in between his knees as he sinks to go.
+  const coil = run.lead?.coil ?? 0
   const reach = side * swing * (effort + 0.123 * run.walk + 0.19 * back)
   const front = Math.max(0, side * wristBeat) * effort
   // Set to tag up, the arm on the side of his back foot is in front (tag-up.js).
@@ -1963,6 +2027,7 @@ function ownArm(shoulder, heading, side, run, style) {
     // bent. They come up as he moves, ready to drive or to brake.
     (LEAD_ELBOW + LEAD_ELBOW_MOVING * ease(speed, 0.8, 2.8)) * shuffle +
     back * (0.19 * side * wristBeat - 0.39) +
+    0.5 * coil * shuffle +
     0.432 * check +
     1.15 * set
   // Behind the hip the hand swings a little wide of the seat.
@@ -1985,14 +2050,14 @@ function ownArm(shoulder, heading, side, run, style) {
   const hand = segment(
     elbow,
     fore,
-    side * (0.041 + flare - 0.163 * front + 0.04 * behind - cross - 0.057 * shuffle) -
+    side * (0.041 + flare - 0.163 * front + 0.04 * behind - cross - (0.057 + 0.09 * coil) * shuffle) -
       tilt * (0.42 - 0.77 * front),
   )
   // Relax the wrist behind the hip, then turn the thumb up on
   // the drive. The palm turns about the cuff before the arm solve.
   return {
     shoulder, elbow, hand,
-    open: 0.57 - 0.18 * effort + 0.159 * shuffle - 0.19 * pump,
+    open: 0.57 - 0.18 * effort - 0.12 * shuffle - 0.19 * pump,
     roll: pump * (0.12 + 0.175 * side * wristBeat),
     hinge: 0.065 * behind * pump,
   }

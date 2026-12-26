@@ -9,6 +9,7 @@ import { carriedBat, swingBat, swingPose } from './swing.js'
 import { poseAt } from './tracks.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { reel, wholeGame } from './pool-games.js'
+import { BOTTOM_GRIP } from './grips.js'
 
 const X_AXIS = new V(1, 0, 0)
 
@@ -34,7 +35,7 @@ function checkCarry(play, base, drop, label) {
     const [bottom, top] = [pose.arms[1], pose.arms[0]]
     assert.equal(bottom.release, 0, 'his bottom hand opens, ' + at)
     assert.ok(!top.grip, 'his top hand is still on the bat, ' + at)
-    assert.ok(field(bottom.hand).distanceTo(bat.position.clone().addScaledVector(along, 0.077)) < 1e-6, 'the bat leaves his hand, ' + at)
+    assert.ok(field(bottom.hand).distanceTo(bat.position.clone().addScaledVector(along, BOTTOM_GRIP)) < 1e-6, 'the bat leaves his hand, ' + at)
     assert.ok(lowestBatPoint(batCenter(bat), bat.rotation) > 0.05, 'the bat is in the dirt, ' + at)
     const tip = bat.position.clone().addScaledVector(along, 0.8636)
     const barrel = bat.position.clone().addScaledVector(along, 0.2)

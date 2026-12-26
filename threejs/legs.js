@@ -82,17 +82,18 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
 // stands on it. A shoe in the air asks for nothing: it is brought in by
 // `withinReach` instead. In between it asks for only part of the way, and for less
 // and less, or hips held far back would jump as the shoe leaves the ground.
+// `slack` is how far the roll of the shoe onto its edge brings the ankle to him.
 const LET_GO = 0.12
 export function overFeet(legs) {
   const shift = new Vector3()
   for (let i = 0; i < 8; i++) {
     let far = 0
-    for (const { hip, print, pitch, length, lift = 0, grip = 1 } of legs) {
+    for (const { hip, print, pitch, length, lift = 0, grip = 1, slack = 0 } of legs) {
       const held = grip * (1 - airborne(print, pitch))
       if (!held) continue
       const span = print.clone().sub(hip).sub(shift)
       span.z += lift
-      const over = span.length() - 2.015 * length - LET_GO * (1 - held) * (1 + (1 - held) ** 3 / held)
+      const over = span.length() - 2.015 * length - slack - LET_GO * (1 - held) * (1 + (1 - held) ** 3 / held)
       if (over <= 0) continue
       far = Math.max(far, over)
       shift.addScaledVector(span.normalize(), over)
@@ -145,7 +146,9 @@ export function solveLeg(leg, ground = 0) {
     leg.bank = bank
     const shift = 0.042 * Math.sign(bank) * (Math.cos(bank) - 1) - 0.092 * Math.sin(bank)
     ankle.addScaledVector(transverse, shift * roll)
-    ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) + 0.056 * Math.abs(Math.sin(bank)))
+    // The edge of the drawn shoe, to within some millimetres for each roll and pitch.
+    const edge = 0.038 + 0.006 * ease(leg.heel, 0.1, 0.6)
+    ankle.z = Math.max(ankle.z, ground + soleHeight(leg.heel) * Math.cos(bank) + edge * Math.abs(Math.sin(bank)))
     leg.knee = kneeAt(hip, ankle, toe, length, opening)
     // Rolling the shoe moves the knee, so check the ankle's bend again.
     const rolled = leg.knee.clone().sub(ankle)

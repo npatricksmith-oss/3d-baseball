@@ -278,5 +278,5 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
       return leg
     })
   }
-  return { solve, cycle, run, travel, balance, pivot, weights }
+  return { solve, cycle, phase, run, travel, balance, pivot, weights }
 }

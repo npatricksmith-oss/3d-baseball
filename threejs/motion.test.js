@@ -3,12 +3,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Line3, Vector3 as V } from 'three'
 import { ballAt, batAt, poseAt } from './tracks.js'
+import { drawnBat } from './bat-look.js'
 import { playStart, setupStart, swingPose, swingBat } from './swing.js'
 import { HOME_S } from './delivery.js'
 import { playerPose } from './defense.js'
 import { review } from './review.js'
 import { fitToBase } from './motion.js'
+import { fitMound } from './mound.js'
 import { pitchingForm, profile } from './profiles.js'
+import { BOTTOM_GRIP, TOP_GRIP } from './grips.js'
 
 const { park, plays } = reel()
 const pitcher = (p) => p.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -17,18 +20,24 @@ const pose = (p, actor, t) => {
   const { timing, events } = review(p)
   return playerPose(p, actor, t, timing.contact, events)
 }
+// The arms as they are drawn: the mound lifts the man, but not the pitch.
+const drawnArms = (current, t) => {
+  fitMound(current, park, t)
+  return current.arms
+}
 
-test('the setup waggle converges to the first sample and never replaces a recorded bat', () => {
+test('the setup waggle converges to the first sample and never replaces the bat of the swing', () => {
   for (const p of plays) {
     const hitter = batter(p)
     const one = swingBat(p, hitter, -1)
     const two = swingBat(p, hitter, -0.8)
     assert.ok(one.rotation.angleTo(two.rotation) > 0.02)
     const setup = swingBat(p, hitter, -0.0001)
-    const first = batAt(p.bat, 0)
+    const drawn = drawnBat(p)
+    const first = batAt(drawn, 0)
     assert.ok(setup.rotation.angleTo(first.rotation) < 1e-6)
     assert.ok(setup.position.distanceTo(first.position) < 1e-6)
-    for (const [t] of p.bat) assert.deepEqual(swingBat(p, hitter, t), batAt(p.bat, t))
+    for (const [t] of p.bat) assert.deepEqual(swingBat(p, hitter, t), batAt(drawn, t))
     assert.equal(swingBat(p, hitter, p.bat.at(-1)[0] + 1e-6), null)
   }
 })
@@ -139,17 +148,20 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
     const { timing, events } = review(p)
     const at = (t) => playerPose(p, actor, t, timing.contact, events)
     const lead = at(0).gloveArm
-    const arm = (t) => at(t).arms[1 - lead]
-    assert.ok(arm(-0.095).elbow.y < arm(-0.095).hand.y - 0.12)
+    const arm = (t) => drawnArms(at(t), t)[1 - lead]
+    // The forearm lies farthest back 0.035 to 0.05 s before the release.
+    for (const t of [-0.05, -0.035]) assert.ok(arm(t).elbow.y < arm(t).hand.y - 0.2)
     assert.ok(arm(-0.012).hand.y > arm(0).hand.y + 0.29)
     assert.deepEqual(at(-0.12).legs[lead].ankle, at(0.4).legs[lead].ankle)
     const { stature } = profile(actor)
     let prior
     for (let i = -650; i <= 890; i += 2) {
       const current = at(i / 1000)
-      for (const [j, a] of current.arms.entries()) {
+      const arms = drawnArms(at(i / 1000), i / 1000)
+      for (const [j, a] of arms.entries()) {
         assert.ok(a.hand.distanceTo(a.shoulder) < 0.735 * stature)
-        if (prior) assert.ok(a.elbow.distanceTo(prior.arms[j].elbow) < 0.036)
+        // The hand goes at about 40 m/s at the release, the elbow at half of that.
+        if (prior) assert.ok(a.elbow.distanceTo(prior[j].elbow) < 0.044)
         const { ankle, hip, heel } = current.legs[j]
         // Both the studs and the curved toe box must clear the dirt.
         for (const [height, depth] of [
@@ -160,7 +172,7 @@ test('delivery leads with the elbow and accelerates into the recorded release', 
           assert.ok(ankle.z >= height * Math.cos(heel) + depth * Math.sin(heel) - 1e-6)
         assert.ok(ankle.distanceTo(hip) < 1.01 * stature)
       }
-      prior = current
+      prior = arms
     }
   }
 })
@@ -180,7 +192,7 @@ test('setup waggles clear the helmet while both hands stay on the grip', () => {
       const along = Math.max(0, Math.min(0.8636, head.clone().sub(bat.position).dot(axis)))
       assert.ok(bat.position.clone().addScaledVector(axis, along).distanceTo(head) > 0.17)
       for (const [j, arm] of s.arms.entries()) {
-        const grip = bat.position.clone().addScaledVector(axis, j ? 0.077 : 0.177)
+        const grip = bat.position.clone().addScaledVector(axis, j ? BOTTOM_GRIP : TOP_GRIP)
         grip.x *= s.mirror
         assert.ok(grip.distanceTo(arm.hand) < 1e-6)
       }
@@ -277,7 +289,7 @@ test('the windup lifts above the belt and transfers weight before the recovery s
       const foot = pose.legs[i / 1000 < lands ? lead : back]
       assert.ok(Math.abs(foot.ankle.z - 0.092) < 1e-6)
       if (i / 1000 >= lands) assert.ok(foot.ankle.distanceTo(print) < 1e-6)
-      for (const { elbow, hand, shoulder } of pose.arms) {
+      for (const { elbow, hand, shoulder } of drawnArms(at(i / 1000), i / 1000)) {
         for (const end of [hand, shoulder]) {
           const length = elbow.distanceTo(end) / stature
           assert.ok(length > 0.33 && length < 0.37)

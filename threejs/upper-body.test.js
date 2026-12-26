@@ -5,6 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { bodyAngles } from './body-angles.js'
 import { momentAt, stagedPlay } from './moment.js'
+import { fitMound } from './mound.js'
 import { exportReplay, wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 
@@ -81,6 +82,8 @@ function measure(plays, park, hz, men, each) {
       const moment = momentAt(play, t, info, park)
       for (const actor of actors) {
         const pose = moment.poseOf(actor)
+        // As he is drawn: the mound lifts the man, but not the pitch.
+        fitMound(pose, park, t)
         const body = bodyAngles(pose, actor)
         const where = `play ${raw.index} (${raw.summary}), man ${actor.id} at ${t.toFixed(2)} s`
         for (const [name, limits] of Object.entries(TRUNK)) see(name, body.trunk[name], limits, where)

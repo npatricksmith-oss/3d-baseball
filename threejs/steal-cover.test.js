@@ -154,8 +154,8 @@ test('the drawn glove meets the runner at the tag, and is down waiting for one w
       assert.ok(hand(tag).z < 0.25)
       assert.ok(hand(tag - 0.02).distanceTo(hand(tag)) < 0.03, 'the glove is there first')
     }
-    // Then he lifts it away.
-    const after = Math.min(tag + 0.4, plan.tag + 0.5)
+    // Then he lifts it away. From his knee he keeps it on the runner a little longer.
+    const after = tag + (plan.kneels ? 0.7 : 0.4)
     assert.ok(field(after).arms[field(after).gloveArm].hand.z > field(tag).arms[field(tag).gloveArm].hand.z + 0.2)
   }
   assert.ok(waiting, 'no runner out on his slide')

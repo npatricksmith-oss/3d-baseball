@@ -85,6 +85,8 @@ function recordedEvents(play, defenders) {
     if (c.throwAt != null) addThrow(event, ball, ball.findIndex(([t]) => t >= c.throwAt))
     // 0 when he is set as he lets it go, 1 when he throws as early as he can.
     event.hurry = c.hurry ?? null
+    // He takes it with his bare hand (bare-hand.js).
+    event.bare = c.bare ?? false
     // An outfielder's crow hop (crow-hop.js).
     event.hop = Boolean(c.hop)
     return event

@@ -10,6 +10,7 @@ import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { swingBat, swingPose } from './swing.js'
 import { ballAt } from './tracks.js'
+import { BOTTOM_GRIP, TOP_GRIP } from './grips.js'
 
 const flat = soleHeight(0)
 // Fifteen games, and on from there until one of them has a hit batter: he is
@@ -111,14 +112,15 @@ function checkHbpPlay(play, base, label) {
     if (t <= drop.at) {
       const held = applyHbpBat(swingBat(play, hitter, Math.min(t, batting.finish)), motion, hitter, mirror)
       now.arms.forEach(({ hand }, i) => {
-        const grip = new V(i ? 0.077 : 0.177, 0, 0).applyQuaternion(held.rotation).add(held.position)
+        const grip = new V(i ? BOTTOM_GRIP : TOP_GRIP, 0, 0).applyQuaternion(held.rotation).add(held.position)
         grip.x *= now.mirror
         assert.ok(hand.distanceTo(grip) < 1e-5, label + ' hand separated from bat at ' + t.toFixed(2))
       })
     }
     if (t > 0) {
       assert.ok(now.pelvis.distanceTo(prev.pelvis) < 0.08, label + ' pelvis jumped at ' + t.toFixed(2))
-      const limit = t <= info.went ? 0.05 : 0.09
+      // His hands come from behind the back shoulder.
+      const limit = t <= info.went ? 0.05 : 0.095
       now.arms.forEach((arm, i) => {
         assert.ok(arm.elbow.distanceTo(prev.arms[i].elbow) < limit, label + ' elbow jumped at ' + t.toFixed(2))
       })

@@ -1,13 +1,15 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
 import { changeSteps, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
+import { passThigh, strideArm } from './gait.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 import { coachBox, coachFacing, firstCoach, firstCoachBox, thirdCoach } from './third-coach.js'
 import { umpireBreakPlan } from './umpire-break.js'
 import { review } from './review.js'
-import { playerPose } from './defense.js'
+import { strideBody } from './stride.js'
+import { LOOSE_SHOULDER, playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
 import { dugoutFloorZ, dugoutSpecs, gateHalfWidth } from './dugouts.js'
 import { SETTLE_S, clearWay, sendBack, sendToCircle, sendToPlate, strikeoutMover, walkersOf } from './hitter-walk.js'
@@ -402,7 +404,7 @@ export function sideChangePose(mover, changeT, plan) {
   const { stature, build } = style
   const motion = moverMotion(mover, changeT)
   const { position, heading, drive, course, yaw } = motion
-  const { solve, cycle, run, travel, balance, pivot, weights } =
+  const { solve, cycle, phase, run, travel, balance, pivot, weights } =
     changeSteps(mover, changeT, motion, style, plan?.specs)
   const rest = restMotion(actor.playerId ?? actor.id, changeT)
   const sway = weights.idle * (1 - pivot) * rest.shift
@@ -415,15 +417,20 @@ export function sideChangePose(mover, changeT, plan) {
   const gather = ease(elapsed, -0.19, 0.26) * (1 - ease(elapsed, 0.26, 0.83))
   const settle = ease(elapsed, -0.2, 0.09) * (1 - ease(elapsed, 0.09, 0.53))
   const scan = ease(changeT - mover.depart, 0.16, 1.3) * (1 - ease(elapsed, -0.67, -0.19))
+  // The turn of his hips and chest and the swing of his arms are those of a man
+  // who walks or jogs (stride.js). A station is the middle of a support, 0.29 of
+  // a step after the landing.
+  const stroke = (side, lag = 0) => strideBody((phase + 0.29 - lag - (side > 0 ? 1 : 0)) / 2, motion.speed)
+  const body = stroke(-1)
   const hipPitch = (0.035 + 0.079 * run) * travel + 0.071 * drive
-  const hips = heading - (0.081 + 0.037 * run) * Math.sin(cycle + 0.34) * travel + 0.045 * sway
+  const hips = heading + body.hips * travel + 0.045 * sway
   const wind = yaw * (ease(changeT - mover.arrive, -0.13, TURN_TIME - 0.08) -
     ease(changeT - mover.arrive, 0, TURN_TIME))
-  const chest = heading + 0.59 * wind + (0.1 + 0.064 * run + 0.025 * signature) * Math.sin(cycle + 0.06) * travel - 0.06 * sway
+  const chest = heading + 0.59 * wind + (1 + 0.2 * signature) * body.chest * travel - 0.06 * sway
   const head = course + yaw * ease(elapsed, -0.24, TURN_TIME - 0.14) +
     0.12 * signature * scan + 0.034 * Math.sin(cycle - 0.18) * travel
   const lift = (0.018 - 0.046 * run) * Math.cos(2 * cycle) * travel
-  const height = 0.928 - 0.019 * run + lift - 0.039 * Math.abs(drive) - 0.029 * pivot - 0.019 * settle
+  const height = 0.94 - 0.031 * run + lift - 0.039 * Math.abs(drive) - 0.029 * pivot - 0.019 * settle
   const pelvis = point(position, heading, 0.032 * balance + 0.037 * sway, 0, floorZ + stature * height)
   const lean = 0.031 + 0.066 * run + 0.054 * weights.sprint + 0.141 * drive + 0.016 * settle
   const neck = point(pelvis, heading, 0.025 * balance - 0.016 * sway, lean,
@@ -431,35 +438,22 @@ export function sideChangePose(mover, changeT, plan) {
   const legs = solve(pelvis, hips)
   const arms = [-1, 1].map((side) => {
     const mitt = gloveArm === (side > 0 ? 1 : 0)
-    const pump = run * (0.73 + 0.27 * weights.sprint)
-    const load = mitt ? 0.74 + 0.08 * signature : 1
-    const lift = mitt ? -0.024 + 0.018 * run : 0
-    const shoulder = point(neck, chest, side * 0.197 * build, 0,
-      -0.019 - side * 0.018 * balance + lift + 0.014 * gather)
+    // A loose shoulder drops, and the one over the lifted foot dips a little more.
+    const hang = LOOSE_SHOULDER * (1 - run)
+    const shoulder = point(neck, chest, side * (0.197 - 0.1 * hang) * build, 0,
+      -0.019 - hang - side * 0.197 * Math.sin(body.droop) * travel + 0.014 * gather)
     const aim = (x, y, z) => point(shoulder, heading, side * x, y, z)
-    // The forearm trails the upper arm. The elbow opens behind the
-    // hip and flexes in front. The loaded wrist follows a shorter arc.
-    const swing = -side * Math.sin(cycle - 0.12) * travel
-    const wrist = -side * Math.sin(cycle - (mitt ? 0.49 : 0.34)) * travel
-    const upper = -0.12 - 0.24 * pump + (0.29 + 0.39 * pump) * swing * load
-    const lower = 0.22 + (mitt ? 0.93 : 1.12) * pump + (0.28 + 0.69 * pump) * wrist * load
-    const rear = Math.max(0, -wrist)
-    const reach = 0.323 * stature
-    const clearance = (mitt ? 0.139 : 0.079) + 0.015 * signature
-    let hand = aim(clearance - 0.056 * pump * wrist + 0.022 * rear + 0.046 * pivot,
-      reach * (Math.sin(upper) + Math.sin(lower)),
-      -reach * (Math.cos(upper) + Math.cos(lower)))
-    if (!carryBat && gloveArm != null) {
-      hand.lerp(aim(mitt ? -0.093 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
+    // The glove is heavier than a bare hand: it goes less far, and a little later.
+    const swung = stroke(side, mitt ? 0.1 : 0)
+    if (mitt) swung.arm *= 0.76 + 0.08 * signature
+    const arm = strideArm(shoulder, heading, side,
+      { body: swung, right: swung, armSpeed: motion.speed, speed: motion.speed, drive, weights, bank: 0, shuffle: 0, runOut: 1 }, style)
+    if (gather && !carryBat && gloveArm != null) {
+      arm.hand.lerp(aim(mitt ? -0.093 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
+      const pole = point(new V(), heading, side * 0.51, -0.81, -0.38).normalize()
+      arm.elbow.lerp(joint(shoulder, arm.hand, pole, 0.34 * stature), gather)
     }
-    let open = 0.43 - 0.14 * pump + 0.09 * wrist
-    if (carryBat && side > 0) {
-      hand = aim(0.1, 0.16 + 0.12 * wrist, -0.44 * stature)
-      open = 0.06
-    }
-    const pole = point(new V(), heading, side * (0.28 + 0.23 * gather), -0.81, -0.38)
-    const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
-    return { shoulder, hand, elbow, open, roll: carryBat ? 0 : 0.15 * wrist - 0.12 * gather }
+    return passThigh({ ...arm, roll: arm.roll - 0.12 * gather }, legs[side > 0 ? 1 : 0], hips, side, style, 1 - gather)
   })
   const pose = {
     mirror: 1, gloveArm, glove: gloveArm != null ? {
@@ -475,8 +469,8 @@ export function sideChangePose(mover, changeT, plan) {
     const swing = Math.sin(cycle - 0.35) * 0.14 * travel
     const dir = forward(hips)
       .clone()
-      .multiplyScalar(Math.cos(0.45 + swing))
-      .add(new V(0, 0, -Math.sin(0.45 + swing)))
+      .multiplyScalar(Math.cos(0.7 + swing))
+      .add(new V(0, 0, -Math.sin(0.7 + swing)))
       .normalize()
     const knob = hand.clone().addScaledVector(dir, -0.16)
     const rotation = new Quaternion().setFromUnitVectors(new V(1, 0, 0), dir)

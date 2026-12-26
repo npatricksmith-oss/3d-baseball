@@ -1,5 +1,5 @@
 import { basis, sideOf } from './axes.js'
-import { gripShapes, batSlant as slant } from './grips.js'
+import { GLOVED, gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
 
@@ -28,16 +28,11 @@ function limb(rest, key, end, pole) {
   }
 }
 
-// The grip runs diagonally from the little finger to the index.
-function fingerCurl(chain, name, neutral, side, angles, tilt) {
+// The fingers round a ball.
+function fingerCurl(chain, name, neutral, side, angles) {
   const transverse = direction(neutral, 0)
   const index = direction(neutral, 1)
   const palm = direction(neutral, 2).multiplyScalar(-side)
-  const grip = index
-    .clone()
-    .multiplyScalar(Math.cos(tilt))
-    .addScaledVector(transverse, Math.sin(tilt))
-  transverse.multiplyScalar(Math.cos(tilt)).addScaledVector(index, -Math.sin(tilt))
   let previous = new Quaternion()
   return chain.map((_, i) => {
     const angle = angles[i],
@@ -46,7 +41,7 @@ function fingerCurl(chain, name, neutral, side, angles, tilt) {
       .clone()
       .multiplyScalar(Math.cos(angle))
       .addScaledVector(palm, Math.sin(angle))
-      .addScaledVector(grip, spread)
+      .addScaledVector(index, spread)
       .normalize()
     // Joint translations in this asset are in the neutral palm frame.
     const bind = chain[Math.min(i + 1, 2)].position.clone().normalize()
@@ -54,12 +49,37 @@ function fingerCurl(chain, name, neutral, side, angles, tilt) {
       name === 'thumb'
         ? new Quaternion().setFromUnitVectors(bind, target)
         : new Quaternion().setFromRotationMatrix(
-            basis(target, grip).multiply(basis(bind, index).transpose()),
+            basis(target, index).multiply(basis(bind, index).transpose()),
           )
     const local = previous.invert().multiply(absolute)
     previous = absolute
     return local
   })
+}
+
+// The same for a hand round the bat, from the bends of the joints. A finger
+// leans and turns a little at its knuckle; its other joints are hinges.
+function handleCurl(chain, name, neutral, side, angles) {
+  const [along, index, back] = [0, 1, 2].map((i) => direction(neutral, i))
+  const palm = back.multiplyScalar(-side)
+  const towards = (lean, rise) =>
+    along.clone().multiplyScalar(Math.cos(lean)).addScaledVector(index, Math.sin(lean))
+      .multiplyScalar(Math.cos(rise)).addScaledVector(palm, Math.sin(rise))
+  const bind = (i) => chain[Math.min(i + 1, 2)].position.clone().normalize()
+  let absolute
+  if (name === 'thumb') {
+    absolute = [0, 1, 2].map((i) => new Quaternion().setFromUnitVectors(bind(i), towards(angles[2 * i], angles[2 * i + 1])))
+  } else {
+    const [lean, twist, knuckle, middle, last] = angles
+    const first = towards(lean, knuckle)
+    const flat = towards(lean + Math.PI / 2, 0)
+    const hinge = flat.clone().applyAxisAngle(first, -side * twist)
+    // Bending turns the finger about its hinge, towards the palm.
+    const bend = (x) => first.clone().applyAxisAngle(hinge, side * x)
+    absolute = [[first, flat], [bend(middle), hinge], [bend(middle + last), hinge]].map(([target, pole], i) =>
+      new Quaternion().setFromRotationMatrix(basis(target, pole).multiply(basis(bind(i), index).transpose())))
+  }
+  return absolute.map((q, i) => (i ? absolute[i - 1].clone().invert().multiply(q) : q))
 }
 
 function fingers(bones, rest, side, suffix) {
@@ -73,8 +93,9 @@ function fingers(bones, rest, side, suffix) {
     const chain = [1, 2, 3].map((i) => bones[name + '_0' + i + suffix])
     return {
       chain,
-      curl: fingerCurl(chain, name, neutral, side, bat, slant),
-      pitch: fingerCurl(chain, name, neutral, side, ball, 0),
+      curl: handleCurl(chain, name, neutral, side, bat[0]),
+      slid: handleCurl(chain, name, neutral, side, bat[1]),
+      pitch: fingerCurl(chain, name, neutral, side, ball),
     }
   })
   const bind = neutral.transpose()
@@ -83,8 +104,10 @@ function fingers(bones, rest, side, suffix) {
     const hold = arm.grip || arm.finishGrip ? 1 - release : 0
     // A fist closes further than a relaxed hand and folds the thumb under.
     const { fist = 0 } = arm
+    // Fingers that let go open from where they were on the handle.
+    const slide = arm.slide ?? arm.finishGrip?.slide ?? 0
     const amount = 0.73 - 0.78 * open + 0.3 * fist
-    for (const [i, { chain, curl, pitch }] of digits.entries()) {
+    for (const [i, { chain, curl, slid, pitch }] of digits.entries()) {
       if (!i) {
         chain[0].quaternion.setFromAxisAngle(thumbAxis, -0.66 * amount)
         chain[1].quaternion.setFromAxisAngle(thumbAxis, -0.7 * amount)
@@ -100,7 +123,9 @@ function fingers(bones, rest, side, suffix) {
         chain[0].quaternion.premultiply(
           new Quaternion().setFromAxisAngle(curlAxis, side * arm.thumbLift),
         )
-      if (hold) chain.forEach((joint, j) => joint.quaternion.slerp(curl[j], hold))
+      if (hold) chain.forEach((joint, j) =>
+        joint.quaternion.slerp(slide ? curl[j].clone().slerp(slid[j], slide) : curl[j], hold))
+      chain[0].scale.setScalar(1 + (GLOVED[i ? 1 : 0] - 1) * hold)
     }
     return arm.palm.clone().multiply(bind).setPosition(cuff)
   }
@@ -196,7 +221,7 @@ export function retarget(skeleton, style, far) {
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
     pose.head = new M()
-      .makeRotationFromEuler(new Euler(0, p.look, -p.head, 'ZYX'))
+      .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))
       .scale(new V(1.04 + (style.jaw - 1) * 0.25, 1.04, 1.04))
       .setPosition(pivot)
