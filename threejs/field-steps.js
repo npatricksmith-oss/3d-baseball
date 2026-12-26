@@ -600,6 +600,10 @@ function plan(event, pose, base) {
 // for each second that the foot is off the ground. By eye.
 const QUICK_LIFT = 1.7
 
+// Into a crow hop he goes up off the toes of the front foot (heel pitch in radians, by eye).
+// A flat shoe is left behind by a man who runs into the hop, and drags over the grass.
+const HOP_TOES = 0.6
+
 // The ball is this far outside that foot and past its ankle, and the foot goes at most
 // this far from where his stride would put it (m). By eye from the same films.
 const BARE_BESIDE = 0.2
@@ -680,6 +684,7 @@ export function pickupSteps(event, t, sample, split, base) {
       const push = Math.max(
         (lerp(0.414, 0.95, a.throws) * a.push + a.rolling * (0.46 + 0.3 * a.jog)) * ease(a.off - a.land, 0.04, 0.13),
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
+        a.hops ? HOP_TOES * ease(a.off - a.land, 0.04, 0.13) : 0,
       )
       // In a quick shuffle he stays on the ball of his foot. The shoe
       // starts to roll as soon as it is down.
