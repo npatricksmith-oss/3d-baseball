@@ -1418,7 +1418,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (!actor.fielding) neck.z += breath
   // Turning a double play he bends at the hips over the ball until he throws.
   const turnTwo = event?.bag && event.throwAt != null && !event.receive && !event.tags?.length && role > 2
-    ? ease(dt, -0.42, -0.02) * (1 - ease(release, -0.4, -0.13)) * (1 - reach) * (1 - high) : 0
+    ? lerp(ease(dt, -0.42, -0.02), ease(dt, 0.04, 0.2), ease(event.height, 1.1, 1.35)) *
+      (1 - ease(release, -0.4, -0.13)) * (1 - reach) * (1 - high) : 0
+  // A feed at his shoulders he takes first, or his face would be in his arm.
   if (turnTwo) {
     const spine = neck.clone().sub(pelvis)
     const length = spine.length()
