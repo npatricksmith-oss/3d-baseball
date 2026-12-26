@@ -1293,7 +1293,8 @@ mod tests {
         let (save, _) = Save::open(&path).unwrap();
         let conn = save.conn();
         let current = rebuild(conn, 1).unwrap();
-        let original = rebuild_with(conn, 1, game_book_v1).unwrap();
+        let original = rebuild_old(conn, 1, game_book_v1).unwrap();
+        let rescored = rebuild_old(conn, 1, game_book_v10).unwrap();
         let mut missing = 0;
         for level in Level::ALL {
             let i = level as usize;
@@ -1332,12 +1333,12 @@ mod tests {
                         .is_none()
                 );
             }
-            store(CacheFormat::Versioned(9), &current[i]);
+            store(CacheFormat::Versioned(9), &rescored[i]);
             assert!(save.verify().unwrap().faults.is_empty());
 
             // Even a matching checksum cannot excuse old pitching lines
             // paired with current batting lines.
-            let mut mixed = current[i].clone();
+            let mut mixed = rescored[i].clone();
             mixed.pit.clone_from(&original[i].pit);
             mixed.pit_split.clone_from(&original[i].pit_split);
             store(CacheFormat::Versioned(9), &mixed);
@@ -1388,8 +1389,8 @@ mod tests {
         let path = temp(&format!("scorer-{version}"));
         let bytes = include_bytes!("../tests/fixtures/scorer-v1.bbl.zst");
         std::fs::write(&path, zstd::decode_all(&bytes[..]).unwrap()).unwrap();
-        // Upgrade the layout, then use the original versioned checksum on
-        // the same rows. Keep the unrescored environment as a negative case.
+        // Upgrade the layout, then store the older scorer's rows with its
+        // versioned checksum. Keep the unrescored environment as a negative case.
         let level = Level::Post;
         let old_env = {
             let conn = Connection::open(&path).unwrap();
@@ -1416,6 +1417,8 @@ mod tests {
         };
         let made = {
             let (save, _) = Save::open(&path).unwrap();
+            let old = rebuild_old(save.conn(), 1, game_book_v9).unwrap();
+            write_book(save.conn(), 1, level, &old[level as usize]).unwrap();
             sign(save.conn());
             rebuild(save.conn(), 1).unwrap()
         };

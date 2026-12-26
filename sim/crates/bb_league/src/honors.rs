@@ -25,6 +25,7 @@
 //! the bar. News is derived: nothing of it is stored (§9.2).
 
 use crate::bootstrap::Person;
+use crate::parks::Yardstick;
 use crate::player::{Enc, PlayerId, TeamId};
 use crate::role::Role;
 use crate::scout::Exposure;
