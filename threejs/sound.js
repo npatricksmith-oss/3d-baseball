@@ -223,7 +223,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
-    update(playing, strength, attendance, elapsed, rate = 1) {
+    update(playing, strength, attendance, elapsed, rate = 1, frameMs = 0) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -234,11 +234,18 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
       if (rate !== 1 && sources.delete(chant)) chant.stop()
-      const skip = !audible || needsResume() || elapsed < from || elapsed - from > .5
+      // A slow draw advances the replay by the same amount as its frame
+      // clock. Only an unexplained jump should interrupt the band and PA.
+      const step = elapsed - from
+      const jumped = step > .5 && step > frameMs * rate / 1000 + .001
+      const skip = !audible || needsResume() || step < 0 || jumped
       if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        // Keep recent impacts on a slow frame, but never catch up a whole
+        // backlog when a tab comes back from the background.
+        if (step > .5 && elapsed - cue.at > .75 * rate) continue
         // The words and responding claps must keep the same real-time
         // rhythm and come to rest before the pitch leaves the hand.
         if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue

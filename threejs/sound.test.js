@@ -64,6 +64,27 @@ for (const state of ['running', 'suspended', 'interrupted', 'closed']) {
   })
 }
 
+test('a slow frame keeps recent field sounds while jumps and old events stay silent', t => {
+  const { sound, contexts } = mixer(t)
+  const ctx = contexts.at(-1)
+  const count = () => ctx.nodes.filter(node => !node.loop).length
+  const before = count()
+  // The mixer fixture has one remaining wall impact at .3 seconds.
+  sound.update(true, 0, .7, .85, 1, 700)
+  assert.equal(count(), before + 1)
+  const impact = ctx.nodes.at(-1)
+  sound.update(true, 0, .7, 1.55, 1, 700)
+  assert.ok(!impact.stopped)
+  sound.update(true, 0, .7, 2.25, 1, 16)
+  assert.ok(impact.stopped, 'a jump with no matching elapsed frame stops the source')
+  sound.update(false, 0, .7, .15)
+  sound.update(true, 0, .7, 4.15, 1, 4000)
+  assert.equal(count(), before + 1, 'no stale impacts after a long stall')
+  sound.update(false, 0, .7, .15)
+  sound.update(true, 0, .7, 1.15, 2, 500)
+  assert.equal(count(), before + 2, 'compare the frame and clock at the selected speed')
+})
+
 test('recovering audio leaves a muted game silent until Unmute', t => {
   const { sound, mute, contexts } = mixer(t)
   mute.onclick()

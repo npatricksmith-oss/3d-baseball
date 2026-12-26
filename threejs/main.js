@@ -1054,7 +1054,7 @@ async function start(initial = null) {
       again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: data.plays.length - 1,
     })
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate, dt)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
