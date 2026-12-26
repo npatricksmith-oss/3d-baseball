@@ -1889,7 +1889,10 @@ export function strideArm(shoulder, heading, side, run, style) {
   const hand = segment(joint, upper + bend, inward)
   // The drawn arm starts lower than this shoulder (arms.js). Loose, it hangs
   // its whole length down from there. A bent arm of a run does not.
-  hand.z -= 0.04 * (1 - ease(bend, 0.7, 1.25))
+  // Even then the elbow keeps a little bend.
+  const lower = 0.04 * (1 - ease(bend, 0.7, 1.25))
+  hand.sub(shoulder).clampLength(0, 0.655 * style.stature).add(shoulder)
+  hand.z -= lower
   return {
     shoulder, elbow: joint, hand,
     open: lerp(0.57, 0.34, quick), roll: 0.12 * quick * going, hinge: 0,
