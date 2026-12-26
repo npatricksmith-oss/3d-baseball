@@ -58,8 +58,8 @@ export function diveBack(pose, dive, tag, t, style) {
 // down there and `phase` how far he is with getting up: the hips come forward
 // into a crouch (`gather`), then he stands (`stand`). `mirror` is 1 when the
 // right hand reaches and -1 for the left. `bag` is the middle of the base he
-// steps onto, if he does.
-function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mirror = 1 }, style) {
+// steps onto, if he does, and with `stepsOff` he may step down off it again.
+function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1 }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
   neck.setZ(0.33 * span)
@@ -101,9 +101,11 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, mi
       const onBag = Math.hypot(plant.x - bag.x, plant.y - bag.y) < 0.2
       plant = (onBag ? plant.clone() : point(bag, heading, -0.16 * mirror, -0.025, 0)).setZ(0.092 + BAG_TOP)
       // If he then stands beside the bag, he steps down off it as he comes up.
-      const off = onBag ? 0 : ease(phase, 0.8, 1)
-      plant.lerp(leg.print, off)
-      plant.z += 0.1 * Math.sin(Math.PI * off)
+      if (stepsOff && !onBag) {
+        const off = ease(phase, 0.8, 1)
+        plant.lerp(leg.print, off)
+        plant.z += 0.1 * Math.sin(Math.PI * off)
+      }
     }
     const trail = point(down, heading, side * 0.23, -0.86 * span, 0).setZ(0.21)
     const ankle = leg.print.clone().lerp(trail, reach).lerp(plant, step)
@@ -361,5 +363,5 @@ export function headFirst(pose, actor, slide, t, style) {
     const { z } = hand
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, mirror }, style)
+  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror }, style)
 }
