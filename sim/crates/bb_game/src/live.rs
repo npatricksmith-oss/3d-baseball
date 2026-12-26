@@ -8501,8 +8501,13 @@ impl<'a> Sim<'a> {
 
     /// Where the ball last touched the ground, if it has since it was hit or came off a glove.
     fn last_touch(&self) -> Option<Vec3> {
-        let Ball::Free { path, .. } = &self.ball else { return None };
-        path.bounces.iter().rfind(|x| x.0 <= self.t).map(|x| Vec3::new(x.1, x.2, 0.0))
+        let Ball::Free { path, .. } = &self.ball else {
+            return None;
+        };
+        path.bounces
+            .iter()
+            .rfind(|x| x.0 <= self.t)
+            .map(|x| Vec3::new(x.1, x.2, 0.0))
     }
 
     /// How long fielder `p`'s read expects the ball to have been on its final path at `td`
@@ -10489,7 +10494,13 @@ impl<'a> Sim<'a> {
                 && b.z <= RIM
                 && horiz <= RIM;
             // A ball coming at him on the ground he takes out in front of him.
-            let in_front = if standing && !stretch_take && !at_feet && !down && receiver.is_none() && !self.ball_still_up() {
+            let in_front = if standing
+                && !stretch_take
+                && !at_feet
+                && !down
+                && receiver.is_none()
+                && !self.ball_still_up()
+            {
                 self.takes_in_front(i)
             } else {
                 None
@@ -10507,8 +10518,18 @@ impl<'a> Sim<'a> {
                 let (pn, vn) = fielder_step(fd, self.t, self.inp.t_contact);
                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
                 // (Still down then, he is held to a low ball then too: Codex dive review #2.)
-                let zmax_next = if fd.dove && t1 < fd.ready_at { DIVE_MAX_Z } else { zmax_at(bn) };
-                if (!boundary || in_front.is_some()) && hn < horiz && near(hn, bn) && !must_go_down(bn, vn) && bn.z <= zmax_next && bn.z >= 0.0 {
+                let zmax_next = if fd.dove && t1 < fd.ready_at {
+                    DIVE_MAX_Z
+                } else {
+                    zmax_at(bn)
+                };
+                if (!boundary || in_front.is_some())
+                    && hn < horiz
+                    && near(hn, bn)
+                    && !must_go_down(bn, vn)
+                    && bn.z <= zmax_next
+                    && bn.z >= 0.0
+                {
                     continue;
                 }
             }
@@ -10599,9 +10620,29 @@ impl<'a> Sim<'a> {
                 as_at_shoulder(horiz, b.z)
             };
             let (view, off) = self.glove_sight(i);
-            let (bare, harder) = if diving || down { (false, 0.0) } else { self.pickup(i) };
-            let sg = fd.a.hands * (harder + glove_sigma_mult(view, out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing }));
-            let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
+            let (bare, harder) = if diving || down {
+                (false, 0.0)
+            } else {
+                self.pickup(i)
+            };
+            let sg = fd.a.hands
+                * (harder
+                    + glove_sigma_mult(
+                        view,
+                        out,
+                        match extending {
+                            Some(true) => Take::Dive,
+                            Some(false) => Take::Stretch,
+                            None => Take::Standing,
+                        },
+                    ));
+            let mut r = rng(
+                self.inp.seed,
+                self.inp.play,
+                fd.id,
+                Purpose::GlovePlacement,
+                fd.attempts,
+            );
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let (gx, gz, d) = if off == [0.0; 2] {
                 (ex, ez, sg * m::hypot(ex, ez))
@@ -10611,7 +10652,26 @@ impl<'a> Sim<'a> {
             };
             if read_trace::on() {
                 let thrown = matches!(self.ball, Ball::Thrown { .. });
-                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown, bare, pos: fd.pos, vel: fd.vel, ball: b, ball_v: bv, touched: self.last_touch() };
+                let cap = read_trace::Cap {
+                    t: self.t,
+                    i,
+                    v: bv.norm(),
+                    z: b.z,
+                    horiz,
+                    extending: extending.is_some(),
+                    diving,
+                    in_air: self.ball_still_up(),
+                    sigma: sg,
+                    d,
+                    view: self.view_time(self.t),
+                    thrown,
+                    bare,
+                    pos: fd.pos,
+                    vel: fd.vel,
+                    ball: b,
+                    ball_v: bv,
+                    touched: self.last_touch(),
+                };
                 read_trace::CAPS.with(|r| r.borrow_mut().push(cap));
             }
             if bare {
@@ -10898,7 +10958,10 @@ impl<'a> Sim<'a> {
         };
         let (bd, vd) = p.at(td);
         let vh = Vec3::new(vd.x, vd.y, 0.0);
-        let sg = m::hypot(fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, Take::Dive), self.hop_spread(i, p, td) * core::f64::consts::FRAC_1_SQRT_2);
+        let sg = m::hypot(
+            fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, Take::Dive),
+            self.hop_spread(i, p, td) * core::f64::consts::FRAC_1_SQRT_2,
+        );
         let within = |r: f64| 1.0 - m::exp(-0.5 * (r / sg) * (r / sg));
         let (p_catch, p_rim) = (within(POCKET), within(RIM));
         // He lands with his glove at the ball, his body an arm's reach short of it, and is
@@ -16106,8 +16169,23 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
                 vel: core::array::from_fn(|i| sim.f[i].vel),
                 target: core::array::from_fn(|i| sim.f[i].target),
                 backs: core::array::from_fn(|i| sim.f[i].backs.unwrap_or(0)),
-                holder: if let Ball::Held { by } = sim.ball { Some(by) } else { None },
-                throw: if let Ball::Thrown { to_base, receiver, relay, aim, .. } = sim.ball { Some((to_base, receiver, relay, aim)) } else { None },
+                holder: if let Ball::Held { by } = sim.ball {
+                    Some(by)
+                } else {
+                    None
+                },
+                throw: if let Ball::Thrown {
+                    to_base,
+                    receiver,
+                    relay,
+                    aim,
+                    ..
+                } = sim.ball
+                {
+                    Some((to_base, receiver, relay, aim))
+                } else {
+                    None
+                },
             };
             job_trace::TICKS.with(|r| r.borrow_mut().push(tick));
         }
@@ -20527,8 +20605,17 @@ mod tests {
         assert!(sim.f[7].role == Role::Backup && sim.f[7].backs.is_none() && sim.f[7].target.norm() > at.norm(), "CF: {:?}", sim.f[7].target);
         assert!(sim.f[1].backs == Some(1) && sim.f[1].role == Role::Backup);
         // ... and the pitcher is behind second, the right fielder deeper on the same line (#939).
-        assert!(behind(&sim, 0, 2, at), "P: {:?} {:?} {:?}", sim.f[0].role, sim.f[0].backs, sim.f[0].target);
-        assert_eq!((sim.f[8].role, sim.f[8].target), (Role::Backup, backups::backup_spot_of(8, at, 2)));
+        assert!(
+            behind(&sim, 0, 2, at),
+            "P: {:?} {:?} {:?}",
+            sim.f[0].role,
+            sim.f[0].backs,
+            sim.f[0].target
+        );
+        assert_eq!(
+            (sim.f[8].role, sim.f[8].target),
+            (Role::Backup, backups::backup_spot_of(8, at, 2))
+        );
 
         // Fly to right-center, nobody on (seed 7 play 1 of the pitcher-outfield diagnosis):
         // the right fielder takes it, the center fielder backs him up, the left fielder comes
@@ -20542,9 +20629,22 @@ mod tests {
         jobs(&mut sim, 8, rc);
         assert!(behind(&sim, 0, 3, rc), "P: {:?} {:?} {:?}", sim.f[0].role, sim.f[0].backs, sim.f[0].target);
         let want = Vec3::new(-29.3, 11.0, 0.0);
-        assert!((Vec3::new(sim.f[0].target.x, sim.f[0].target.y, 0.0) - want).norm() < 0.3, "P: {:?}", sim.f[0].target);
-        assert!(sim.f[7].role == Role::Backup && sim.f[7].backs.is_none(), "CF: {:?} {:?}", sim.f[7].role, sim.f[7].backs);
-        assert_eq!((sim.f[6].role, sim.f[6].target), (Role::Backup, backups::behind_his_base(6)), "LF, behind third (#939)");
+        assert!(
+            (Vec3::new(sim.f[0].target.x, sim.f[0].target.y, 0.0) - want).norm() < 0.3,
+            "P: {:?}",
+            sim.f[0].target
+        );
+        assert!(
+            sim.f[7].role == Role::Backup && sim.f[7].backs.is_none(),
+            "CF: {:?} {:?}",
+            sim.f[7].role,
+            sim.f[7].backs
+        );
+        assert_eq!(
+            (sim.f[6].role, sim.f[6].target),
+            (Role::Backup, backups::behind_his_base(6)),
+            "LF, behind third (#939)"
+        );
         assert!(sim.f[1].backs == Some(1) && sim.f[1].role == Role::Backup);
         for base in 1..=4u8 {
             assert!(sim.f.iter().filter(|f| f.backs == Some(base)).count() <= 1);
