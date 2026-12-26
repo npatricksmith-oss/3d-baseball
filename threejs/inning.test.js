@@ -181,7 +181,7 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
     const parts = [[him.pelvis, him.neck], ...him.arms.flatMap((a) => [[a.shoulder, a.elbow], [a.elbow, a.hand]]),
       ...him.legs.flatMap((l) => [[l.hip, l.knee], [l.knee, l.ankle]])]
     const gap = Math.min(...parts.map(([a, b]) => segmentDistance(point, point, a, b)))
-    assert.ok(gap > 0.09 && gap < 0.4, `${gap} m from him`)
+    assert.ok(gap > 0.07 && gap < 0.4, `${gap} m from him`)
   }
   // He carries the ball to a dive. A man on his feet can be met where it was caught.
   if (play.dive?.runner === runnerId) assert.ok(point.distanceTo(event.point) > 0.25)

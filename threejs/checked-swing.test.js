@@ -7,6 +7,7 @@ import { profile } from './profiles.js'
 import { checkedSwings } from './replay-fixtures.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
+import { poseAt } from './tracks.js'
 
 // Swings the hitter starts and holds up. The game stops his bat before
 // the moment the swing was timed to meet the ball. Most end with him
@@ -100,7 +101,9 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
     for (let t = went; t <= play.duration; t += 0.01) {
       const now = pose(t)
       assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
-      assert.ok(now.pelvis.z > 0.88 * stature, 'he crouches' + at(t))
+      // As he stops at first his front knee gives.
+      const pace = poseAt(hitter.track, t + 0.05).position.distanceTo(poseAt(hitter.track, t - 0.05).position) * 10
+      assert.ok(now.pelvis.z > (pace < 2 ? 0.8 : 0.88) * stature, 'he crouches' + at(t))
       for (const leg of now.legs)
         // On film the shin of a jogger is level behind him, or a little higher (MOTION-REFERENCES.md, "Walk and jog").
         assert.ok(leg.ankle.z < 0.72, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
