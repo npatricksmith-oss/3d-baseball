@@ -115,11 +115,25 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
         let sit = format!("{on}, {far} to {}", NAMES[by]);
         n.add(format!("0 plays: {sit}"), 1.0);
         // As he gets it: who is behind him.
-        let there = behind(got, Vec3::zeros(), at, [by, by]);
+        let there = behind(got, Vec3::new(0.0, 0.0, 0.0), at, [by, by]);
         n.add(
             format!("1 a man behind him as he gets it: {on}, {far}"),
             f64::from(u8::from(there.is_some())),
         );
+        // The outfielder sent there: how far he still has to go, how far he is from the ball's
+        // line, and how far he has run, against what he could have run.
+        if let Some(i) = (6..9).find(|&i| i != by && got.job[i] == 30 && got.backs[i] == 0) {
+            let u = Vec3::new(at.x, at.y, 0.0).normalized();
+            let d = Vec3::new(got.pos[i].x, got.pos[i].y, 0.0);
+            let k = format!("{on}, {far} to {}, by {}", NAMES[by], NAMES[i]);
+            n.add(format!("6 man behind, m from his spot: {k}"), (got.target[i] - got.pos[i]).norm());
+            n.add(format!("6 man behind, m beside the line: {k}"), (d - u * d.dot(u)).norm());
+            n.add(format!("6 man behind, m past the fielder: {k}"), d.dot(u) - at.norm());
+            n.add(format!("6 man behind, m run: {k}"), (got.pos[i] - ticks[0].pos[i]).norm());
+            n.add(format!("6 man behind, his speed m/s: {k}"), got.vel[i].norm());
+            n.add(format!("6 man behind, m from start to spot: {k}"), (got.target[i] - ticks[0].pos[i]).norm());
+            n.add(format!("6 man behind, s since contact: {k}"), t_got - path.t_start());
+        }
         // After it: seconds with no job, for the two others and the pitcher.
         let dt = ticks.get(1).map_or(0.0, |w| w.t - ticks[0].t);
         for i in [0usize, 6, 7, 8].into_iter().filter(|&i| i != by) {

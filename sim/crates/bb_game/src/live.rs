@@ -22,6 +22,7 @@ mod behind_ball;
 pub mod choice_trace;
 pub mod runner_trace;
 mod back_to_first;
+mod backups;
 mod close_in;
 mod come_in;
 pub mod cut_trace;
@@ -1114,6 +1115,8 @@ const RELAY_SEEN_M: f64 = 6.0;
 /// How far behind a base its backup stands, on the line of the throw, m [E] (coaching
 /// guides give 15–18 m for an outfielder; foul ground allows less).
 const BACKUP_M: f64 = 13.0;
+/// How far past the man who fields the ball the man behind him stands, at least, m [E].
+const BEHIND_FIELDER_M: f64 = 8.0;
 /// Where a lab runner stands at the release when nothing has set his lead (set-ups that build
 /// a play without `start_runners`), m off the bag [E]. Index = base (none at home). In a game
 /// every runner chooses his lead and shuffles (agent-models §6.1; `start_runners`).
@@ -3184,6 +3187,9 @@ struct Fielder {
     in_hand: Option<f64>,
     /// The spot behind the ball he worked out at his read of this time (`Sim::back_up_the_ball`).
     behind: Option<(f64, Option<Vec3>)>,
+    /// The first baseman is on his way with a batter who goes for second
+    /// (`Sim::first_baseman_trails`).
+    trails: bool,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -10032,29 +10038,58 @@ impl<'a> Sim<'a> {
         let of_going = !outfield_hit && (6..9).any(|j| self.chasing_as_known_by(o, j));
         let ofs: Vec<usize> = if of_going { Vec::new() } else { free.iter().copied().filter(|&i| i >= 6).collect() };
         if let Some(&i) = ofs.iter().min_by(|&&a, &&c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c))) {
+            // Behind a center fielder's hit both corner men go, each on his own side (#939).
+            let both = outfield_hit && i != 7 && ofs.len() == 2 && !ofs.contains(&7);
+            if outfield_hit && (i == o || (both && ofs.contains(&o))) {
+                return Some((self.behind_the_hit(o, from, both), None));
+            }
             if i == o {
                 let own = m::hypot(self.f[i].pos.x, self.f[i].pos.y);
-                return Some((line * (depth + 8.0).max(own * 0.85), None));
+                return Some((line * (depth + BEHIND_FIELDER_M).max(own * 0.85), None));
             }
-            free.retain(|&x| x != i);
+            free.retain(|&x| x != i && !(both && ofs.contains(&x)));
         }
         // Behind the bases. The likeliest throw first; candidates in order of preference
         // (P 0, C 1, LF 6, CF 7, RF 8).
         let far_of = if from.x > 0.0 { 6 } else { 8 };
         let mut jobs: Vec<(u8, Vec<usize>)> = Vec::new();
         if outfield_hit {
-            if on(2) || on(3) {
+            // On a ball to the right side with a play at third to come, the left fielder comes in
+            // behind third (#939): in the line of the throw if the pitcher is needed at home,
+            // else as the pitcher's help, for a throw from the infield.
+            let risp = on(2) || on(3);
+            let deep = self.deep_ball(from);
+            if far_of == 6 && !risp && (on(1) || deep) && free.contains(&6) {
+                if o == 6 {
+                    return Some((backups::behind_his_base(6), None));
+                }
+                free.retain(|&x| x != 6);
+            }
+            if risp {
                 jobs.push((4, vec![0]));
+                if far_of == 6 {
+                    jobs.push((3, vec![6]));
+                }
                 jobs.push((2, vec![far_of, 7]));
             } else if on(1) {
                 jobs.push((3, vec![0, 6]));
                 jobs.push((2, vec![far_of, 7]));
             } else {
-                // Nobody on: the pitcher backs up third, the base a batter-runner stretching
-                // a hit in the gap or down a line goes for (owner, 2026-11-13; agent-models
-                // §5.7; pitcher-outfield diagnosis Part B).
+                // Nobody on. In the gap or down a line the batter-runner may stretch his hit, and
+                // the pitcher backs up third (owner, 2026-11-13; agent-models §5.7;
+                // pitcher-outfield diagnosis Part B). On a single the throw goes to second, and
+                // he is behind second, the far outfielder deeper on the same line (#939: Nathan's
+                // cutoff article).
+                if deep {
+                    jobs.push((3, vec![0]));
+                } else {
+                    if o == far_of && free.contains(&o) {
+                        return Some((backups::backup_spot_of(o, from, 2), None));
+                    }
+                    free.retain(|&x| x != far_of);
+                    jobs.push((2, vec![0]));
+                }
                 jobs.push((2, vec![far_of, 7]));
-                jobs.push((3, vec![0]));
                 jobs.push((1, vec![1]));
             }
         } else {
@@ -10080,7 +10115,7 @@ impl<'a> Sim<'a> {
                 // A throw to first with nobody on comes from the infield or from second base's
                 // side; other throws come from where the ball is fielded.
                 let origin = if base == 1 && outfield_hit { base_pos(2) } else { from };
-                return Some((backup_spot(origin, base), Some(base)));
+                return Some((backups::backup_spot_of(i, origin, base), Some(base)));
             }
             free.retain(|&x| x != i);
         }
@@ -10122,7 +10157,7 @@ impl<'a> Sim<'a> {
             })
             .collect();
         for i in takers {
-            self.f[i].target = spot;
+            self.f[i].target = backups::backup_spot_of(i, from, base);
             self.f[i].role = Role::Backup;
             self.f[i].backs = Some(base);
             self.f[i].peel = None;
@@ -15597,6 +15632,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 carry_across: false,
                 in_hand: None,
                 behind: None,
+                trails: false,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
@@ -15863,6 +15899,8 @@ impl<'a> Sim<'a> {
             "through_jobs" => self.through_jobs(),
             "deep_jobs" => self.deep_jobs(),
             "rundown_jobs" => self.rundown_jobs(),
+            "outfielders_come_in" => self.outfielders_come_in(),
+            "first_baseman_trails" => self.first_baseman_trails(),
             _ if let Some(i) = FIRST_READ_ALONE_STEPS.iter().position(|&n| n == step) => self.first_read_alone(i),
             _ => unreachable!("{step}"),
         }
@@ -15993,6 +16031,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "outfielders_give_way");
             sim.outfielders_give_way();
+            #[cfg(test)]
+            iso_check(&sim, "outfielders_come_in");
+            sim.outfielders_come_in();
         }
         sim.update_thrown();
         sim.try_captures();
@@ -16030,6 +16071,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             iso_check(&sim, "deep_jobs");
             sim.deep_jobs();
         }
+        #[cfg(test)]
+        iso_check(&sim, "first_baseman_trails");
+        sim.first_baseman_trails();
         #[cfg(test)]
         iso_check(&sim, "rundown_jobs");
         sim.rundown_jobs();
@@ -16203,6 +16247,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
 #[cfg(test)]
 mod tests {
     mod back_to_first_tests;
+    mod backups_tests;
     mod behind_ball_tests;
     mod beside_fielder_tests;
     mod bounce_read_tests;
@@ -20552,15 +20597,14 @@ mod tests {
         let at = Vec3::new(-40.0, 65.0, 0.0);
         jobs(&mut sim, 6, at);
         assert!(sim.f[7].role == Role::Backup && sim.f[7].backs.is_none() && sim.f[7].target.norm() > at.norm(), "CF: {:?}", sim.f[7].target);
-        assert!(behind(&sim, 8, 2, at), "RF: {:?} {:?}", sim.f[8].backs, sim.f[8].target);
         assert!(sim.f[1].backs == Some(1) && sim.f[1].role == Role::Backup);
-        // ... and the pitcher backs up third, in foul ground (owner, 2026-11-13).
-        assert!(behind(&sim, 0, 3, at), "P: {:?} {:?} {:?}", sim.f[0].role, sim.f[0].backs, sim.f[0].target);
-        assert!(!Field::fair(sim.f[0].target.x, sim.f[0].target.y), "P: {:?}", sim.f[0].target);
+        // ... and the pitcher is behind second, the right fielder deeper on the same line (#939).
+        assert!(behind(&sim, 0, 2, at), "P: {:?} {:?} {:?}", sim.f[0].role, sim.f[0].backs, sim.f[0].target);
+        assert_eq!((sim.f[8].role, sim.f[8].target), (Role::Backup, backups::backup_spot_of(8, at, 2)));
 
         // Fly to right-center, nobody on (seed 7 play 1 of the pitcher-outfield diagnosis):
-        // the right fielder takes it, the center fielder backs him up, the left fielder backs
-        // up second, the catcher first, and the pitcher third (owner, 2026-11-13). His spot,
+        // the right fielder takes it, the center fielder backs him up, the left fielder comes
+        // in behind third, the catcher first, and the pitcher third (owner, 2026-11-13). His spot,
         // worked by hand: third base at 27.43/√2 = 19.40 m along each axis, the throw from
         // (62, 88) runs along (−81.4, −68.6)/106.5, so 13 m past the bag is (−29.3, 11.0),
         // in foul ground beyond third, about 30 m from the mound.
@@ -20572,7 +20616,7 @@ mod tests {
         let want = Vec3::new(-29.3, 11.0, 0.0);
         assert!((Vec3::new(sim.f[0].target.x, sim.f[0].target.y, 0.0) - want).norm() < 0.3, "P: {:?}", sim.f[0].target);
         assert!(sim.f[7].role == Role::Backup && sim.f[7].backs.is_none(), "CF: {:?} {:?}", sim.f[7].role, sim.f[7].backs);
-        assert!(behind(&sim, 6, 2, rc), "LF: {:?} {:?}", sim.f[6].backs, sim.f[6].target);
+        assert_eq!((sim.f[6].role, sim.f[6].target), (Role::Backup, backups::behind_his_base(6)), "LF, behind third (#939)");
         assert!(sim.f[1].backs == Some(1) && sim.f[1].role == Role::Backup);
         for base in 1..=4u8 {
             assert!(sim.f.iter().filter(|f| f.backs == Some(base)).count() <= 1);
