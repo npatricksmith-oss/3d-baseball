@@ -81,17 +81,18 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
 // than its print a shoe on a bag is drawn, and `grip` how firmly he still
 // stands on it. A shoe in the air asks for nothing: it is brought in by
 // `withinReach` instead. In between it asks for only part of the way.
+// `slack` is how far the roll of the shoe onto its edge brings the ankle to him.
 const LET_GO = 0.12
 export function overFeet(legs) {
   const shift = new Vector3()
   for (let i = 0; i < 8; i++) {
     let far = 0
-    for (const { hip, print, pitch, length, lift = 0, grip = 1 } of legs) {
+    for (const { hip, print, pitch, length, lift = 0, grip = 1, slack = 0 } of legs) {
       const held = grip * (1 - airborne(print, pitch))
       if (!held) continue
       const span = print.clone().sub(hip).sub(shift)
       span.z += lift
-      const over = span.length() - 2.015 * length - LET_GO * (1 - held)
+      const over = span.length() - 2.015 * length - slack - LET_GO * (1 - held)
       if (over <= 0) continue
       far = Math.max(far, over)
       shift.addScaledVector(span.normalize(), over)

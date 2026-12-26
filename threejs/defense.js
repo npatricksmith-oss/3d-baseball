@@ -239,11 +239,14 @@ function heelFor(height) {
   return high
 }
 
-// The leg from the hip to the ankle at full stretch, by stature, and how far his
-// ankle is above its print as he goes up on that toe, in metres. His hips go down
-// this much between his feet, by stature, but no lower than the last number.
-const REAR_LEG = 0.95
-const TOE_RISE = 0.09
+// At full stretch: the leg from the hip to the ankle, by stature, and how far his
+// ankle is above and in front of its print once he is up on that toe on the bag, in
+// metres. EDGE is what the roll onto the inside of the shoe takes from it. His hips
+// go down by SITS between his feet, by stature, but not below SITS_LEAST.
+const REAR_LEG = 0.985
+const TOE_RISE = 0.1
+const TOE_ROLL = 0.1
+const EDGE = 0.026
 const SITS = 0.05
 const SITS_LEAST = 0.64
 
@@ -1183,7 +1186,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const rotation = lerp(pace, run.pace, stepTurn) * (1 - throwMove) * (1 - setHold) * (1 - steady)
   // On a long stretch, stride and lean from the bag with the back foot planted.
   const stretch = reach * ease(event?.stretchDistance ?? 0, 1.1, 2.1)
-  const longStretch = reach * ease(event?.stretchDistance ?? 0, 1.25, 1.65)
+  const longStretch = reach * ease(event?.stretchDistance ?? 0, 1.2, 1.5)
   // A force needs a planted foot even when the catch needs no stretch.
   // Time a carry's final step separately from the original pickup.
   const touch = event?.touches?.findLast((c) => t >= c.at - 0.2)
@@ -1607,21 +1610,25 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // On a stretch he pushes his hips out toward the throw until the leg to the bag is
   // almost straight, with only the toe of that shoe on it.
-  const pushed = split?.stepThrough ? longStretch * (1 - recover) * (dt < 0 ? ease(dt, -0.36, -0.06) : 1) : 0
-  if (pushed) {
+  const opened = split?.stepThrough ? longStretch * (1 - recover) * (dt < 0 ? ease(dt, -0.36, -0.06) : 1) : 0
+  if (opened) {
     const rear = split.anchor(throwingSide, 0)
     const way = split.stride(0, -throwingSide).sub(rear).setZ(0).normalize()
     const leg = REAR_LEG * style.stature
-    const sit = SITS * style.stature * pushed * split.early
+    const sit = SITS * style.stature * opened * split.early
     pelvis.z -= sit
     neck.z -= 0.8 * sit
     // For a low ball it is his chest that goes down, over the front knee.
-    pelvis.z += pushed * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
+    pelvis.z += opened * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
+    // As his heel comes up on the longest ones his ankle rolls forward over the toe.
+    const roll = ease(event.stretchDistance, 1.91, 2.06)
+    rear.addScaledVector(way, TOE_ROLL * roll)
+    rear.z += TOE_RISE + 0.06 * roll
     const from = pelvis.clone().sub(rear)
     const along = from.dot(way)
     const wide = Math.hypot(from.x, from.y) ** 2 - along ** 2
-    const far = Math.sqrt(Math.max(0, leg ** 2 - Math.max(0, from.z - TOE_RISE) ** 2 - wide))
-    const more = pushed * clamp(far - along, 0, 0.36)
+    const far = Math.sqrt(Math.max(0, leg ** 2 - from.z ** 2 - wide))
+    const more = opened * clamp(far - along, 0, 0.5)
     pelvis.addScaledVector(way, more)
     neck.addScaledVector(way, 0.35 * more)
   }
@@ -1921,7 +1928,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // shoe is not pulled along the bag.
     const back = stance && split && !glove && !pivot ? stance : 0
     const spread = event?.diving || event?.riseAt ? 1.01
-      : lerp(lerp(0.915, 0.96, back), 1.01, ease(hip.z / style.stature, 0.9, 0.95))
+      : lerp(lerp(lerp(0.915, 0.96, back), 1.01, ease(hip.z / style.stature, 0.9, 0.95)),
+        // The bag and his toe hold the ankle higher than its print.
+        1.12, back * opened)
     const span = ankle.clone().sub(hip).setZ(0)
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
@@ -1949,7 +1958,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     if (stance) {
       // Plant across the throw to keep the heel down. Turn the toe
       // toward the ball only on a near-full stretch.
-      const backToe = lerp(Math.PI / 2, 0.83, Math.max(tiptoe, ease(event.stretchDistance, 1.91, 2.06)))
+      const backToe = lerp(Math.PI / 2, 0.83, Math.max(tiptoe, 0.4 * ease(event.stretchDistance, 1.91, 2.06)))
       // Start no further round than he can step out of after the catch.
       const off = split.stepHeading + side * 0.17
       const planted = split.stepThrough
@@ -2049,6 +2058,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
     leg.lift = lift
+    if (!glove && opened) leg.slack = EDGE * opened
     leg.grip = 1 - Math.max(pushed, stepOff)
     return leg
   }

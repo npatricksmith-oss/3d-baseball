@@ -3,6 +3,7 @@ import test from 'node:test'
 import { receivingStance } from './footwork.js'
 import { fieldsFreely } from './fielding-body.js'
 import { momentAt, stagedPlay } from './moment.js'
+import { fitToBase } from './motion.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt } from './tracks.js'
@@ -61,15 +62,17 @@ test('on a long stretch the leg to the bag is almost straight and the hips are o
       const play = stagedPlay(recorded, park)
       const info = review(play)
       for (const event of info.events) {
-        if (!(event.stretchDistance > 1.65) || !receivingStance(event)?.stepThrough || receivingStance(event).early < 0.9) continue
+        if (!(event.stretchDistance > 1.5) || !receivingStance(event)?.stepThrough || receivingStance(event).early < 0.9) continue
         stretches++
         const pose = momentAt(play, event.at, info, park).poseOf(event.actor)
+        // As it is drawn, with that shoe up on the bag.
+        for (const leg of pose.legs) fitToBase(leg, park.base)
         const [rear] = [...pose.legs].sort((a, b) => a.ankle.distanceTo(event.bag) - b.ankle.distanceTo(event.bag))
         const [thigh, shin] = [rear.knee.clone().sub(rear.hip), rear.ankle.clone().sub(rear.knee)]
         const knee = thigh.angleTo(shin) * DEG
         const out = Math.hypot(pose.pelvis.x - event.bag.x, pose.pelvis.y - event.bag.y)
         const name = `${recorded.summary}: fielder ${event.actor.id & 127}`
-        assert.ok(knee < 45, `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
+        assert.ok(knee < 25, `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
         assert.ok(out > 0.6, `${name}: his hips are ${out.toFixed(2)} m from the bag`)
       }
     }
