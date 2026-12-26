@@ -318,7 +318,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const striding = throwAt - Math.min(infield ? 0.42 : 0.37, 0.44 * time)
   heights.push(
     ...high ? up.filter(([t]) => t < striding - 0.05) : [
-      [after(0.09, 0.12), low + 0.04 * drop],
+      [after(0.09, 0.12), low + lerp(0.04, 0.01, setting) * drop],
       [after(0.27, 0.36), lerp(low, gather, 0.62)],
     ],
     // An outfielder stands tall over his back leg as the front one comes past it.
@@ -330,7 +330,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [throwAt + 0.95, tall],
   )
   trunk.push(
-    [after(0.1, 0.12), lean(lerp(0.93, 0.98, setting)), 0.8 * aside],
+    [after(0.1, 0.12), lean(lerp(0.93, 1, setting)), lerp(0.8, 1, setting) * aside],
+    // His hands come up first and his back after them.
+    ...setting > 0.05 && time > 0.55 ? [[at + 0.17, lerp(lean(0.85), ahead, setting), lerp(0.7, 0.98, setting) * aside]] : [],
     // Over that foot until the ball is out of the glove.
     [after(0.27, 0.36), lerp(lerp(0.6, 0.84, setting), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
     [before(0.36, 0.38), infield ? lerp(0.52, 0.76, setting) : 0.3, 0],
