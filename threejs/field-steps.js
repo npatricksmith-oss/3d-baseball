@@ -211,9 +211,9 @@ const SET_BESIDE = { glove: [0.55, 0.4], throwing: [0.36, 0.2] }
 // How far his hips may be from that foot as he lets go, if he throws off it.
 const PLANTED_STRIDE = 0.95
 
-// The two legs of a jump throw in the air, and how soon each is on its path.
-const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05 }
-const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1 }
+// The two legs of a jump throw in the air, and how soon each is on its path and leaves it again (s).
+const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05, down: 0.2 }
+const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1, down: 0.12 }
 
 const pickups = new WeakMap()
 function plan(event, pose, base) {
@@ -364,8 +364,9 @@ function plan(event, pose, base) {
     if (event.jump && prints[i + 1]?.runs) off = Math.min(off, throwAt + TAKE_OFF.land - 0.08)
     if (prints[i].lands) {
       land = t
-      off = Math.max(off, land + 0.16)
-      ankle.copy(point(pelvis, angle(event.target), side * 0.1, TAKE_OFF.ahead * frame.stature, 0).setZ(0.092))
+      ankle.copy(point(sample(land + 0.08).pelvis, angle(event.target), side * 0.1, TAKE_OFF.ahead * frame.stature, 0).setZ(0.092))
+      off = land + 0.1
+      while (off < land + 0.22 && sample(off).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) < 0.45 * frame.stature) off += 0.01
       toe = turn(toe, angle(event.target) + side * 0.1, 0.7)
     } else if (prints[i - 1]?.runs) {
       land = throwAt + PLANT.next
@@ -741,6 +742,7 @@ export function pickupSteps(event, t, sample, split, base) {
         0.12 * ease(Math.abs(a.pivot), 0, 0.2),
         a.hops ? HOP_TOES * ease(a.off - a.land, 0.04, 0.13) : 0,
         a.springs ? HANG_TOES[0][1] : 0,
+        a.flies === HANGS ? HOP_TOES * ease(a.off - a.land, 0.04, 0.13) : 0,
       )
       // In a quick shuffle he stays on the ball of his foot. The shoe
       // starts to roll as soon as it is down.
@@ -759,14 +761,16 @@ export function pickupSteps(event, t, sample, split, base) {
       if (b.flies) {
         const release = t - event.throwAt
         const [ahead, aside, up] = curve(release, b.flies.path)
-        const share = ease(t, a.off, a.off + b.flies.joins) * (1 - ease(t, b.land - 0.1, b.land))
+        const share = ease(t, a.off, a.off + b.flies.joins) * (1 - ease(t, b.land - b.flies.down, b.land))
         const hip = pelvis.clone().addScaledVector(across(hips), side * HIP_HALF * b.stature)
         const tip = Math.sin(curve(release, BELT)[0]) * HIP_HALF * (b.flies.out ? 1 : -1)
         const out = point(hip, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + (up + tip) * b.stature)
         const from = t < (a.off + b.land) / 2 ? a : b
         const pitch = lerp(from === a ? push : heelStrike(b), curve(release, b.flies.toes)[0], share)
         const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(pitch)).setZ(soleHeight(pitch)).lerp(out, share)
-        ankle.z = Math.max(ankle.z, soleHeight(pitch))
+        // Down on the other foot, he keeps this one off the ground until its next step.
+        const kept = b.flies.out ? 0.13 * b.stature * ease(release, 0.1, 0.24) * (1 - ease(t, b.land - 0.09, b.land)) : 0
+        ankle.z = Math.max(ankle.z, soleHeight(pitch) + kept)
         let toe = stepTurn(a.toe, b.toe, u, ease(u, 0, b.flies.out ? 0.45 : 0.32))
         if (b.flies.out) toe = turn(toe, hips + side * curve(release, b.flies.out)[0], ease(release, -0.36, -0.26) * (1 - ease(release, -0.08, 0.06)))
         return { ...swing, ankle, toe, heel: pitch }
@@ -854,7 +858,7 @@ export function pickupSteps(event, t, sample, split, base) {
       // or hurried stride at the target too, so the knee does not snap out.
       const hurry = ease(distance / (b.land - a.off), 3, 5)
       const land = b.drive ? 0.33 : lerp(0.61, 0.5 - 0.22 * hurry, b.stride)
-      ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace ? 0.39 : 1))
+      ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace || a.flies === HANGS ? 0.39 : 1))
       const out = across(hips).multiplyScalar(side)
       const edge = ankle.clone().sub(pelvis).dot(out)
       // A long outfield return turns the hips across the support
