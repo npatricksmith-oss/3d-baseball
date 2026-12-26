@@ -2,6 +2,8 @@
 
 **Denver's walls go from 29.5 ft all around to 13, 12 and 14 ft, as first designed. Scoring there stays the same. Home runs nearly double, and there are fewer doubles and triples. With league players, Denver scores 1.31 ± 0.06 times normal; Coors Field is at 1.25.**
 
+> Corrected the same day: with more games and the newer main, Denver scored 1.40 ± 0.04 times normal, which is too high. One cause was the outfielders' depth. See [outfielders stand deeper in Denver](2026-12-26-outfield-depth-by-park.md).
+
 ## Why
 
 The walls were 29.5 ft for one reason: to keep Denver's scoring under a limit of 1.20 times normal ([note of 2026-12-17](2026-12-17-park-factors.md)). Nathan removed that limit on 2026-12-26. The limit also gave Denver more foul ground than its first design. That goes back too.
@@ -26,7 +28,7 @@ All in feet. For comparison, Coors Field is [347/415/350](https://statsapi.mlb.c
 
 Against the walls before, game by game: runs +0.10 ± 0.22, home runs +1.13 ± 0.08, doubles −1.09 ± 0.10, triples −0.40 ± 0.08. Each ± is one standard error.
 
-## Is Denver's scoring too high? No
+## Is Denver's scoring too high? The first test said no
 
 The table above compares Denver with one other field, and all players are average. Baseball Savant's figure for Coors Field compares it with all major league parks, with real players in real weather. So the same clubs (one new league, 12 clubs, 220 pairs of games) played each game once in Denver and once in one of the other 29 parks in turn, each in its own weather. Outfielders already threw as in the [note on hard throws](2026-12-26-hard-throw-on-triples.md).
 
@@ -42,7 +44,7 @@ The table above compares Denver with one other field, and all players are averag
 ## What is still not like the major leagues
 
 - Denver has too many doubles and triples and too few singles. Two causes are possible and not tested: how deep outfielders stand in Denver (the game uses the major league average spots in every park), and the shape of the field.
-- The game has no humidor. Since 2002 the Rockies keep their baseballs in one, which makes them a little less lively. Coors Field gave 1.53 times normal runs before it and 1.30 in the five years after ([ESPN](https://www.espn.com/fantasy/baseball/story/_/id/22542055)). The drug tests that began in 2003 can be a part of that fall. The runs above give no reason to add one now.
+- The game uses the same ball in every park, so it needs no humidor. Since 2002 the Rockies keep their baseballs in one, which makes them a little less lively. Coors Field gave 1.53 times normal runs before it and 1.30 in the five years after ([ESPN](https://www.espn.com/fantasy/baseball/story/_/id/22542055)). The drug tests that began in 2003 can be a part of that fall. The runs above give no reason to add one now.
 
 ## To measure again
 
