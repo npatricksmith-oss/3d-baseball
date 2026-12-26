@@ -1111,7 +1111,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const incoming = stanceEvent?.facing ? angle(stanceEvent.facing) : angle(towards)
   const outgoing = event?.target ? angle(event.target) : incoming
   const turnAt = event ? squareFrom(event) : 0
-  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, contact, contact + 0.25)
+  // Not before the ball is hit. A throw over to hold a runner has no hit: its catch stands
+  // in for one, and he faces the throw before he takes it.
+  const hit = event ? Math.min(contact, event.at - 0.25) : contact
+  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, hit, hit + 0.25)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   // How much of the set position is left once he steps to throw to a base.
@@ -1475,8 +1478,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // the knees or letting a chest-high fly disappear into the jersey.
       if (!event.riseAt) {
         // He stays behind it the way he faced at the catch. If he turns to throw
-        // from a base, he would otherwise go round the ball in a circle.
-        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
+        // from a base, or to tag a runner, he would otherwise go round the ball in a circle.
+        const ahead = (pivots || tag) && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
         const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
