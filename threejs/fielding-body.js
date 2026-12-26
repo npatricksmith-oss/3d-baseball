@@ -113,6 +113,10 @@ function onTheRun(caught, pace, stature) {
 // a man of ordinary size.
 const FURTHEST = 0.85
 
+// How much of the way down to a low throw, or up to a high one, comes from his legs.
+// The rest comes from his arm.
+const SIT = 0.8
+
 const plans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
@@ -187,7 +191,11 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     shoulder: released.shoulder.clone().sub(released.neck).add(shoulders),
     spine: spine0, chest: released.chest, side, length: 0.343 * stature, short: infield ? 1 : 0,
   })
-  shoulders.add(ball.clone().sub(hand).setZ(0))
+  const off = ball.clone().sub(hand)
+  // For one that leaves it low, as an infielder's does, he sits into his legs, and
+  // for a high one he stands taller. His arm stays as long as on any throw.
+  off.z = Math.min(SIT * off.z, Math.max(0, TALLEST * stature - shoulders.z))
+  shoulders.add(off)
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, 0.99 * stature)
   const letGo = hips.clone().sub(root(throwAt))
@@ -220,7 +228,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [striding, gather],
     [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
     [throwAt, hips.z],
-    [throwAt + 0.16, hips.z - 0.05 * stature],
+    [throwAt + 0.16, Math.min(hips.z - 0.05 * stature, 0.86 * stature)],
     [throwAt + 0.45, 0.86 * stature],
     [throwAt + 0.95, tall],
   )
