@@ -320,6 +320,7 @@ test('a runner\'s legs stay their own length through the lead and the run', (ctx
 test('per-frame arm-leg opposition holds across sprinting batters, baserunners and outfielders', (ctx) => {
   const checked = new Set()
   let extensions = 0
+  let weakest = 1
   for (const play of plays) {
     const { timing, events } = review(play)
     const targets = play.actors.filter(
@@ -344,6 +345,8 @@ test('per-frame arm-leg opposition holds across sprinting batters, baserunners a
         const p = isBatter
           ? swingPose(play, actor, t, timing, park.base)
           : playerPose(play, actor, t, timing.contact, events, park.base)
+        // Down into a slide he no longer runs.
+        if (p.pelvis.z < 0.75 * profile(actor).stature) continue
         const along = forward(r.heading)
         const footLead = p.legs[0].ankle.clone().sub(p.legs[1].ankle).dot(along)
         const handOpp = p.arms[1].hand.clone().sub(p.arms[0].hand).dot(along)
@@ -365,20 +368,23 @@ test('per-frame arm-leg opposition holds across sprinting batters, baserunners a
       }
       if (samples.length >= 20) {
         checked.add(isBatter ? 'batter' : actor.fielding ? 'outfielder' : 'baserunner')
-        const dot = samples.reduce((s, [f, h]) => s + f * h, 0)
-        const normF = Math.hypot(...samples.map(([f]) => f))
-        const normH = Math.hypot(...samples.map(([, h]) => h))
-        // The hands lead the feet by a few hundredths of a second (stride.js).
+        // In motion capture the hands lead the feet by up to a tenth of a stride (stride.js).
+        const together = Math.max(...[0, 1, 2, 3, 4].map((lag) => {
+          const pairs = samples.slice(lag).map(([f], i) => [f, samples[i][1]])
+          const dot = pairs.reduce((s, [f, h]) => s + f * h, 0)
+          return dot / (Math.hypot(...pairs.map(([f]) => f)) * Math.hypot(...pairs.map(([, h]) => h)))
+        }))
+        weakest = Math.min(weakest, together)
         assert.ok(
-          dot / (normF * normH) > 0.72,
-          `play ${play.index} actor ${actor.id}: weak arm-leg opposition correlation ${(dot / (normF * normH)).toFixed(2)}`,
+          together > 0.8,
+          `play ${play.index} actor ${actor.id}: weak arm-leg opposition correlation ${together.toFixed(2)}`,
         )
       }
     }
   }
   assert.equal(checked.size, 3, 'need sprints by batters, baserunners and outfielders')
   assert.ok(extensions, 'no full leg extensions')
-  ctx.diagnostic(`${extensions} frames at full leg extension`)
+  ctx.diagnostic(`${extensions} frames at full leg extension, weakest opposition ${weakest.toFixed(2)}`)
 })
 
 test('planted cleats do not slide across all running batters, baserunners and fielders', (ctx) => {

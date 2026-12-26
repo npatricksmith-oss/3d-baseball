@@ -1252,7 +1252,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Not before the ball is hit. A throw over to hold a runner has no hit: its catch stands
   // in for one, and he faces the throw before he takes it.
   const hit = event && play.pitch?.contact == null ? Math.min(contact, event.at - 0.5) : contact
-  const square = !event || event.receive || event.pickoff ? 0 : ease(t, turnAt, turnAt + 0.77) * ease(t, hit, hit + 0.25)
+  const squareAt = (at) => !event || event.receive || event.pickoff ? 0 : ease(at, turnAt, turnAt + 0.77) * ease(at, hit, hit + 0.25)
+  const square = squareAt(t)
   const faceBall = square * (1 - ease(dt, 0.15, 0.61))
   const faceThrow = ease(release, -0.5, -0.1) * (1 - ease(release, 0.25, 0.71))
   // How much of the set position is left once he steps to throw to a base.
@@ -2157,6 +2158,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         // The bag and his toe hold the ankle higher than its print.
         1.12, back * opened)
     const span = ankle.clone().sub(hip).setZ(0)
+    const pulled = new V()
     const maxStep = Math.sqrt(
       Math.max(0, (spread * style.stature) ** 2 - (hip.z - ankle.z - lift) ** 2),
     )
@@ -2165,6 +2167,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // off its toe then, and is not pulled along the ground.
       const push = glove ? 0 : 0.06 * throwMove * ease(span.length() - maxStep, 0, 0.04)
       const landing = span.setLength(maxStep).add(hip)
+      pulled.set(landing.x - ankle.x, landing.y - ankle.y, 0)
       ankle.set(landing.x, landing.y, ankle.z + push)
     }
     if (plant && plantSide === side && !split && !steps?.pickup) {
@@ -2177,7 +2180,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (route) {
         // Unwrap the footprint and the hips on the same side of a turn.
         toe = lerp(toe, start + opening + step.toe - route.first, approach)
-        if (!cover) toe = lerp(toe, heading, ease(t - first, 0.22, 0.45))
+        if (!cover) {
+          // On the run a shoe keeps its direction while it is on the ground.
+          const held = step.faces == null ? 0 : ease(speed, 1, 2)
+          const kept = held
+            ? lerp(heading, headingFor(actor, root, step.faces, event, incoming, outgoing, cover, squareAt(step.faces), contact, sideways), held)
+            : heading
+          toe = lerp(toe, kept, ease(t - first, 0.22, 0.45))
+        }
       }
     }
     if (stance) {
@@ -2264,7 +2274,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // plant, a base or a dive keeps the height that move gave it.
     const following = running * (1 - stance) * (1 - low) * (1 - throwMove) * (1 - (slide || 0))
     const strided = print ? step.ankle.clone().lerp(print.ankle, weight) : step.ankle
-    const astray = ease(Math.hypot(ankle.x - strided.x, ankle.y - strided.y), 0.005, 0.05)
+    const astray = ease(Math.hypot(ankle.x - strided.x - pulled.x, ankle.y - strided.y - pulled.y), 0.005, 0.05)
     const clear =
       (1 - astray) *
       (print

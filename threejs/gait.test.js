@@ -427,7 +427,8 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
       let prev
       for (let t = -1.5; t < play.duration; t += 1 / 120) {
         const p = pose(t)
-        if (!drawn || t <= drawn.start || t >= (drawn.up ?? drawn.end + 1.18))
+        // He lets himself down for a quarter of a second before the glide starts.
+        if (!drawn || t <= drawn.start - 0.25 || t >= (drawn.up ?? drawn.end + 1.18))
           // His hips go in with the chest on a turn, a step's width at most.
           assert.ok(p.pelvis.clone().setZ(0).distanceTo(poseAt(a.track, t).position) < 0.3, `hips off his path at ${t}`)
         assert.ok(p.legs[0].ankle.distanceTo(p.legs[1].ankle) > 0.2)

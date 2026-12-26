@@ -791,6 +791,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         ankle.addScaledVector(across(heading), -0.18 * aside * first * ease(heel, 1, 1.8))
       }
       withinReach(hip, ankle, 0.44 * stature, 1, Math.min(1, 2 * run.walk))
+      // Off the ground behind him the knee has begun to bend, or it folds in one frame.
+      // It bends little by little over 10 cm of height, or the shoe jerks up.
+      withinReach(hip, ankle, 0.424 * stature, ease(ankle.z - soleHeight(heel), 0.02, 0.1) * (1 - ease(run.walk, 0, 0.5)))
     }
     // Keep the whole sole clear through the crossover as well as in the run.
     const crossover = step.initial && !lead && run.box ? 0.045 * Math.sin(Math.PI * step.travel) : 0
