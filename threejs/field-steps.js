@@ -563,6 +563,14 @@ function plan(event, pose, base) {
       print.ankle.add(beside.sub(print.ankle).clampLength(0, BARE_MOST))
     }
   }
+  // On a backhand the glove is out past the foot he stands on.
+  if (event.form?.backhand)
+    for (const print of steps.flat()) {
+      if (print.land > event.at + 0.05 || print.off < event.at - 0.05) continue
+      const ahead = forward(taken.chest)
+      const short = BACKHAND_PAST - event.point.clone().sub(print.ankle).dot(ahead)
+      print.ankle.addScaledVector(ahead, -event.form.backhand * Math.max(0, Math.min(BARE_MOST, short)))
+    }
   // The longer stance of a low stride must still leave that foot time
   // to swing to its next print. Give back the extra time where it does not.
   for (const list of steps)
@@ -609,6 +617,7 @@ const HOP_TOES = 0.6
 const BARE_BESIDE = 0.2
 const BARE_BEHIND = 0.12
 const BARE_MOST = 0.42
+const BACKHAND_PAST = 0.45
 
 export function pickupSteps(event, t, sample, split, base) {
   if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
