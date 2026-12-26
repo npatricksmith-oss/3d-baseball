@@ -373,6 +373,19 @@ pub struct Pickoff {
     pub out: bool,
 }
 
+impl Pickoff {
+    /// When a runner who dived back is on his feet again. An easy throw to hold him comes well
+    /// after his hand: he stays down on the bag until the tag, and only then gets up.
+    pub fn back_up_at(&self, dive: &live::RunnerDive) -> f64 {
+        let tag = self.contest.t_tag;
+        if tag.is_finite() {
+            dive.t_end.max(tag) + live::DIVE_BACK_UP_S
+        } else {
+            dive.t_up
+        }
+    }
+}
+
 pub enum Action {
     Pitch(crate::game::PitchStep),
     ThrowOver(Pickoff),
@@ -1089,6 +1102,22 @@ mod tests {
             assert_eq!(back.contest.ball, late.contest.ball);
             assert!(!back.out && late.out, "base {base}");
             assert!(back.viz.runner_dives[0].touched && !late.viz.runner_dives[0].touched);
+            // He gets up after the tag, however late it is, and the clip lasts until he is up.
+            let mut held = back.clone();
+            held.contest.t_tag += 1.5;
+            for pick in [&back, &late, &held] {
+                let up = pick.back_up_at(&pick.viz.runner_dives[0]);
+                assert!(
+                    (up - pick.contest.t_tag.max(pick.viz.runner_dives[0].t_end)
+                        - live::DIVE_BACK_UP_S)
+                        .abs()
+                        < 1e-9
+                );
+                let g = on_first();
+                let bytes = crate::timeline::encode_pickoff(pick, &g.st, &g.rosters);
+                let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
+                assert!(clip.duration_s() as f64 >= up - 1e-3, "base {base}");
+            }
         }
     }
 

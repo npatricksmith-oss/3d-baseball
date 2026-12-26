@@ -368,7 +368,7 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
     for d in &p.viz.runner_dives {
         marker(d.t_leave, MarkerKind::Dive, d.agent, d.hand_leave, 0.0);
         marker(d.t_up, MarkerKind::DiveUp, d.agent, d.hand_end, 0.0);
-        end = end.max(d.t_up);
+        end = end.max(p.back_up_at(d));
     }
     if p.out {
         let margin = c.t_touch - c.t_tag;
