@@ -11,6 +11,9 @@
 //! Prints, for each group: the outs its men add per ten grade points in a season (162 games of
 //! 25.2 balls in play; the mean of the way up and the way down) for one man, the outs with the
 //! men slower and faster, and the balls that changed. Bases empty, none out, four threads.
+//! `BB_SEASON_BALLS`: how many such balls a team fields in a season, when they are not all the
+//! balls in play (1720 for MLB's ground balls). `BB_CHANGED=1` lists the balls that changed on
+//! stderr: group, ball, +1 out or -1, and who first had it and when, slower men and faster.
 use bb_game::live::{LiveInput, believed_flight, simulate_live};
 use bb_game::play::{FielderAttrs, RunnerIn};
 use bb_league::attr::{Attr, value_of};

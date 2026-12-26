@@ -20,8 +20,8 @@ use std::io::BufRead;
 
 #[path = "../tests/support/of_chance.rs"]
 mod of_chance;
-use of_chance::{Ball, play_all_by};
 use bb_game::play::FielderAttrs;
+use of_chance::{Ball, play_all_by};
 
 fn main() {
     let plays: u32 = std::env::args()

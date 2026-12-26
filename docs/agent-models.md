@@ -523,6 +523,7 @@ From its current estimate, each fielder computes candidate intercepts. a chaser 
 
 A kinematic point with heading:
 - Speed along the path follows `v(t) = v_max · (1 − e^(−t/τ_a))` from rest, with v_max from `Speed` and τ_a from `Acceleration`. Check: v_max = 8.23 m/s, τ_a = 1.0 s gives 27.3 m in 4.3 s, a typical home-to-first time once the swing follow-through is added [D].
+  *Fast men and the first steps (2026-12-26, #801, `bb_league::game_spec::start_tau`; [note](calibration/2026-12-26-fielders-speed.md)):* a man with a higher top speed has a longer τ_a, by the power 0.5 of his speed for a fielder and 0.3 for a runner, so his first push is not stronger in full proportion [S: Statcast's running splits 2023 to 2025: 1 ft/s more speed is 0.034 s over the first 30 ft]. Ten grades of `Acceleration` move τ_a by 3% [S: the same splits]. An outfielder's loss straight in and straight back ("in line with the ball") is a share of his own top speed: 13% in, 35% back.
 - **The start is one value for every fielder (2026-12-23, [ground-ball-hits note](calibration/2026-12-23-ground-ball-hits.md)).** τ_a = 1.0 s at grade 50 in the infield as in the outfield (`FIELDER_TAU_S`). Until then the code gave infielders, the pitcher and the catcher 0.7 s, unsourced, and they got to hard grounders 2–3 m farther off than Statcast's infielders do. Source: college fielders starting sideways at full effort on force plates, 2.4–2.5 m/s 0.56 s after the signal and 3.4–3.5 m/s 0.80 s after it ([Miyanishi & Endo](https://ojs.ub.uni-konstanz.de/cpa/article/download/6058/5538), Table 1).
 - **A limit on his speed is not a limit on his start (2026-12-23).** A man who has to stop, turn or slow down on the way (a braked take, a rounded one, a bag to cross) speeds up at full effort until he reaches the speed he may have there (`step_within`). Before, the start was in proportion to that lower speed, so he also set off more slowly than his plan said.
 - Turning is limited by lateral acceleration `a_lat` from `Agility`; sharp direction changes force deceleration.
@@ -1079,7 +1080,7 @@ Defaults for an MLB-like population. **All values [E]** unless marked; `calibrat
 | `Timing` | σ of t₀ (10 ms since owner Q98, 2026-12-03: fits Statcast's intercept-depth scatter, plate-discipline note §10, §18; was 6) | ms | 10.0 | ρ 1.25 | 5.1 | 19.5 |
 | `Adjustability` | v_adj | m/s | 0.6 | σ 0.15 | 1.05 | 0.15 |
 | `Speed` | v_max (sprint speed) | m/s | 8.23 (27 ft/s) [S: Statcast average] | σ 0.46 | 9.61 | 6.85 |
-| `Acceleration` | τ_a | s | 1.00 | ρ 1.08 | 0.79 | 1.26 |
+| `Acceleration` | τ_a | s | 1.00 | ρ 1.08 (the stored scale; on the field ten grades are 3% of τ_a, and τ_a grows with `Speed`: §5.3, 2026-12-26) | 0.79 | 1.26 |
 | `Agility` | a_lat | m/s² | 7.0 (built 2026-11-12, §5.3) | σ 0.8 | 9.4 | 4.6 |
 | `Reaction` | T_r | s | 0.25 (infield); 0.15 (outfield, fitted to Statcast's Outfielder Jump split 2026-12-07; was 0.35 interim) | ρ 1.12 | 0.18 | 0.35 |
 | `Hands` | σ_hands | cm | 1.8 | ρ 1.2 | 1.04 | 3.1 |

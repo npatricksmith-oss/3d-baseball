@@ -75,13 +75,19 @@ pub struct Played {
 }
 
 /// Every ball that has a launch in the game, played on `threads` threads by average fielders.
+#[allow(dead_code)] // the example plays them by other men
 pub fn play_all(balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
     let men = core::array::from_fn(FielderAttrs::average);
     play_all_by(&men, balls, plays, threads)
 }
 
 /// [`play_all`] by these fielders.
-pub fn play_all_by(men: &[FielderAttrs; 9], balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
+pub fn play_all_by(
+    men: &[FielderAttrs; 9],
+    balls: &[Ball],
+    plays: u32,
+    threads: usize,
+) -> Vec<Played> {
     let env = FlightEnv::default_env();
     let field = Field::default();
     std::thread::scope(|s| {
@@ -148,7 +154,13 @@ fn launch_for(b: &Ball, env: &FlightEnv, field: &Field) -> Option<BallState> {
     None
 }
 
-fn replay(men: &[FielderAttrs; 9], b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played> {
+fn replay(
+    men: &[FielderAttrs; 9],
+    b: &Ball,
+    env: &FlightEnv,
+    field: &Field,
+    plays: u32,
+) -> Option<Played> {
     let ball = launch_for(b, env, field)?;
     let path = batted_path(env, field, ball, 0.0, |_, _| (0.0, 0.0));
     let (land_s, lx, ly) = path.first_bounce()?;
