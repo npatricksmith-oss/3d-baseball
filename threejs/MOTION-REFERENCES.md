@@ -766,8 +766,9 @@ quicker. Coaches agree on how it looks:
 | Source | What it says | In the viewer |
 | --- | --- | --- |
 | [Infielder roles and mechanics](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/infielder_roles_and_mechanics.pdf) | Show the ball early and hide the glove. Stiff wrist, hand below the waist. Keep the body low. Reach the arm to the target and follow the throw. | The glove goes to the waist. He stays low until 0.4 s after the toss, then comes up. |
-| [Cal Ripken youth coaching, underhand flip](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/entire%20book/cr_wll_coaching%201.pdf) | Move the feet at the target first. Separate the hands. Stay crouched. Do not swing the arm behind the leg. Leave the hand at the target's face. | The hand passes the thigh, then stays up in front of him for 0.4 s. |
+| [Cal Ripken youth coaching, underhand flip](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/entire%20book/cr_wll_coaching%201.pdf) | Move the feet at the target first. Separate the hands. Stay crouched. Do not swing the arm behind the leg. Leave the hand at the target's face. | The ball goes straight forward from in front of his knees. The hand stays out at the target for 0.4 s, about as high as it let the ball go. |
 | [6-4-3 underhand drill](https://cdn2.sportngin.com/attachments/document/0148/6447/6-4-3_Double_Play_Underhand_Drill.docx) | Keep moving to second with the hand left in the air after the toss. | The same, as far as the game moves him. |
+| [A Washington second baseman tosses to second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/b0af361d-75892aee-e20bf48d-csvm-diamondx64-asset-4000K.mp4), slow replay at 0:14 | His back stays halfway down to level through the toss, over legs that are not deeply bent. The glove hangs at his knee. The ball leaves low in front of him, and the hand drops after it. He runs on after the ball. | `TOSS_BOW` and the toss in `throwPath`, both in `defense.js`. The hand does not drop as far as his, because the coaches ask for the opposite. |
 
 Measured on all 32 tosses in 32 games, middle value:
 
@@ -781,8 +782,9 @@ Measured on all 32 tosses in 32 games, middle value:
 The game gives the place and time of the release (about 0.9 m up, often right
 over the spot where he is recorded), and the viewer keeps both. So his body is
 drawn a little behind that spot at the toss, and comes forward after it.
-The angles, the 0.4 s and the length of the step are by eye. No reference video
-was measured.
+The angles, the 0.4 s and the length of the step are by eye. The table is from
+before the comparison with film in December 2026. Since then his chest is farther
+out over his feet, the belt is higher and the hand stays lower.
 
 ## A relay man waiting for the throw (#192)
 
@@ -1271,6 +1273,32 @@ to first (from the game's throwing work), the middle is 1.57 m at short and 1.43
 leaves a low hand faster than 20 m/s is such a throw. A slower one is an underhand toss (`TOSS_PACE` in `defense.js`).
 How much is trunk and how much is arm is **by eye**, and so is the head on a fly ball: he watches it into the glove,
 then looks down at it.
+
+## Throws next to film
+
+Compared in December 2026 in rows of twelve frames, real over ours, from 0.5 s before the release to 0.2 s after it.
+Checkers who were told only which row was real listed what was different, four rounds with new ones each time. A point
+counted when more than one film showed it. The films are three outfielders, four infielders and a catcher in practice (the
+owner's reference films, not in the repository), [the double-play relay from Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4)
+and the toss under [Underhand tosses](#underhand-tosses-256).
+
+| In the films | In the viewer |
+| --- | --- |
+| An outfielder leans back over his rear leg, then bows deep over a straight front leg after the ball. An infielder stays more upright. | `THROUGH_FAR` and `THROUGH` in `fielding-body.js` |
+| The forearm lies back beside the head until about 0.05 s before the release, then the elbow opens | `ACTION` in `throw-arm.js` |
+| The glove arm goes out at the height of the shoulder with a high elbow. The glove comes in to the ribs as the chest opens. An infielder keeps it in front of his chest until the ball is gone. | `leadArm` in `throw-arm.js` |
+| A catcher's hands meet at his chest, and he keeps the mitt out in front of him until the front foot is down | `QUICK` and `LEAD_QUICK` in `throw-arm.js` |
+| On a relay at second the front foot steps low, the glove stays folded at the front shoulder and the trunk stays upright after the ball | `LEAD_FOLD` in `throw-arm.js`, `turns` in `defense.js` and `field-steps.js` |
+| The head goes over to the glove side as the arm comes through, and the face is a little open to the side until then | `tip` and `head` in `defense.js` |
+| After the ball the back knee comes up beside the front one, and only then does the shoe kick up behind | `finish` in `field-steps.js` |
+
+As a check, one more checker compared two of the real outfielders with each other. It found four large differences
+between them, the same number as between either of two outfielders and ours. The lists alone cannot show much below that.
+
+**Still different:** some real infielders have their back to the target as they take the ball and turn all the way
+round. Ours face it sooner, as the play has them. The game lets most balls go near 1.80 m, so an infielder throws over
+the top more often than on film. After a toss he stops, because the recording does not take him farther.
+All angles are **by eye**.
 
 ## Outfielders taking a fly
 
