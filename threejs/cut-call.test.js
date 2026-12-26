@@ -10,11 +10,14 @@ import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // Every outfield throw toward the plate in these games, and every man such a
-// throw is let through by (#251).
+// throw is let through by (#251). Throws he shows his hands for are rare, and a
+// change to the game moves them: play on until there are enough of them.
 const home = []
 const passed = []
 const inPlay = []
-function read({ park, plays }) {
+const enough = () => home.filter((m) => m.plan).length >= 6 && home.some((m) => m.plan?.to != null) &&
+  home.some((m) => m.throwHome.callAt != null) && passed.length >= 4
+for (let seed = 1; seed <= 60 && !enough(); seed += 4) for (const { park, plays } of await wholeGames([0, 1, 2, 3].map((i) => seed + i))) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay') continue
     const play = stagedPlay(recorded, park)
@@ -36,13 +39,6 @@ function read({ park, plays }) {
       if (m.plan) passed.push(m)
     }
   }
-}
-const games = await wholeGames([2, 6, 10, 14, 17, 25])
-games.forEach(read)
-// Games after them until enough catchers call for the cut, whichever games still have one.
-for (let seed = 26; home.filter((m) => m.plan).length < 5 && seed < 66; seed += 4) {
-  const more = await wholeGames([seed, seed + 1, seed + 2, seed + 3])
-  more.forEach(read)
 }
 // How far his chest is turned from the ball.
 const away = ({ play, pose }, t) => {

@@ -2,41 +2,42 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
 import { angle, turn } from './motion.js'
-import { wholeGames } from './replay-fixtures.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
 const degrees = 180 / Math.PI
 
 // Every overhand throw by an infielder who has the ball for a second or more
-// after a pickup, in four games, that is not made on the run.
-const throws = []
-for (const { park, plays } of await wholeGames([3, 5, 9, 97])) {
-  for (const play of plays) {
-    const { timing, events } = review(play)
-    if (!timing) continue
-    for (const e of events) {
-      const { actor, at, throwAt } = e
-      const role = actor.id & 127
-      if (role < 3 || role > 6 || throwAt == null || throwAt - at < 1 || !e.target || e.bag || e.diving ||
-          e.riseAt || e.touches?.length || e.tags?.length || ballAt(play.ball, throwAt).z < 1.25) continue
-      const pace = poseAt(actor.track, throwAt + 0.1).position
-        .distanceTo(poseAt(actor.track, throwAt - 0.1).position) / 0.2
-      if (pace > 2) continue
-      const release = ballAt(play.ball, throwAt)
-      const hard = ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04 > 29
-      const hand = actor.throwingSide ?? e.throwingSide ?? 1
-      const aim = angle(e.target)
-      throws.push({
-        e, hard, hand,
-        pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
-        // Degrees away from facing the target, glove shoulder leading.
-        closed: (heading) => hand * turn(0, heading - aim, 1) * degrees,
-        label: `play ${play.index} fielder ${actor.id}`,
-      })
-    }
-  }
-}
+// after a pickup, that is not made on the run.
+const throwsIn = ({ park, plays }) => plays.flatMap((play) => {
+  const { timing, events } = review(play)
+  if (!timing) return []
+  return events.flatMap((e) => {
+    const { actor, at, throwAt } = e
+    const role = actor.id & 127
+    if (role < 3 || role > 6 || throwAt == null || throwAt - at < 1 || !e.target || e.bag || e.diving ||
+        e.riseAt || e.touches?.length || e.tags?.length || ballAt(play.ball, throwAt).z < 1.25) return []
+    const pace = poseAt(actor.track, throwAt + 0.1).position
+      .distanceTo(poseAt(actor.track, throwAt - 0.1).position) / 0.2
+    if (pace > 2) return []
+    const release = ballAt(play.ball, throwAt)
+    const hard = ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04 > 29
+    const hand = actor.throwingSide ?? e.throwingSide ?? 1
+    const aim = angle(e.target)
+    return [{
+      e, hard, hand,
+      pose: (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base),
+      // Degrees away from facing the target, glove shoulder leading.
+      closed: (heading) => hand * turn(0, heading - aim, 1) * degrees,
+      label: `play ${play.index} fielder ${actor.id}`,
+    }]
+  })
+})
+
+// Four games, then more until one has a hard throw: few men wait that long and then throw hard.
+const games = await gamesUntil([3, 5, 9, 97], [(game) => throwsIn(game).some(({ hard }) => hard)])
+const throws = games.flatMap(throwsIn)
 
 test('an infielder with time turns his glove shoulder to the target well before he throws', () => {
   assert.ok(throws.some(({ hard }) => hard), 'no hard throws after a long hold')
