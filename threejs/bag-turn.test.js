@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { roundBases } from './bag-turn.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { readFouls } from './foul-read.js'
 import { stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
 import { checkClips } from './runner-sweep.js'
@@ -10,7 +11,8 @@ import { poseAt } from './tracks.js'
 // How runners go round a base, or through first and back to it (#246).
 const games = await wholeGames(Array.from({ length: 8 }, (_, i) => i + 1))
 const all = games.flatMap(({ park, plays }) => plays.filter((play) => play.pitch.contact != null)
-  .map((play) => ({ play, park, staged: stagedPlay(play, park, plays[plays.indexOf(play) + 1]) })))
+  // On a clear foul the men stop before the recording ends (foul-read.js).
+  .map((play) => ({ play: readFouls(play), park, staged: stagedPlay(play, park, plays[plays.indexOf(play) + 1]) })))
 const LOOK_S = 0.1
 
 const spot = (track, t) => poseAt(track, t).position

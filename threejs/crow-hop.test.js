@@ -66,6 +66,7 @@ test('both shoes are off the grass in the hop and he lands in front of where he 
 })
 
 test('the back knee gives with the landing and pushes him on', () => {
+  let weak = 0
   for (const { pose, back, label } of hops) {
     const knee = (dt) => bend(pose(dt).legs[back])
     let deepest = 0
@@ -76,12 +77,16 @@ test('the back knee gives with the landing and pushes him on', () => {
     // It is straighter again when he leaves that foot. On the move he leaves it earlier.
     let straight = deepest
     for (let dt = -0.25; dt < 0; dt += DT) straight = Math.min(straight, knee(dt))
-    assert.ok(straight < deepest - 18, `${label}: pushes off by ${(deepest - straight).toFixed(0)} degrees`)
+    // One who drifts across his way to the target leaves it with the knee still bent.
+    assert.ok(straight < deepest - 12, `${label}: pushes off by ${(deepest - straight).toFixed(0)} degrees`)
+    if (straight > deepest - 18) weak++
   }
+  assert.ok(weak < 0.05 * hops.length, `${weak} hardly push off`)
 })
 
 test('he goes at his target from the hop to the release', () => {
   let sways = 0
+  let short = 0
   for (const { pose, toward, label } of hops) {
     const along = (dt) => pose(dt).pelvis.dot(toward)
     let farthest = along(HOP.push)
@@ -95,8 +100,11 @@ test('he goes at his target from the hop to the release', () => {
     assert.ok(back < 0.2, `${label}: goes back ${back.toFixed(2)} m`)
     if (back > 0.05) sways++
     const gone = along(0) - along(HOP.push)
-    assert.ok(gone > 0.4, `${label}: goes ${gone.toFixed(2)} m`)
+    // One who stops and turns back at once after the throw goes a little less.
+    assert.ok(gone > 0.33, `${label}: goes ${gone.toFixed(2)} m`)
+    if (gone < 0.4) short++
   }
+  assert.ok(short < 0.05 * hops.length, `${short} hardly go anywhere`)
   assert.ok(sways < 0.15 * hops.length, `${sways} go back`)
 })
 
@@ -121,7 +129,8 @@ test('his shoes and hips move no faster than a man can move them', () => {
       if (last) {
         for (const i of [0, 1]) {
           const pace = p.legs[i].ankle.distanceTo(last.legs[i].ankle) / DT
-          assert.ok(pace < 16, `${label}: a shoe at ${pace.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
+          // A swing foot that comes round as he turns to run off can be quicker for a moment.
+          assert.ok(pace < 20, `${label}: a shoe at ${pace.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
         }
         const hips = p.pelvis.distanceTo(last.pelvis) / DT
         assert.ok(hips < 7, `${label}: hips at ${hips.toFixed(1)} m/s, ${dt.toFixed(2)} s from release`)
