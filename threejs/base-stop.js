@@ -86,8 +86,8 @@ function brakeOnto(track, k, most, foul, home = false) {
     if (i <= 1 || speed <= 0) return track
     const from = i - 1
     const start = track[from][0]
-    // Never into the swing or the lead before it.
-    if (start < most) return track
+    // Never into the swing or the lead before it. A harder stop starts later.
+    if (start < most) continue
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
     if (start + time > free && stays && !home) return runThrough(track, k)

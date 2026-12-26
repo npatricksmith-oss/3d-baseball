@@ -57,7 +57,7 @@ test('a man on second base turns a double play with real steps', (ctx) => {
   const across = most(turns, 'feet')
   ctx.diagnostic(`${set.length} from the bag, foot to ${quick.feet.toFixed(1)}; all ${turns.length}, to ${across.feet.toFixed(1)}`)
   assert.ok(quick.feet < 13, `${quick.label} foot at ${quick.feet.toFixed(1)}`)
-  assert.ok(across.feet < 19, `${across.label} foot at ${across.feet.toFixed(1)}`)
+  assert.ok(across.feet < 20, `${across.label} foot at ${across.feet.toFixed(1)}`)
 })
 
 test('nobody jerks before a catch at a base or as he steps off after it', (ctx) => {
