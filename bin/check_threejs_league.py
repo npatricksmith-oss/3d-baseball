@@ -74,7 +74,7 @@ def read_history(page, capture, click, screenshot, league):
 def read_news(page, capture, click, screenshot, result):
     """The day that was played has a front page. A player's name in it opens his card."""
     content = page.locator("#hub-content")
-    page.locator("#hub-tabs").get_by_text("News", exact=True).click()
+    page.locator("#hub-tabs button", has_text="News").click()  # It can count the new items too.
     with capture("past") as opened:
         click("Read the newspapers")
     month = opened.value.json()
@@ -207,8 +207,9 @@ def scouting(page, capture, click, screenshot, before):
         click("Hitters")
     width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
     assert width(answer.value.json()) > 1.3 * width(reports)
-    kept = {"revision", "office", "roster"}
-    assert {k: v for k, v in view.items() if k not in kept} == {k: v for k, v in before.items() if k not in kept}
+    changed = {key for key in view.keys() | before.keys() if view.get(key) != before.get(key)}
+    # An assistant who makes the call-ups tells of this week's.
+    assert changed <= {"revision", "office", "roster", "alerts"}, changed
     print("Read the scouts' reports, ordered the draft board and changed the scouting difficulty.")
     return view
 
@@ -713,6 +714,11 @@ def walkthrough(page, session, saves):
     for column in ("vsRight", "vsLeft"):
         page.locator(f"[data-control^={column}][data-control$=down]").first.click()
     screenshot("edit-lineups")
+    # The Save button stays in view at the end of the list (#738).
+    content = page.locator("#hub-content")
+    content.evaluate("(e) => e.scrollTo(0, e.scrollHeight)")
+    assert content.evaluate("(e) => e.scrollTop") > 0
+    expect(page.get_by_role("button", name="Save lineups")).to_be_in_viewport(ratio=1)
     with capture("lineup") as edited:
         click("Save lineups")
     old, before = before["lineup"], edited.value.json()
@@ -847,7 +853,9 @@ def walkthrough(page, session, saves):
     flag_a_play(page, "From a practice game.")
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
-    assert "practice" in practice[0]["league"]["teams"]
+    assert practice[0]["league"] == {"day": None, "teams": practice[0]["matchup"], "practice": True}
+    opened = app.open_flagged_play(practice[0]["name"])["recording"]
+    assert opened["practice"] and "day" not in opened and opened["thrown"][0] >= 0
     skip_through(page, screenshot)
     copied = play_ahead(page, capture, click, screenshot, after, result, saves)
     manage_league_game(page, capture, click, screenshot, copied)
