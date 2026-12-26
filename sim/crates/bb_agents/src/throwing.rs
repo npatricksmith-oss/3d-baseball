@@ -525,8 +525,7 @@ impl SetUp {
 #[cfg(test)]
 mod tests {
 
-    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
-    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
+    /// agent-models §5.5: which feeds come up the lane, and that only they cost the extra time.
     #[test]
     fn a_first_basemans_feed_comes_up_the_runners_lane() {
         let (home, first, second) = (
@@ -557,6 +556,8 @@ mod tests {
         assert!((pivot_s(0.65, true) - pivot_s(0.65, false) - LANE_PIVOT_EXTRA_S_50).abs() < 1e-12);
     }
 
+    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
+    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
     #[test]
     fn pivot_time_by_transfer_grade() {
         assert!((pivot_s(0.65, false) - 0.45).abs() < 1e-12);

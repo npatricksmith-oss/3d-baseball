@@ -1,8 +1,8 @@
 //! The first baseman goes back to first for the return throw of a double play he started
 //! (issue #159; agent-models §5.7, "The first baseman and first base"). Once he had gone for the
 //! ball, first was the pitcher's for the rest of the play, so the pitcher took nearly every
-//! return throw. MLB 2022–2026: the first baseman takes 58% of them, 79% when he fielded the
-//! ball within 2 m of his bag and 34% from 8 to 10 m
+//! return throw. MLB 2022–2026, of the return throws one of the two took: the first baseman took
+//! 59%, 80% when he fielded the ball within 2 m of his bag and 36% from 8 m or more
 //! (docs/calibration/2026-12-26-first-base-double-plays.md).
 use super::*;
 
