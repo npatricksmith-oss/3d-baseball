@@ -57,15 +57,15 @@ Each count adds a fixed amount to the hitter's own swing. It is the same amount 
 
 | | Before | Now |
 | --- | ---: | ---: |
-| Runs, a team and game | 4.50 [4.57] | 4.82 [4.80] |
-| Strikeouts, % of plate appearances | 19.7 [19.4] | 19.2 [18.9] |
-| Walks, % | 11.8 [11.9] | 12.1 [12.0] |
-| Home runs, % | 2.27 [2.44] | 2.72 [2.74] |
-| Fouls, a game | 30.4 [30.1] | 31.1 [30.4] |
-| Ground balls, % of balls in play | 54.3 [54.6] | 55.6 [54.3] |
+| Runs, a team and game | 4.53 [4.70] | 4.72 [4.75] |
+| Strikeouts, % of plate appearances | 20.9 [20.6] | 20.3 [20.0] |
+| Walks, % | 12.1 [12.6] | 12.5 [12.4] |
+| Home runs, % | 2.32 [2.48] | 2.62 [2.73] |
+| Fouls, a game | 33.2 [33.8] | 33.9 [33.4] |
+| Ground balls, % of balls in play | 54.4 [54.4] | 54.4 [54.4] |
 
 - There were no rules warnings.
-- Home runs go up in both sets by more than luck (about 0.14 for one difference). Runs go up in both sets too, by 0.32 and 0.23 (luck: about 0.18).
+- Home runs go up in both sets by more than luck (about 0.14 for one difference). Runs go up by 0.19 and 0.05, about the size of luck (0.18). An earlier test, before the other changes of the same week, gave 0.32 and 0.23.
 - Part of the reason is the mix of counts. In our game 9.0% of the swings come when the hitter is ahead, and in MLB 5.4%. With two strikes it is 30.6% against 37.8%. So the average swing in our games is now a little harder (0.1 mph) and a little steeper (0.2°) than before.
 
 ## 4. What is left
