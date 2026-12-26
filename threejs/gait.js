@@ -846,6 +846,9 @@ export function gait(
     const speed = velocity(at)
     const pivot = base || cover ? turnRate(track, at, cover) : 0
     const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
+    // The faster he goes over a base, the sooner his shoe has to leave it: held
+    // down longer, the leg stretches straight behind him and then snaps.
+    const fastTurn = ease(landing, 6, 7)
     const slow = walkWeight(landing, track, at, box, base) * ease(speed, 0.16, 0.8) * (1 - sideways(at, speed))
     const slowSupport = 0.26 + 0.132 * (1 - ease(landing, 1.1, 2.64)) + 0.174 * slow
     // Steps on and beside a base, through a sharp turn, and across a
@@ -879,7 +882,7 @@ export function gait(
         ) +
           0.092 * slow) /
           Math.max(1, landing),
-        box && base && bagDistance(landingSpot, base) < 0.65 && landing < 7 ? 0.152 : 0.082,
+        box && base && bagDistance(landingSpot, base) < 0.65 ? lerp(0.152, 0.082, fastTurn) : 0.082,
         slowSupport,
       ),
       lerp(
@@ -896,7 +899,7 @@ export function gait(
       j < 2 && !(box && j === 1)
         ? 0.137
         : Math.max(
-            box && base && bagDistance(landingSpot, base) < 0.65 ? (landing < 7 ? 0.152 : 0.118) : 0.082,
+            box && base && bagDistance(landingSpot, base) < 0.65 ? lerp(0.152, 0.118, fastTurn) : 0.082,
             (steps[j + 2] ?? at + 1) - at - lerp(0.243, HOP, gallop(at) ? sideways(at, speed) : 0),
           ),
     )
@@ -924,7 +927,7 @@ export function gait(
     const clearOfBag = base ? ease(Math.min(bagDistance(approxMid, base), Math.hypot(approxMid.x, approxMid.y)), 0.45, 0.9) : 1
     const runStrike =
       ease(speed, 1.8, 5.2) * (1 - slow) * (1 - sideways(at, speed)) * (1 - pivot) * clearOfBag
-    const bagTurn = box && base && clearOfBag < 0.01 && landing < 7 ? 0.58 : 0.5
+    const bagTurn = box && base && clearOfBag < 0.01 ? lerp(0.58, 0.5, fastTurn) : 0.5
     const contactBias = lerp(
       bagTurn,
       clamp(0.43 - 0.08 * Math.max(0, accelAt) + 0.12 * Math.max(0, -accelAt), 0.35, 0.56),
@@ -1159,11 +1162,15 @@ export function gait(
   // A shoe that comes down turned, as he stops and goes back, can have its toe
   // on the shoe already planted. It lands just beside it.
   function offPlanted(print, j, side) {
-    if (j < 1 || print.lead || print.stays || bagDistance(print.ankle, base) < 0.78) return print
+    if (j < 1 || print.lead || print.stays) return print
     const planted = spacedPrint(j - 1, -side)
     const [way, gap] = betweenShoes(print, planted)
     if (gap >= SHOE_WIDTH) return print
-    return { ...print, ankle: print.ankle.clone().addScaledVector(way, SHOE_WIDTH - gap) }
+    const ankle = print.ankle.clone().addScaledVector(way, SHOE_WIDTH - gap)
+    // On a base or at the side of it, only if it then stands as high as before.
+    const height = (at) => cleatRise({ ankle: at, toe: print.toe, heel: 0, bank: 0 }, bagOffset(at, base))
+    if (bagDistance(print.ankle, base) < 0.78 && Math.abs(height(ankle) - height(print.ankle)) > 0.005) return print
+    return { ...print, ankle }
   }
 
   // The two shoes he goes from stay down until they push off.

@@ -18,11 +18,13 @@ const LOWER_S = 0.4
 const PASS_M = 2.6
 const ON_BAG_M = 3
 const STOPPED = 1.5
+const RUNS = 3
 const BESIDE_S = 0.9 // from the shoulder down again
 
 const role = (actor) => actor.id & 127
 const flat = (track, t) => poseAt(track, t).position.setZ(0)
-const slow = (actor, t) => flat(actor.track, t + 0.05).distanceTo(flat(actor.track, t - 0.05)) < 0.1 * STOPPED
+const speed = (actor, t) => flat(actor.track, t + 0.05).distanceTo(flat(actor.track, t - 0.05)) / 0.1
+const slow = (actor, t) => speed(actor, t) < STOPPED
 
 // The first throw by an outfielder that goes at the plate, who takes it, and
 // the moment of the catcher's call if that man cuts it off.
@@ -52,13 +54,17 @@ function catcherPlan(play, actor, events) {
   const home = homeThrow(play, events)
   if (!home) return null
   const { thrown, taken, callAt } = home
-  const until = callAt ?? taken.at - 1.15
+  const last = callAt ?? taken.at - 1.15
   let start = thrown.throwAt - 0.5
-  while (start < until && !slow(actor, start)) start += 0.05
+  while (start < last && !slow(actor, start)) start += 0.05
+  // On a throw that gets away he has to run after all, and his hands come down first.
+  let until = start
+  while (until < last && speed(actor, until + LOWER_S) < RUNS) until += 0.05
+  until = Math.min(until, last)
   if (until - start < RAISE_S + 0.2) return null
   // A ball that comes on to him after the cut needs no pointing: he waits for it.
   const toHim = events[events.indexOf(taken) + 1]?.actor === actor
-  const to = taken.throwAt != null && taken.target && !toHim ? angle(taken.target) : null
+  const to = until === last && taken.throwAt != null && taken.target && !toHim ? angle(taken.target) : null
   // He points with the arm on that side of him.
   const side = to != null && Math.sin(to - angle(taken.point)) < 0 ? -1 : 1
   const own = events.find((e) => e.actor === actor)
@@ -74,6 +80,8 @@ function passedPlan(play, actor, events) {
     if (thrown.throwAt == null || role(thrown.actor) < 7 || !taken || taken.reachOnly || thrown.actor === actor || taken.actor === actor) continue
     // Only a man who has nothing else to do in the play.
     if (events.some((e) => e.actor === actor)) return null
+    // One who dives after the ball has no hands free to show (#908).
+    if (play.missedDives?.some((dive) => dive.id === actor.id && dive.up > thrown.throwAt && dive.at < taken.at)) return null
     let pass = null
     let near = PASS_M
     for (let t = thrown.throwAt + 0.3; t < taken.at - 0.15; t += 1 / 60) {

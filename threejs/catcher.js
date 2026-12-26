@@ -264,7 +264,14 @@ function rollOver(a, b, forearm, throwing, u, left, leaving) {
     return { roll: lerp(roll, plain, w), wrist: wrist.slerp(new Quaternion(), w) }
   })
   return rolled(forearm, throwing, lerp(from.roll, to.roll, u))
-    .multiply(new Matrix4().makeRotationFromQuaternion(from.wrist.slerp(to.wrist, u)))
+    .multiply(new Matrix4().makeRotationFromQuaternion(bend(from.wrist, to.wrist, u)))
+}
+
+// From one bend of the wrist to another by way of a straight hand. A slerp takes the
+// short way round, and for two bends far apart that way can change between two frames.
+function bend(a, b, u) {
+  const [p, q] = [a, b].map((e) => e.toArray().map((v) => (e.w < 0 ? -v : v)))
+  return new Quaternion(...p.map((v, i) => lerp(v, q[i], u))).normalize()
 }
 
 // A wrist bends back a long way but only a little to either side. Swing the

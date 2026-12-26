@@ -11,7 +11,6 @@ Check the code again before starting one.
 - [ ] [#334](https://github.com/npatricksmith-oss/3d-baseball/issues/334) Backlog: SpinCapacity has no effect (`later`, `sim`)
 - [ ] [#335](https://github.com/npatricksmith-oss/3d-baseball/issues/335) Backlog: criterion benchmarks for the per-pitch budget (not in any Cargo.toml; the timing… (`later`, `sim`)
 - [ ] [#411](https://github.com/npatricksmith-oss/3d-baseball/issues/411) Fill remaining rules scenario categories (§12.3). 259 fixtures now meet every TOML category minimum except `interference` (0/6, blocked on #407); `subs` and `scorer` are covered in Rust test suites.
-- [ ] [#337](https://github.com/npatricksmith-oss/3d-baseball/issues/337) Backlog: Live play: deliberate one-hop throws (the double cut is built, 2026-11-22) (`later`, `sim`)
 - [ ] [#338](https://github.com/npatricksmith-oss/3d-baseball/issues/338) Backlog: R8: Check Savant spin_axis and pfx_x signs on real right- and left-handed… (`later`, `sim`)
 - [ ] [#339](https://github.com/npatricksmith-oss/3d-baseball/issues/339) Backlog: R9: Source angular perception error, velocity Weber fraction and the near-plate… (`later`, `sim`)
 - [ ] [#340](https://github.com/npatricksmith-oss/3d-baseball/issues/340) Backlog: R10: Refresh the calibration spec’s league reference values against the latest… (`later`, `sim`)

@@ -498,8 +498,8 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     const kick = finish.p.legs[1 - lead].ankle
     assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
     // Down by 0.53 s with somewhere to go, in his own time without.
-    const down = profile(actor).delivery.lands + 0.02
-    assert.ok(Math.abs(pose(down).legs[1 - lead].ankle.z - 0.092) < 1e-6)
+    const down = [0.55, profile(actor).delivery.lands + 0.02]
+    assert.ok(down.some((t) => Math.abs(pose(t).legs[1 - lead].ankle.z - 0.092) < 1e-6))
   }
 })
 
@@ -543,10 +543,11 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(release.bend > 14 && release.bend < 48)
       // Extend through the ball. On a high release the elbow used
       // to open early, fold at release, then open again.
-      assert.ok(sample(-0.026).bend > release.bend + 15)
+      // An outfielder lets go at up to 2 m, and is a little straighter by then.
+      assert.ok(sample(-0.026).bend > release.bend + 12)
       // It stays nearly straight past the release and folds slowly after that.
       assert.ok(sample(0.024).bend < release.bend + 2 && sample(0.08).bend < release.bend + 15)
-      assert.ok(sample(0.18).bend > release.bend + 6)
+      assert.ok(sample(0.18).bend > sample(0.024).bend + 5)
       assert.ok(release.hand.distanceTo(ballAt(play.ball, throwAt)) < 1e-6)
       assert.ok(release.front.clone().sub(release.back).dot(aim) > 0.28)
       assert.ok(release.front.distanceTo(sample(-0.022).front) < 0.001)

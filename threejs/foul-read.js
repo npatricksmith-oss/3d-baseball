@@ -137,13 +137,19 @@ function wayRound(track, x, y, contact, catches) {
   const before = clamp(start, 0.4, BEND_M)
   const fixed = catches.map((c) => along(at(c.at))).filter((s) => s > 0)
   const after = clamp(Math.min(BEND_M, ...fixed), 0.4, BEND_M)
+  // Only while he goes past, however slowly, not when he comes that way again later.
+  let [from, to] = [near.t, near.t]
+  while (from > contact && along(at(from)) > -before) from -= FINE_S
+  while (to < end && along(at(to)) < after) to += FINE_S
+  const beside = start < before
   const times = new Set(track.map(([t]) => t))
-  for (let t = near.t - 1.2; t < Math.min(end, near.t + 1.2); t += FINE_S) if (t > contact) times.add(t)
+  for (let t = from; t < Math.min(end, to); t += FINE_S) if (t > contact) times.add(t)
   return [...times].sort((a, b) => a - b).map((t) => {
     const { position: p, yaw } = poseAt(track, t)
     const s = along(p)
-    // Only while he goes past, not when he comes that way again later.
-    const share = Math.abs(t - near.t) > 1.2 ? 0 : s < 0 ? ease(s, -before, 0) : 1 - ease(s, 0, after)
+    const passing = s < 0 ? ease(s, -before, 0) : 1 - ease(s, 0, after)
+    // Beside him from the start, the catcher moves aside bit by bit.
+    const share = t < from || t > to ? 0 : beside ? passing * ease(t, contact, near.t) : passing
     return [t, [p.x + push * share * across.x, p.y + push * share * across.y, p.z], yaw]
   })
 }

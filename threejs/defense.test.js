@@ -576,7 +576,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
       head.z += 0.094
       for (const [ai, arm] of s.arms.entries()) {
         const nearHead = new Line3(arm.elbow, arm.hand).closestPointToPoint(head, true, new Vector3())
-        assert.ok(nearHead.distanceTo(head) > 0.19, `${label} ai=${ai}: arm clips head`)
+        // For a high feed wide on his throwing side the glove arm goes across in front of his face.
+        assert.ok(nearHead.distanceTo(head) > (throwSide >= 0.55 ? 0.17 : 0.19), `${label} ai=${ai}: arm clips head`)
         assert.ok(
           segmentDistance(arm.elbow, arm.wrist, s.pelvis, s.neck) > 0.08,
           `${label} ai=${ai} t=${(t - e.at).toFixed(2)}: forearm clips torso`,

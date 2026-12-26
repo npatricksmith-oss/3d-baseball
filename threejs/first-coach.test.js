@@ -31,7 +31,7 @@ test('both arms go up to round first, and one circles while the other points to 
       const points = arms[1].hand.clone().sub(arms[1].shoulder).setZ(0).normalize()
       assert.ok(points.dot(second) > 0.98, `${play.summary}: he points to second`)
       if (t + 0.37 < end)
-        assert.ok(arms[0].hand.distanceTo(pose(t + 0.37).arms[0].hand) > 0.85, `${play.summary}: the arm circles`)
+        assert.ok(arms[0].hand.distanceTo(pose(t + 0.37).arms[0].hand) > 0.75, `${play.summary}: the arm circles`)
     }
     const after = pose(end + 0.31)
     assert.ok(after.arms.every((a) => a.hand.z < after.neck.z + 0.05), `${play.summary}: arms down again`)

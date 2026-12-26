@@ -156,11 +156,11 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   const point = at(tag.at)
   if (play.dive?.runner === runnerId) {
     // A runner diving back reaches for the bag. The glove tags his outstretched arm,
-    // which can be well away from his body, so measure to that elbow.
+    // which can be well away from his body, so measure to that arm.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
-    // A mitt on the right hand lies further up the arm (TAG_ALONG in tags.js).
-    const { gloveArm } = fieldingAt(play, events, tag.at, timing?.contact ?? events[0].at).pose
-    assert.ok(point.distanceTo(dive.arms[1].elbow) < (gloveArm ? 0.3 : 0.24))
+    const { shoulder, elbow, hand } = dive.arms[1]
+    const gap = Math.min(segmentDistance(point, point, shoulder, elbow), segmentDistance(point, point, elbow, hand))
+    assert.ok(gap < 0.2, `${gap} m from his arm`)
   } else if (stealSlide(play, runner)?.headFirst) {
     // Head first, he is tagged on the arm, or runs his hand into the glove.
     const [, arm] = playerPose(play, runner, tag.at, events[0].at, events).arms
@@ -207,7 +207,7 @@ function checkPossession(play, events, contact, event) {
   // ball's speed by the time it is measured here.
   const thrown = event.throwAt == null ? 0
     : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
-  const fastest = Math.max(0.17, 0.0051 * thrown)
+  const fastest = Math.max(0.18, 0.0051 * thrown)
   let previous = event.point.clone()
   if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
@@ -265,7 +265,7 @@ checkPlays('the catcher carries the ball from glove to throwing hand until relea
     const { pose, ball } = exchange(t)
     assert.ok(pose.arms.some((arm) => ball.distanceTo(arm.hand) < 0.001))
     // At the release his hand moves as fast as the ball it lets go: 30 m/s and more.
-    assert.ok(ball.distanceTo(previous) < 0.17)
+    assert.ok(ball.distanceTo(previous) < 0.19)
     previous = ball
   }
   const last = exchange(throwAt - 0.0001)

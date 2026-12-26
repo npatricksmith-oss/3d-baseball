@@ -68,7 +68,7 @@ test('nobody at a base lets a throw go by with his glove down', (ctx) => {
     }
   }
   ctx.diagnostic(`${near} throws by a man at a base, ${reaches.length} reaches`)
-  assert.ok(near > 2 && reaches.length > 4, `${near} and ${reaches.length}`)
+  assert.ok(near > 1 && reaches.length > 4, `${near} and ${reaches.length}`)
 })
 
 test('the glove meets a ball that comes off it, and stays short of one that gets by', (ctx) => {

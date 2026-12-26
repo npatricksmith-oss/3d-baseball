@@ -14,9 +14,14 @@ use crate::attributes::{linear_from_grade, ratio_from_grade};
 /// population σ [E].
 pub const ARM_STRENGTH_50_MPS: f64 = 37.0;
 pub const ARM_STRENGTH_SIGMA_MPS: f64 = 2.2;
-/// `ArmAccuracy`: throw direction σ at grade 50, degrees, and its ratio per 10 grades [E].
+/// `ArmAccuracy`: throw direction σ at grade 50, degrees (an infielder with time: 1.17–1.20° for
+/// 3B and SS, Statcast 2024), and its ratio per 10 grades: MLB infielders differ by 6% from man
+/// to man once the luck of a season's throws is taken out (the same throws).
 pub const ARM_ACCURACY_50_DEG: f64 = 1.2;
-pub const ARM_ACCURACY_RHO: f64 = 1.2;
+pub const ARM_ACCURACY_RHO: f64 = 1.06;
+/// `Hands`: how much a glove's error differs per 10 grades. It makes the fielding errors of men
+/// at one position differ by about a quarter, as in MLB (Stats API, 2018–2025).
+pub const HANDS_RHO: f64 = 1.06;
 /// `Transfer`: catch to release at grade 50, s, and its ratio per 10 grades [E].
 pub const TRANSFER_50_S: f64 = 0.75;
 pub const TRANSFER_RHO: f64 = 1.08;
@@ -29,9 +34,37 @@ pub fn arm_strength(grade: f64) -> f64 {
 pub fn arm_accuracy(grade: f64) -> f64 {
     ratio_from_grade(grade, ARM_ACCURACY_50_DEG, ARM_ACCURACY_RHO).to_radians()
 }
+/// How a `Hands` grade scales a glove's error (1 at grade 50; less is surer).
+pub fn hands_scale(grade: f64) -> f64 {
+    ratio_from_grade(grade, 1.0, HANDS_RHO)
+}
 /// How a `Transfer` grade scales a catch-to-release time (1 at grade 50; less is quicker).
 pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
+}
+
+/// How high a fielder lets a throw go, as a share of his standing height (agent-models §5.5;
+/// docs/calibration/2026-12-26-throw-release-height.md). A pitcher or an infielder after a ground
+/// ball [S]: 0.838 ± 0.035, 16 college infielders throwing to first (Miyanishi & Endo 2015).
+pub const RELEASE_GROUNDER: f64 = 0.84;
+/// A catcher [S]: 0.949 ± 0.049, 13 college catchers (Miyanishi & Endo 2015).
+pub const RELEASE_CATCHER: f64 = 0.95;
+/// An outfielder [S]: 1.79 ± 0.09 m by 8 college outfielders 1.733 m tall, who fielded a ground
+/// ball and threw 60 m home (Umeno et al. 2024).
+pub const RELEASE_OUTFIELD: f64 = 1.03;
+/// An infielder who took a throw or a ball in the air, so did not bend for it: a relay, a pivot
+/// [E, not measured]: 1.80 m for a man of 1.85 m, the height every throw had until 2026-12-26.
+pub const RELEASE_UPRIGHT: f64 = 0.973;
+
+/// The release share for the fielder at `pos` (zero-based: P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8),
+/// who has fielded a ground ball (`grounder`) or taken the ball in the air.
+pub fn release_share(pos: usize, grounder: bool) -> f64 {
+    match pos {
+        1 => RELEASE_CATCHER,
+        6.. => RELEASE_OUTFIELD,
+        _ if grounder => RELEASE_GROUNDER,
+        _ => RELEASE_UPRIGHT,
+    }
 }
 
 /// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
@@ -121,9 +154,12 @@ pub const LOB_EFFORT: f64 = 0.69;
 pub const PIVOT_SHARE: f64 = 0.96;
 
 /// Direction σ grows by this much at full hurry (k_rush), and by this much more when he was
-/// also off balance (k_off) [E].
-pub const K_RUSH: f64 = 1.0;
-pub const K_OFF: f64 = 1.0;
+/// also off balance (k_off): together 1.8 times. In MLB the throws to first of 2B, 3B and SS on
+/// close plays (the ball there within 0.15 s of the runner) are spread 1.6 to 1.7 times as wide
+/// as those with 0.45 s or more to spare (Statcast 2024, 920 and 14,418 throws); how the two
+/// share it is [E].
+pub const K_RUSH: f64 = 0.4;
+pub const K_OFF: f64 = 0.4;
 /// Fraction of his arm's speed lost at full hurry (no stride behind the ball), and lost in
 /// addition when off balance [E].
 pub const RUSH_SPEED_LOSS: f64 = 0.10;
@@ -626,7 +662,7 @@ mod tests {
     #[test]
     fn ratings_match_the_grade_table() {
         assert!(close(arm_strength(50.0), 37.0) && close(arm_strength(80.0), 43.6) && close(arm_strength(20.0), 30.4));
-        assert!((arm_accuracy(80.0).to_degrees() - 0.69).abs() < 0.005 && (arm_accuracy(20.0).to_degrees() - 2.07).abs() < 0.005);
+        assert!((arm_accuracy(80.0).to_degrees() - 1.01).abs() < 0.005 && (arm_accuracy(20.0).to_degrees() - 1.43).abs() < 0.005);
         assert!((0.75 * transfer_scale(80.0) - 0.60).abs() < 0.005 && (0.75 * transfer_scale(20.0) - 0.94).abs() < 0.005);
     }
 
@@ -770,12 +806,15 @@ mod tests {
         assert!(close(s.earliest_s, 0.572) && close(s.set_s, 0.85) && s.off_balance);
         assert!(close(s.hurry(0.572), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.711), 0.5));
         assert!(close(s.hurry(0.1), 1.0) && close(s.hurry(2.0), 0.0));
-        assert!(close(s.sigma_mult(1.0), 3.0) && close(s.speed_mult(1.0), 0.82));
-        assert!(close(s.sigma_mult(0.5), 2.0) && close(s.speed_mult(0.5), 0.91));
+        assert!(close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF) && close(s.speed_mult(1.0), 0.82));
+        assert!(
+            close(s.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
+                && close(s.speed_mult(0.5), 0.91)
+        );
         // On balance: only the rush terms.
         let b = SetUp::new(0.65, 0.0, 0.0);
         assert!(close(b.set_s, 0.65) && !b.off_balance);
-        assert!(close(b.sigma_mult(1.0), 2.0) && close(b.speed_mult(1.0), 0.90));
+        assert!(close(b.sigma_mult(1.0), 1.0 + K_RUSH) && close(b.speed_mult(1.0), 0.90));
         assert!(close(b.sigma_mult(0.0), 1.0) && close(b.speed_mult(0.0), 1.0));
     }
 
@@ -789,12 +828,15 @@ mod tests {
     fn the_drift_term_follows_the_unbraked_speed() {
         let to = Vec3::new(30.0, 0.0, 0.0);
         let fast = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 7.0, 0.0), to, false)).with_drift(7.0);
-        assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 3.0));
+        assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF));
         let slow = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 4.5, 0.0), to, false)).with_drift(4.5);
         // 1.78 of the 3.2 m/s his transfer absorbs (worked above).
         let w = slow.off_weight(1.0);
         assert!(slow.off_balance && (w - 0.557).abs() < 0.01, "{w}");
-        assert!(close(slow.sigma_mult(1.0), 2.0 + w) && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w));
+        assert!(
+            close(slow.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF * w)
+                && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w)
+        );
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));
         assert_eq!(dive.off_weight(1.0), 1.0);
@@ -838,7 +880,11 @@ mod tests {
         let b = SetUp::new(0.65, -0.12, footwork_s(Vec3::ZERO, to, true));
         assert!(close(b.set_s, 0.83) && close(b.earliest_s, 0.4664) && b.off_balance);
         let mid = 0.5 * (0.4664 + 0.83);
-        assert!(close(b.hurry(mid), 0.5) && close(b.speed_mult(0.5), 0.91) && close(b.sigma_mult(0.5), 2.0));
+        assert!(
+            close(b.hurry(mid), 0.5)
+                && close(b.speed_mult(0.5), 0.91)
+                && close(b.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
+        );
         assert_eq!(b.across, 0.0);
         // A fielder taking a throw already facing his target needs 0.7 of the transfer and
         // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Vector3 } from 'three'
 import { cutPlan, homeThrow } from './cut-call.js'
 import { playerPose } from './defense.js'
 import { coveringStance } from './footwork.js'
@@ -23,7 +24,7 @@ const stays = ({ actor, plan }) => {
   const at = plan.pass + WATCH_S
   return poseAt(actor.track, at + 0.1).position.distanceTo(poseAt(actor.track, at - 0.1).position) <= 0.2
 }
-const enough = () => home.filter((m) => m.plan).length >= 6 && home.some((m) => m.plan?.to != null) &&
+const enough = () => home.filter((m) => m.plan).length >= 6 &&
   home.some((m) => m.throwHome.callAt != null)
 function look({ park, plays }) {
   for (const recorded of plays) {
@@ -98,9 +99,23 @@ test('he calls the cut after the throw and before the cutoff man takes it', () =
   }
 })
 
+// Cut throws that go on to another base than home are too rare to wait for (one in about 40
+// games). Here the man who cuts a throw off sends it to second.
+function redirected({ play, events, timing, park, actor, throwHome, label }) {
+  const cut = events.indexOf(throwHome.taken)
+  const second = new Vector3(0, park.base * Math.SQRT2, 0)
+  const thrown = { ...throwHome.taken, throwAt: throwHome.taken.throwAt ?? throwHome.taken.at + 0.8,
+    target: second.sub(throwHome.taken.point).setZ(0).normalize() }
+  const sent = [...events.slice(0, cut), thrown]
+  return {
+    label, plan: cutPlan(play, actor, sent),
+    pose: (t) => playerPose(play, actor, t, timing.contact, sent, park.base),
+  }
+}
+
 test('on a redirect he points toward the base the ball goes on to', () => {
-  const redirects = home.filter((m) => m.plan?.to != null)
-  assert.ok(redirects.length, 'no redirect in these games')
+  const redirects = home.filter((m) => m.throwHome.callAt != null).map(redirected).filter((m) => m.plan?.to != null)
+  assert.ok(redirects.length, 'no cut throw in these games')
   for (const { plan, pose, label } of redirects) {
     const p = pose(plan.until + 0.5)
     const [arm] = p.arms.filter((a, i) => (i ? 1 : -1) === plan.side)

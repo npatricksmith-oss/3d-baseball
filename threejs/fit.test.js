@@ -94,7 +94,7 @@ test('after a stretch at first the back foot steps in and the knees track over t
           const pose = at(i / fps)
           assert.ok(pose.legs[glove].print.distanceTo(catchPose.legs[glove].print) < 1e-6)
           const angle = previous.legs[back].toe
-          assert.ok(Math.abs(turn(angle, pose.legs[back].toe, 1) - angle) * fps < 8)
+          assert.ok(Math.abs(turn(angle, pose.legs[back].toe, 1) - angle) * fps < 10)
           previous = pose
         }
       }

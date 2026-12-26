@@ -1,0 +1,205 @@
+//! A throw to a man holding a base (agent-models §5.8, issue #908): when he leaves the bag for
+//! it with a force there, and how he takes one that skips up to him.
+use super::*;
+
+/// How far to one side of its spot an infielder's throw typically passes, as a fraction of its
+/// length: 1.3–1.4° for every kind of throw together (Statcast 2024, 20,386 throws to first).
+const SIDE_MISS_FRAC: f64 = 0.024;
+/// The same up and down at the bag: 0.6 m on a 35 m throw (the same throws).
+const HEIGHT_MISS_FRAC: f64 = 0.017;
+/// ... and at least this for the shortest throws, m [E].
+const LEAST_MISS_M: f64 = 0.2;
+/// The highest throw a man at a base takes, off his feet with one hand, m. In 2024 first
+/// basemen held 99% of the throws that came in at 2.4 to 2.5 m, half at 3.0 m and a quarter of
+/// the higher ones.
+pub(super) const JUMP_CATCH_Z: f64 = 2.75;
+/// Off the bag he goes to have the throw at this share of his ordinary reach, with something to
+/// spare for his misread [E].
+const OFF_BAG_REACH: f64 = 0.7;
+/// A throw that comes down farther than this from the bag he goes to meet, m [E].
+const HOP_M: f64 = 6.0;
+/// ... or, a long throw for a tag, which is meant to come in on a hop, farther than this, m [E].
+const LONG_HOP_M: f64 = 15.0;
+/// ... and so he does one that is slower than this off the ground, m/s [E].
+const HOP_MIN_MPS: f64 = 5.0;
+
+/// Where a man holds his glove ready for a throw, m.
+const CHEST_Z: f64 = 1.2;
+
+/// A throw on its way along the ground to a man who keeps the bag.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hop {
+    pub receiver: usize,
+    pub base: u8,
+    /// When it came down.
+    pub landed: f64,
+}
+
+/// Where a man on a bag believes a throw will pass it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct BagRead {
+    /// To the side of the bag, across the throw.
+    pub side: Vec3,
+    /// Its height there.
+    pub z: f64,
+}
+
+impl Sim<'_> {
+    /// The read of the man who holds first for a force, once he has seen the throw's way.
+    pub(super) fn first_base_read(&self) -> Option<BagRead> {
+        let Ball::Thrown {
+            path,
+            read_err,
+            receiver,
+            to_base: 1,
+            relay: false,
+            ..
+        } = &self.ball
+        else {
+            return None;
+        };
+        let hand = path.first();
+        if self.t < hand.t + self.f[*receiver].a.reaction || !self.wants_bag_stretch(1) {
+            return None;
+        }
+        let (seen, errors) = self.throw_look(*receiver, *read_err, hand.t);
+        Some(self.bag_read(base_pos(1), hand.s.r, seen, errors))
+    }
+
+    /// Where the man at `bag` believes the throw he sees at `p`, moving at `v`, will pass it.
+    /// `sp` and `sv` are the errors of his look across the throw; half of them up and down
+    /// (`throw_look`). He weighs the look against where throws of this length mostly come.
+    pub(super) fn bag_read(
+        &self,
+        bag: Vec3,
+        from: Vec3,
+        (p, v): (Vec3, Vec3),
+        (sp, sv): (f64, f64),
+    ) -> BagRead {
+        let len = m::hypot(bag.x - from.x, bag.y - from.y);
+        let vh = m::hypot(v.x, v.y).max(5.0);
+        let u = Vec3::new(v.x, v.y, 0.0) * (1.0 / vh);
+        let to = Vec3::new(bag.x - p.x, bag.y - p.y, 0.0);
+        let side = u * to.dot(u) - to;
+        let along = to.dot(u).max(0.0);
+        let sd = m::hypot(sp, sv * along / vh);
+        let weight = |spread: f64, sd: f64| {
+            let usual = (spread * len).max(LEAST_MISS_M);
+            usual * usual / (usual * usual + sd * sd)
+        };
+        let side = side * weight(SIDE_MISS_FRAC, sd);
+        let w = u.cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
+        let r = Vec3::new(p.x, p.y, p.z.max(self.inp.env.ball.radius));
+        let pred = fly_throw(
+            self.inp.env,
+            BallState { r, v, w },
+            self.t,
+            along / vh + 0.5,
+        );
+        let z = pred
+            .knots
+            .iter()
+            .find(|k| (k.s.r - r).dot(u) >= along)
+            .map_or(0.0, |k| k.s.r.z);
+        BagRead {
+            side,
+            z: FIRST_AIM_Z + (z - FIRST_AIM_Z) * weight(HEIGHT_MISS_FRAC, 0.5 * sd),
+        }
+    }
+
+    /// Where the man who holds `bag` for a force stands for a throw he reads as `read`: on the
+    /// bag as long as he believes he can reach the throw from it, else only as far off it as he
+    /// must go. `None` when he believes it goes over him: he turns and runs it down.
+    pub(super) fn bag_spot(&self, bag: Vec3, read: &BagRead) -> Option<Vec3> {
+        let bag = Vec3::new(bag.x, bag.y, 0.0);
+        if read.z > JUMP_CATCH_Z {
+            return None;
+        }
+        let side = m::hypot(read.side.x, read.side.y);
+        let reach = RECEIVE_REACH.max(stretch_at_height(
+            RECEIVE_REACH + BAG_STRETCH_GAIN_M,
+            read.z,
+        ));
+        if side <= reach {
+            return Some(bag);
+        }
+        Some(bag + read.side * ((side - OFF_BAG_REACH * RECEIVE_REACH) / side))
+    }
+
+    /// The throw in the air has come down with state `s`: whether the man it was thrown to
+    /// stays on his bag and takes it on the hop. He goes by the way it comes off the ground.
+    pub(super) fn takes_on_the_hop(&self, s: BallState) -> Option<Hop> {
+        let Ball::Thrown {
+            receiver,
+            to_base: base,
+            relay: false,
+            ..
+        } = self.ball
+        else {
+            return None;
+        };
+        let tag = self.tag_play_at(base);
+        if !(1..=4).contains(&base) || !(tag || self.force_pending_at(base)) {
+            return None;
+        }
+        let farthest = if tag { LONG_HOP_M } else { HOP_M };
+        let bag = base_pos(base);
+        let on_bag = |p: Vec3| m::hypot(p.x - bag.x, p.y - bag.y) < BAG_TOUCH_M;
+        let fd = &self.f[receiver];
+        let (side, along) = passes(bag, s);
+        let reach = RECEIVE_REACH + BAG_STRETCH_GAIN_M;
+        (on_bag(fd.pos)
+            && on_bag(fd.target)
+            && side <= reach
+            && (0.0..=farthest).contains(&along)
+            && m::hypot(s.v.x, s.v.y) >= HOP_MIN_MPS)
+            .then_some(Hop {
+                receiver,
+                base,
+                landed: self.t,
+            })
+    }
+
+    /// The hop is over once the ball has gone by the man or has all but stopped: everybody plays
+    /// it as a loose ball then.
+    pub(super) fn end_hop(&mut self) {
+        let Some(hop) = self.hop else { return };
+        let (r, v) = self.ball_at(self.t);
+        let (_, along) = passes(
+            self.f[hop.receiver].pos,
+            BallState {
+                r,
+                v,
+                w: Vec3::ZERO,
+            },
+        );
+        if matches!(self.ball, Ball::Free { .. })
+            && along >= -RECEIVE_REACH
+            && m::hypot(v.x, v.y) >= LUNGE_MIN_MPS
+        {
+            return;
+        }
+        self.hop = None;
+        if matches!(self.ball, Ball::Free { .. }) {
+            self.ball_since = self.t;
+            #[cfg(test)]
+            iso_check(self, "new_ball_assign");
+            self.assign();
+        }
+    }
+}
+
+/// How far out from his chest a man at `pos` has to put his glove for a throw at `b` moving at
+/// `v`: across its path only. Meeting it farther out in front is no reach to the side.
+pub(super) fn across_from_chest(pos: Vec3, b: Vec3, v: Vec3) -> f64 {
+    let from = b - Vec3::new(pos.x, pos.y, CHEST_Z);
+    let along = v.normalized();
+    (from - along * from.dot(along)).norm()
+}
+
+/// How far to the side of `at` a ball in state `s` passes, and how far it still has to go.
+fn passes(at: Vec3, s: BallState) -> (f64, f64) {
+    let u = Vec3::new(s.v.x, s.v.y, 0.0).normalized();
+    let to = Vec3::new(at.x - s.r.x, at.y - s.r.y, 0.0);
+    ((to.x * u.y - to.y * u.x).abs(), to.dot(u))
+}
