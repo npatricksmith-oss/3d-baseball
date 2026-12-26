@@ -104,6 +104,9 @@ export function coveringStance(play, track, base) {
 const stretches = new WeakMap()
 // When each foot swings to its place for a man still running in, in s from the catch.
 const RUSH = { glove: [-0.27, -0.02], bag: [-0.32, -0.08] }
+// How long before the usual step a first baseman takes a long one, in s. Read from
+// video of a stretch for a close play (MOTION-REFERENCES.md).
+const EARLY = 0.15
 // The quickest turn at second base with room for his two steps. The game lets
 // him throw 0.45 s after the catch, and sooner if the feed was slow.
 const PIVOT_MIN_S = 0.26
@@ -148,16 +151,26 @@ export function receivingStance(event) {
     .sub(bag)
     .addScaledVector(forward(incoming), 0.206 * late)
   const length = ease(event.stretchDistance, 1.1, 2.1)
+  // On a long stretch the lead foot is down well before the ball comes. Then his
+  // weight goes out over it, and his chest and glove last. One who only just gets
+  // to the bag has no time for that.
+  const early = relay ? 0 : (1 - late) * (1 - rush)
+  const soon = EARLY * length * early
   // Get the lead foot out before the torso reaches full extension.
   const short = stepThrough ? 1 - ease(event.stretchDistance, 1.05, 1.7) : 0
   // Step out long and low, but stay taller over a shorter step for a
   // throw above the shoulders. The leg cannot reach that far from there.
   const tall = ease(event.height, 1.5, 1.7)
   const strideLength = 0.532 + 0.664 *
-    ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall))
+    ease(event.stretchDistance, lerp(0.7, 1.1, tall), lerp(1.55, 1.85, tall)) +
+    // With the time to set it he goes out as far as his legs open.
+    (stepThrough ? 0.21 * early * ease(event.stretchDistance, 1.4, 1.75) : 0)
+  // His legs open to the glove side too: the front foot comes down outside the line
+  // of the ball, not straight ahead of the other one.
+  const wide = stepThrough ? 0.14 * early * length : 0
   // A low stretch rolls the heel right up. Start the studs farther
   // back so that the tip of the boot still presses on the bag.
-  const edge = (0.14 - 0.197 * (1 - ease(event.height, 0.83, 1.29))) * length
+  const edge = (0.125 - 0.182 * (1 - ease(event.height, 0.83, 1.29))) * length
   const leave = center(at + 0.81)
     .sub(bag)
     .clampLength(0, 0.47)
@@ -191,7 +204,7 @@ export function receivingStance(event) {
   // How far his body is on the hitter's side of the bag, from 0 to 1.
   let near = 0
   if (infield) {
-    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * 0.174, strideLength, 0).add(under).sub(bag)
+    const land = point(bag, stepHeading, -(event.throwingSide ?? 1) * (0.174 + wide), strideLength, 0).add(under).sub(bag)
     // A ball on the hitter's side of the bag takes his body there too. A foot far out
     // on the other side would make him bend over backwards.
     const over = event.point.clone().sub(bag).addScaledVector(forward(incoming), -0.39).dot(infield)
@@ -211,6 +224,7 @@ export function receivingStance(event) {
     return bag.clone().addScaledVector(out, wide).addScaledVector(ahead, deep).setZ(print.z)
   }
   const plan = {
+    early,
     stepThrough,
     infield,
     stepHeading,
@@ -247,17 +261,17 @@ export function receivingStance(event) {
     plant(dt, glove) {
       const [from, to] = glove ? [-0.83, -0.569] : [-0.565, -0.365]
       const [start, land] = glove ? RUSH.glove : RUSH.bag
-      return ease(dt, lerp(from + delay, start, rush), lerp(to + delay, land, rush))
+      return ease(dt, lerp(from + delay - soon, start, rush), lerp(to + delay - soon, land, rush))
     },
     stride(dt, side) {
-      const out = ease(dt, lerp(-0.365 + 0.085 * late, -0.6, rush), lerp(-0.046, -0.4, rush))
+      const out = ease(dt, lerp(-0.365 + 0.085 * late - soon, -0.6, rush), lerp(-0.046 - soon, -0.4, rush))
       const back = event.terminal || stepThrough ? 0 : ease(dt, 0.049, 0.311)
       const stride = out - back
       const settle = stepThrough ? 0 : carry * ease(dt, 0.547, 0.758)
       return point(
         bag,
         stepHeading,
-        side * (gloveWidth - 0.125 * stride - 0.068 * settle),
+        side * (gloveWidth - (0.125 - wide) * stride - 0.068 * settle),
         strideLength * stride - 0.148 * back,
         0.092 + 0.156 * Math.sin(Math.PI * stride) + 0.108 * Math.sin(Math.PI * settle),
       )

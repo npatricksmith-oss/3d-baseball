@@ -19,8 +19,8 @@ import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 // pitcher. Then comes the next pitch (#243). Seconds and metres per second.
 // No source gave these: they are estimates.
 export const TOSS = Object.freeze({
-  // From the tag until he starts to throw, and until the ball leaves his hand.
-  hold: 0.5,
+  // From the tag until he starts to throw, up from his knee, and until the ball leaves his hand.
+  hold: 0.92,
   release: 0.85,
   // His motion is this much slower than on a throw for an out.
   slow: 0.75,

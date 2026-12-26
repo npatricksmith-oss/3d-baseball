@@ -1,6 +1,6 @@
-import { Matrix4, Vector3 as V } from 'three'
+import { Line3, Matrix4, Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
-import { across, ease, forward } from './motion.js'
+import { across, ease, forward, lerp } from './motion.js'
 import { physique, profile } from './profiles.js'
 import { poseAt } from './tracks.js'
 
@@ -54,9 +54,10 @@ function solids(pose, { build, bulk }) {
 export const bodyCapsules = (pose) => solids(pose, { build: 1, bulk: { arm: 1, thigh: 1, calf: 1, depth: 1 } })
 
 // Palm toward him with the fingers up, tipped forward. On a man who is down
-// the same hand is palm down with the fingers away from the fielder.
-function hold(toward) {
-  const up = new V(0, 0, 1).addScaledVector(toward, -toward.z).normalize()
+// the same hand is palm down with the fingers away from the fielder. With `low`
+// the fingers point down to the dirt instead.
+function hold(toward, low = 0) {
+  const up = new V(0, 0, lerp(1, -1, low)).addScaledVector(toward, -toward.z * lerp(1, -1, low)).normalize()
   const fingers = up.clone().add(toward).normalize()
   const web = toward.clone().sub(up).normalize()
   return { fingers, arm: new Matrix4().makeBasis(fingers, web.clone().cross(fingers), web) }
@@ -72,14 +73,17 @@ function aimAt(pose, from) {
   return points.sort((a, b) => a.distanceToSquared(from) - b.distanceToSquared(from))[0]
 }
 
+const shinOf = (pose, from) => pose.legs.map(({ knee, ankle }) => knee.clone().lerp(ankle, 0.97))
+  .sort((a, b) => a.distanceToSquared(from) - b.distanceToSquared(from))[0]
+
 const room = (body, point, fingers) => {
   const tip = point.clone().addScaledVector(fingers, MITT.reach)
   return Math.min(...body.map(([a, b, radius]) => segmentDistance(point, tip, a, b) - radius - MITT.radius))
 }
 
 // Bring the mitt in along the line to the aim and stop at the first touch.
-function firstTouch(body, aim, toward) {
-  const { fingers } = hold(toward)
+function firstTouch(body, aim, toward, low) {
+  const { fingers } = hold(toward, low)
   const point = aim.clone().addScaledVector(toward, -1)
   for (let i = 0; i < 60; i++) {
     const free = room(body, point, fingers)
@@ -132,16 +136,35 @@ export function bodyTag(tag, event, runner, end, poses) {
   if (met.length() <= TAG_REACH_M) {
     const { body, fielder } = poses(tag.at)
     const style = { ...profile(runner), bulk: physique(runner) }
-    const from = fielder.arms[fielder.gloveArm].shoulder
-    const aim = aimAt(body, from)
-    const toward = aim.clone().sub(from).normalize()
-    const offset = firstTouch(solids(body, style), aim, toward).sub(root(tag.at))
+    // From his knee he reaches out low, to the shin or the shoe (low-tag.js).
+    const kneels = fielder.twoHands > 0.5
+    const low = kneels ? 1 : 0
+    const from = fielder.arms[fielder.gloveArm].shoulder.clone()
+    if (kneels) from.z = 0.3
+    const aim = kneels ? shinOf(body, from) : aimAt(body, from)
+    const toward = aim.clone().sub(from)
+    if (kneels) toward.z = -0.12 * Math.hypot(toward.x, toward.y)
+    toward.normalize()
+    const offset = firstTouch(solids(body, style), aim, toward, low).sub(root(tag.at))
     const moved = (t) => apart(t).sub(met)
+    // The place on him nearest to `point`, with the glove on it from the fielder's side.
+    const onLeg = (point, { body, fielder }) => {
+      const aim = body.legs.map(({ knee, ankle }) => [knee, ankle])
+        .map(([a, b]) => new Line3(a, b).closestPointToPoint(point, true, new V()))
+        .sort((a, b) => a.distanceToSquared(point) - b.distanceToSquared(point))[0]
+      // At the side of the leg that is toward him, not on top of it.
+      const down = aim.clone().sub(fielder.arms[fielder.gloveArm].shoulder)
+      down.z = Math.max(down.z, -0.25 * Math.hypot(down.x, down.y))
+      down.normalize()
+      return firstTouch(solids(body, style), aim, down, low)
+    }
     // Stay on him until he has gone past, or for a moment if he stops.
     let off = 0
     while (off < HOLD_S && moved(tag.at + off).length() < GIVE_M) off += 0.01
     // With a throw or another tag to make he takes the glove straight off.
     const quick = end < Infinity
+    // From his knee he keeps the glove on him as he slides past under it.
+    if (!quick && kneels) off = HOLD_S
     const lift = quick ? Infinity : tag.at + off
     const shown = quick ? tag.at + Math.min(off, 0.1, (end - tag.at) / 4) : lift + LIFT_S + SHOW_S
     const lower = quick ? Math.min(LIFT_S, end - shown) : LOWER_S
@@ -150,17 +173,19 @@ export function bodyTag(tag, event, runner, end, poses) {
       wanted(t, now) {
         if (t <= tag.at) {
           // In from outside. A runner going away is caught up from behind.
-          const back = Math.max(0, -moved(t).dot(toward)) + 0.24 * Math.tanh(18 * (tag.at - t))
+          const back = Math.max(0, -moved(t).dot(toward)) + (kneels ? 0.07 : 0.24) * Math.tanh(18 * (tag.at - t))
           return offset.clone().addScaledVector(toward, -back)
         }
         // Give with him, less and less as the arm runs out. Then lift.
         const ride = moved(t)
         const far = ride.length()
         if (far > 1e-6) ride.multiplyScalar((GIVE_M * Math.tanh(far / GIVE_M)) / far)
+        // From his knee he slides the glove up the leg that goes past under it.
+        if (kneels) ride.multiplyScalar(0.4).copy(onLeg(ride.add(offset).add(root(t)), now)).sub(root(t)).sub(offset)
         return ride.add(offset).lerp(showing(now.fielder).sub(root(t)), raised(t, lift))
       },
       clear(point, t, now) {
-        const { fingers } = hold(facing(toward, now.fielder, raised(t, lift)))
+        const { fingers } = hold(facing(toward, now.fielder, raised(t, lift)), low * flat(t, lift))
         // Up beside his shoulder the mitt is open to its full width.
         const margin = ROOM_M * ease(Math.abs(t - tag.at), 0, 0.06) + (MITT.halfWidth - MITT.radius) * raised(t, lift)
         clear(solids(now.body, style), point, fingers, margin)
@@ -171,13 +196,15 @@ export function bodyTag(tag, event, runner, end, poses) {
     // He then keeps it as far to the side as the way up had to take it.
     const done = quick ? null : lift + LIFT_S + SETTLE_S
     const aside = quick ? null : path.points.at(-1).clone().sub(showing(poses(done).fielder).sub(root(done)))
-    plan = { aside, offset, toward, lift, path, shown, lower }
+    plan = { low, aside, offset, toward, lift, path, shown, lower }
   }
   made.push({ tag, track: runner.track, plan })
   return plan
 }
 
 const raised = (t, lift) => (lift === Infinity ? 0 : ease(t, lift, lift + LIFT_S))
+// The mitt turns over in the first part of the way up.
+const flat = (t, lift) => (lift === Infinity ? 1 : 1 - ease(t, lift, lift + 0.6 * LIFT_S))
 const facing = (toward, pose, up) => toward.clone().lerp(forward(pose.chest), up).normalize()
 
 // Work out the glove a step at a time, from where he wants it. If the runner
@@ -220,7 +247,7 @@ function follow({ from, at, until, root, wanted, clear, poses }) {
 
 // The glove at time t: how much of the tag is on, where the pocket is from
 // the fielder's own position, and how the mitt is turned.
-export function tagGlove({ aside, toward, lift, path, shown, lower }, t, pose, root) {
+export function tagGlove({ low, aside, toward, lift, path, shown, lower }, t, pose, root) {
   const { from, points } = path
   const last = points.length - 1
   const step = Math.max(0, Math.min((t - from) / STEP, last))
@@ -231,7 +258,7 @@ export function tagGlove({ aside, toward, lift, path, shown, lower }, t, pose, r
   const up = raised(t, lift)
   return {
     // He steps back from a long tag as he lifts the glove.
-    point, ...hold(facing(toward, pose, up)), out: 1 - up,
+    point, ...hold(facing(toward, pose, up), low * flat(t, lift)), out: 1 - up,
     weight: 1 - ease(t, shown, shown + lower),
   }
 }

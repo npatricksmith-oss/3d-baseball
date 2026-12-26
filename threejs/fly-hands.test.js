@@ -1,0 +1,141 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { playerPose } from './defense.js'
+import { divesFor } from './fielder-dive.js'
+import { flyHands } from './fly-hands.js'
+import { soleHeight } from './legs.js'
+import { angle, forward, turn } from './motion.js'
+import { gamesUntil } from './movement-fixtures.js'
+import { profile } from './profiles.js'
+import { review } from './review.js'
+import { ballAt, poseAt } from './tracks.js'
+
+// How an outfielder takes a fly, against MLB replays (MOTION-REFERENCES.md): the
+// glove alone, a loose arm, eyes on the ball. The plays are found by what
+// happens in them.
+const catches = ({ park, plays }) => plays.flatMap((play) => {
+  const { timing, events } = review(play)
+  if (!timing) return []
+  return events.filter((e) => e.actor.fielding && e.form).map((event) => ({
+    name: `play ${play.index}`, play, event, plan: flyHands(event), contact: timing.contact,
+    pose: (dt) => playerPose(play, event.actor, event.at + dt, timing.contact, events, park.base),
+  }))
+})
+const kinds = {
+  easy: ({ plan }) => plan && !plan.over && !plan.high && plan.run < 0.1 && !plan.throws,
+  over: ({ plan }) => plan?.over && !plan.throws,
+  low: ({ plan }) => plan?.low > 0.9 && !plan.throws,
+  high: ({ plan }) => plan?.high > 0.9 && !plan.over && !plan.throws,
+  dive: ({ event }) => event.diving && (event.actor.id & 127) >= 7,
+}
+const games = await gamesUntil([3, 5, 11], Object.values(kinds).map((is) => (game) => catches(game).some(is)))
+const all = games.flatMap(catches)
+const find = (kind) => {
+  const found = all.filter(kinds[kind])
+  assert.ok(found.length, 'no ' + kind)
+  return found
+}
+const glove = (p) => p.arms[p.gloveArm].hand
+const bare = (p) => p.arms[1 - p.gloveArm]
+
+test('an outfielder takes an easy fly with the glove alone and leaves it up a moment', (t) => {
+  const found = find('easy')
+  for (const { name, event, pose } of found) {
+    const { stature } = profile(event.actor)
+    const now = pose(0)
+    assert.ok(glove(now).distanceTo(event.point) < 0.02, name + ' glove off the ball')
+    const arm = bare(now)
+    assert.ok(arm.hand.z < arm.shoulder.z - 0.45 * stature, name + ' other arm not hanging')
+    assert.ok(arm.hand.distanceTo(glove(now)) > 0.4, name + ' two hands')
+    assert.ok(glove(pose(0.2)).z > event.point.z - 0.2, name + ' glove down at once')
+    assert.ok(glove(pose(0.95)).z < pose(0.95).neck.z - 0.15, name + ' glove still up')
+  }
+  t.diagnostic(found.length + ' easy flies')
+})
+
+test('over his shoulder his chin is up and the other arm is out for balance', (t) => {
+  const found = find('over')
+  for (const { name, event, pose } of found) {
+    const now = pose(0)
+    assert.ok(now.look > 0.6, `${name} looks up ${now.look.toFixed(2)}`)
+    const arm = bare(now)
+    assert.ok(arm.hand.clone().sub(arm.shoulder).setZ(0).length() > 0.4 * profile(event.actor).stature, name + ' arm tucked in')
+  }
+  t.diagnostic(found.length + ' over the shoulder')
+})
+
+test('on a low one on the run the glove swings on under him and comes up in front', (t) => {
+  const found = find('low')
+  for (const { name, pose } of found) {
+    const from = (dt) => {
+      const p = pose(dt)
+      return glove(p).clone().sub(p.neck).dot(forward(p.hips))
+    }
+    assert.ok(from(0.25) < from(0) - 0.35, name + ' no swing')
+    assert.ok(from(0.6) > from(0.25) + 0.35, name + ' glove stays under him')
+    const p = pose(0.12)
+    const arm = bare(p)
+    assert.ok(arm.hand.clone().sub(arm.shoulder).dot(forward(p.hips)) < 0, name + ' other arm not back')
+  }
+  t.diagnostic(found.length + ' low ones')
+})
+
+test('for a ball far over his head he leans away under the glove', (t) => {
+  const found = find('high')
+  for (const { name, pose } of found) {
+    const p = pose(0.15)
+    const trunk = p.neck.clone().sub(p.pelvis)
+    assert.ok(trunk.dot(glove(p).clone().sub(bare(p).shoulder).setZ(0).normalize()) < 0, name + ' no lean')
+  }
+  t.diagnostic(found.length + ' high ones')
+})
+
+test('he dives off one foot, both arms out, and his legs come up as he lands', (t) => {
+  const found = find('dive')
+  for (const { name, play, event, pose } of found) {
+    const foot = (dt) => pose(dt).legs.map((leg) => leg.ankle.z - soleHeight(leg.pitch ?? leg.heel))
+    assert.ok(Math.min(...foot(-0.24)) < 0.06, name + ' in the air too soon')
+    const now = pose(0)
+    assert.ok(now.pelvis.z > 0.35, name + ' slides on his belly')
+    const front = forward(now.chest)
+    assert.ok(bare(now).hand.clone().sub(bare(now).shoulder).dot(front) > 0.25, name + ' one arm')
+    const [dive] = divesFor(play, event.actor, review(play).events)
+    const highest = Math.max(...[0.3, 0.36, 0.42].flatMap((dt) => pose(dt).legs.map((leg) => leg.ankle.z)))
+    if (dive?.speed > 4) assert.ok(highest > 0.45, `${name} legs stay down ${highest.toFixed(2)}`)
+  }
+  t.diagnostic(found.length + ' dives')
+})
+
+test('going back for a fly he first keeps his eyes on the ball over his shoulder', (t) => {
+  let back = 0
+  for (const { name, play, event, contact, pose } of all) {
+    if (!event.caughtInAir || (event.actor.id & 127) < 7 || event.at < contact + 3) continue
+    const at = contact + 0.8
+    const p = pose(at - event.at)
+    const { position } = poseAt(event.actor.track, at)
+    const ball = angle(ballAt(play.ball, at).sub(position))
+    const away = Math.abs(turn(0, p.hips - ball, 1))
+    if (away < 1.6 || away > 2.3) continue
+    back++
+    // His eyes turn the last part of the way.
+    assert.ok(Math.abs(turn(0, p.head - ball, 1)) < 0.95, `${name} looks away`)
+  }
+  assert.ok(back, 'nobody went back')
+  t.diagnostic(back + ' went back')
+})
+
+test('he breaks the short way from his ready stance, whatever his first centimetres do', (t) => {
+  let turned = 0
+  for (const { name, play, event, contact, pose } of all) {
+    if (!event.caughtInAir || (event.actor.id & 127) < 7 || event.at < contact + 2) continue
+    const at = (u) => pose(contact + u - event.at).hips
+    const before = at(0)
+    let far = 0
+    for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
+    if (far > 1) turned++
+    // Straight back is half round, and he can go a little past it.
+    assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
+  }
+  assert.ok(turned, 'nobody turned to run')
+  t.diagnostic(turned + ' turned')
+})

@@ -195,7 +195,7 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
 // Sample the same ball the scene draws, including both sides of each tag
 // and the return to recorded flight. At 5 ms, 11 cm allows a 20 m/s arm
 // on a man stepping into his throw at 2 m/s. Just before the release the hand
-// comes up to the speed of the ball, 30 m/s and more.
+// comes up to the speed of the ball, 30 m/s and more, 37 m/s in the hardest throws.
 function checkPossession(play, events, contact, event) {
   const at = (t) => fieldingAt(play, events, t, contact)
   const end = event.throwAt ?? play.duration

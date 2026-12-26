@@ -90,16 +90,20 @@ test('batting gloves carry the club colour on the back of the hand and stay whit
   for (const batter of hitters) for (const [team, kit] of kits.entries()) {
     const world = new Group()
     playerRig(world, athlete, { ...batter, id: (batter.id & 127) + 256 * team }, 1)
-    const club = new Color(kit.primary)
+    const club = new Color(kit.gear ?? kit.primary).convertLinearToSRGB()
     for (const side of ['l', 'r']) for (const level of ['', 'Low']) {
-      const { color, normal, position } = world.getObjectByName('Hand_' + side + level).geometry.attributes
+      const { geometry, material: { map } } = world.getObjectByName('Hand_' + side + level)
+      const { uv1, normal, position } = geometry.attributes
+      const { data, width } = map.image
+      assert.equal(map.channel, 1)
       const share = { up: [0, 0], down: [0, 0] }
       for (let i = 0; i < position.count; i++) {
         // At rest the arms hang out to the sides with the palms down.
         const face = normal.getY(i) > 0.7 ? share.up : normal.getY(i) < -0.7 ? share.down : null
         if (!face) continue
         face[1]++
-        const near = Math.hypot(color.getX(i) - club.r, color.getY(i) - club.g, color.getZ(i) - club.b) < 0.05
+        const at = 4 * Math.min(width - 1, Math.floor(uv1.getX(i) * width))
+        const near = Math.hypot(data[at] / 255 - club.r, data[at + 1] / 255 - club.g, data[at + 2] / 255 - club.b) < 0.05
         if (near) face[0]++
       }
       const [up, down] = [share.up, share.down].map(([a, b]) => a / b)
