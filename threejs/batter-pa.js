@@ -1,4 +1,5 @@
 import { calls } from './batter-bank.js'
+import { givenNames, familyNames } from './roster-bank.js'
 import { musicCues } from './music.js'
 
 const hitter = play => play?.actors?.find(a => !a.fielding && a.id === play.batter)
@@ -37,13 +38,24 @@ export function firstTrip(plays, index) {
   return true
 }
 
+// Keep a whole performance when available. Otherwise require an exact
+// given name AND surname, in that order, from the announcer's recordings.
+function namePair(name) {
+  if (typeof name !== 'string' || Object.hasOwn(calls, name)) return null
+  const words = name.split(' ')
+  if (words.length !== 2 || !Object.hasOwn(givenNames, words[0]) || !Object.hasOwn(familyNames, words[1])) return null
+  return [givenNames[words[0]], familyNames[words[1]]]
+}
+
 function introduction(play, pinch, first, entrance, preferred, until, rate, earliest = preferred) {
   const before = play.pitch?.before
   if (!before || !(rate > 0 && rate <= 2)) return null
   const slot = play.batter & 127
   const order = slot >= 1 && slot <= 9 ? 'order' + slot : null
   const name = play.pitch.batter
-  const known = typeof name === 'string' && name.includes(' ') && Object.hasOwn(calls, name)
+  const pair = namePair(name)
+  const known = !!pair || typeof name === 'string' && name.includes(' ') && Object.hasOwn(calls, name)
+  const take = key => pair && key === name ? [0, pair[0][1] + pair[1][1]] : calls[key]
   if (!known && !order) return null
   // Give the lineup on its first trip through. Rotate three readings of
   // “Now batting” on later trips, occasionally reminding fans of the slot.
@@ -56,15 +68,16 @@ function introduction(play, pinch, first, entrance, preferred, until, rate, earl
   for (const keys of options) {
     // Leave as much of the organ clear as possible. Move the full call
     // earlier in the walk before resorting to just the name.
-    const seconds = keys.reduce((sum, key) => sum + calls[key][1] / 1000, 0) + .12 * (keys.length - 1)
+    const seconds = keys.reduce((sum, key) => sum + take(key)[1] / 1000, 0) + .12 * (keys.length - 1)
     const at = Math.min(preferred, until - seconds * rate)
     if (at < earliest) continue
     let end = at
     const parts = keys.map(key => {
-      const [from, ms] = calls[key]
+      const [from, ms] = take(key)
       const start = end
       end += ms / 1000 * rate
       const part = { key, at: start, end, offset: from / 1000 }
+      if (pair && key === name) part.pair = pair
       end += .12 * rate
       return part
     })
@@ -89,7 +102,10 @@ export function batterIntro(play, next, change, seed, rate = 1, substitute = fal
     leadoff ? finish - 6.5 * rate : 0, organ ? organ.at + organ.length : 0)
   const until = finish - .60 * rate
   const preferred = entrance + (song ? .94 : .27) * rate
-  const earliest = leadoff ? preferred : Math.max(depart, play.duration + .9 * rate, organ?.at ?? song?.at ?? 0) + .14 * rate
+  // When the hitter has already started walking, keep the full .9 s
+  // after play without charging the entrance delay a second time.
+  const earliest = leadoff ? preferred : Math.max(play.duration + .9 * rate,
+    Math.max(depart, organ?.at ?? song?.at ?? 0) + .14 * rate)
   return introduction(next, pinch, first, entrance, preferred, until, rate, earliest)
 }
 
@@ -101,13 +117,34 @@ export function openingIntro(play, opening, rate) {
     opening.at + .14 * rate, -.65 * rate, rate)
 }
 
-async function loadCalls() {
+// Join at most one player's two trimmed takes on demand. A single source
+// keeps the surname on time even when a frame is late between the words.
+function joinName(context, bank, pair) {
+  const samples = bank.getChannelData(0)
+  const perMs = bank.sampleRate / 1000
+  const [[start, first], [last, second]] = pair
+  const clip = context.createBuffer(1, (first + second) * perMs, bank.sampleRate)
+  const channel = clip.getChannelData(0)
+  channel.set(samples.subarray(start * perMs, (start + first) * perMs))
+  channel.set(samples.subarray(last * perMs, (last + second) * perMs), first * perMs)
+  return clip
+}
+
+async function loadBank(url) {
   if (!window.OfflineAudioContext) return null
   try {
-    const response = await fetch(new URL('./audio/introductions.mp3', import.meta.url))
+    const response = await fetch(url)
     if (response.ok) return await new window.OfflineAudioContext(1, 1, 16000).decodeAudioData(await response.arrayBuffer())
   } catch { /* The field, crowd and music still work without the PA. */ }
   return null
+}
+
+async function loadCalls() {
+  const [original, names] = await Promise.all([
+    loadBank(new URL('./audio/introductions.mp3', import.meta.url)),
+    loadBank(new URL('./audio/roster-names.mp3', import.meta.url)),
+  ])
+  return original && { original, names }
 }
 
 export function stadiumIntroductions() {
@@ -153,10 +190,10 @@ export function stadiumIntroductions() {
       levels.applause = Math.max(levels.applause, size * (.215 * walk + .27 * response))
       levels.cheer = Math.max(levels.cheer, size * (.11 * walk + .31 * response))
     }
-    if (!recording) return 1
+    if (!recording || (part?.pair && !recording.names)) return 1
     if (part && !active) {
       const source = context.createBufferSource()
-      source.buffer = recording
+      source.buffer = part.pair ? joinName(context, recording.names, part.pair) : recording.original
       const level = context.createGain()
       // Keep the opening words above the first burst of applause.
       level.gain.value = part === call.parts[0] && call.parts.length > 1 ? .47 : .42
