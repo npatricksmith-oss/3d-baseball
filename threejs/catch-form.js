@@ -88,7 +88,10 @@ function bodyFacing(event, kind, { from, velocity, speed, side, offset, sideways
 const stepAcross = (wide) => CATCH.lineUp * Math.tanh(wide / CATCH.lineUp)
 function offCentre(event, side) {
   const wide = side + 0.08 * (event.throwingSide ?? 1)
-  return Math.abs(event.bag ? side : wide - stepAcross(wide))
+  if (event.bag) return Math.abs(side)
+  // The bare hand is on that side already, so it can come along farther.
+  const left = wide - stepAcross(wide)
+  return Math.abs(left) * (left * (event.throwingSide ?? 1) > 0 ? 0.65 : 1)
 }
 
 // The recorded route ends near the ball, not always behind it. Step

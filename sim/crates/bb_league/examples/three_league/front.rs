@@ -79,6 +79,17 @@ fn offer(league: &League, club: TeamId) -> Option<Value> {
     Some(out)
 }
 
+/// A manager: who he is, his record, and since when he has his club (or the last season before
+/// he left one).
+fn skipper(league: &League, id: u32) -> Value {
+    let man = &league.skippers.men[id as usize];
+    let [w, l] = league.manager_record(id);
+    json!({
+        "id": id, "name": man.name(), "age": man.age(league.season), "style": man.style.name(),
+        "since": man.since, "w": w, "l": l
+    })
+}
+
 /// Every contract and free agent, every club's cap and its general manager's style.
 pub fn market(league: &League, club: TeamId) -> Value {
     let lens = scouting::scouts(league);
@@ -93,6 +104,9 @@ pub fn market(league: &League, club: TeamId) -> Value {
             row["style"] = json!(gm.personality.name());
             row["mode"] = json!(gm.mode.name());
             row["manager"] = json!(league.managers[team.id as usize].name());
+            if let Some(id) = league.skippers.of(team.id) {
+                row["skipper"] = skipper(league, id);
+            }
             row
         })
         .collect();
@@ -127,12 +141,17 @@ pub fn market(league: &League, club: TeamId) -> Value {
             "turn": floor.turn(pick), "known": league.season_over()
         })
     });
+    let men = league.skippers.men.iter().enumerate();
+    let skippers = men
+        .filter(|(_, m)| m.is_free())
+        .map(|(id, _)| skipper(league, id as u32));
     json!({
         "season": first_season(league), "cap": league.money.cap,
         "picks": picks.collect::<Vec<_>>(),
         "offer": offer(league, club), "tradeOpen": league.trade_window_open(),
         "deadline": league.trade_cfg.deadline(league.schedule.days),
-        "clubs": clubs, "players": players, "free": free
+        "clubs": clubs, "players": players, "free": free,
+        "skippers": skippers.collect::<Vec<_>>()
     })
 }
 

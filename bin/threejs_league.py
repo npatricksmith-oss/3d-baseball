@@ -572,9 +572,13 @@ def request(saves, root, env, data, jobs):
                     raise LeagueError("Take the trade or refuse it.")
                 args.append(json.dumps(data["yes"]))
             elif action == "manager":
-                if data.get("style") not in MANAGERS:
+                man = data.get("man")  # One who has no club; else the best of a style.
+                if type(man) is int and 0 <= man < 2**31:
+                    args.append(str(man))
+                elif man is None and data.get("style") in MANAGERS:
+                    args.append(data["style"])
+                else:
                     raise LeagueError("Choose a manager from the list.")
-                args.append(data["style"])
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":

@@ -236,10 +236,10 @@ function shiftTrunk(pose, hips, neck) {
 // His trunk as he pulls up for the wall and goes into it. Not while his glove
 // or his throwing hand has to be at the recorded place of the ball.
 export function meetTheWall(pose, actor, t, park, plan) {
-  if (!plan || pose.prone) return
+  if (!plan || pose.prone === 1) return
   const wall = wallBy(park, poseAt(actor.track, t).position)
   if (!wall || wall.gap > LEAN_FROM_M) return
-  let free = 1
+  let free = 1 - (pose.prone ?? 0)
   for (const e of plan.own)
     for (const at of [e.at, e.throwAt]) if (at != null) free *= ease(Math.abs(t - at), 0.12, 0.45)
   if (!free) return
@@ -270,7 +270,7 @@ export function meetTheWall(pose, actor, t, park, plan) {
 // The open palm on the padding. With the wall on the side of his glove he uses
 // the glove, if he does not need it.
 export function handToTheWall(pose, actor, t, park, plan, keep) {
-  const weight = plan && !pose.prone ? handWeight(plan, t) : 0
+  const weight = plan ? handWeight(plan, t) * (1 - (pose.prone ?? 0)) : 0
   if (!weight) return
   const spot = poseAt(actor.track, t).position
   let wall = wallBy(park, spot)
@@ -304,6 +304,12 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   const wide = out.clone().addScaledVector(way, -Math.max(0, out.dot(way)))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
   target.z = Math.min(lerp(1.22, 0.95, behind) * stature, wall.height - 0.07)
+  // Clear of the other hand, which can have the ball in front of his chest.
+  const off = target.clone().sub(pose.arms[1 - i].hand)
+  const between = 0.24 - off.length()
+  off.addScaledVector(aside, 0.1)
+  off.addScaledVector(way, -off.dot(way)).normalize()
+  target.addScaledVector(off, 0.5 * (between + Math.hypot(between, 0.05)))
   keep.clear(target, room)
   // Out toward it for as long as it is out of reach.
   const span = target.clone().sub(arm.shoulder)

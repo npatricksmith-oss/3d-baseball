@@ -8,7 +8,7 @@ import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
-import { BOX_APART, BOX_OPEN, EASY_SWING, gait, runningArm, runningTorso } from './gait.js'
+import { BOX_APART, BOX_OPEN, EASY_SWING, gait, passThigh, runningArm, runningTorso } from './gait.js'
 import { across, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 import { between as angleTo } from './crew-look.js'
@@ -387,7 +387,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const crouch = went == null ? 1 : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : brought)
   const hipTurn = angleMix(
     trunk.hips,
-    heading + (0.14 + 0.04 * run.sprint) * run.hipBeat * pace,
+    heading + run.body.hips * pace,
     exit,
   )
   // Set up for pitch height and location before launch. Moving the
@@ -406,7 +406,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     ease(t, contact - 0.145, contact - 0.028) * (1 - ease(t, contact + 0.023, contact + 0.19))
   const chest = angleMix(
     trunk.chest + (0.105 * high - 0.255 * low) * stepIn,
-    heading + (-(0.2 + 0.09 * run.sprint) * run.chestBeat * pace + bank * 0.48),
+    heading + run.body.chest * pace + bank * 0.48,
     kept || stays ? exit : ease(t, finish - 0.04, finish + 0.38),
   )
   const coil = angleMix(chest, hipTurn, 1) - chest
@@ -418,8 +418,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     // Hips already coiled for the swing have less room to turn away.
     (hbp?.hipYaw ?? 0) * (1 - 0.35 * load)
   const torsoTurn = chest + (hbp?.chestYaw ?? 0)
-  const shoulderTurn = torsoTurn -
-    (0.2 + 0.09 * run.sprint) * (run.shoulderBeat - run.chestBeat) * pace * exit
+  const shoulderTurn = torsoTurn
   // Drive athletically out of the box, then rise as the first strides lengthen.
   // A hitter who runs the ball out sinks slightly and leans with the ground he
   // covers without folding over at the waist; runningTorso carries most of the
@@ -707,7 +706,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       continue
     }
     if (!bat && !lead && top) {
-      arms.push(topArm())
+      const arm = topArm()
+      arms.push(passThigh(arm, leg, hips, side, style, exit * ease(arm.release, 0.15, 0.6)))
       continue
     }
     if (!bat) {
@@ -721,7 +721,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       arm.open = MathUtils.lerp(0.35, arm.open, ease(now - freed, 0.4, 0.76) * ease(run.speed, 4.8, 7.6)) +
         0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
       if (from && release < 1) letGo(from, torsoTurn, neck, arm, side)
-      arms.push(arm)
+      arms.push(passThigh(arm, leg, hips, side, style, from ? ease(release, 0.15, 0.6) : 1))
       continue
     }
     const hand = knob.clone().addScaledVector(grip, lead ? 0.077 : 0.177)
