@@ -52,7 +52,7 @@ fn from_the_hole(gone: f64) -> (bool, f64, f64, f64, f64) {
 
 #[test]
 fn with_no_time_he_jumps_and_throws_softer_from_high() {
-    let (jumps, speed, high, took, runs) = from_the_hole(3.0);
+    let (jumps, speed, high, took, runs) = from_the_hole(4.0);
     let (_, set_speed, set_high, ..) = from_the_hole(0.0);
     assert!(
         jumps && speed < set_speed,

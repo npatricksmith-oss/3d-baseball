@@ -40,7 +40,7 @@ A man who had no time and ran away from his base braked, and threw off balance w
 - the base is 35 m away or more [S: 16 of the 17];
 - he took the ball while he ran, and not toward the base, faster than he can stop in one exchange (`PLANT_FREE_MPS`, 3.2 m/s): deep in the hole he runs across the line to first more than straight away from it.
 
-If a throw with his feet set would not beat the runner safely and an earlier one gains time (the same test as for any hurried throw), he runs on at his speed. He lets go 0.82 s after the pickup [E, the film above], at 0.87 of his usual speed over that length, from 1.29 of his height (spread 0.15) [S], and slows down over a few strides after that. If the runner gives him the time after all, he stops and plants as before.
+If he believes that a throw with his feet set comes too late, and an earlier one gains time, he runs on at his speed. He lets go 0.82 s after the pickup [E, the film above], at 0.87 of his usual speed over that length, from 1.29 of his height (spread 0.15) [S], and slows down over a few strides after that. If the runner gives him the time after all, he stops and plants as before.
 
 He throws to the ground 2.4 m in front of the bag, where the middle one of the real throws lands. He is wholly off balance, as he does not brake, so the throw misses by as much as a hurried one can.
 

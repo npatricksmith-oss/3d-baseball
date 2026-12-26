@@ -69,8 +69,9 @@ impl Sim<'_> {
         }
     }
 
-    /// How fast he runs on into a jump throw to base `b`, m/s; `None` for a man who has the time
-    /// to stop and plant, or no need to jump. `margins` as in [`Self::throws_on_the_run`].
+    /// How fast he runs on into a jump throw to base `b`, m/s; `None` for a man who can stop and
+    /// plant and still be in time, or gains nothing by a jump. `margins` as in
+    /// [`Self::throws_on_the_run`].
     pub(super) fn runs_into_jump(
         &self,
         by: usize,
@@ -78,8 +79,9 @@ impl Sim<'_> {
         margins: Option<(f64, f64)>,
     ) -> Option<f64> {
         let (now, set) = margins?;
-        let hurries = set < SAFE_MARGIN_S && now > set + HURRY_GAIN_MIN_S;
-        (hurries && self.jump_spot(by, base_pos(b))).then(|| self.f[by].vel.norm())
+        // Only when he is too late with his feet set. A close play he throws off balance.
+        let late = set < 0.0 && now > set + HURRY_GAIN_MIN_S;
+        (late && self.jump_spot(by, base_pos(b))).then(|| self.f[by].vel.norm())
     }
 
     /// His release speed in a jump, from the speed `v` he would have for the same throw with his
