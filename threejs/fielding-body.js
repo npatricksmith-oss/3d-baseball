@@ -246,7 +246,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   // But no farther from his place than his legs take him.
   back.setZ(0).clampLength(0, Math.max(FURTHEST * stature, Math.hypot(letGo.x, letGo.y)))
   // How far his hips go on after the ball: even a soft throw takes him over his front foot.
-  const on = infield ? 0.1 + 0.17 * size : 0.22 * size
+  const on = infield ? 0.18 + 0.08 * size : 0.22 * size
   // Keys on both sides of a short exchange close up together.
   const after = (s, share) => at + Math.min(s, share * time)
   const before = (s, share) => throwAt - Math.min(s, share * time)

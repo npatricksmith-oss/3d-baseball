@@ -248,8 +248,9 @@ const TOE_RISE = 0.1
 const TOE_ROLL = 0.1
 const EDGE = 0.026
 const SITS_LEAST = 0.64
-const STAYS_HIGH = 0.06
-const ARM_OUT = 0.76 // from his neck to the ball
+const STAYS_HIGH = 0.05
+const CHEST_DOWN = 0.07
+const ARM_OUT = 0.765 // from his neck to the ball
 
 // An underhand toss: his hand stays up at the target and he stays low this
 // long after the ball has gone, in seconds from the release (#256).
@@ -1632,6 +1633,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.addScaledVector(way, more)
     // His back keeps its length: it leans out over the front foot, as far as his arm lets it.
     const back = 0.53 * style.stature
+    neck.z -= opened * CHEST_DOWN * style.stature * ease(event.height, 1.3, 1.6)
     const rise = neck.z - pelvis.z
     const out = Math.sqrt(Math.max(0, back ** 2 - rise ** 2)) + pelvis.clone().sub(neck).dot(way)
     const room = event.point.clone().sub(neck).dot(way) - ARM_OUT * style.stature
