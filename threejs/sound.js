@@ -1,4 +1,8 @@
+import { paSystem } from './pa-system.js'
+import { stadiumIntroductions } from './batter-pa.js'
+import { stadiumMusic } from './music.js'
 import { loadBanks } from './sound-bank.js'
+import { ease } from './axes.js'
 import { listenTo, fieldMixer, standEffect } from './stands-sound.js'
 import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
 
@@ -33,20 +37,25 @@ function hashSeed(gameSeed, playIndex) {
   return (h ^ Math.imul(playIndex ?? 0, 16777619)) >>> 0
 }
 
-export function stadiumSound(button, slider, kitButton, files) {
-  let context, master, field, scene, fallbackCrowd
+export function stadiumSound(button, slider, kitButton, files, musicVolume) {
+  const introductions = musicVolume && stadiumIntroductions()
+  const music = musicVolume && stadiumMusic(musicVolume)
+  let context, master, pa, field, scene, fallbackCrowd
   const layers = new Map()
   let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
+  let chant
   const defaults = new Map()
   let local = new Map(), kit = defaults
   let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
   let aisleIn = 8, vendorIn = 48, lastTick, announcement
-  const ready = loadBanks(bank => {
+  const banks = loadBanks(bank => {
     for (const [kind, takes] of bank) defaults.set(kind, takes)
     mergeKit()
   })
+
+  const ready = Promise.all([banks, music?.ready, introductions?.ready])
 
   function mergeKit() {
     kit = new Map([...defaults, ...local])
@@ -115,6 +124,7 @@ export function stadiumSound(button, slider, kitButton, files) {
         master.connect(output).connect(context.destination)
       } else master.connect(context.destination)
       field = fieldMixer(context, master)
+      pa = paSystem(context, master)
       installCrowd()
     }
     if (needsResume()) {
@@ -132,11 +142,16 @@ export function stadiumSound(button, slider, kitButton, files) {
     muted = !muted
     button.setAttribute('aria-pressed', String(muted))
     button.textContent = muted ? 'Unmute' : 'Mute'
-    if (muted) stopEffects()
+    if (muted) {
+      stopEffects()
+      music?.stop()
+      introductions?.stop()
+    }
     if (muted && master) master.gain.setTargetAtTime(0, context.currentTime, .012)
     if (!muted) enable()
   }
   slider.oninput = enable
+  if (musicVolume) musicVolume.oninput = enable
   kitButton.onclick = () => {
     enable()
     if (context) files.click()
@@ -180,12 +195,20 @@ export function stadiumSound(button, slider, kitButton, files) {
       aisleIn = 16 + seed % 23
     }
   }
+  function planMusic(play, nextPlay, change, gameSeed, introductionsForPlay) {
+    music?.select(play, nextPlay, change, gameSeed)
+    introductions?.select(play, nextPlay, change, gameSeed, introductionsForPlay)
+  }
   return {
-    ready, enable,
-    select(play, info, park, nextPlay, gameSeed) {
+    ready, enable, planMusic,
+    select(play, info, park, nextPlay, gameSeed, change, introductionsForPlay = {}) {
+      planMusic(play, nextPlay, change, gameSeed, introductionsForPlay)
       const sfx = impacts(play, info, park, nextPlay)
       scene = listenTo(play, info, park)
-      cues = [...scene.reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
+      // A mid-count substitution keeps the count. Let the new introduction
+      // take the place of any chant that was due during this windup.
+      const reactions = introductionsForPlay.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
+      cues = [...reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
       // A call or a passing spectator can straddle consecutive pitches,
       // especially at 2×. A jump to any other moment cuts off old sounds.
       const follows = nextIndex != null && play.index === nextIndex && gameSeed === nextSeed && previous >= end - .05
@@ -200,7 +223,7 @@ export function stadiumSound(button, slider, kitButton, files) {
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
-    update(playing, strength, attendance, elapsed) {
+    update(playing, strength, attendance, elapsed, rate = 1) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -210,34 +233,48 @@ export function stadiumSound(button, slider, kitButton, files) {
       if (audible && (context.state === 'closed' ||
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
+      if (rate !== 1 && sources.delete(chant)) chant.stop()
       const skip = !audible || needsResume() || elapsed < from || elapsed - from > .5
       if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        // The words and responding claps must keep the same real-time
+        // rhythm and come to rest before the pitch leaves the hand.
+        if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue
         if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
         const plate = /^umpire\/(ball|strike)/.test(cue.kind)
         const key = plate ? callSeed :
           (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
         if (cue.kind === 'pa') {
-          announcement = standEffect(context, master, kit, cue, hashSeed(nextSeed, 0) + cue.message)
+          announcement = standEffect(context, pa, kit, cue, hashSeed(nextSeed, 0) + cue.message)
           track(announcement)
         } else if (cue.level != null) {
-          track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key))
+          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key)
+          if (cue.kind === 'chant') chant = source
+          track(source)
         } else {
           track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
         }
       }
       const levels = scene?.levels(elapsed, strength, attendance)
-      if (!skip && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
+      const quiet = skip || sources.has(announcement)
+      const duck = introductions?.update(context, pa, quiet, elapsed, rate, levels, attendance)
+      const song = music?.update(context, master, quiet, elapsed, rate, duck)
+      if (!skip && !song && (duck ?? 1) === 1 && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time
-      master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
+      // Let the last whistle and roar recede before the final card.
+      const fade = scene?.finalAt == null ? 1 : ease(scene.finalAt - elapsed, 0, .65)
+      master.gain.setTargetAtTime(audible ? Number(slider.value) * fade : 0, time, .012)
       for (const [name, { gain }] of layers) {
         const target = levels?.[name] ?? 0
         const swell = name === 'cheer' || name === 'applause' || name === 'roar'
-        const decay = swell && target < gain.value && !skip ? .46 : .1
+        // Release a pre-pitch swell quickly enough for the mitt. After
+        // a jump, replace the old play's residual roar immediately.
+        const decay = skip || from == null ? .012 : swell && target < gain.value && elapsed > .5 ? .37 : .1
         gain.setTargetAtTime(target, time, decay)
       }
     },
+    finalCardAt(t) { scene.finalAt = t },
   }
 }

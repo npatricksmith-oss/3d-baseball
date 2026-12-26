@@ -132,7 +132,8 @@ has loaded.
     When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
     bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
     When a new hitter comes up, **Broadcast** follows him from the on-deck circle to the box. After a
-    strikeout it first shows the man who walks off.
+    strikeout it stays with the retiring hitter for his first steps, then cuts to the other
+    side of the field to catch the new hitter walking in. On the third out it shows the change of sides.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
@@ -706,8 +707,14 @@ not from separate corrections:
   motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
   footprints and the time of each step, and these tables fill in the rest.
 - [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
-  down to the ball, up over the back leg and through the throw. On the run he
-  bends from the waist. Set in front of the ball he sits down to it.
+  down to the ball, up over the back leg and through the throw. He
+  bends from the waist over long legs, and his face stays up. In a hurry he
+  throws while he is still bent.
+- `gait.js` also leans a man into a curve from the shoe up: his legs, belt and
+  chest tip together. His hip joints are as far apart as a real man's
+  (`HIP_HALF` in `legs.js`) and his shoes land near one line. See
+  [the lean](./MOTION-REFERENCES.md#leaning-into-a-turn) and
+  [the legs](./MOTION-REFERENCES.md#how-close-the-legs-pass).
 - [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
   to the follow-through. The hand is on the recorded ball at the release.
 
@@ -1067,6 +1074,10 @@ go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
 With the ball he turns to his glove side, comes side-on and throws, all in one
 direction. His body goes back from the target and not round the ball.
+
+Every man who waits for a throw, at a base or not, holds the open glove and the
+bare hand up in front of his chest until the ball comes (`throw-target.js`,
+`throw-target.test.js`).
 
 A man who tags a runner leans out in time for the tag and comes back after it
 (`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
@@ -1644,8 +1655,22 @@ replay. On a foul ball you hear the bat and see the umpire signal.
 A caught foul tip still gets a strike call. Use Mute or the volume
 slider to adjust sound.
 
+Choose **Every pitch** to hear the organ after a home out or during a
+rally. Each home lineup spot has its own walk-up song. Listen for applause
+as the hitter starts in and cheers when the PA announcer finishes his name.
+The first time through each lineup you’ll hear “Batting first”, “Batting
+second” and so on. Listen for “Now batting” on later trips. A pinch hitter
+gets a fresh introduction, even if the previous hitter was already announced.
+The organist can play the Can-Can after a second out and leads “Take Me Out
+to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
+rap beats and reggaetón with the ballpark band.
+Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
+On a phone, tap **More** to reach the sliders. **Play** resumes the game.
+See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
+for the original recordings, name coverage and listening checks.
+
 The [original sounds](audio/README.md) ship with the viewer. To replace
-any of them, choose **Sound kit**, then select the local `sfx` folder
+field effects, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

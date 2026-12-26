@@ -499,15 +499,17 @@ function pitcherShot({ pitchers: { old, relief }, specs }, since) {
   }
 }
 
-// The next hitter on his way from the circle, from the end of the dugout he faces when he
-// is in the box (#235). After a strikeout it starts on the man who walks off and turns to
-// the next one as they pass.
-const WALK_OFF_S = 0.8
-const PAN_S = 1.6
+// After strike three, shoot the retiring hitter from his own dugout. The
+// next man can still be waiting across the field. Cut to the other camera
+// once he's walking instead of sweeping a tight lens through empty grass.
 function batterShot({ walkUp, struck, specs }, since) {
-  const at = moverMotion(walkUp, since).position
-  if (struck) at.lerp(moverMotion(struck, since).position, 1 - ease(since - struck.depart, WALK_OFF_S, WALK_OFF_S + PAN_S))
-  return { mode: 'broadcast-batter', index: 0, dugout: specs[walkUp.to.x < 0 ? 1 : 0], at }
+  const shot = (man, side, index) => ({
+    mode: 'broadcast-batter', index, dugout: specs[side], afterStrikeout: !!struck,
+    at: moverMotion(man, since).position,
+  })
+  if (!struck) return shot(walkUp, walkUp.to.x < 0 ? 1 : 0, 0)
+  const cut = Math.min(struck.arrive, Math.max(struck.depart + 1.6, walkUp.depart + .35))
+  return since < cut ? shot(struck, struck.team, 0) : shot(walkUp, 1 - struck.team, 1)
 }
 
 // Stay on a man this long after he crosses the plate before a cut to a base.
@@ -1173,8 +1175,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     const { at, dugout } = shot
     position.copy(dugout.mid).addScaledVector(dugout.awayAlong, dugout.length / 2 + 2)
       .addScaledVector(dugout.face, 2.5).setZ(2.6)
-    target.copy(at).setZ(0.95)
-    const wide = 2 * Math.atan(2.1 / position.distanceTo(target)) * 180 / Math.PI
+    // Give the helmet and carried bat room on the walk off and the cut back.
+    target.copy(at).setZ(shot.afterStrikeout ? 1.1 : 0.95)
+    const height = shot.afterStrikeout ? 2.65 : 2.1
+    const wide = 2 * Math.atan(height / position.distanceTo(target)) * 180 / Math.PI
     return { position, target, fov: Math.min(50, wide * fit) }
   }
 

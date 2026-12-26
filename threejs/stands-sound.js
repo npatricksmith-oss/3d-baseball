@@ -1,99 +1,39 @@
 // A seat a few rows behind the plate. The stands stay put across camera cuts.
+import { crowdResponse } from './fan-reactions.js'
 import { umpireSignals } from './umpires.js'
 import { ballAt } from './tracks.js'
 
-export const standSounds = ['crowd', 'stands', 'cheer', 'applause', 'groan', 'aisle', 'vendor', 'rain', 'breeze', 'roar', 'eruption', 'pa']
-
-// Follow the visible flight only until the first bounce, catch or landing.
-// A deep foul and a home run get the same build as long as the paths agree.
-function flightOf(play, contact, events) {
-  const rise = []
-  if (contact == null) return () => 0
-  const fielded = events.find(e => !e.reachOnly)?.at ?? Infinity
-  let end = contact
-  for (const [at, [x, y, z]] of play.ball) {
-    if (at <= contact) continue
-    end = Math.min(fielded, at)
-    if (at >= fielded || z < .16) break
-    const depth = Math.min(1, (Math.hypot(x, y) - 12) / 88)
-    const level = depth * Math.min(1, z / 8)
-    if (level > (rise.at(-1)?.level ?? 0)) rise.push({ at, level })
-  }
-  return t => (rise.findLast(r => r.at <= t)?.level ?? 0) * Math.exp(-Math.max(0, t - end) / .65)
-}
-
-function celebration(age, runners) {
-  // A solo shot gets three loud seconds, a slam nearly five. Fade as
-  // the runners circle the bases, independent of the score box update.
-  const hold = 3 + runners * .6
-  const u = Math.min(1, Math.max(0, age - hold) / (10 + runners * 2))
-  return 1 - u * u * (3 - 2 * u)
-}
+export const standSounds = ['crowd', 'stands', 'cheer', 'applause', 'groan', 'aisle', 'vendor', 'rain', 'breeze', 'roar', 'eruption', 'pa', 'clapping', 'whoop', 'whistle', 'surge', 'chant', 'rallyClap']
 
 // Only react to what the spectator has seen. A long fly and a home run
 // sound alike until the catch or the ball reaching the seats.
 export function listenTo(play, info, park) {
   const calls = umpireSignals(play, info.events, park.base)
   const before = play.pitch?.before
-  const close = before?.inning >= 7 && before.score && Math.abs(before.score[0] - before.score[1]) <= 2
-  const bigCount = before?.strikes === 2
-  const contact = play.pitch?.contact ?? info.timing?.contact
-  const action = calls.filter(s => s.kind === 'out' || s.strikeThree || s.kind === 'safe' || s.kind === 'homeRun')
-  if (!action.some(s => s.kind === 'homeRun')) {
-    const runs = play.actors?.filter(a => Number.isFinite(a.scoredAt)) ?? []
-    for (const { scoredAt } of runs) action.push({ kind: 'run', at: scoredAt })
-    // Old replays without the runner's crossing time reveal runs at the end.
-    const end = play.recordedEnd ?? play.duration
-    if (!runs.length && play.pitch?.after?.score?.some((n, i) => n > before?.score?.[i]))
-      action.push({ kind: 'run', at: end })
-    action.sort((a, b) => a.at - b.at)
-  }
+  const crowd = crowdResponse(play, info, calls)
   const wind = Math.min(1, Math.max(0, park.weather?.windMph ?? 5) / 22)
-  function homeLikes(signal) {
-    return !before || (signal.kind === 'out' || signal.strikeThree === true) === before.top
-  }
-  const flight = flightOf(play, contact, info.events)
-  const runners = before?.bases?.filter(n => n != null).length ?? 0
-  const loaded = runners === 3
   // Long changes of sides run on the replay clock. Short gaps, skipped
   // breaks and the end of the game never reach these announcements.
   const half = before?.inning * 2 - Number(before?.top)
   const message = play.pitch?.lineScore && !play.pitch.lineScore.final ? [1, 8].indexOf(half) : -1
-  const lull = t => message < 0 && !close && !bigCount && !loaded && (t < -.65 || t > play.duration)
-  const deficit = before?.score ? before.score[0] - before.score[1] : -1
-  const goAhead = deficit >= 0 && deficit <= runners
-  const homer = action.find(s => s.kind === 'homeRun' && homeLikes(s))
-  const loss = action.find(s => !homeLikes(s) && (close || s.kind === 'homeRun' || s.kind === 'run'))
-  const reactions = []
+  const lull = t => message < 0 && !crowd.lead && crowd.stakes < .36 && crowd.tension < .25 &&
+    before?.strikes !== 2 && (t < -.65 || t > play.duration)
+  const reactions = [...crowd.reactions]
   if (message >= 0) reactions.push({ kind: 'pa', at: play.duration + 4.5, level: .24, message })
-  if (loss) reactions.push({ kind: 'groan', at: loss.at, level: close ? .43 : .27 })
-  if (homer) reactions.push({ kind: 'eruption', at: homer.at, level: .28 + .05 * runners + (goAhead ? .11 : 0) })
 
-  function levels(t, strength, attendance) {
-    const call = action.findLast(s => s.at <= t)
-    const home = call && homeLikes(call)
-    const waiting = t < (contact ?? info.ballEnd)
-    const tension = waiting ? (loaded ? .105 : 0) + (bigCount && (before.top || close) ? (close ? .15 : .08) : 0) : 0
+  function levels(t, _strength, attendance) {
+    const { anticipation, drive, impact, cheer, hush, energy } = crowd.at(t)
     const size = Math.sqrt(attendance)
-    const drive = call ? 0 : flight(t)
-    // A jump in the visible score when the runner touches home should
-    // never cause a second celebration after the ball cleared the wall.
-    const over = call?.kind === 'homeRun'
-    if (over) strength = Math.exp(-(t - call.at) / 2.8)
-    const circuit = over && home ? celebration(t - call.at, runners) : 0
-    const run = call?.kind === 'run' && home ? Math.exp(-(t - call.at) / 4) : 0
-    const energy = Math.max(tension, strength, drive, circuit)
-    const support = call ? (home ? 1 : .15) : contact != null && t >= contact ? .63 : .12
-    const playCheer = (close ? .5 : .32) * strength * support
+    // As fans turn to the play, the conversations under the canopy
+    // recede. A bad break can briefly quiet most of the home section.
     return {
-      crowd: (.14 + .17 * energy) * size,
-      stands: (.092 - .06 * energy) * size,
+      crowd: (.14 + .18 * energy - .085 * hush) * size,
+      stands: (.092 - .07 * energy - .04 * hush) * size,
       breeze: .024 + .068 * wind,
       rain: park.weather?.rain ? .084 : 0,
-      cheer: (playCheer + .14 * drive + .2 * circuit + .2 * run) * attendance,
-      roar: (.075 * tension + .36 * drive + .32 * run +
-        circuit * (.47 + runners * .075 + (goAhead ? .13 : 0))) * size,
-      applause: size * (tension * .7 + support * (call && !over ? .32 : .08) * strength + .14 * circuit),
+      cheer: (.16 * anticipation + .17 * drive + .38 * impact + .48 * cheer + .04 * hush) * attendance,
+      roar: (.21 * anticipation ** 2 + .34 * drive + .76 * cheer ** 2) * size,
+      applause: (.29 * anticipation + .36 * cheer + .09 * impact) * size,
     }
   }
 
@@ -164,23 +104,11 @@ export function standEffect(context, master, kit, cue, key) {
   const takes = kit.get(cue.kind)
   if (!takes?.length) return null
   const source = context.createBufferSource()
-  source.buffer = takes[key % takes.length]
+  source.buffer = takes[(cue.take ?? key) % takes.length]
   const gain = context.createGain()
   gain.gain.value = cue.level
   source.connect(gain)
-  if (cue.kind === 'pa' && context.createBiquadFilter) {
-    // A distant horn and a quieter copy from the far end of the deck.
-    const horn = context.createBiquadFilter()
-    horn.type = 'bandpass'
-    horn.frequency.value = 1280
-    horn.Q.value = .64
-    const echo = context.createDelay()
-    echo.delayTime.value = .108
-    const far = context.createGain()
-    far.gain.value = .41
-    gain.connect(horn).connect(master)
-    horn.connect(echo).connect(far).connect(master)
-  } else if (cue.pan && context.createStereoPanner) {
+  if (cue.pan && context.createStereoPanner) {
     const panner = context.createStereoPanner()
     panner.pan.value = cue.pan
     gain.connect(panner).connect(master)

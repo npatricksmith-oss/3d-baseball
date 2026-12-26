@@ -13,6 +13,8 @@ import { poseAt } from './tracks.js'
 const BEFORE_PICKUP = 0.4
 const RAISE = 0.4
 const DROP = [0.12, 0.55]
+// They are in front of his chest this long after the throw.
+export const LOWERED = DROP[1]
 const CATCH = [-0.78, -0.4]
 const LEAVE = 0.4
 // A man slower than this (m/s) has got to his spot.
