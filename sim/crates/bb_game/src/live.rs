@@ -19,11 +19,13 @@ use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist
 
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
+pub mod cut_trace;
 pub mod runner_trace;
 mod come_in;
 mod dive_reach;
 mod easy_fly;
 mod expected_throw;
+mod fly_cutoff;
 mod fly_dive;
 mod ground_cue;
 mod holder;
@@ -32,6 +34,7 @@ mod misplay;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
+mod relay_depth;
 mod rounding;
 mod rundown_behind;
 mod sun_glare;
@@ -9133,7 +9136,7 @@ impl<'a> Sim<'a> {
         if self.deep_gen == self.ball_gen + 1 && matches!(self.ball, Ball::Free { .. } | Ball::Held { by: 6..=8 }) {
             return true;
         }
-        if depth(from) <= RELAY_DEEP_M {
+        if depth(from) <= self.relay_depth_at(from) {
             return false;
         }
         // In the air, or caught: by where it is being fielded alone.
@@ -9424,11 +9427,12 @@ impl<'a> Sim<'a> {
         }
         let depth = |p: Vec3| m::hypot(p.x, p.y);
         let infield = |p: Vec3| depth(p) <= INFIELD_BREAK_R;
-        // Coming down, by his read, at or beyond `RELAY_DEEP_M`: a catch or a deep ball, never a
-        // single in front of the outfielders (and the commonest ball in the air: asked first).
+        // Coming down, by his read, beyond both `RELAY_DEEP_M` and the depth the relay man goes
+        // out from for that outfielder's arm: a catch or a deep ball, never a single in front of
+        // the outfielders (and the commonest ball in the air: asked first).
         let (_, lx, ly) = pred.first_bounce()?;
         let l = Vec3::new(lx, ly, 0.0);
-        if depth(l) >= RELAY_DEEP_M {
+        if depth(l) >= RELAY_DEEP_M.max(self.relay_depth_at(l)) {
             return None;
         }
         if fd.t_int.is_finite() && (fd.t_int < land || infield(fd.int_pt)) {
@@ -9445,12 +9449,13 @@ impl<'a> Sim<'a> {
                 first = Some((t, p, j));
             }
         }
-        let (_, fp, _) = first.expect("three outfielders");
-        // A deep ball by his read (as `deep_ball` will judge it once it is down; it comes down
-        // short of `RELAY_DEEP_M`, above): fielded beyond `RELAY_DEEP_M` and more than `PAST_OF_M`
-        // deeper than the spot of the outfielder nearest where it comes down.
+        let (_, fp, of) = first.expect("three outfielders");
+        // A deep ball by his read (as `deep_ball` will judge it once it is down): fielded beyond
+        // the depth of that outfielder's arm (`relay_depth_m`), and either down beyond
+        // `RELAY_DEEP_M` or fielded more than `PAST_OF_M` deeper than the spot of the outfielder
+        // nearest where it comes down.
         let spot = depth((6..9).map(|j| self.home[j]).min_by(|a, c| (*a - l).norm().total_cmp(&(*c - l).norm())).expect("three outfielders"));
-        if depth(fp) < RELAY_FROM_M || (depth(fp) > RELAY_DEEP_M && depth(fp) > spot + PAST_OF_M) {
+        if depth(fp) < RELAY_FROM_M || (depth(fp) > relay_depth::relay_depth_m(self.f[of].a.arm) && (depth(l) >= RELAY_DEEP_M || depth(fp) > spot + PAST_OF_M)) {
             return None;
         }
         if (0..6).any(|j| {
@@ -9475,6 +9480,10 @@ impl<'a> Sim<'a> {
     fn air_cutoff(&self, c: usize) -> Option<(u8, Vec3)> {
         if !(2..6).contains(&c) || !matches!(self.ball, Ball::Free { .. }) || !self.ball_still_up() || self.f[c].role == Role::Chase {
             return None;
+        }
+        // A fly with a runner on third: the cutoff man home goes out for the throw after the catch.
+        if let Some(job) = self.fly_cutoff(c) {
+            return Some(job);
         }
         let b = self.relay_base(false, c);
         let man = match b {
@@ -14680,7 +14689,7 @@ impl<'a> Sim<'a> {
             .filter(|&i| {
                 let p = self.f[i].pos;
                 let d = m::hypot(p.x - from.x, p.y - from.y);
-                d > 10.0 && (d < to_second || depth > RELAY_DEEP_M) && m::hypot(p.x, p.y) < depth - 10.0
+                d > 10.0 && (d < to_second || depth > relay_depth::relay_depth_m(self.f[by].a.arm)) && m::hypot(p.x, p.y) < depth - 10.0
             })
             .min_by(|&a, &c| (self.f[a].pos - from).norm().total_cmp(&(self.f[c].pos - from).norm()).then(a.cmp(&c)))
     }
@@ -14963,6 +14972,9 @@ impl<'a> Sim<'a> {
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
         self.launch_throw(throw_state(r0, h, ex.speed, elev), tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
+        if by >= 6 && cut_trace::enabled() {
+            self.trace_cut(by, b, relay);
+        }
         let batter_goal = self
             .r
             .iter()
@@ -14986,6 +14998,32 @@ impl<'a> Sim<'a> {
         self.emit(Input::BallReleasedFromGlove { t: t_rel, fielder: fd.id, kind: ReleaseKind::Throw, infielder: by < 6 });
         self.out.hurry.push((hurry, su.off_balance));
         self.out.effort.push(effort);
+    }
+
+    /// Record outfielder `by`'s throw for `cut_trace`.
+    fn trace_cut(&self, by: usize, base: u8, relay: bool) {
+        let from = self.f[by].pos;
+        let deep = self.deep_ball(from);
+        let man = (0..6)
+            .filter_map(|i| match self.f[i].role {
+                Role::Relay(b) => Some((i, b, (self.f[i].pos - Self::relay_spot(from, b, deep)).norm())),
+                _ => None,
+            })
+            .min_by(|a, c| (a.1 != base, a.2).partial_cmp(&(c.1 != base, c.2)).expect("finite"));
+        cut_trace::push(cut_trace::Throw {
+            play: self.inp.play,
+            t: self.t,
+            by,
+            from,
+            arm: self.f[by].a.arm,
+            base,
+            relay,
+            caught: self.caught_at.is_some(),
+            deep,
+            man,
+            contested: self.r.iter().any(|r| !r.out && !r.scored && visible_target(r, self.f[by].a.throw_choice) == Some(base)),
+            outs: self.st.outs,
+        });
     }
 
     /// Who takes a throw at base `b`: its cover man, else the nearest other fielder who is
