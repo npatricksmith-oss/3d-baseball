@@ -107,6 +107,8 @@ from third on the left to first on the right. Distant catches are softer
 and less bright. Short echoes off the stands and a diffuse tail follow
 the direct sound. A soft limit keeps loud sounds from clipping the mix.
 
+A slow frame keeps the band and announcer playing. Recent field sounds
+still play, but old effects do not pile up after a long interruption.
 Mute and the volume slider control the full mix. Pauses, inning cards
 and speeds above 2× silence it. A whole game leaves at least 3.4 seconds
 after the final out call to hear the response. The mix fades over the
