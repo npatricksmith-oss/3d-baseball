@@ -1265,7 +1265,7 @@ export function gait(
   // A shoe on its print, `at` seconds into the play. The heel comes up as the
   // hips pass ahead of the planted studs, so the leg is never asked to reach
   // farther than it is long.
-  function onPrint(print, landed, at, stays = false) {
+  function onPrint(print, landed, at, stays = false, free = 0) {
     const support = (at - landed) / print.hold
     const past = (at === t ? root : center(at)).clone().sub(print.ankle).dot(forward(direction(at)))
     const timed =
@@ -1280,11 +1280,11 @@ export function gait(
     let ankle = shoe()
     // Off the toe with a little bend left in the knee, as a real leg does. The
     // heel comes up farther when the hips are farther past it.
-    if (past > 0.2 && !stays) {
+    if (past > 0.2 && !stays && free) {
       const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + (at === t ? bob : 0))
       for (let i = 0; i < 3 && heel < TOE_OFF; i++) {
         const over = ankle.distanceTo(hip) / stature - TOE_OFF_REACH
-        heel = Math.min(TOE_OFF, heel + 0.012 * Math.log1p(Math.exp(over / 0.012)) * stature / 0.11)
+        heel = Math.min(TOE_OFF, heel + free * 0.012 * Math.log1p(Math.exp(over / 0.012)) * stature / 0.11)
         ankle = shoe()
       }
     }
@@ -1293,7 +1293,7 @@ export function gait(
 
   // The free swing of a leg between two prints of a man going forward. Side
   // steps, turns on the spot and steps beside a bag have their own paths.
-  function freely(side, from, to, off, next) {
+  function freely(side, from, to, off, next, only = false) {
     const time = next - off
     const middle = (off + next) / 2
     const travel = center(off).sub(center(next)).setZ(0).negate()
@@ -1304,7 +1304,7 @@ export function gait(
       (1 - ease(Math.abs(to.toe - from.toe), 0.7, 1.3)) *
       (1 - Math.max(from.lead, to.lead)) * (1 - shuffle) *
       (1 - Math.max(from.clearance ?? 0, to.clearance ?? 0)) * (1 - (cover ? cover.brace(middle) : 0))
-    if (!weight) return { weight }
+    if (!weight || only) return { weight }
     const pace = distance / time
     const down = -0.8 * ease(pace, 1.7, 3) - 0.3
     const u = clamp((t - off) / time, 0, 1)
@@ -1313,11 +1313,11 @@ export function gait(
       const way = direction(at)
       const joint = center(at).addScaledVector(across(way), side * 0.109 * stature)
       return { joint: joint.setZ(0.92 * stature + (s === u ? bob : 0)), ahead: forward(way), out: across(way).multiplyScalar(side) }
-    }, leaving(from, off), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) })
+    }, leaving(from, off, weight), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) })
     return { ...shoe, weight }
   }
-  function leaving(print, off) {
-    const at = (s) => onPrint(print, off - print.hold, s)
+  function leaving(print, off, free) {
+    const at = (s) => onPrint(print, off - print.hold, s, false, free)
     const last = at(off)
     return { ...last, velocity: last.ankle.clone().sub(at(off - 0.01).ankle).multiplyScalar(100) }
   }
@@ -1346,7 +1346,8 @@ export function gait(
     // instead of evaluating another recovery arc through the stationary foot.
     if (!from.speed && !to.speed && from.toe === to.toe && from.ankle.equals(to.ankle))
       return { ...from, heel: 0 }
-    if (u === 0 || to.stays) return { ...from, ...onPrint(from, steps[i], t, to.stays) }
+    if (u === 0 || to.stays)
+      return { ...from, ...onPrint(from, steps[i], t, to.stays, to.stays ? 0 : freely(side, from, to, off, next, true).weight) }
 
     // Fold the heel behind the hip, then sweep the cleat down and back
     // to strike under the body. During flight measure reach from the

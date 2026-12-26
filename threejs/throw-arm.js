@@ -33,8 +33,13 @@ const ACTION = [
   [0.42, 27, 70, 18, 44],
 ]
 
-function reach(release, { shoulder, spine, chest, side, length }) {
-  const [raise, ahead, back, bend] = curve(release, ACTION).map((a) => a * deg)
+// A soft throw takes the arm along the same way, slower and with less layback.
+const SLOWEST = 1.7
+
+function reach(release, { shoulder, spine, chest, side, length }, hard) {
+  const slow = 1 + (SLOWEST - 1) * (1 - hard)
+  const [raise, ahead, laid, bend] = curve(release / slow, ACTION).map((a) => a * deg)
+  const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115 * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)
   front.addScaledVector(up, -front.dot(up)).normalize()
@@ -55,9 +60,10 @@ function reach(release, { shoulder, spine, chest, side, length }) {
 // `body(at)` is { shoulder, spine, chest, side, length } at a time from the
 // release. The ball leaves the hand at `ball`: a small correction, gone soon
 // before and after, takes the hand there.
-export function throwingArm(release, body, atRelease, ball) {
-  const now = reach(release, body)
-  const off = ball.clone().sub(reach(0, atRelease).hand)
+// `hard` is 0 for a lob and 1 for a throw across the diamond.
+export function throwingArm(release, body, atRelease, ball, hard = 1) {
+  const now = reach(release, body, hard)
+  const off = ball.clone().sub(reach(0, atRelease, hard).hand)
   const share = release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
   hand.addScaledVector(off, share)

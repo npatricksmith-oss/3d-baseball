@@ -34,6 +34,25 @@ export function fieldsFreely(event) {
     !event.touches?.length && !event.tags?.length && event.form.kind !== 'dive' && event.form.kind !== 'shoulder')
 }
 
+// He takes a ball on the ground with his arms nearly straight under him, and
+// goes no lower than that asks for.
+const ARMS = 0.625
+function stretchDown(caught, stature) {
+  const { pocket, gloveShoulder, low, heading } = caught
+  if (!pocket || !low) return caught
+  const way = new V(0, 0, 0.85).addScaledVector(forward(heading), -0.53)
+  const shoulder = gloveShoulder.clone()
+  const [pelvis, neck] = [caught.pelvis.clone(), caught.neck.clone()]
+  for (let i = 0; i < 4; i++) {
+    const more = low * (ARMS * stature - shoulder.distanceTo(pocket))
+    if (more <= 0) break
+    shoulder.addScaledVector(way, more)
+    neck.addScaledVector(way, more)
+    pelvis.addScaledVector(way, 0.45 * more)
+  }
+  return { ...caught, pelvis, neck }
+}
+
 const plans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
@@ -41,7 +60,7 @@ function plan(event, { stature, contact, side, throws, sample, effort }) {
   const { at, throwAt, target } = event
   const { track } = event.actor
   const root = (t) => poseAt(track, t).position
-  const caught = sample(at)
+  const caught = stretchDown(sample(at), stature)
   const spine = caught.neck.clone().sub(caught.pelvis)
   const long = spine.length()
   const [ahead, aside] = [forward, across].map((way) => spine.dot(way(caught.heading)) / long)
