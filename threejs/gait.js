@@ -885,9 +885,9 @@ export function gait(
   const braking = cover || plan ? 0 : Math.max(0, ...[0, 0.08, 0.16, 0.24, 0.32].map((late) =>
     ease(-driveAt(t - late), 0.35, 1) * ease(velocity(t - late), 0.8, 2.6) * (1 - late / 0.4)))
   // On his last step and for half a second after it he still sits over bent
-  // knees with his chest forward.
+  // knees with his chest forward. One who jogs in stops upright.
   const settle = cover || plan || actor.fielding ? 0
-    : ease(velocity(t - 0.7), 1, 2.6) * (1 - ease(speed, 0.8, 2.6)) * (1 - shuffle) * (1 - runOut)
+    : ease(velocity(t - 0.7), 3.4, 5) * (1 - ease(speed, 0.8, 2.6)) * (1 - shuffle) * (1 - runOut)
   const sit = stature * Math.max(BRAKE_SINK * braking * (1 - runOut), SETTLE_SINK * settle)
   const bob = -sit + lerp(
     ease(speed, 0.8, 2) * lerp(TROT_BOUNCE, 1, ease(speed, 5, 7.5)) * (contact ? bounce(age, contact.hold, flight(index - 1), flight(index)) : 0),
