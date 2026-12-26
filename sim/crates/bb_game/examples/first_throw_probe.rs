@@ -115,10 +115,16 @@ fn game(seed: u64) -> String {
                 .unwrap();
             ((p.1.x - bag.x).hypot(p.1.y - bag.y), s.1 & 0x7f)
         });
-        let gone = path[0][1..].iter().zip(&path[2][1..]).map(|(a, b)| (b - a).powi(2));
+        let gone = path[0][1..]
+            .iter()
+            .zip(&path[2][1..])
+            .map(|(a, b)| (b - a).powi(2));
         let speed = gone.sum::<f64>().sqrt() / (path[2][0] - path[0][0]);
         let man = &viz.actors.iter().find(|a| a.0 == id).unwrap().1;
-        let (from, to) = (man[0].1, man[man.partition_point(|p| p.0 < t).min(man.len() - 1)].1);
+        let (from, to) = (
+            man[0].1,
+            man[man.partition_point(|p| p.0 < t).min(man.len() - 1)].1,
+        );
         let right = ((to.x - from.x) * -from.y - (to.y - from.y) * -from.x) / from.x.hypot(from.y);
         let ran = (to.x - from.x).hypot(to.y - from.y).copysign(right);
         let out = step.calls.iter().any(|c| c.base == 1 && c.t_out > t);
