@@ -2533,10 +2533,8 @@ impl Save {
             l.managers.clear();
         }
         let days_off = "SELECT value FROM meta WHERE key = 'days_off'";
-        let days_off: Option<String> = self
-            .conn
-            .query_row(days_off, [], |r| r.get(0))
-            .optional()?;
+        let days_off: Option<String> =
+            self.conn.query_row(days_off, [], |r| r.get(0)).optional()?;
         let owner = days_off
             .as_deref()
             .and_then(|v| v.strip_prefix(&format!("{} {} ", l.season, l.day)));

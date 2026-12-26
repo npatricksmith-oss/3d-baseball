@@ -178,7 +178,14 @@ mod tests {
                     let kept = before.iter().filter(|id| nine.contains(id));
                     assert!(now.iter().zip(kept).all(|(a, b)| a == b));
                 }
-                assert!(standing.order.iter().filter(|id| !nine.contains(id)).count() <= MOST);
+                assert!(
+                    standing
+                        .order
+                        .iter()
+                        .filter(|id| !nine.contains(id))
+                        .count()
+                        <= MOST
+                );
                 let when = usize::from(!l.day_after_night(club, day));
                 for id in standing.order {
                     let who = &mut n[usize::from(id == standing.field[0])][when];

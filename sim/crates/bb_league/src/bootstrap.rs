@@ -424,8 +424,11 @@ fn settle(
         let market = Market::new(&lens, teams, model, &money);
         let strength = strengths(&lens, &clubs, &market, model);
         let mut worst_first: Vec<TeamId> = (0..teams).collect();
-        worst_first
-            .sort_by(|a, b| strength[*a as usize].total_cmp(&strength[*b as usize]).then(a.cmp(b)));
+        worst_first.sort_by(|a, b| {
+            strength[*a as usize]
+                .total_cmp(&strength[*b as usize])
+                .then(a.cmp(b))
+        });
         let share = |id| {
             if plays.contains(&id) || pitchers.contains(&id) {
                 1.0

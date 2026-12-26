@@ -1018,8 +1018,8 @@ impl League {
                 self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
                 // Days off are for the games of the schedule: not for a practice game or the playoffs.
-                let scheduled = !j.playoff
-                    && crate::schedule::game_n(j.game_id) != crate::schedule::PRACTICE_N;
+                let practice = crate::schedule::game_n(j.game_id) == crate::schedule::PRACTICE_N;
+                let scheduled = !j.playoff && !practice;
                 let line = if scheduled {
                     self.orders_today(club, j.day)
                 } else {
