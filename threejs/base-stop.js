@@ -72,6 +72,11 @@ function brakeOnto(track, k, most, foul, home = false) {
   // needs. After a foul he does move again: he walks back to the plate.
   const stays = go === track.length - 1
   const free = stays && !foul ? Infinity : track[go][0] - REST_S
+  // With no time to rest he stops as hard as he can and sets off again at once,
+  // before he is a shoe's width off the bag.
+  let off = go
+  while (off + 1 < track.length && gap(track[k], track[off + 1]) < 0.05) off++
+  const last = Math.max(free, track[off][0])
   for (const brake of BRAKE) {
     // Back along his way to where his legs have the room to stop him.
     let left = 0
@@ -90,13 +95,18 @@ function brakeOnto(track, k, most, foul, home = false) {
     if (start < most) return track
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
+    if (!stays && start + time > free && start + time > stop && start + time <= last)
+      return onto(track, from, k, start, time, left)
     if (start + time > free && stays && !home) return runThrough(track, k)
     if (start + time > free && !home || start + time <= stop) return track
-    const knots = slowed(track, from, k, start, time, left)
-    const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
-    return [...track.slice(0, from + 1), ...knots, ...rest]
+    return onto(track, from, k, start, time, left)
   }
   return track
+}
+
+function onto(track, from, k, start, time, left) {
+  const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
+  return [...track.slice(0, from + 1), ...slowed(track, from, k, start, time, left), ...rest]
 }
 
 // His recording can end at the moment he walks onto the base he keeps. He

@@ -399,7 +399,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const outside = 1 - ease(horizontal, 0.41, 0.555)
   const shift =
     ease(t, contact - 0.162, contact - 0.044) * (1 - ease(t, contact - 0.006, contact + 0.13))
-  const depth = atContact.position.y - 0.395
+  // The bat of a man who held up stopped short of the ball, so where it is says nothing of the
+  // pitch's depth. Following it, he leaned far back and pulled his shoulder out of its place.
+  const depth = checked ? 0 : atContact.position.y - 0.395
   const high = ease(knobHeight / stature, 1.17, 1.36)
   const low = 1 - ease(knobHeight / stature, 1.02, 1.32)
   const stepIn =
@@ -472,7 +474,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
         .multiplyScalar(spine)
         .lerp(runningTorso(heading, run, stature), exit),
     )
-  neck.addScaledVector(forward(heading), 0.032 * drive)
+  neck.addScaledVector(forward(heading), 0.03 * drive)
   neck.z -= 0.011 * drive
   if (hbp) {
     pelvis.add(hbp.pelvisShift)

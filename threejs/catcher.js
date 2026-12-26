@@ -337,9 +337,15 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const thigh = 0.443 * stature
   const planted = at(out * 0.15, 0.19 * stature, CATCHER.kneeHeight)
     .addScaledVector(across(heading), stepSide === out ? read.step * stepped : 0)
+  // They go no farther to the side of it than the thigh reaches, and for a ball
+  // over his head only half that: any farther and they drop instead of rising.
+  const tall = read.point ? sees * ease(read.point.z / stature, 1, 1.3) : 0
   const sit = () => {
     if (!knee) return
     const gap = pelvis.clone().addScaledVector(hipOffset, out).sub(planted)
+    const far = Math.max(0, 1 - lerp(1, 0.5, tall) * thigh / Math.hypot(gap.x, gap.y))
+    const back = new V(far * gap.x, far * gap.y, 0)
+    for (const p of [pelvis, neck, gap]) p.sub(back)
     const flat = Math.hypot(gap.x, gap.y)
     const rise = Math.sqrt(Math.max(thigh * thigh - flat * flat, 0.09 * thigh * thigh)) - gap.z
     pelvis.z += rise
@@ -581,7 +587,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     const aside = 0.8 * ease(out * wide, 0.05, 0.4)
     const down = across(heading).multiplyScalar(out * aside).setZ(-0.6).addScaledVector(forearm, 1)
     frame = rollOver(frame, palmFrame(palm, down), forearm, throwing, over,
-      ease(over, 0, 0.3) * (1 - ease(gather, 0, 0.1)), ease(gather, 0, 0.5))
+      ease(over, 0, 0.3) * (1 - ease(gather, 0.1, 0.6)), ease(gather, 0, 0.5))
   }
 
   // Eyes on the ball with a level, quiet head.

@@ -2,6 +2,9 @@ import { Vector3 } from 'three'
 import { ease } from './axes.js'
 import { poseAt } from './tracks.js'
 
+const CROSSED_S = 0.5
+const BEAR_M = 0.45 // how far a man who is out bears off the line to pass the man on the base
+
 // A retired runner's last sample can precede the out by one recording
 // interval. Match the actual play on him, never the later umpire signal.
 function retirement(play, id, last) {
@@ -9,8 +12,10 @@ function retirement(play, id, last) {
   const target = batter ? 1 : play.pitch.before.bases.indexOf(id) + 2
   const near = (t) => t >= last - 0.001 && t <= last + 0.11
   for (const c of play.catches) {
-    if (c.tags?.some(tag => tag.runner === id && near(tag.at)) ||
-        (batter && c.caughtInAir && near(c.at))) return {}
+    const tag = c.tags?.find(e => e.runner === id && near(e.at))
+    // The man who tagged him can step on a base in the same stride, and cannot make way then.
+    if (tag) return { crossed: (c.touches ?? []).some((e) => e.at > tag.at && e.at < tag.at + CROSSED_S) ? c.id : null }
+    if (batter && c.caughtInAir && near(c.at)) return {}
     if (!batter && target === 1) continue
     const touch = [c, ...(c.touches ?? [])].find(e => e.base === target && near(e.at))
     if (touch) return { base: target, at: touch.at, fielder: c.id, throwAt: c.throwAt }
@@ -152,9 +157,15 @@ export function finishRunners(play, base) {
     } else {
       // Coast through the call and brake over several steps.
       const duration = Math.max(0.45, speed / 7)
+      const way = velocity.clone().normalize()
+      const aside = new Vector3(way.y, -way.x, 0)
+      const man = out.crossed != null && play.actors.find((a) => a.id === out.crossed)
+      const side = man ? -Math.sign(poseAt(man.track, last).position.sub(origin).dot(aside)) || 1 : 0
       for (let i = 1; i <= 16; i++) {
         const u = i / 16
-        const p = origin.clone().addScaledVector(velocity, duration * u * (1 - u / 2))
+        const gone = duration * u * (1 - u / 2)
+        const p = origin.clone().addScaledVector(velocity, gone)
+        p.addScaledVector(aside, side * BEAR_M * ease(gone * speed, 0, BEAR_M / PAST_SLOPE))
         route.push([last + duration * u, p.toArray(), yaw])
       }
     }

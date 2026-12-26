@@ -275,6 +275,12 @@ function plan(event, pose, base) {
         ankle.addScaledVector(toward, Math.max(0, clamp(room, 0.05, HOP_PAST) - past))
       }
     }
+    if (drive && !hops) {
+      // On the move his hips can leave that foot behind before the throw. Then it goes with them,
+      // or it would have to catch up with him in one snap of the knee.
+      const left = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
+      for (let at = Math.max(land, t) + 0.03; at < off; at += 0.01) if (left(at) > 0.7) off = at
+    }
     if (prints[i].hops) off = throwAt + HOP.push
     if (throwStep && i === releaseIndex) {
       off = Math.max(off, throwAt + 0.24 * plant)

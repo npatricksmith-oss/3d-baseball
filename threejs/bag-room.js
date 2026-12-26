@@ -28,8 +28,16 @@ const RELEASED_S = 0.2
 const HELD_S = 0.1 // a ball he keeps: no arm to follow through
 const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
+const PASS_S = 0.7 // he starts to go round a man he runs past this long before, and is back as long after
+const PASS_M = [0.4, 0.6, 0.8, 1, 1.2]
 const REACH_M = 0.72 // to a ball he takes or lets go of
 const DT = 0.05
+
+// He gets behind a ball he takes, so that it is this far in front of him, and backs
+// up for it no more than that.
+const FRONT_M = 0.35
+const BACKS_M = 0.8
+const FARTHEST_M = 1.8 // from where the recording has him
 
 const flat = (track, t) => poseAt(track, t).position.setZ(0)
 
@@ -149,6 +157,15 @@ export function leaveRoom(play, park) {
     // The best spot beside the bag from `a` to `b`, or null.
     const spotFor = ({ bag, body }, [a, b], busy) => {
       const taken = busy.filter(({ from, to, ball }) => ball && from < b && to > a).flatMap(({ ball }) => ball)
+      const takes = busy.filter(({ from, to, ball }) => ball && from < b && to > a).map(({ catching: { at } }) => {
+        const point = ballAt(play.ball, at).setZ(0)
+        return { at, point, front: ballAt(play.ball, at - 0.12).setZ(0).sub(point).normalize() }
+      })
+      // Where his body is as he takes the ball, not his path.
+      const bodyOf = (at, t) => takes.reduce((body, take) => {
+        const back = Math.min(BACKS_M, Math.max(0, FRONT_M - take.point.clone().sub(body).dot(take.front)))
+        return body.addScaledVector(take.front, -back * (1 - ease(Math.abs(t - take.at), 0.1, 0.5)))
+      }, at)
       const held = busy.filter(({ ball }) => !ball)
       const before = Math.max(0, ...held.filter((e) => e.to <= a + 1e-6).map((e) => e.to), steps.at(-1)?.home ?? 0)
       const after = Math.min(Infinity, ...held.filter((e) => e.from >= b - 1e-6).map((e) => e.from))
@@ -172,8 +189,12 @@ export function leaveRoom(play, park) {
           let room = Infinity
           let passing = BAG_ROOM_M
           for (let t = step.out; t <= Math.min(step.home, end); t += 2 * DT) {
+            if (place(t).distanceTo(flat(track, t)) > FARTHEST_M) {
+              room = -Infinity
+              break
+            }
             // On his way there and back the recording itself has him near the runner.
-            const near = roomAt(actor, place(t), t)
+            const near = roomAt(actor, bodyOf(place(t), t), t)
             room = Math.min(room, near + (t >= step.there - 0.2 && t <= step.back ? 0 : 0.45))
             if (t > step.back) passing = Math.min(passing, near)
           }
@@ -182,10 +203,26 @@ export function leaveRoom(play, park) {
           const aim = body ? body.clone().negate() : new V(0, d, 0).sub(bag).normalize()
           const score = (Math.min(room, BAG_ROOM_M) + passing) * 4 + (0.35 * off.dot(aim)) / far -
             0.5 * (far + Math.abs(around)) - 0.2 * wait
-          if (!best || score > best.score) best = { score, step }
+          if (room > -Infinity && (!best || score > best.score)) best = { score, step }
         }
       }
       return best?.step
+    }
+    // One who runs over the bag past a runner has no time to stand beside it. He goes round him.
+    const passing = ({ from, to }, busy) => {
+      const mid = (from + to) / 2
+      const way = flat(track, mid + 0.1).sub(flat(track, mid - 0.1))
+      const time = Math.min(PASS_S, mid, ...busy.map((e) => (e.from < mid && e.to > mid ? 0 : e.to <= mid ? mid - e.to : e.from - mid)))
+      if (way.length() < 0.2 * STANDING_MPS || time < 0.4) return null
+      const aside = new V(-way.y, way.x, 0).normalize()
+      let best = null
+      for (const far of PASS_M) for (const side of [1, -1]) {
+        const step = { pass: true, out: mid - time, there: mid, back: mid, home: mid + time, around: aside.clone().multiplyScalar(side * far) }
+        let room = BAG_ROOM_M
+        for (let t = step.out; t <= step.home; t += DT) room = Math.min(room, roomAt(actor, moved(flat(track, t), step, t), t))
+        if (!best || room > best.room + 0.01) best = { room, step }
+      }
+      return best.step
     }
     const beside = new Set()
     for (const stay of stays) {
@@ -199,7 +236,7 @@ export function leaveRoom(play, park) {
       }
       const all = busy.map((e) => ({ ...e, ball: null }))
       for (const span of free([stay.from, stay.to], all)) {
-        const step = span[1] - span[0] >= SHORTEST_S && spotFor(stay, span, all)
+        const step = span[1] - span[0] >= SHORTEST_S ? spotFor(stay, span, all) : stay.body && passing(stay, all)
         if (step) steps.push(step)
       }
     }
@@ -220,6 +257,7 @@ const roundFrom = ({ there, back }) => Math.max(there, back - ROUND_S)
 // back he can go round a runner who is in his way.
 function moved(position, step, t) {
   const { spot, out, there, back, home, around } = step
+  if (step.pass) return position.addScaledVector(around, Math.sin(Math.PI * ease(t, out, home)))
   position.lerp(spot, ease(t, out, there) * (1 - ease(t, back, home)))
   return position.addScaledVector(around, Math.sin(Math.PI * ease(t, roundFrom(step), home)))
 }

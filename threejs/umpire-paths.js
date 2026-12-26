@@ -112,13 +112,16 @@ export function planUmpire(play, { start, spots, from, by, contact, needs }, bag
   let late = null
   // Any place he can reach on time comes before a better one he reaches
   // after the call, or after the traffic has gone by.
-  for (const waits of [[0, null], [0.6, 1.2]]) {
+  // The last try is to stay until he only just gets there on time: on a high
+  // foul a fielder can cross the line where he wants to stand long before the call.
+  for (const waits of [[0, null], [0.6, 1.2], [Infinity]]) {
     for (const to of spots) {
       const metres = to.distanceTo(start)
       const least = quickest(metres)
       const hurry = Math.max(ready, Math.min(from, by - least))
       for (const wait of waits) {
-        const depart = Math.max(ready, wait == null ? ready : hurry + wait)
+        const depart = Math.max(ready, wait == null ? ready
+          : wait === Infinity ? by - Math.max(least, 1.15) : hurry + wait)
         const arrive = depart + Math.max(least, Math.min(1.15, by - depart))
         const plan = judge(metres < 0.05 ? [] : [{ to, depart, arrive }])
         if (!plan.short) {

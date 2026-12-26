@@ -371,7 +371,10 @@ export function easeDown(play, park, nextPlay) {
       const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25 &&
         !(c.caughtInAir && !c.diving && ballAt(play.ball, c.at).z > UPRIGHT_M))
       const brakes = taking ? BRAKE.slice(3) : BRAKE
-      knots = clearest(id, stops(brakes).map(({ brake, bend }) => () =>
+      // A runner who is nearly down to a walk stops within half a metre. A bend in
+      // that clears nobody, and it would spin him round on his base.
+      const ways = !fielding && speed < RUNNING_MPS ? brakes.map((brake) => ({ brake, bend: 0 })) : stops(brakes)
+      knots = clearest(id, ways.map(({ brake, bend }) => () =>
         coast(track, velocity, brake, bend, until)))
     }
     if (!knots.length) continue

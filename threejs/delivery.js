@@ -681,7 +681,8 @@ export function delivery(play, actor, now, style, pose, weight,
     const walk = stay ? walkBack(now, back, b.spins ? SPUN_WALK : WALK) : null
     const reset = throwOver ? 0 : walk ? walk.gone : back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
-      : ease(t, 0.54 - 0.037 * hurry, resetAt)
+      // Never before the back foot is down, or he has no foot on the ground.
+      : ease(t, lerp(0.54, LANDS, hurry), resetAt)
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
     // Swing around the other shoe on the way back. With a throw

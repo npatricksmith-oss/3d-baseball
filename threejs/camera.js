@@ -709,8 +709,9 @@ const TILT_REACH = 0.6
 const LENS_LEAD = 0.45
 
 // How far (seconds, either way) a turn to the runners is smoothed. It is a
-// quicker move than the pans that follow the ball.
-const WATCH_REACH = 0.6
+// quicker move than the pans that follow the ball. Long enough that the turn from
+// a ball in the corner to a man at first stays under 35 degrees a second.
+const WATCH_REACH = 0.72
 // Never so close that the base he runs to is out of the picture.
 const WATCH_MIN_FOV = 19
 // The widest lens, for a narrow window such as a phone held upright.

@@ -411,6 +411,19 @@ Every measure of that row is the same to its last printed digit in both sets: ru
 
 Cause: the rule changes a result only when the ball is not caught, and in 440 games no infielder dropped one.
 
+### 2026-12-26 (hitters read pitchers of their own hand better, #831, PR #866)
+
+A hitter now knows that a pitch whose spin differs from what he expects goes wrong across and in height together ([note](calibration/2026-12-25-same-side-reads.md)). No constant changed. Main `e010d126` with and without it, 300 games per set. No rules warnings.
+
+| Seeds | Runs per team-game | K% | BB% | HR/PA | Reached on BIP | GB hit | LD hit | FB hit | PU hit | PA, pitches |
+|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|:---|
+| 0–299 | 4.41 → 4.35 | 19.6 → 19.1 | 11.5 → 11.9 | 2.26 → 2.31 | 30.9 → 30.3 | .270 → .264 | .692 → .684 | .115 → .111 | .003 → .003 | 39.3, 290 → 38.8, 288 |
+| 1000–1299 | 4.43 → 4.50 | 19.5 → 19.6 | 11.9 → 12.0 | 2.36 → 2.37 | 30.6 → 31.0 | .269 → .278 | .669 → .682 | .104 → .109 | .004 → .005 | 39.0, 288 → 39.1, 289 |
+
+Three leagues (45 days each, main `2b779b43`), other hand minus same hand: strikeouts −4.0 → −2.4 points (majors −1.7), walks −0.5 → −0.6 (+1.6), BABIP −.020 → −.025 (+.007), wOBA +.002 → −.011 (+.029). Open: pop-ups are 3.4 points more common against the other hand (majors −0.5).
+
+Again on newer main (`0275193b`, with PRs #876 and #889; before is their row): runs 4.66 → 4.41 [4.49 → 4.61], K 19.6 → 19.0 [19.4 → 19.2], BB 11.6 → 11.8 [12.0 → 12.0], HR/PA 2.38 → 2.37 [2.34 → 2.43], reached on BIP 31.5 → 30.5 [30.7 → 30.8]. The leagues were not run again.
+
 ### 2026-12-25 (outfielders no longer loop under easy flies, #149, PR #871)
 
 A fielder with time under a ball in the air runs only as fast as brings him there 0.4 s before it, with one spread of his doubt to spare ([note](calibration/2026-12-25-easy-flies.md)). Before is the row of PR #867; 300 games per set. No rules warnings.
@@ -1925,7 +1938,7 @@ Unexplained or unvalidated, most consequential first.
 - **Foul share 24% against 51%**, structural, in the contact geometry. Low-angle contact stays fair far too often.
 - **K% 15 against 22, HR/PA 5.1% against 3%**: both moved the wrong way with handedness.
 - ~~**HR/PA rose more than A10 explains.**~~ Closed 2026-11-14: on the merged pair (`52d6632` → `980a7dc`) the rise, +0.08 mean, matches the +0.11 predicted from the extra PAs (Gemini play-area review P3); the branch-point pair's larger rise is inside one pair's noise.
-- **Platoon gap twice the real size.**
+- **The platoon gap is almost missing on average, not twice too big (2026-12-25, #818, [note](calibration/2026-12-25-lefty-righty-gap.md); fix: #831).** *2026-12-26: the strikeout gap is −2.4 now ([note](calibration/2026-12-25-same-side-reads.md)), which bares the rest: wOBA −.011.* Other hand minus same hand, each hitter against himself: wOBA +.003 ± .004 over the first 45 days of three leagues (the error is from the spread between them) and +.008 ± .011 at their farm clubs, against +.029 ± .002 in the majors (Retrosheet 2022–2024). Strikeouts have two and a half times the real gap (−4.4 points against −1.7), walks lean the wrong way (−0.9 against +1.6), and so do hits on balls in play (−.016 against +.007), probably in part because same-hand balls are hit lower and our ground balls fall in more often than our flies. How big that part is has not been measured. The eyes' `pursuit_limit`, the November cause, no longer matters.
 - **Triples: 7% of line drives.**
 - **Relay men cost the defense runs** (0.06–0.15). Never explained. *2026-11-14, fielder communication:* a 300-game split on `636366d` put about 0.1 runs on the relay man learning 0.3 s late who has the ball; that was within noise and was made before the Codex review's fixes, so it is a lead only. On `74ea51b` the whole 0.3 s knowledge delay was worth about +0.19 runs on 1,000 games (on main `57f12b7`; +0.17 on `b994182`, +0.16 on the old main), through parts of the play not yet traced. Fly-ball hits are .219 [.228] on the current revision `3b7cb38` against main's .212 [.215] (.234 [.242] on `b994182`, .222 [.231] on `74ea51b`); the paired replay on the same inputs shows no fly-ball defense effect (12 catches lost, 15 gained, on 1,116 flies), so the lead is weak: at this sample size the difference looks like divergent games, not fewer catches of the same flies; the sample cannot prove the two defenses equal.
 - **Outfield transfer 0.85 s** may double-count the footwork A3 added.

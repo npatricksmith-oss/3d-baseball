@@ -21,11 +21,11 @@ function matching(label, predicate) {
 }
 
 // Pick cases from the recorded possessions, independently of the viewer.
-const relays = matching('a 5-4-3 relay', (c) =>
+const relays = firstWith('a 5-4-3 relay', ({ catches: c = [] }) =>
   c.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
-const flies = matching('a caught fly and return', (c) =>
-  c.length === 2 && c[0].caughtInAir && c[0].throwAt != null)
+const flyAndReturn = (c) => c?.length === 2 && c[0].caughtInAir && c[0].throwAt != null
+const flies = matching('a caught fly and return', flyAndReturn)
 // Not a ball that he knocked down with his dive and then picks up as he gets up:
 // that one he holds for a moment only (fielder-dive.test.js).
 const stops = firstWith('a sliding pickup', (p) =>
@@ -100,8 +100,8 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
 })
 
 test('a left-handed fielder catches with his right glove and releases left-handed', () => {
-  const left = flies.filter((p) => actorFor(p, p.catches[0]).throwingSide === -1)
-  assert.ok(left.length, 'need a left-handed return throw')
+  const left = firstWith('a fly caught and thrown back by a left-hander', (p) =>
+    flyAndReturn(p.catches) && actorFor(p, p.catches[0]).throwingSide === -1)
   for (const p of left) {
     const { timing, events } = review(p)
     const { actor, at, throwAt } = events[0]
@@ -312,6 +312,8 @@ test('old reels measure the stretch from first with the receiver behind the bag'
     const p = structuredClone(relay)
     const first = p.actors.find((a) => a.id === p.catches.at(-1).id)
     delete p.catches
+    // They had no coach's signs either, which can come after the last catch.
+    delete p.homeDecisions
     first.track = [[0, [d, d - 0.25, 0]], [5, [d, d - 0.25, 0]]]
     const end = p.ball.at(-1)
     end[1] = [d, d + 2, 1.2]

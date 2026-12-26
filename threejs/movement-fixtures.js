@@ -102,7 +102,7 @@ export function overrunsFromBothBoxes() {
 // games, so the checks see both boxes and more than one pace.
 const walkBackPools = new Map()
 export function walkBacks(...seeds) {
-  if (!seeds.length) seeds = [1, 2, 3, 97, 108]
+  if (!seeds.length) return firstWith('a single followed by a walk back to first', walksBack, 1, 4)
   const key = seeds.join()
   if (!walkBackPools.has(key)) walkBackPools.set(key, overruns(reels(...seeds)))
   return walkBackPools.get(key)

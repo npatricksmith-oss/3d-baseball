@@ -62,9 +62,16 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
   ctx.diagnostic(`${stays} stay, ${stops} stop on the way`)
 })
 
-test('runners go back to their bases on a clear foul', (ctx) => {
+test('runners go back to their bases on a clear foul', async (ctx) => {
   let men = 0, flies = 0, back = 0
-  for (const foul of fouls) {
+  // High fouls with a man on and less than two out are rare, so read more games until there are enough.
+  const pool = [...fouls]
+  for (let seed = 5; pool.length; ) {
+    const foul = pool.shift()
+    if (!pool.length && flies <= 5 && seed < 45) {
+      pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])))
+      seed += 4
+    }
     const { raw, play, seen, park } = foul
     if (seen == null || since(foul) > FOUL_READ.stays) continue
     const d = park.base / Math.SQRT2
@@ -74,8 +81,14 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < 0.6 * park.base, `${raw.summary}: ${id} runs on`)
-      if (raw.duration > seen + 1.5) assert.ok(off(raw.duration) < off(seen + 1), `${raw.summary}: ${id} is not on his way back`)
+      // One who was stealing is at a run and first has to stop, at 4.5 m/s2 (ease-down.js): he can go that much
+      // farther than where he sees it, and is looked at once he has had the time.
+      const pace = at(runner, seen + 0.2).distanceTo(at(runner, seen)) / 0.2
+      const steals = at(runner, raw.pitch.contact).distanceTo(at(runner, raw.pitch.contact - 0.2)) / 0.2 > 3
+      const far = Math.max(0.6 * park.base, steals ? off(seen + FOUL_READ.react) + pace ** 2 / (2 * 4.5) + 0.1 * pace + 0.5 : 0)
+      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < far, `${raw.summary}: ${id} runs on, ${off(t).toFixed(1)} of ${far.toFixed(1)} m`)
+      const by = raw.duration > seen + 1.5 + pace / 4.5 ? raw.duration : play.duration
+      if (raw.duration > seen + 1.5) assert.ok(off(by) < off(seen + 1), `${raw.summary}: ${id} is not on his way back`)
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
         flies++

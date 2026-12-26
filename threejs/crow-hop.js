@@ -24,6 +24,7 @@ const NEAREST_M = 60 // from home: no hop near the infield
 const ACROSS_MPS = 2.6
 const AWAY_MPS = 0.6
 const TURNS_MPS = 1.5
+const RAN_AWAY_M = 2.5
 const FASTEST_MPS = 5
 
 // How far his hips go up and down: he bends to push off, floats, gives with the
@@ -68,6 +69,9 @@ function plan(play, actor, c) {
   // One who was going the other way as he took the ball has to stop, turn and plant.
   const away = flat(actor.track, at).sub(flat(actor.track, at - 0.1)).dot(toward) * 10
   if (away < -TURNS_MPS) return null
+  // So has one who ran away from his target for it, even if he has slowed down by then. He
+  // still has his back to it when he would push off.
+  if (flat(actor.track, at).sub(flat(actor.track, at - 1)).dot(toward) < -RAN_AWAY_M) return null
   if (along < -AWAY_MPS || along > FASTEST_MPS || move.addScaledVector(toward, -along).length() > ACROSS_MPS) return null
   const done = release.clone().setZ(0).sub(flat(actor.track, throwAt - 0.7)).dot(toward) - REACH_M
   const wanted = lerp(...TRAVEL_M, ease(speed, 22, 33)) - done

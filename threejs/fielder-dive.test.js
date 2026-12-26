@@ -61,11 +61,15 @@ const only = async (is) => {
   return list
 }
 
+// When he is down: 0.3 s after the ball. From one he meets high in the air he falls first,
+// from its height to that of his chest on the ground, 0.3 m.
+const downAt = ({ at, point }) => at + Math.max(0.3, Math.sqrt((2 * Math.max(0, point.z - 0.3)) / 9.8))
+
 test('every dive lays him out on the ground, and he is on his feet again after it', async (t) => {
   const list = await only(() => true)
   for (const { dive, up, pose, play, where } of list) {
-    if (dive.at + 0.3 < play.duration) {
-      const down = pose(dive.at + 0.3)
+    if (downAt(dive) < play.duration) {
+      const down = pose(downAt(dive))
       assert.ok(down.pelvis.z < 0.4, `${where}: belt ${down.pelvis.z.toFixed(2)} m up`)
       assert.ok(down.neck.z < 0.6, `${where}: neck ${down.neck.z.toFixed(2)} m up`)
       for (const leg of down.legs)
@@ -91,8 +95,8 @@ test('he keeps his chest to a ball that crosses in front of him', async () => {
 test('the short plays have the dives that miss too, and he lies down in them', () => {
   for (const play of firstWith('a dive that misses in the short plays', (p) => missedDives(p).length)) {
     const { timing, events } = review(play)
-    for (const { actor, at } of missedDives(play))
-      if (at + 0.3 < play.duration) assert.ok(playerPose(play, actor, at + 0.3, timing.contact, events).pelvis.z < 0.4)
+    for (const dive of missedDives(play))
+      if (downAt(dive) < play.duration) assert.ok(playerPose(play, dive.actor, downAt(dive), timing.contact, events).pelvis.z < 0.4)
   }
 })
 

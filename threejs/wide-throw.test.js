@@ -5,11 +5,52 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every throw to a fielder in fourteen games (#252).
+const flat = (v) => v.clone().setZ(0)
+const spot = (track, t) => flat(poseAt(track, t).position)
+// The men at a base that a throw goes by in reach, and when.
+function goneBy(recorded, park) {
+  const found = []
+  const d = park.base / Math.SQRT2
+  const bags = [[d, d], [0, 2 * d], [-d, d], [0, 0]]
+  for (const { id, throwAt } of recorded.catches) {
+    if (throwAt == null) continue
+    const next = recorded.catches.find((c) => c.at > throwAt)?.at ?? recorded.ball.at(-1)[0]
+    for (const actor of recorded.actors.filter((a) => a.fielding && a.id !== id)) {
+      const gap = (t) => spot(actor.track, t).distanceTo(flat(ballAt(recorded.ball, t)))
+      // The first time it goes by him, not when he runs it down.
+      let at = throwAt + 0.3
+      while (at < next && (gap(at) > 2 || gap(at + 1 / 60) < gap(at))) at += 1 / 60
+      const { x, y } = spot(actor.track, at)
+      const ball = ballAt(recorded.ball, at)
+      const pace = ballAt(recorded.ball, at + 0.02).distanceTo(ball) / 0.02
+      // A ball that nobody has for a second after it went by him in reach.
+      if (next - at < 1.25 || ball.z > 2.5 || pace < 9) continue
+      if (!bags.some(([a, b]) => Math.hypot(a - x, b - y) < 2.5)) continue
+      if (recorded.missedDives?.some((e) => e.id === actor.id)) continue
+      found.push({ actor, at })
+    }
+  }
+  return found
+}
+
+const isThrown = (p) => p.pitch?.call === 'InPlay' && p.catches?.some((c) => c.throwAt != null)
+// Fourteen games, and after them the next ones with a throw that gets by a man at
+// a base, until there are three. Some runs of games have hardly any.
+const games = await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+const byIn = ({ park, plays }) => plays.filter(isThrown).flatMap((p) => goneBy(p, park)).length
+let throwsBy = games.reduce((sum, game) => sum + byIn(game), 0)
+for (let seed = 15; throwsBy < 3 && seed < 115; seed++) {
+  const [game] = await wholeGames([seed])
+  if (!byIn(game)) continue
+  throwsBy += byIn(game)
+  games.push(game)
+}
+
+// Every throw to a fielder in these games (#252).
 const played = []
-for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])) {
+for (const { park, plays } of games) {
   for (const recorded of plays) {
-    if (recorded.pitch?.call !== 'InPlay' || !recorded.catches?.some((c) => c.throwAt != null)) continue
+    if (!isThrown(recorded)) continue
     const play = stagedPlay(recorded, park)
     const info = review(play)
     played.push({
@@ -18,8 +59,6 @@ for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1
     })
   }
 }
-const flat = (v) => v.clone().setZ(0)
-const spot = (track, t) => flat(poseAt(track, t).position)
 const was = ({ recorded }, id) => recorded.actors.find((a) => a.id === id)
 const glove = (pose) => {
   const hand = pose.arms[pose.gloveArm].hand.clone()
@@ -39,32 +78,15 @@ test('nobody at a base lets a throw go by with his glove down', (ctx) => {
   let near = 0
   for (const p of played) {
     const { recorded, play, park, pose } = p
-    const d = park.base / Math.SQRT2
-    const bags = [[d, d], [0, 2 * d], [-d, d], [0, 0]]
-    for (const { id, throwAt } of recorded.catches) {
-      if (throwAt == null) continue
-      const next = recorded.catches.find((c) => c.at > throwAt)?.at ?? recorded.ball.at(-1)[0]
-      for (const actor of recorded.actors.filter((a) => a.fielding && a.id !== id)) {
-        const gap = (t) => spot(actor.track, t).distanceTo(flat(ballAt(recorded.ball, t)))
-        // The first time it goes by him, not when he runs it down.
-        let at = throwAt + 0.3
-        while (at < next && (gap(at) > 2 || gap(at + 1 / 60) < gap(at))) at += 1 / 60
-        const { x, y } = spot(actor.track, at)
-        const ball = ballAt(recorded.ball, at)
-        const pace = ballAt(recorded.ball, at + 0.02).distanceTo(ball) / 0.02
-        // A ball that nobody has for a second after it went by him in reach.
-        if (next - at < 1.25 || ball.z > 2.5 || pace < 9) continue
-        if (!bags.some(([a, b]) => Math.hypot(a - x, b - y) < 2.5)) continue
-        if (recorded.missedDives?.some((e) => e.id === actor.id)) continue
-        near++
-        const man = play.actors.find((a) => a.id === actor.id)
-        const drawn = pose(man, at)
-        const hand = glove(drawn)
-        const off = Math.min(...[-0.1, -0.05, 0, 0.05, 0.1].map((dt) => glove(pose(man, at + dt)).distanceTo(ballAt(recorded.ball, at + dt))))
-        assert.ok(off < 1.4, `${p.label} fielder ${actor.id & 127}: his glove is ${off.toFixed(2)} m from the ball`)
-        const body = flat(drawn.pelvis).setX(drawn.pelvis.x * drawn.mirror)
-        assert.ok(flat(hand).distanceTo(body) > 0.35 || hand.z > 1.6 || hand.z < 0.6, `${p.label}: his glove is at his side`)
-      }
+    for (const { actor, at } of goneBy(recorded, park)) {
+      near++
+      const man = play.actors.find((a) => a.id === actor.id)
+      const drawn = pose(man, at)
+      const hand = glove(drawn)
+      const off = Math.min(...[-0.1, -0.05, 0, 0.05, 0.1].map((dt) => glove(pose(man, at + dt)).distanceTo(ballAt(recorded.ball, at + dt))))
+      assert.ok(off < 1.4, `${p.label} fielder ${actor.id & 127}: his glove is ${off.toFixed(2)} m from the ball`)
+      const body = flat(drawn.pelvis).setX(drawn.pelvis.x * drawn.mirror)
+      assert.ok(flat(hand).distanceTo(body) > 0.35 || hand.z > 1.6 || hand.z < 0.6, `${p.label}: his glove is at his side`)
     }
   }
   ctx.diagnostic(`${near} throws by a man at a base, ${reaches.length} reaches`)

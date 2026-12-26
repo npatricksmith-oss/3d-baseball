@@ -6,6 +6,7 @@ import test from 'node:test'
 import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
+import { HOME_S } from './delivery.js'
 import { across, course, fitToBase } from './motion.js'
 import { fitMound } from './mound.js'
 import { ballAt } from './tracks.js'
@@ -498,7 +499,10 @@ test('the hips lead the pitch and the throwing elbow opens only after layback', 
     const kick = finish.p.legs[1 - lead].ankle
     assert.ok(kick.z > finish.p.pelvis.z && kick.z < finish.p.neck.z + 0.1)
     // Down by 0.53 s with somewhere to go, in his own time without.
-    const down = profile(actor).delivery.lands + 0.02
+    // One who breaks early has already lifted that foot again by the later time.
+    const goes = course(actor.track, 0)?.start < HOME_S + 0.3 ||
+      events.some((e) => e.actor === actor && e.at < HOME_S)
+    const down = (goes ? 0.53 : profile(actor).delivery.lands) + 0.02
     assert.ok(Math.abs(pose(down).legs[1 - lead].ankle.z - 0.092) < 1e-6)
   }
 })
