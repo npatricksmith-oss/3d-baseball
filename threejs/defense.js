@@ -269,7 +269,7 @@ const TOSS_PACE = 20
 // How far his chest goes out over his feet for it, in metres. Read from a slow replay of a
 // second baseman's toss: his back stays halfway down to level, over legs that are not deeply bent.
 const TOSS_BOW = 0.3
-const isFlip = (play, event) => {
+export const isFlip = (play, event) => {
   if (!event?.target || event.throwAt == null) return false
   const from = ballAt(play.ball, event.throwAt)
   return from.z < 1.25 && ballAt(play.ball, event.throwAt + 0.05).distanceTo(from) < 0.05 * TOSS_PACE
