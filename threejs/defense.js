@@ -369,7 +369,7 @@ function throwPath(release, releasePoint, aim, coil, flip, outfield, stature, dr
         [-0.076, aim(0.32, 0.1, -0.56)],
         [0, releasePoint],
         // It goes on toward the target, below his face.
-        [0.106, follow(0.27, 0.57, -0.3, 0.06)],
+        [0.106, follow(0.27, 0.57, -0.3, 0.08)],
         [0.22, follow(0.26, 0.58, -0.34, 0.04)],
         [0.4, follow(0.25, 0.45, -0.42, -0.06)],
         [0.8, aim(0.19, 0.12, -0.5)],
