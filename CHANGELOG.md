@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #977 · The metrics ledger now has the numbers for the harder outfield throws and Denver's normal walls.
 - 2026-12-26 · #975 · The notes now show a full league season with the star-hitter fix: 11 men with 40 home runs, down from 36.
 - 2026-12-26 · #916 · The best hitters in a league now stand above the others by about as much as in the major leagues.
 - 2026-12-26 · #915 · Fielders now make about as many errors as major leaguers do.
