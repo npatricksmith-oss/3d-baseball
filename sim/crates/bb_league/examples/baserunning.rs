@@ -9,11 +9,13 @@ use bb_league::schedule::is_farm;
 use bb_stats::game::game_book;
 use bb_stats::running::Ran;
 
+type Pick = fn(&Ran) -> bool;
+
 /// A row of the table: its name, what counts, of how many, and MLB's two numbers.
 struct Row {
     name: &'static str,
-    counts: fn(&Ran) -> bool,
-    of: fn(&Ran) -> bool,
+    counts: Pick,
+    of: Pick,
     mlb: (f64, f64),
 }
 
@@ -62,12 +64,12 @@ fn main() {
         ran.extend(game_book(&log.expect("the game's log")).expect("a log").ran);
     }
     let team_games = 2.0 * games.len() as f64;
-    let count = |of: &dyn Fn(&Ran) -> bool| ran.iter().filter(|r| of(r)).count() as f64;
+    let count = |of: Pick| ran.iter().filter(|r| of(r)).count() as f64;
     println!("Season {season}: {} games\n", games.len());
     println!("| | Taken | Chances | % | MLB % | Chances a team a game | MLB |");
     println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: |");
     for row in &ROWS {
-        let (taken, of) = (count(&row.counts), count(&row.of));
+        let (taken, of) = (count(row.counts), count(row.of));
         println!(
             "| {} | {taken} | {of} | {:.1} | {:.1} | {:.2} | {:.2} |",
             row.name,
@@ -78,21 +80,21 @@ fn main() {
         );
     }
     println!("\n| Outs on the bases a team a game | |\n| --- | ---: |");
-    let kinds: [(&str, &dyn Fn(&Ran) -> bool); 6] = [
-        ("All (MLB 0.27)", &|r| r.out),
-        ("The batter, beyond first, on a hit", &|r| {
+    let kinds: [(&str, Pick); 6] = [
+        ("All (MLB 0.27)", |r| r.out),
+        ("The batter, beyond first, on a hit", |r| {
             r.out && r.start == 0
         }),
-        ("Another runner, on a hit", &|r| {
+        ("Another runner, on a hit", |r| {
             r.out && r.start > 0 && r.hit > 0
         }),
-        ("From first, not on a hit", &|r| {
+        ("From first, not on a hit", |r| {
             r.out && r.start == 1 && r.hit == 0
         }),
-        ("From second, not on a hit", &|r| {
+        ("From second, not on a hit", |r| {
             r.out && r.start == 2 && r.hit == 0
         }),
-        ("From third, not on a hit", &|r| {
+        ("From third, not on a hit", |r| {
             r.out && r.start == 3 && r.hit == 0
         }),
     ];

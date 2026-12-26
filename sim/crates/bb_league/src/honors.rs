@@ -703,7 +703,7 @@ mod tests {
         assert!((s[&5] - s[&6] - 40.0).abs() < 1e-9);
         // The published numbers for a shortstop and a first baseman, 20 runs a season apart.
         let fielding =
-            |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, &c);
+            |id: PlayerId, position: u8| rates::range_runs(&book.player_fld(id)[0].1, position, c);
         let apart = (s[&1] - fielding(1, 6)) - (s[&3] - fielding(3, 3));
         let season = book.player_fld(1)[0].1.outs as f64 / rates::FULL_SEASON_OUTS;
         assert!((apart - 20.0 * season).abs() < 1e-9, "{apart}");
