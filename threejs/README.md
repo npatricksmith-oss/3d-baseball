@@ -990,6 +990,11 @@ at the target for 0.4 s. Unless he runs at full speed, across the toss or away
 from it, he steps at the target with the glove-side foot just before the toss.
 For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
 
+A man with time in hand who runs at his target with the ball before he lets it go,
+such as a pitcher with a ball hit back to him, turns and runs that way
+(`runsAtTarget` in `defense.js`, `comebacker.test.js`). For what MLB pitchers do see
+[the note](../docs/calibration/2026-12-26-pitcher-comebacker.md).
+
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
 follows it between turns. A man covering a bag waits until no runner needs the
