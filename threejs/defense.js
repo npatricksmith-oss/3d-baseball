@@ -2293,7 +2293,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // He funnels a ground ball: the glove is down and open where the ball will be,
   // then both hands bring it in to his body, and up past the hip and ribs on his
   // throwing side to that shoulder.
-  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165)) : 0
+  // With time an outfielder's hand goes a long way round, an infielder's a short one. For
+  // that his hands part a tenth of a second sooner.
+  const circle = throws && role > 2 && role < 7 ? ease(event.throwAt - event.at, 0.6, 0.85) : 0
+  const parts = 0.1 * circle
+  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41 - parts, -0.165 - 1.6 * parts)) : 0
   // The glove forearm crosses in front of that thigh and over it, not through it.
   function overThigh(at) {
     const { hip, knee } = legs[throwingSide > 0 ? 1 : 0]
@@ -2305,8 +2309,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     return off.multiplyScalar(0.5 * (short + Math.hypot(short, 0.03)))
   }
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
-  // With time an outfielder's hand goes a long way round, an infielder's a short one.
-  const circle = throws && role > 2 && role < 7 ? ease(event.throwAt - event.at, 0.6, 0.85) : 0
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
   const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
@@ -2744,7 +2746,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const catching = glove ? takenAt.clone() : facing(takenAt, side * lerp(0.085, 0.02, ease(dt, 0, 0.08)), lerp(0.035, 0.06, ease(dt, 0, 0.08)), lerp(0.075, 0.09, ease(dt, 0, 0.08)))
       catching.z += 0.9 * Math.max(0, -dt)
       // Without a stop, for as long as he has until the hands part.
-      const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38))
+      const up = ease(dt, 0.1, Math.max(0.3, dt - release - 0.38 - parts))
       const body = facing(neck, throwingSide * lerp(0.31, 0.2, up), lerp(-0.2, 0.08, up), lerp(-0.35, -0.2, up))
       body.add(overThigh(body)).add(facing(new V(), side * 0.056, 0, 0))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)

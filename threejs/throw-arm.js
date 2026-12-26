@@ -112,7 +112,7 @@ const paced = (release, hard) => {
 
 function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0 }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
-  const at = paced(release, hard) * (1 - 0.45 * short * ease(release, 0, 0.04) * (1 - ease(release, 0.1, 0.34)))
+  const at = paced(release, hard) * (1 - 0.58 * short * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)
@@ -203,9 +203,9 @@ const LEAD_FOLD = [
 // the target, and brings the elbow round as he unwinds.
 const LEAD_TURNED = [
   [-0.56, 38, 46, -6, 112],
-  [-0.46, 54, 56, -10, 80],
-  [-0.38, 68, 62, -16, 44],
-  [-0.3, 74, 60, -22, 26],
+  [-0.46, 58, 58, -10, 66],
+  [-0.4, 70, 62, -16, 36],
+  [-0.3, 80, 58, -22, 24],
   [-0.24, 76, 50, -28, 34],
   [-0.18, 74, 32, -34, 64],
   [-0.13, 69, 12, -46, 88],
@@ -229,6 +229,7 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const held = (1 - hangs) * ease(at, -0.18, -0.1) * (1 - ease(at, 0.02, 0.12))
   angles[0] += 16 * held
   angles[2] += 34 * held
+  angles[3] += 16 * held
   // An infielder and a catcher finish with the glove up in front of the chest.
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up

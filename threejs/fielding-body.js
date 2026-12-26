@@ -41,8 +41,8 @@ const DRIVE = 0.42
 // toward the target, then toward the glove side (sines). He sits back over his
 // rear leg, then the chest comes over a firm front leg and on past it.
 const THROUGH = [
-  [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.06, 0.17],
-  [0, 0.27, 0.31], [0.08, 0.42, 0.31], [0.19, 0.48, 0.2], [0.34, 0.41, 0.13], [0.55, 0.22, 0.05], [0.85, 0.14, 0],
+  [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.03, 0.13],
+  [0, 0.24, 0.3], [0.08, 0.38, 0.31], [0.19, 0.42, 0.2], [0.34, 0.41, 0.13], [0.55, 0.22, 0.05], [0.85, 0.14, 0],
 ]
 
 // An outfielder leans back farther, with his front shoulder up, and bows deeper after
