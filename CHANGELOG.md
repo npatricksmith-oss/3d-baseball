@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #944 · A pitch that skips into the catcher’s block makes a thud as it hits the dirt.
 - 2026-12-26 · #970 · The stadium announcer now says the full names of generated home and visiting hitters after their batting spots in the first inning.
 - 2026-12-26 · #920 · Players in the 3D viewer lean into turns with their hips, run with their legs closer together, pick up ground balls with high hips and their face up, and show their glove as a target while they wait for a throw. Pitchers stay on their feet to field a ball on the mound.
 - 2026-12-26 · #924 · Hear each home batter’s walk-up music, PA introductions by batting order, classic organ tunes and longer rock, pop, rap beats and reggaetón between innings.
