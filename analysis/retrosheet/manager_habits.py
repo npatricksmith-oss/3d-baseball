@@ -173,4 +173,5 @@ def main():
     show("outs, the same, before the seventh", lambda s: s[3] if spot(s) and s[0] < 7 else None)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -23,9 +23,9 @@ export const MANAGERS = {
   'Quick hook': 'Takes his starter out early and gives the bullpen more work.',
   'Trusts his starters': 'Leaves his starter in longer, also when he gives up runs.',
   'Uses his bench': 'Sends up many more pinch hitters late in a close game.',
-  'Bold on the bases': 'His runners take more chances, on hits and on steals.',
+  'Bold on the bases': 'His runners take more chances, on hits and on steals. Calls the hit and run now and then.',
   'By the numbers': 'Goes to the bullpen before his starter tires. Never walks a batter on purpose.',
-  'Old school': 'Leaves his starter and his regulars in, walks dangerous hitters and brings the infield in early.',
+  'Old school': 'Leaves his starter and his regulars in, walks dangerous hitters and brings the infield in early. Calls the hit and run now and then.',
 }
 export const MODES = { Contender: 'Wants to win now', Balanced: 'Now and later alike', Rebuilder: 'Builds for later' }
 
