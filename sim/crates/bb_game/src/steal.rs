@@ -173,6 +173,21 @@ pub(crate) fn slide_track(c: &crate::running::Contest, primary: f64, sh: &bb_age
     path
 }
 
+/// The chance the catcher sees that the man on third comes home on his throw to second
+/// [E, fitted to how seldom big-league catchers get the other runner].
+pub const HOME_ON_THROW: f64 = 0.8;
+
+/// Whether the catcher throws to second when a man is on third (agent-models §4). `late_s` is
+/// how much later than the tag he expects the runner. The out must be worth more to him than
+/// the danger that the man on third scores on the throw.
+pub fn throws_with_third_taken(late_s: f64, outs: u8) -> bool {
+    use bb_agents::running::{AdvanceParams, phi, run_expectancy as runs};
+    let p_out = phi(late_s / AdvanceParams::default().sigma_race_s);
+    let saved = runs(0b110, outs) - runs(0b100, outs + 1);
+    let lost = 1.0 + runs(0b010, outs) - runs(0b110, outs);
+    p_out * saved > (1.0 - p_out) * HOME_ON_THROW * lost
+}
+
 /// Run the race (agent-models §4, §6.1; rules-spec §8).
 pub fn race(inp: &StealInput) -> StealRace {
     race_on_pitch(inp, 0.0, &Default::default())
@@ -619,6 +634,28 @@ mod tests {
             // As the game sends him: on the runner's break, at the latest on the catch.
             t_cover_go: (sh.steal_go_s + 0.55).min(0.43) + crate::play::IF_REACTION_S,
         }
+    }
+
+    #[test]
+    fn the_catcher_keeps_the_ball_when_the_man_on_third_is_worth_more() {
+        for outs in 0..3 {
+            assert!(
+                throws_with_third_taken(0.3, outs),
+                "an easy out, {outs} out"
+            );
+            assert!(
+                !throws_with_third_taken(-0.5, outs),
+                "no chance, {outs} out"
+            );
+        }
+        // With two out the run counts for more against the out.
+        let least = |outs| {
+            (-100..100)
+                .map(|i| i as f64 * 0.01)
+                .find(|&l| throws_with_third_taken(l, outs))
+                .unwrap()
+        };
+        assert!(least(2) > least(0));
     }
 
     #[test]

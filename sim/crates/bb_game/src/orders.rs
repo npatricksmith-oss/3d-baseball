@@ -592,8 +592,8 @@ impl Game {
             Some("The game is over.")
         } else if self.st.half.batting() != side {
             Some("Your club is in the field.")
-        } else if third {
-            Some("Your runners cannot steal while a runner is on third.")
+        } else if third && (second || !first) {
+            Some("Your runner on third would have to steal home, and your runners do not try that.")
         } else if !first && !second {
             Some("No runner is on base.")
         } else {
@@ -618,7 +618,8 @@ impl Game {
         match self.signs[st.half.batting()] {
             StealSign::Free => {}
             // Every runner on first or second goes. With both on it is a double steal.
-            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 => {
+            // With a man on third the runner on first goes alone.
+            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 || mask == 5 => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
                     if mask & (1 << (k - 1)) != 0 {
@@ -913,6 +914,7 @@ mod tests {
             for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
                 assert_eq!(*go == OnThePitch::Go, runner.is_some());
             }
+            assert_eq!(going[3], OnThePitch::Shuffle, "nobody steals home");
             g.order_sign(0, StealSign::Hold).unwrap();
             assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
             assert!(g.order_sign(1, StealSign::Steal).is_err(), "in the field");

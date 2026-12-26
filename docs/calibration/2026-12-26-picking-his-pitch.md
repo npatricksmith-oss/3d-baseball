@@ -67,4 +67,5 @@ the first pitch. Big-league runners are not that sure, so most of the feeling is
 
 - With two out he still goes somewhat too often, and too seldom at 2-2 with fewer out.
 - Nobody steals second with a man on third (19% of big-league steals of second), and steals of
-  third are rare (0.01 a team-game, big leagues 0.10). That is the next change.
+  third are rare (0.01 a team-game, big leagues 0.10). Both came with
+  [the next change](2026-12-26-steals-with-a-man-on-third.md).
