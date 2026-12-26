@@ -252,7 +252,7 @@ function finishClock(t, lands) {
 // The walk back: front foot part of the way, back foot home, front foot home.
 const WALK = { front: [[1, 1.27], [1.6, 1.9]], back: [[1.3, 1.6]], half: 0.58, from: 0.95 }
 // A man who spun off has his back foot in front, so that one goes first.
-const SPUN_WALK = { front: [[1.23, 1.6]], back: [[0.94, 1.21], [1.62, 1.91]], half: 0.54, from: 0.97 }
+const SPUN_WALK = { front: [[1.23, 1.6]], back: [[0.94, 1.21], [1.62, 1.91]], half: 0.54, from: 1 }
 export const HOME_S = 1.92
 // How far one foot is on its way home, how high in its step, and its hold.
 function walkBack(t, back, walk) {
@@ -771,7 +771,8 @@ export function delivery(play, actor, now, style, pose, weight,
     const walk = stay ? walkBack(now, back, b.spins ? SPUN_WALK : WALK) : null
     const reset = throwOver ? 0 : walk ? walk.gone : back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
-      : ease(t, 0.54 - 0.037 * hurry, resetAt)
+      // Down again before the hips pull at the back one.
+      : ease(t, 0.54 - 0.037 * hurry, resetAt - 0.045)
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
     // Swing around the other shoe on the way back. With a throw
