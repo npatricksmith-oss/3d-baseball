@@ -26,6 +26,7 @@ use bb_league::{
     save::{Save, SaveError},
     schedule::{PLAYOFF_N, ScheduledGame, game_id},
     season::{DayError, GameRecord, League, PlayoffSeries},
+    skipper::Wanted,
     statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
@@ -568,6 +569,36 @@ fn news_items(league: &League) -> Vec<Value> {
                     "Season {}: the {} are the champions.",
                     last.season,
                     club_name(league, champion)
+                ),
+                "clubIds": club_ids,
+                "divisions": divisions,
+                "leagues": leagues
+            }));
+        }
+        for c in &league.skippers.changes {
+            // The owner knows whom he chose himself.
+            if c.season != league.season || c.chosen {
+                continue;
+            }
+            let [old, new] = [c.old, c.new].map(|id| &league.skippers.men[id as usize]);
+            let club = club_name(league, c.club);
+            let record = &last.records[c.club as usize];
+            let went = if old.retired {
+                format!("{} retires as manager of the {club}", old.name())
+            } else if record.w < record.l {
+                format!("the {club} dismiss their manager, {}", old.name())
+            } else {
+                format!("{} leaves the {club} as manager", old.name())
+            };
+            let (club_ids, divisions, leagues) = news_scope(league, &[c.club]);
+            items.push(json!({
+                "kind": "manager",
+                "season": last.season,
+                "day": Value::Null,
+                "stamp": news_stamp(last.season, WINTER_NEWS),
+                "text": format!(
+                    "Season {}: {went} ({}\u{2013}{}). {} is the new manager.",
+                    last.season, record.w, record.l, new.name()
                 ),
                 "clubIds": club_ids,
                 "divisions": divisions,
@@ -1807,7 +1838,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, answer <file> <true|false>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, answer <file> <true|false>, contract <file> <card>, choose <file> <card>, manager <file> <style or number>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1845,8 +1876,11 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
                 return Err("The save file already exists.".into());
             }
             let past = past_from(from, seed)?;
-            let league = League::new(seed, 30, 162)
+            let mut league = League::new(seed, 30, 162)
                 .map_err(|e| format!("Could not create the schedule. {e:?}"))?;
+            if let Some(past) = &past {
+                league.skippers.follow(past);
+            }
             let save =
                 Save::create_with(path, &league, past.as_ref()).map_err(|e| e.to_string())?;
             years = past.as_ref().map(years_in_short);
@@ -1943,14 +1977,14 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             (save, league)
         }
         ("manager", Some(name)) => {
+            // A style, or the number of a manager who has no club.
             let style = Style::ALL.into_iter().find(|s| s.name() == name);
+            let wanted = style.map(Wanted::Style);
+            let wanted = wanted.or_else(|| name.parse().ok().map(Wanted::Man));
+            let wanted = wanted.ok_or("Choose a manager from the list.")?;
             let (mut save, mut league, club) = open_my_club(path)?;
-            save.set_manager(
-                &mut league,
-                club,
-                style.ok_or("Choose a manager from the list.")?,
-            )
-            .map_err(|e| e.to_string())?;
+            save.hire_manager(&mut league, club, wanted)
+                .map_err(|e| e.to_string())?;
             (save, league)
         }
         ("office", Some(card)) => {
@@ -2724,8 +2758,86 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     assert_eq!(manager(), old);
     let changed = run("manager", &file, Some(new.name())).unwrap();
     assert_eq!((manager(), &changed["myClub"]), (new, &json!(other)));
+    // The man he replaced has no club now, and can come back by his number.
+    let league = Save::open_read_only(&file).unwrap().1;
+    let market = front::market(&league, other);
+    let free = &market["skippers"][0];
+    assert_eq!(market["skippers"].as_array().unwrap().len(), 1);
+    assert_eq!(free["style"], old.name());
+    assert_eq!(
+        market["clubs"][other as usize]["skipper"]["style"],
+        new.name()
+    );
+    let number = free["id"].to_string();
+    run("manager", &file, Some(&number)).unwrap();
+    assert_eq!(manager(), old);
+    assert!(
+        run("manager", &file, Some(&number)).is_err(),
+        "he has a club"
+    );
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A winter's changes of managers are in the news with the records they had, but not the one
+/// that the owner made himself.
+#[test]
+fn the_news_says_which_clubs_changed_managers() {
+    use bb_league::skipper::Change;
+    let mut league = League::new(42, 4, 6).unwrap();
+    for (record, (w, l)) in league
+        .records
+        .iter_mut()
+        .zip([(1, 5), (5, 1), (2, 4), (4, 2)])
+    {
+        (record.w, record.l) = (w, l);
+    }
+    league.history.push(league.summary());
+    league.season += 1;
+    league.skippers.men[2].retired = true;
+    for club in 0..4 {
+        league.skippers.changes.push(Change {
+            season: league.season,
+            club,
+            wins: 0,
+            losses: 0,
+            old: club.into(),
+            new: u32::from(3 - club),
+            chosen: club == 3,
+        });
+    }
+    let news = news_items(&league);
+    let texts: Vec<_> = news.iter().filter(|x| x["kind"] == "manager").collect();
+    assert_eq!(texts.len(), 3);
+    let name = |id: usize| league.skippers.men[id].name();
+    let club = |id| club_name(&league, id);
+    let wanted = [
+        format!(
+            "the {} dismiss their manager, {} (1\u{2013}5). {}",
+            club(0),
+            name(0),
+            name(3)
+        ),
+        format!(
+            "{} leaves the {} as manager (5\u{2013}1). {}",
+            name(1),
+            club(1),
+            name(2)
+        ),
+        format!(
+            "{} retires as manager of the {} (2\u{2013}4). {}",
+            name(2),
+            club(2),
+            name(1)
+        ),
+    ];
+    for (club, (item, text)) in texts.iter().zip(wanted).enumerate() {
+        assert_eq!(
+            item["text"],
+            format!("Season 1: {text} is the new manager.")
+        );
+        assert_eq!(item["clubIds"], json!([club]));
+    }
 }
 
 /// My club's manager sets his staff and moves men between the levels. The next game follows him,
