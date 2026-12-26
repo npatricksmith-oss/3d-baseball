@@ -9415,7 +9415,11 @@ impl<'a> Sim<'a> {
         }
         for i in [0, 2, 3, 4, 5] {
             let fd = &self.f[i];
-            if self.free_to_help(i) && fd.read_ball == self.ball_gen && fd.belief.is_some() && self.t >= fd.next_plan {
+            if self.free_to_help(i)
+                && fd.read_ball == self.ball_gen
+                && fd.belief.is_some()
+                && self.t >= fd.next_plan
+            {
                 self.read(i);
             }
         }
@@ -15359,7 +15363,8 @@ impl<'a> Sim<'a> {
             let on = going[r.start as usize];
             let sh = bb_agents::running::ShuffleParams { steal_go_s: steal_go[r.start as usize], ..sh.off(r.start) };
             let (gain, v) = sh.motion(on, contact, r.vmax, r.tau);
-            let primary = primary_s(r.start, sizes[r.start as usize]) + self.inp.runner_start.extra_lead_m[r.start as usize];
+            let primary = primary_s(r.start, sizes[r.start as usize])
+                + self.inp.runner_start.extra_lead_m[r.start as usize];
             r.s = primary + gain;
             r.v = v.min(r.vmax);
             r.hold_s = None;

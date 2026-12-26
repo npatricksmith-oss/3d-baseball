@@ -108,12 +108,17 @@ impl Game {
     /// The runner on `base` has seen `looks` more from there.
     pub(crate) fn watched(&mut self, base: usize, looks: f64) {
         let before = self.looks(base);
-        self.watch[base - 1] = Watch { runner: self.st.bases[base - 1], pitcher: self.staffs[1 - self.st.half.batting()].arm.member, looks: before + looks };
+        self.watch[base - 1] = Watch {
+            runner: self.st.bases[base - 1],
+            pitcher: self.staffs[1 - self.st.half.batting()].arm.member,
+            looks: before + looks,
+        };
     }
 
     fn looks(&self, base: usize) -> f64 {
         let w = self.watch[base - 1];
-        let same = w.runner == self.st.bases[base - 1] && w.pitcher == self.staffs[1 - self.st.half.batting()].arm.member;
+        let same = w.runner == self.st.bases[base - 1]
+            && w.pitcher == self.staffs[1 - self.st.half.batting()].arm.member;
         if same { w.looks } else { 0.0 }
     }
 
@@ -212,7 +217,8 @@ impl Game {
             let lead = run::primary_lead_m(base, leads[k]) + extra_lead_m[k];
             if situation.held {
                 let chance = run::HoldThrowParams::default().chance(speed, lead, used, st.balls);
-                hold_throw = choice(self.seed, self.play, pitcher, HOLD_THROW_SUB + self.checks) < chance;
+                hold_throw =
+                    choice(self.seed, self.play, pitcher, HOLD_THROW_SUB + self.checks) < chance;
             }
             // Final step's residual outward velocity [E]. A runner leaning
             // toward the next bag must brake it away on a throw behind him.
@@ -247,7 +253,10 @@ impl Game {
                 adv.caution_z -= sp.throw_used_z * used as f64;
             }
             let full = st.balls == 3 && st.strikes == 2;
-            let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
+            let count = bb_observe::Count {
+                balls: st.balls,
+                strikes: st.strikes,
+            };
             let hold = run::run_expectancy(mask, st.outs);
             let double = mask == 3 && k == 2 && margins[1] > 0.0;
             let safe = run::run_expectancy(if double { 6 } else { (mask & !(1 << i)) | (1 << k) }, st.outs);
@@ -261,7 +270,12 @@ impl Game {
             let goes = if full && mask == 1 {
                 adv.goes(expected + felt + sp.full_count_credit_s, &values)
             } else {
-                sp.picks_this_pitch(&adv, expected, felt, looks, &values, st.outs, count)
+                let read = run::PitchRead {
+                    margin_s: expected,
+                    felt_s: felt,
+                    looks,
+                };
+                sp.picks_this_pitch(&adv, read, &values, st.outs, count)
             };
             if goes {
                 going[k] = OnThePitch::Go;
@@ -567,7 +581,11 @@ impl Game {
                 if let Some(a) = r {
                     viz.standing.push((
                         *a,
-                        live::runner_path_pos((i + 1) as u8, live::primary_s((i + 1) as u8, plan.leads[i + 1]) + plan.extra_lead_m[i + 1]),
+                        live::runner_path_pos(
+                            (i + 1) as u8,
+                            live::primary_s((i + 1) as u8, plan.leads[i + 1])
+                                + plan.extra_lead_m[i + 1],
+                        ),
                     ));
                 }
             }
@@ -1198,7 +1216,10 @@ mod tests {
             g.watched(1, 6.0);
             later += (g.plan().going[1] == OnThePitch::Go) as u32;
         }
-        assert!(first < later && later > 0 && later < 200, "at once {first}, after six pitches {later} of 400");
+        assert!(
+            first < later && later > 0 && later < 200,
+            "at once {first}, after six pitches {later} of 400"
+        );
     }
 
     #[test]

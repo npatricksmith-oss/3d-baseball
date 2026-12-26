@@ -64,11 +64,19 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
         };
         for e in &step.rules_events {
             match *e {
-                Event::RunnerAdvanced { to, cause: AdvanceCause::Steal, .. } => {
+                Event::RunnerAdvanced {
+                    to,
+                    cause: AdvanceCause::Steal,
+                    ..
+                } => {
                     add(&mut c, format!("f SB{to}"), 1.0, 0.0);
                 }
                 Event::RunnerOut { runner: r, .. } if step.batted.is_none() => {
-                    let steal = step.viz.contests.iter().find(|k| k.runner == r && !k.uncaught_third);
+                    let steal = step
+                        .viz
+                        .contests
+                        .iter()
+                        .find(|k| k.runner == r && !k.uncaught_third);
                     if let Some(k) = steal {
                         add(&mut c, format!("f CS{}", k.base), 1.0, 0.0);
                     }
@@ -79,7 +87,12 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
         if !alone {
             continue;
         }
-        add(&mut c, format!("e throws to first, after {after}"), 0.0, 1.0);
+        add(
+            &mut c,
+            format!("e throws to first, after {after}"),
+            0.0,
+            1.0,
+        );
         let r = runner.expect("a runner on first");
         if let Some((_, p)) = step.viz.standing.iter().find(|x| x.0 == r) {
             let path = base_pos(2) - base_pos(1);
@@ -100,9 +113,17 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
                 matches!(*e, Event::RunnerAdvanced { runner, cause: AdvanceCause::Steal, .. } if runner == r)
             });
             let caught = step.batted.is_none()
-                && step.rules_events.iter().any(|e| matches!(*e, Event::RunnerOut { runner, .. } if runner == r));
+                && step
+                    .rules_events
+                    .iter()
+                    .any(|e| matches!(*e, Event::RunnerOut { runner, .. } if runner == r));
             if going && (safe || caught) {
-                add(&mut c, format!("d safe, throws {after}"), f64::from(safe), 1.0);
+                add(
+                    &mut c,
+                    format!("d safe, throws {after}"),
+                    f64::from(safe),
+                    1.0,
+                );
                 add(&mut c, "d safe, all".into(), f64::from(safe), 1.0);
             }
         }
@@ -149,7 +170,14 @@ fn main() {
     println!("{games} games; a side's share of a game in the last column");
     for (key, [n, of]) in &all {
         let share = n / of.max(1.0);
-        let share = if key.starts_with('g') { format!("{share:>7.2} ") } else { format!("{:>7.1}%", 100.0 * share) };
-        println!("{key:<34}{n:>9.0} of {of:>7}{share}{:>9.3}", n / (2 * games) as f64);
+        let share = if key.starts_with('g') {
+            format!("{share:>7.2} ")
+        } else {
+            format!("{:>7.1}%", 100.0 * share)
+        };
+        println!(
+            "{key:<34}{n:>9.0} of {of:>7}{share}{:>9.3}",
+            n / (2 * games) as f64
+        );
     }
 }

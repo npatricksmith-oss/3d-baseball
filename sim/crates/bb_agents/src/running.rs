@@ -198,7 +198,8 @@ impl AdvanceValues {
 
     /// The same for a steal on this count (`STEAL_BY_COUNT`).
     pub fn on_count(&self, count: bb_observe::Count) -> Self {
-        let (gain, loss) = STEAL_BY_COUNT[(count.balls as usize).min(3)][(count.strikes as usize).min(2)];
+        let (gain, loss) =
+            STEAL_BY_COUNT[(count.balls as usize).min(3)][(count.strikes as usize).min(2)];
         Self {
             hold: self.hold,
             safe: self.hold + gain * (self.safe - self.hold),
@@ -222,10 +223,26 @@ pub const STEAL_BY_COUNT: [[(f64, f64); 3]; 4] = [
 /// The chance that a runner on first who stays has another pitch to go on from there,
 /// `[balls][strikes][outs]` [SOURCED, as `STEAL_BY_COUNT`].
 pub const ANOTHER_PITCH: [[[f64; 3]; 3]; 4] = [
-    [[0.900, 0.905, 0.867], [0.848, 0.854, 0.805], [0.842, 0.850, 0.627]],
-    [[0.874, 0.877, 0.823], [0.834, 0.841, 0.789], [0.828, 0.832, 0.578]],
-    [[0.876, 0.876, 0.824], [0.840, 0.840, 0.763], [0.804, 0.807, 0.551]],
-    [[0.634, 0.625, 0.599], [0.570, 0.551, 0.476], [0.568, 0.580, 0.118]],
+    [
+        [0.900, 0.905, 0.867],
+        [0.848, 0.854, 0.805],
+        [0.842, 0.850, 0.627],
+    ],
+    [
+        [0.874, 0.877, 0.823],
+        [0.834, 0.841, 0.789],
+        [0.828, 0.832, 0.578],
+    ],
+    [
+        [0.876, 0.876, 0.824],
+        [0.840, 0.840, 0.763],
+        [0.804, 0.807, 0.551],
+    ],
+    [
+        [0.634, 0.625, 0.599],
+        [0.570, 0.551, 0.476],
+        [0.568, 0.580, 0.118],
+    ],
 ];
 /// The same on all counts together, by outs.
 pub const ANOTHER_PITCH_ANY: [f64; 3] = [0.842, 0.846, 0.759];
@@ -483,18 +500,43 @@ pub struct StealParams {
 impl Default for StealParams {
     fn default() -> Self {
         Self {
-            pitch_flight_s: 0.43, exchange_s: 0.64, throw_flight_s: 1.27,
-            arm_mph: 79.7, arm_misread_mph: 2.5, tag_s: 0.42, slide_s: 0.10, on_bag_m: 0.3,
-            delivery_sigma_s: 0.025, jump_sigma_s: 0.09, anticipation_s: 0.11,
-            fixed_route_z: 0.52, aggression_z: 0.15,
-            feel_sigma_s: 0.12, feel_truth: 0.25, unread_z: 1.0, unread_half: 3.0,
-            throw_looks: 3.0, throw_used_z: 0.05, full_count_credit_s: 0.075,
+            pitch_flight_s: 0.43,
+            exchange_s: 0.64,
+            throw_flight_s: 1.27,
+            arm_mph: 79.7,
+            arm_misread_mph: 2.5,
+            tag_s: 0.42,
+            slide_s: 0.10,
+            on_bag_m: 0.3,
+            delivery_sigma_s: 0.025,
+            jump_sigma_s: 0.09,
+            anticipation_s: 0.11,
+            fixed_route_z: 0.52,
+            aggression_z: 0.15,
+            feel_sigma_s: 0.12,
+            feel_truth: 0.25,
+            unread_z: 1.0,
+            unread_half: 3.0,
+            throw_looks: 3.0,
+            throw_used_z: 0.05,
+            full_count_credit_s: 0.075,
         }
     }
 }
 
 /// Base path, m (90 ft).
 const BASE_PATH_M: f64 = 27.432;
+
+/// What a runner goes by when he picks his pitch (`StealParams::picks_this_pitch`).
+#[derive(Clone, Copy, Debug)]
+pub struct PitchRead {
+    /// The race as he knows it on any pitch, s.
+    pub margin_s: f64,
+    /// How much better this pitch feels, s (`StealParams::feel_sigma_s`).
+    pub felt_s: f64,
+    /// What he has seen of the pitcher, pitches.
+    pub looks: f64,
+}
 
 impl StealParams {
     pub fn caution(&self, advance: AdvanceParams, aggression: f64) -> AdvanceParams {
@@ -511,11 +553,21 @@ impl StealParams {
     }
 
     /// Whether he goes on this pitch, or waits for a better one (agent-models §6.1, "He picks
-    /// his pitch"). `margin_s` is the race as he knows it on any pitch, `felt_s` how much
-    /// better this one feels (`feel_sigma_s`), `looks` what he has seen of the pitcher. He
-    /// goes when going now is worth more than staying, and more than the chance to go later,
+    /// his pitch"), by his `read` of it. He goes when going now is worth more than staying, and more than the chance to go later,
     /// which he has only if there is a later pitch.
-    pub fn picks_this_pitch(&self, adv: &AdvanceParams, margin_s: f64, felt_s: f64, looks: f64, values: &AdvanceValues, outs: u8, count: bb_observe::Count) -> bool {
+    pub fn picks_this_pitch(
+        &self,
+        adv: &AdvanceParams,
+        read: PitchRead,
+        values: &AdvanceValues,
+        outs: u8,
+        count: bb_observe::Count,
+    ) -> bool {
+        let PitchRead {
+            margin_s,
+            felt_s,
+            looks,
+        } = read;
         let worth = |felt: f64, looks: f64, v: &AdvanceValues| {
             let p = phi((margin_s + felt) / adv.sigma_race_s - adv.caution_z - self.unread(looks));
             p * v.safe + (1.0 - p) * v.out - v.hold
@@ -539,7 +591,8 @@ impl StealParams {
         for _ in 0..24 {
             wait = ANOTHER_PITCH_ANY[outs] * later(wait);
         }
-        now > ANOTHER_PITCH[(count.balls as usize).min(3)][(count.strikes as usize).min(2)][outs] * later(wait)
+        now > ANOTHER_PITCH[(count.balls as usize).min(3)][(count.strikes as usize).min(2)][outs]
+            * later(wait)
     }
 
     /// Time between commitment and the runner's intended first step.
@@ -721,7 +774,13 @@ pub struct HoldThrowParams {
 
 impl Default for HoldThrowParams {
     fn default() -> Self {
-        Self { base: -2.95, per_mps: 1.8, per_lead_m: 0.72, used: -0.68, behind: -0.38 }
+        Self {
+            base: -2.95,
+            per_mps: 1.8,
+            per_lead_m: 0.72,
+            used: -0.68,
+            behind: -0.38,
+        }
     }
 }
 
@@ -1174,15 +1233,36 @@ mod lead_tests {
         assert!(primary_lead_m(1, LeadSize::Normal) < primary_lead_m(1, LeadSize::Big));
     }
 
-    fn picks(p: &StealParams, margin: f64, felt: f64, looks: f64, outs: u8, balls: u8, strikes: u8) -> bool {
+    fn picks(
+        p: &StealParams,
+        margin: f64,
+        felt: f64,
+        looks: f64,
+        outs: u8,
+        balls: u8,
+        strikes: u8,
+    ) -> bool {
         let adv = p.caution(AdvanceParams::default(), 0.0);
-        p.picks_this_pitch(&adv, margin, felt, looks, &steal_values(1, outs), outs, bb_observe::Count { balls, strikes })
+        p.picks_this_pitch(
+            &adv,
+            PitchRead {
+                margin_s: margin,
+                felt_s: felt,
+                looks,
+            },
+            &steal_values(1, outs),
+            outs,
+            bb_observe::Count { balls, strikes },
+        )
     }
 
     /// The least he must feel before he goes, s.
     fn needs(margin: f64, looks: f64, outs: u8, balls: u8, strikes: u8) -> f64 {
         let p = StealParams::default();
-        (-100..200).map(|i| i as f64 * 0.005).find(|&f| picks(&p, margin, f, looks, outs, balls, strikes)).unwrap_or(1.0)
+        (-100..200)
+            .map(|i| i as f64 * 0.005)
+            .find(|&f| picks(&p, margin, f, looks, outs, balls, strikes))
+            .unwrap_or(1.0)
     }
 
     // #886: a good runner does not go on the first pitch he can; he waits for a pitch he
@@ -1195,11 +1275,25 @@ mod lead_tests {
         let adv = p.caution(AdvanceParams::default(), 0.0);
         let sigma = adv.sigma_race_s;
         // A race he would run if this were his only pitch.
-        let (be, z) = (steal_values(1, 1).break_even(), |felt: f64| (margin + felt) / sigma - adv.caution_z - p.unread(6.0));
-        assert!(phi(z(now - 0.02)) > be, "he passes up a pitch worth going on");
-        assert!(needs(margin, 0.0, 1, 1, 1) > now + 0.02, "he has not seen the pitcher yet");
-        assert!(needs(margin, 6.0, 2, 1, 2) < needs(margin, 6.0, 2, 1, 1), "two outs and two strikes: it may be his last chance");
-        assert!(needs(margin, 6.0, 1, 3, 0) > now, "an out hurts most with the hitter ahead");
+        let (be, z) = (steal_values(1, 1).break_even(), |felt: f64| {
+            (margin + felt) / sigma - adv.caution_z - p.unread(6.0)
+        });
+        assert!(
+            phi(z(now - 0.02)) > be,
+            "he passes up a pitch worth going on"
+        );
+        assert!(
+            needs(margin, 0.0, 1, 1, 1) > now + 0.02,
+            "he has not seen the pitcher yet"
+        );
+        assert!(
+            needs(margin, 6.0, 2, 1, 2) < needs(margin, 6.0, 2, 1, 1),
+            "two outs and two strikes: it may be his last chance"
+        );
+        assert!(
+            needs(margin, 6.0, 1, 3, 0) > now,
+            "an out hurts most with the hitter ahead"
+        );
     }
 
     #[test]
@@ -1209,7 +1303,11 @@ mod lead_tests {
             for strikes in 0..3 {
                 let c = v.on_count(bb_observe::Count { balls, strikes });
                 assert!(c.hold == v.hold && c.safe > v.hold && c.out < v.hold);
-                assert!((0.65..0.90).contains(&c.break_even()), "{balls}-{strikes}: {:.3}", c.break_even());
+                assert!(
+                    (0.65..0.90).contains(&c.break_even()),
+                    "{balls}-{strikes}: {:.3}",
+                    c.break_even()
+                );
             }
         }
     }
