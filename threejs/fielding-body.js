@@ -112,6 +112,7 @@ const LEVEL = 0.9995 // the sine of the farthest his trunk bends from upright: l
 // How far in front of his shoulder the glove is then, by stature.
 const UNDER = 0.22
 const REACH = 0.705 // from the shoulder to the ball, by stature
+const FAR_REACH = 0.718 // for a backhand his arm is almost straight
 const HEAD_DOWN = 0.26 // the sine of that, below level
 function onTheRun(caught, pace, stature, backhand = 0) {
   const { neck, pelvis, low = 0, heading, pocket, gloveShoulder } = caught
@@ -133,8 +134,9 @@ function onTheRun(caught, pace, stature, backhand = 0) {
   const over = forward(heading).multiplyScalar(low * Math.max(0, pocket.clone().sub(shoulder).dot(forward(heading)) - UNDER * stature))
   lower.add(over)
   const more = pocket.clone().sub(shoulder).sub(over)
-  const beside = Math.min(REACH * stature, Math.hypot(more.x, more.y))
-  const under = -Math.sqrt((REACH * stature) ** 2 - beside ** 2)
+  const arm = lerp(REACH, FAR_REACH, backhand) * stature
+  const beside = Math.min(arm, Math.hypot(more.x, more.y))
+  const under = -Math.sqrt(arm ** 2 - beside ** 2)
   // Far to one side he has to lean out to it as well.
   lower.add(more.clone().setZ(0).setLength(Math.max(0, Math.hypot(more.x, more.y) - beside)))
   lower.z += Math.min(0, more.z - under)

@@ -180,7 +180,7 @@ const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
 const LEAST_STRIDE = 0.96
-const SET_STRIDE = 0.74 // an infielder's
+const SET_STRIDE = [0.79, 0.89] // an infielder's, on a soft and on a hard throw
 const MOST_STRIDE = 1.3
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
@@ -339,7 +339,7 @@ function plan(event, pose, base) {
         // But at a run it still comes down in front of his hips.
         const under = release.pelvis.clone().sub(ankle).dot(forward(aim)) + 0.14 * release.stature
         const add = outfield || catcher ? clamp((catcher ? 1.04 : LEAST_STRIDE) * release.stature - stride, 0, 0.34)
-          : Math.min(Math.max(clamp(SET_STRIDE * release.stature - stride, -0.3, 0.34), under) * strides, MOST_STRIDE * release.stature - stride)
+          : Math.min(Math.max(clamp(lerp(...SET_STRIDE, release.effort ?? 0) * release.stature - stride, -0.3, 0.34), under) * strides, MOST_STRIDE * release.stature - stride)
         ankle.addScaledVector(forward(aim), outfield || catcher ? strides * add : add)
       }
       off += 0.067 * (1 - run) * (1 - ease(lateral, 0.34, 1.7))

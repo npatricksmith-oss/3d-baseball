@@ -1362,12 +1362,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const { sideOn, effort, planted: setFeet, strides, carry: throughIt, turnFrom, turnTo } = throwForm(play, event)
   const round = sideOn ? Math.abs(turn(0, outgoing - incoming, 1) + throwingSide * 1.73) : 0
   const turnStart = Math.min(turnFrom, -0.5 - 0.15 * ease(round, 3.2, 4.6))
+  const turnDone = turnTo + 0.06 * ease(round, 2.6, 3.6)
   // Even a soft throw then takes the whole turn. Half of it would leave him
   // square to the target, with no shoulder to throw from.
   const whole = sideOn && turnFrom < -0.5 ? ease(round, 2.3, 2.9) : 0
   const runs = onTheRun(event)
   const leaps = jumps(event)
-  const windUp = runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnTo) * ease(dt, 0.02, 0.26) *
+  const windUp = runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnDone) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -2568,7 +2569,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // Both hands travel with the rib cage until they separate.
       // fieldingAt keeps the ball in the pocket through the handoff.
       const tuck = facing(neck, side * 0.056, 0.325, -0.205 - 0.085 * scoop.carry)
-      hand.lerp(tuck, scoop.gather)
+      hand.lerp(tuck, scoop.gather * (1 - (form?.backhand ?? 0)))
     }
     // Arc the web out in front of the face both up and down.
     if (glove && field) {
