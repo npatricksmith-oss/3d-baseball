@@ -190,8 +190,8 @@ function walkStep(play) {
   const down = pose(start + 0.066)
   const pass = pose(start + 0.22)
   const up = pose(start + 0.265)
-  // The push comes later in a slower step, so find it by the raised heel.
-  let off = start + 0.4
+  // The push comes later in a slower step and sooner in a quick one, so find it by the raised heel.
+  let off = start + 0.3
   while (off < start + 0.55 && pose(off).legs[0].heel <= 0.35) off += step
   const push = pose(off)
   const heading = run(start).heading
@@ -219,7 +219,7 @@ function walkStep(play) {
     [push, 1],
   ]) {
     assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4, 'stride length, ' + where)
-    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.25, 'the opposite hand swings forward, ' + where)
+    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.25, `the opposite hand swings forward by ${ahead(p.arms[1 - i].hand, p.arms[i].hand).toFixed(3)} m, leg ${i}, speed ${run(start).speed?.toFixed(2)}, ` + where)
     assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.02, 'the opposite shoulder leads, ' + where)
     assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0, 'the leading hip reaches, ' + where)
   }
