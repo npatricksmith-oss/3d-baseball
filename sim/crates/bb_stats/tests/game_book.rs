@@ -13,7 +13,8 @@ fn games(first: u64, count: u64) -> Vec<Vec<u8>> {
     })
 }
 
-fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
+/// `fresh`: a log this build wrote, which names who made every out.
+fn check_against_box(g: &GameBook, b: &BoxScore, what: &str, fresh: bool) {
     for side in 0..2 {
         let (book, lines) = (&g.sides[side], &b.batting[side]);
         assert_eq!(book.batters.len(), lines.len(), "{what}");
@@ -58,6 +59,18 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         if b.teams[1 - side].errors == 0 {
             assert_eq!(p.er, p.r, "{what}: no errors");
         }
+        // Every out has one putout (OBR 9.09), and no assist without one; both readers charge
+        // the same errors.
+        let field = g.sides[1 - side].fielders.iter().map(|f| &f.line);
+        let sum = |of: fn(&bb_stats::line::FldLine) -> u32| field.clone().map(of).sum::<u32>();
+        if fresh {
+            assert_eq!(sum(|l| l.putouts), p.outs, "{what}: putouts");
+        }
+        assert_eq!(
+            sum(|l| l.errors),
+            b.teams[1 - side].errors,
+            "{what}: errors"
+        );
         // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
         // bases empty and men on add up to the total, and so do the two sides of the plate.
         for x in &g.sides[1 - side].pitchers {
@@ -160,7 +173,7 @@ fn fixture_logs_match_the_box_score() {
     for name in ["game_3", "game_7", "game_1001"] {
         let bytes = std::fs::read(format!("{}/tests/fixtures/{name}.bblog", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let (g, b) = (game_book(&bytes).unwrap(), box_score(&bytes).unwrap());
-        check_against_box(&g, &b, name);
+        check_against_box(&g, &b, name, false);
     }
 }
 
@@ -171,7 +184,7 @@ fn counting_statistics_match_the_official_scorer() {
     let mut steals = 0;
     for (i, log) in logs.iter().enumerate() {
         let (g, b) = (game_book(log).unwrap(), box_score(log).unwrap());
-        check_against_box(&g, &b, &format!("game {i}"));
+        check_against_box(&g, &b, &format!("game {i}"), true);
         steals += g.sides.iter().map(|s| s.batting_total().sb + s.batting_total().cs).sum::<u32>();
         // The same log gives the same book.
         assert_eq!(g, game_book(log).unwrap());
@@ -312,6 +325,8 @@ fn check_force_charges(two_forces: bool) {
         carries: vec![],
         touches: vec![],
         batter_eta: None,
+        credits: vec![],
+        misplays: vec![],
     };
     let force = |runner, base| RunnerOut {
         runner,

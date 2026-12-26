@@ -42,7 +42,7 @@ use crate::save::{Save, SaveError};
 use crate::schedule::is_farm;
 use crate::season::{DerivedGame, GameRecord, League};
 use crate::statbook::{Book, Level, PastSeason, month_of};
-use bb_stats::game::{game_book, game_book_v1, game_book_v2, game_book_v9};
+use bb_stats::game::{game_book, game_book_v1, game_book_v2, game_book_v9, game_book_v10};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -752,6 +752,7 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
         // A layout 1 cache must match the original scorer throughout. Even the
         // run environment can change when a double is rescored as a single.
         let mut before_chase_change = None;
+        let mut before_errors = None;
         let mut legacy = (schema_version == 1)
             .then(|| rebuild_with(conn, season, game_book_v1))
             .transpose()?;
@@ -779,25 +780,36 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                 && let (Some((games, bytes)), Some(sum)) = (&env, &sum)
             {
                 use CacheFormat::{V2, Versioned};
-                [CURRENT, V2, Versioned(9), Versioned(8), Versioned(7)]
-                    .into_iter()
-                    .find(|&format| {
-                        sum.as_slice()
-                            == checksum(
-                                format,
-                                season,
-                                level as u8,
-                                *games,
-                                bytes,
-                                have.iter()
-                                    .map(|(&(id, team), row)| (id, team, row.as_slice())),
-                            )
-                    })
-                    .unwrap_or(CURRENT)
+                [
+                    CURRENT,
+                    V2,
+                    Versioned(10),
+                    Versioned(9),
+                    Versioned(8),
+                    Versioned(7),
+                ]
+                .into_iter()
+                .find(|&format| {
+                    sum.as_slice()
+                        == checksum(
+                            format,
+                            season,
+                            level as u8,
+                            *games,
+                            bytes,
+                            have.iter()
+                                .map(|(&(id, team), row)| (id, team, row.as_slice())),
+                        )
+                })
+                .unwrap_or(CURRENT)
             } else {
                 CURRENT
             };
             let current = &made[level as usize];
+            if matches!(format, CacheFormat::Versioned(9 | 10)) && before_errors.is_none() {
+                before_errors = Some(rebuild_with(conn, season, game_book_v10)?);
+            }
+            let errors_as_made = before_errors.as_ref().map(|made| &made[level as usize]);
             let book = match format {
                 CacheFormat::V1 | CacheFormat::V2 => {
                     if legacy.is_none() {
@@ -805,12 +817,15 @@ pub(crate) fn verify(conn: &Connection, schema_version: i32, faults: &mut Vec<St
                     }
                     &legacy.as_ref().unwrap()[level as usize]
                 }
+                CacheFormat::Versioned(10) => errors_as_made.unwrap(),
                 // Scorer 9 wrote both conventions. Require one complete reconstruction
                 // per level, never a choice between the two for individual rows.
                 CacheFormat::Versioned(9)
-                    if sum.as_deref() == Some(&book_checksum(format, season, level, current)) =>
+                    if errors_as_made.is_some_and(|book| {
+                        sum.as_deref() == Some(&book_checksum(format, season, level, book))
+                    }) =>
                 {
-                    current
+                    errors_as_made.unwrap()
                 }
                 CacheFormat::Versioned(7..=9) => {
                     if before_chase_change.is_none() {

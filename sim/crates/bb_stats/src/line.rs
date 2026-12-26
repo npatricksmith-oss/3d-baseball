@@ -110,9 +110,6 @@ counters! {
 }
 
 /// A fielder's line at one position.
-///
-/// Tag credits currently cover steals and pickoffs only. Fielding
-/// percentage still needs complete fielding credits on batted balls.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FldLine {
     pub g: u32,
@@ -129,7 +126,8 @@ pub struct FldLine {
     /// A catcher: stolen bases against him, and runners he caught stealing.
     pub sb: u32,
     pub cs: u32,
-    /// Only on runner contests with an identified tagger and thrower.
+    /// OBR 9.09, 9.10 and 9.12. A log from before the game wrote who made each out has them on
+    /// steals and pickoffs alone: see [`crate::rates::Constants::credited`].
     pub putouts: u32,
     pub assists: u32,
     pub errors: u32,
