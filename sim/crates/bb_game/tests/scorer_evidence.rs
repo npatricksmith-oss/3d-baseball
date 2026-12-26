@@ -80,8 +80,14 @@ fn every_out_names_who_made_it() {
                 helped += usize::from(all > 0);
                 if out.kind() == bb_schema::ev::OutKind::Strikeout {
                     strikeouts += 1;
-                    let (by, helpers) = (out.putout() & 127, assists.iter().map(|a| a & 127).collect::<Vec<_>>());
-                    assert!((by == 2 && all == 0) || (by == 3 && helpers == [2]), "seed {seed}: putout {by}, assists {helpers:?}");
+                    let (by, helpers) = (
+                        out.putout() & 127,
+                        assists.iter().map(|a| a & 127).collect::<Vec<_>>(),
+                    );
+                    assert!(
+                        (by == 2 && all == 0) || (by == 3 && helpers == [2]),
+                        "seed {seed}: putout {by}, assists {helpers:?}"
+                    );
                 }
             }
         }

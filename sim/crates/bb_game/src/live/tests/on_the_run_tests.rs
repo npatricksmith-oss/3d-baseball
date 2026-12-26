@@ -49,7 +49,9 @@ fn throw(way: Vec3, gone: f64, bare: bool) -> (f64, f64, f64) {
         let before = sim.f[THIRD].vel.norm();
         sim.holder_act();
         if !matches!(sim.ball, Ball::Held { .. }) {
-            let Ball::Thrown { path, .. } = &sim.ball else { unreachable!() };
+            let Ball::Thrown { path, .. } = &sim.ball else {
+                unreachable!()
+            };
             return (before, brake, path.first().s.r.z);
         }
         let fd = sim.f[THIRD].clone();

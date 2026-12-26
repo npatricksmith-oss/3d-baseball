@@ -175,7 +175,7 @@ mod tests {
     use crate::running::Action;
     use crate::spec::average_spec;
     use crate::style::Style;
-    use crate::tactics::Tactics;
+    use crate::tactics::{Infield, Tactics};
 
     /// A game that waits for a pitch in the top of `inning`: the side at bat leads by `lead`.
     fn at(style: Option<Style>, inning: u8, outs: u8, on: [bool; 3], lead: i32) -> Game {
@@ -361,9 +361,15 @@ mod tests {
 
         spec.teams.iter_mut().for_each(|t| t.manager = None);
         let mut g = Game::from_spec(3, false, &spec).unwrap();
+        // Every club brings its infield in for a runner on third (`manager` rule 7).
+        let no_sign = |g: &Game, side| {
+            let mut told = g.tactics(side);
+            told.field.infield = Infield::Auto;
+            g.steal_sign(side) == StealSign::Free && told == Tactics::default()
+        };
         while !g.finished() {
             g.managers_call();
-            assert!(quiet(&g, 0) && quiet(&g, 1), "no club's manager");
+            assert!(no_sign(&g, 0) && no_sign(&g, 1), "no club's manager");
             g.step_action();
         }
     }
