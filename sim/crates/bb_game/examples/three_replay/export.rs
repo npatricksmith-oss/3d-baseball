@@ -137,6 +137,18 @@ pub fn replay(
                 "runnerGo": r.option() == 2})
         })
         .collect();
+    // The first-base coach's sign, and the batter's own choice when he reaches the bag.
+    let rows = play.beliefs().and_then(|b| b.runners());
+    let first_sign = rows
+        .and_then(|rows| rows.iter().find(|r| matches!(r.coach_signal(), 3 | 4)))
+        .map(|s| {
+            let choice = rows
+                .into_iter()
+                .flatten()
+                .find(|r| r.coach_signal() == 0 && r.option() > 0 && r.agent() == s.agent());
+            json!({"at": s.t(), "runner": s.agent(), "go": s.coach_signal() == 4,
+                "choice": choice.map(|c| json!({"at": c.t(), "go": c.option() == 2}))})
+        });
     let setup = play.markers().and_then(|markers| {
         markers
             .iter()
@@ -154,6 +166,7 @@ pub fn replay(
     let setup = setup.map(|(_, start)| start);
     json!({
         "deliveryStart": setup, "deliveryCommit": commit, "homeDecisions": home_decisions,
+        "firstSign": first_sign,
         "pivotSlide": slide.map(|s| json!({"at": s.at as f32, "end": s.end as f32,
             "runner": s.runner, "fielder": s.fielder})),
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),

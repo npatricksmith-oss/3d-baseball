@@ -344,7 +344,16 @@ to the six-play reel.
 **Coach** pauses on the third-base coach’s signal. In Broadcast the shot includes
 the approaching runner. Two hands up means stop. A circling arm sends him home.
 The caption gives the runner’s choice on that look. He may disagree or get
-another look later. **Receive** or **Touch** marks the play at second, while
+another look later.
+
+**Coach at first** pauses on the first-base coach's sign. He gives one as the batter comes to the
+45-foot mark, on a ball that goes through on the third-base side of the shortstop. Two arms
+up mean round first and find the ball. One arm in circles, with the other hand pointing to
+second, means go for second. He keeps his arms down when the batter should run through the
+bag. The caption adds what the batter does once he is at first. He decides that by his own look, so
+he may go on when he was only told to round the bag (`firstSign` in the replay JSON).
+
+**Receive** or **Touch** marks the play at second, while
 **Slide** shows the heel arriving after the force. Step between them to see
 the fielder clear the line. A throw to first depends on the time left.
 
@@ -1239,7 +1248,8 @@ them. Each man reacts a little sooner or later than the next.
 Both base coaches stand in their boxes on the batting side, square to the mound.
 They put their hands on their knees for the pitch, then watch the ball. They clap
 when their club gets a hit or a run and a runner has reached their base, and on a
-walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+walk, a hit batter or a home run. The first-base coach's sign to the batter stays up until
+the batter reaches the bag. A new sign by the third-base coach rises straight
 out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
 base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
 does not spin them around. That time, the bench's reaction spread and the
@@ -1377,6 +1387,7 @@ A new `*.test.js` file is included without a change to the workflow.
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `first-coach.test.js` checks the first-base coach's two signs and the caption beside them.
 - `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
   the bench never jump between poses, that the coaches watch the ball, and that
   they clap only after a good play has reached their base.
