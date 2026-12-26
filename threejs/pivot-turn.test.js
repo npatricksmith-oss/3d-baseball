@@ -14,7 +14,7 @@ test('a man who throws it on from a base turns without a leap of his body', asyn
       const play = stagedPlay(recorded, park)
       const info = review(play)
       for (const e of info.events) {
-        if (!e.bag || !e.receive || e.throwAt == null || e.throwAt - e.at > 0.7 || (e.actor.id & 127) < 3) continue
+        if (!e.bag || e.throwAt == null || e.throwAt - e.at > 0.7 || (e.actor.id & 127) < 3) continue
         turns++
         let last = null
         for (let t = e.at - 0.1; t < e.throwAt + 0.1; t += 1 / 60) {
