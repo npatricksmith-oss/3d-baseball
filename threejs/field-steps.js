@@ -4,6 +4,7 @@ import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
+import { bareHanded } from './bare-hand.js'
 import { setBase, throwsFromIt } from './fielding-body.js'
 import { groundDistance, poseAt } from './tracks.js'
 
@@ -543,6 +544,16 @@ function plan(event, pose, base) {
       brace: (throwStep && i === releaseIndex) || i === finalPlant,
     })
   }
+  // With his bare hand he takes the ball beside the foot on that side.
+  if (bareHanded(event)) {
+    const side = taken.throwingSide
+    const print = steps[side > 0 ? 1 : 0].find((s) => s.land < event.at + 0.05 && s.off > event.at - 0.05)
+    if (print) {
+      const beside = event.point.clone().setZ(print.ankle.z)
+        .addScaledVector(across(taken.chest), -side * BARE_BESIDE).addScaledVector(forward(taken.chest), -BARE_BEHIND)
+      print.ankle.add(beside.sub(print.ankle).clampLength(0, BARE_MOST))
+    }
+  }
   // The longer stance of a low stride must still leave that foot time
   // to swing to its next print. Give back the extra time where it does not.
   for (const list of steps)
@@ -579,6 +590,12 @@ function plan(event, pose, base) {
 // How far a man takes the lead foot out of its way before his step into a throw, in metres
 // for each second that the foot is off the ground. By eye.
 const QUICK_LIFT = 1.7
+
+// The ball is this far outside that foot and past its ankle, and the foot goes at most
+// this far from where his stride would put it (m). By eye from the same films.
+const BARE_BESIDE = 0.2
+const BARE_BEHIND = 0.12
+const BARE_MOST = 0.42
 
 export function pickupSteps(event, t, sample, split, base) {
   if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
