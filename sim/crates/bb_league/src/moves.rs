@@ -96,7 +96,8 @@ pub(crate) fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &Value
 
 /// What 26 players are to their club.
 pub(crate) struct Side {
-    /// The jobs with nobody for them.
+    /// How much is missing: 3 for each job with nobody for it, and 1 for each part of the field
+    /// without a spare man. So a second catcher comes before both spare men.
     pub(crate) holes: usize,
     /// What the players do in their jobs, in Value runs a season.
     pub(crate) worth: f64,
@@ -114,14 +115,13 @@ pub(crate) fn side(men: &[Man], model: &ValueModel, cfg: &GmConfig) -> Option<Si
         let bench = men.iter().filter(|m| !nine(m.id()));
         bench.map(|m| part(m.rated.role)).any(|p| p == part(like))
     };
-    // Five starters, two catchers, seven or eight relievers, and a spare infielder and
-    // outfielder.
-    let holes = ROTATION.saturating_sub(count(Role::SP))
+    // Five starters, two catchers, and seven or eight relievers.
+    let jobs_open = ROTATION.saturating_sub(count(Role::SP))
         + 2usize.saturating_sub(count(Role::C))
         + (ACTIVE_PITCHERS - 1).saturating_sub(pitchers)
-        + pitchers.saturating_sub(ACTIVE_PITCHERS)
-        + usize::from(!spare(Role::SS))
-        + usize::from(!spare(Role::CF));
+        + pitchers.saturating_sub(ACTIVE_PITCHERS);
+    let spares_missing = usize::from(!spare(Role::SS)) + usize::from(!spare(Role::CF));
+    let holes = 3 * jobs_open + spares_missing;
     let worth = |m: &Man| {
         let id = m.id();
         if id == jobs.dh {
