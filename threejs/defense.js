@@ -922,8 +922,9 @@ function roundLeg(arm, { hip, knee, ankle }, hips, side, length, share, loose) {
     return most
   }
   const fore = short(arm.elbow.clone().lerp(hand, 0.55))
+  const span = hand.distanceTo(shoulder)
   hand.addScaledVector(way, share * loose * Math.max(short(hand), 0.5 * fore))
-  hand.sub(shoulder).clampLength(0, 1.98 * length).add(shoulder)
+  hand.sub(shoulder).clampLength(0, Math.max(1.98 * length, span)).add(shoulder)
   const push = Math.max(short(arm.elbow), 1.3 * fore, 1.3 * short(shoulder.clone().lerp(arm.elbow, 0.65)))
   const pole = arm.elbow.clone().addScaledVector(way, share * push).sub(shoulder.clone().lerp(hand, 0.5))
   arm.elbow = joint(shoulder, hand, pole, length)

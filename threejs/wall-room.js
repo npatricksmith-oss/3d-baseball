@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, clamp, ease, forward } from './axes.js'
+import { across, angle, clamp, ease, forward } from './axes.js'
 import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
@@ -144,6 +144,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
   const own = events?.filter((e) => e.actor === actor) ?? []
   const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
   const meets = 1 - ease(apart, 0.03, 0.25)
+  const thrown = own.find((e) => e.throwAt != null && e.target && Math.abs(t - e.throwAt) < 0.5)
   const lengths = pose.arms.map((a) => (a.shoulder.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand)) / 2)
   if (shift.lengthSq()) {
     pose.neck.add(shift)
@@ -159,12 +160,32 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     const { shoulder, elbow, hand } = arm
     const length = lengths[i]
     const bend = elbow.clone().sub(shoulder.clone().lerp(hand, 0.5))
+    // With the wall behind him he throws with a short arm: the ball by his ear
+    // and the elbow low, out to that side.
+    const near = thrown && i === 1 - pose.gloveArm ? sides[0] : null
+    if (near) {
+      const release = t - thrown.throwAt
+      const out = new Vector3(-near.nx, -near.ny, 0)
+      const aside = across(angle(thrown.target)).multiplyScalar(i ? 1 : -1)
+      aside.addScaledVector(out, 0.35 - aside.dot(out)).normalize()
+      const past = (shoulder.x - near.from[0]) * near.nx + (shoulder.y - near.from[1]) * near.ny
+      const share = ease(past, -0.75, -0.4) * ease(release, -0.42, -0.2) * (1 - ease(release, 0.02, 0.2))
+      const ear = shoulder.clone().addScaledVector(aside, 0.4 * length).addScaledVector(out, 0.15 * length)
+      ear.z += 0.5 * length
+      // Beside his head, not against it.
+      const beside = ear.clone().sub(pose.neck).setZ(0)
+      const gap = beside.length()
+      const clearOf = 0.86 * length - gap
+      ear.addScaledVector(beside, (0.5 * (clearOf + Math.hypot(clearOf, 0.04))) / Math.max(gap, 0.05))
+      hand.lerp(ear, share * (1 - ease(release, -0.13, -0.01)))
+      bend.lerp(aside.setZ(-1 + ease(release, -0.13, -0.01)).normalize().multiplyScalar(bend.length()), share)
+    }
     const moved = clear(hand, sides, HAND_M)
     // Only as the ball meets or leaves it may the hand stay out of the trunk's reach.
     const span = hand.clone().sub(shoulder)
     const over = span.length() - 1.98 * length
     if (over > 0) hand.addScaledVector(span.normalize(), -over * ease(apart, 0.01, 0.07))
-    if (moved || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
+    if (moved || near || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
     fold(shoulder, elbow, hand, length, sides)
   }
   for (const [i, leg] of pose.legs.entries()) {

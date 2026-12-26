@@ -74,11 +74,11 @@ export const freeHand = (body, hard = 1) => reach(0, body, hard).hand
 export function throwingArm(release, body, atRelease, ball, hard = 1) {
   const now = reach(release, body, hard)
   const off = ball.clone().sub(freeHand(atRelease, hard))
-  const share = release < 0 ? ease(release, -0.13, 0) : 1 - ease(release, 0.02, 0.16)
+  const share = release < 0 ? ease(release, -0.07, 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
   const open = hand.distanceTo(body.shoulder)
   hand.addScaledVector(off, share)
-  elbow.addScaledVector(off, 0.5 * share)
+  elbow.addScaledVector(off, 0.3 * share)
   const span = hand.clone().sub(body.shoulder)
   // The arm goes on straightening through the ball. It does not fold as the
   // correction goes.

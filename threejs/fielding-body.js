@@ -84,6 +84,10 @@ function onTheRun(caught, pace, stature) {
   return { ...caught, neck: lower, pelvis: lower.clone().sub(bent) }
 }
 
+// The farthest his hips go from his recorded place before a throw, in metres for
+// a man of ordinary size.
+const FURTHEST = 0.85
+
 const plans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
@@ -148,6 +152,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const carried = root(throwAt).sub(root(throwAt - 0.24)).dot(way)
   const short = DRIVE * size * ease(time, 0.4, 0.8) - (letGo.dot(way) + carried - back.dot(way))
   if (short > 0 && !event.hop) back.addScaledVector(way, -short)
+  // But no farther from his place than his legs take him.
+  back.setZ(0).clampLength(0, Math.max(FURTHEST * stature, Math.hypot(letGo.x, letGo.y)))
   // Keys on both sides of a short exchange close up together.
   const after = (s, share) => at + Math.min(s, share * time)
   const before = (s, share) => throwAt - Math.min(s, share * time)
