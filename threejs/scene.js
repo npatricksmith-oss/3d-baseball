@@ -5,7 +5,7 @@ import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
+import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, ballReferenceHeight, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
@@ -307,6 +307,7 @@ function createScene(renderer, canvas, data, athlete) {
     scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
     drawRoutes(shot.mode === 'overhead' && !changing ? play : null, playTime, data.park, main.height / height)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
+    const ballHeight = ballReferenceHeight(width, height, ratio, fromAbove)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
       const span = Math.min(TRAIL_SPAN, playTime - Math.max(flight.start, wall ?? -Infinity))
@@ -314,19 +315,19 @@ function createScene(renderer, canvas, data, athlete) {
         const at = playTime - span * (1 - i / (trailCount - 1))
         trailPoints[i].copy(i === trailCount - 1 ? ball.position : ballAt(play.ball, at))
       }
-      // Keep the head at least 1.5 px wide so a far ball still leaves a streak.
-      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / height)
+      // Keep the head at least 1.5 reference pixels wide so a far ball still leaves a streak.
+      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / ballHeight)
       const points = trail.geometry.attributes.position
       trailRibbon(trailPoints, main.position, head, points)
       points.needsUpdate = true
     }
     const glintRule = ballGlint(
-      ballPixels(main.position.distanceTo(ball.position), fovScale, height),
+      ballPixels(main.position.distanceTo(ball.position), fovScale, ballHeight),
       fromAbove, ball.position.z,
     )
     glint.visible = ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
     glint.material.opacity = glintRule.opacity
-    glint.scale.setScalar((glintRule.px * fovScale) / height)
+    glint.scale.setScalar((glintRule.px * fovScale) / ballHeight)
     shadows.begin()
     const visible = new Set()
     const signals = umpireSignals(play, sequence, data.park.base)
@@ -433,7 +434,7 @@ function createScene(renderer, canvas, data, athlete) {
       renderer.render(far.scene, far.camera)
       renderer.clearDepth()
     }
-    drawBallShadow(ball, flight, timing, main.position, fovScale, height)
+    drawBallShadow(ball, flight, timing, main.position, fovScale, ballHeight)
     renderer.render(scene, camera)
 
     if (extra?.spinCloseup && spinning && flight && ball.visible)

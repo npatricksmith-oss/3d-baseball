@@ -33,9 +33,19 @@ export function trailShown(flight, mode) {
   return !(flight.pitch && /^(action|broadcast|fielder)/.test(mode))
 }
 
-// The soft glint behind a far ball. `truePx` is the ball's real diameter on
-// screen. The glint keeps a far ball at least `min` px across, fades out as
-// the real ball grows to 2 px, and is never wider than the ball after that.
+// Measure the far ball's glint, trail and shadow in the same reference
+// pixels. The field shrinks with height in landscape and width in portrait.
+// The two overhead views fit more of the park across the picture.
+export function ballReferenceHeight(width, height, ratio, fromAbove) {
+  const scale = Math.min(height / 640, width / (fromAbove ? 1080 : 800))
+  // The glint fades out at 2 reference pixels. Leave at least 1.5 drawing
+  // pixels at that point so the sphere still covers a pixel centre, even
+  // between pixels. Never enlarge the aids past the desktop sizes.
+  return height / Math.min(1, Math.max(0.75 / ratio, scale))
+}
+
+// `truePx` is the ball's real diameter in reference pixels. The glint for
+// a low ball fades as it grows to 2 px. High flies keep the edge longer.
 export function ballGlint(truePx, birdsEye = false, height = 0) {
   // At fly-ball heights add a fine dark edge around a white core for cloud crossings.
   const lift = smooth((height - 5) / 9)
