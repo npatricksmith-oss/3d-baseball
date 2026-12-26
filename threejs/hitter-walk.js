@@ -350,7 +350,7 @@ export function struckOut(play) {
 // After strike three he has time to bring the bat back. He goes the way he came,
 // but slower through the middle, where his swing was fast.
 const UP = new V(0, 0, 1)
-const BACK_S = 1.6
+const BACK_S = 1.75
 const BACK_STEPS = 120
 const BODY_SHARE = 12 // m of the bat's way for each second of the swing
 function bringBack(play, finish) {
