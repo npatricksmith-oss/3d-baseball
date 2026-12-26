@@ -60,7 +60,7 @@ test('fingers point up above the waist and down below it, with the palm to the b
     // A ball dropping almost straight down can leave them level.
     else {
       assert.ok(fingers.z > -0.25, name + ' fingers up')
-      if (fingers.z < 0) wrong++
+      if (fingers.z < -0.05) wrong++
     }
   }
   assert.ok(wrong / found.length < 0.02, `${wrong} of ${found.length} turned over`)

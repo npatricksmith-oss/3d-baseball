@@ -101,6 +101,18 @@ function roundHitter(play, actors, hitter) {
   })
 }
 
+// One who turns back just there does not go past. He turns a little sooner.
+function stayOff(track, x, y, contact, end) {
+  const times = new Set(track.map(([t]) => t))
+  for (let t = contact + FINE_S; t < end; t += FINE_S) times.add(t)
+  return [...times].sort((a, b) => a - b).map((t) => {
+    const { position: p, yaw } = poseAt(track, t)
+    const gap = Math.hypot(p.x - x, p.y - y)
+    const out = t > contact && gap > 0.05 ? Math.max(1, ROOM_M / gap) : 1
+    return [t, [x + out * (p.x - x), y + out * (p.y - y), p.z], yaw]
+  })
+}
+
 function wayRound(track, x, y, contact, catches) {
   const end = track.at(-1)[0]
   const at = (t) => poseAt(track, t).position
@@ -113,7 +125,7 @@ function wayRound(track, x, y, contact, catches) {
   if (!near) return null
   // The way he runs there, and the side of the hitter he is on already.
   const go = at(Math.min(end, near.t + 0.15)).sub(at(near.t - 0.15)).setZ(0)
-  if (go.length() < 0.05) return null
+  if (go.length() < 0.05) return stayOff(track, x, y, contact, end)
   go.normalize()
   const across = { x: go.y, y: -go.x }
   const along = (p) => (p.x - near.p.x) * go.x + (p.y - near.p.y) * go.y

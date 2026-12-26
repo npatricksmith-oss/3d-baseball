@@ -93,9 +93,9 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
       for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.05) {
         const gap = between(bodyAt(example, man.id, t), bodyAt(example, dive.runner, t))
         // The capsules are a little wider than the drawn bodies. For a throw that comes in over
-        // the man on the ground he has to lean out over him.
+        // the man on the ground, or straight at the one who stands there, he has to lean out over him.
         const leans = play.catches.some((c) => c.id === man.id && Math.abs(t - c.at) < 0.3)
-        assert.ok(gap > (leans ? -0.12 : -0.08), `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
+        assert.ok(gap > (leans ? -0.13 : -0.08), `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
       }
       smooth((t) => bodyAt(example, man.id, t), Math.max(0, dive.leave - 1), Math.min(dive.up + 1, play.duration), `${label}: man ${man.id}`)
     }
@@ -111,7 +111,12 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
     // He steps up to 1.4 m off the bag, and the recording can have him 0.45 m to its other
     // side. After it ends the viewer lets him run out his last steps.
-    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.86, `${off(t)} m from his place`)
+    // If the recording has him walk off across the base, he goes round the runner and comes
+    // after it a little later: he can wait 0.8 s for him to get up (WAIT_S).
+    const late = (t) => Math.min(...[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].map((dt) =>
+      flat(poseAt(man.track, t).position, poseAt(own, t - dt).position)))
+    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05)
+      assert.ok(late(t) < 1.86, `${late(t)} m from his place`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       // For a tag he can step out of the runner's lane (tag-room.js).

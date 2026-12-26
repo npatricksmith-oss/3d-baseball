@@ -5,9 +5,9 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every throw to a fielder in fourteen games (#252).
+// Every throw to a fielder in thirty games (#252).
 const played = []
-for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])) {
+for (const first of [1, 11, 21]) for (const { park, plays } of await wholeGames(Array.from({ length: 10 }, (_, i) => first + i))) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay' || !recorded.catches?.some((c) => c.throwAt != null)) continue
     const play = stagedPlay(recorded, park)

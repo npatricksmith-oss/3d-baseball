@@ -551,7 +551,11 @@ test('Broadcast turns past the corners to keep a foul ball in the picture', (t) 
         const yaw = Math.abs(Math.atan2(target.x - position.x, target.y - position.y))
         assert.ok(yaw <= FOUL_PAN_LIMIT + 1e-9, `pan ${((yaw * 180) / Math.PI).toFixed(1)} deg`)
         most = Math.max(most, yaw)
-        const p = ballAt(play.ball, time).project(makeCamera(frame, 16 / 9))
+        const ball = ballAt(play.ball, time)
+        // One that goes back beside the camera leaves the picture, as on television.
+        const bearing = Math.abs(Math.atan2(ball.x - position.x, ball.y - position.y))
+        if (bearing > FOUL_PAN_LIMIT) continue
+        const p = ball.project(makeCamera(frame, 16 / 9))
         if (p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) seen++
         frames++
       }
@@ -844,7 +848,7 @@ test('Action cam stays smooth across overlapping coach signs, solo fly/pop outs,
   let worstPos = 0
   let worstAng = 0
   let worstFov = 0
-  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3), wholeGame(4)]
   for (const { plays, park } of pool) {
     for (const play of plays) {
       const { timing, events } = review(play)
@@ -1027,7 +1031,7 @@ function popupMaxSpanDeg(play, events, park) {
 test('Broadcast keeps high flies above the press box below the top edge', () => {
   let checked = 0
   let popupsSkipped = 0
-  for (const { plays, park } of sample) for (const play of plays) {
+  for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2)]) for (const play of plays) {
     const { timing, events } = review(play)
     // High pop flies that exceed the lens's vertical span stay on the calling fielder (#569).
     if (popupMaxSpanDeg(play, events, park) > 32) {

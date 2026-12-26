@@ -348,9 +348,9 @@ The starting league is the year after a history nobody watched, built with the s
 
 ### 7.1 One Value number
 
-1. **Value is fitted from the sim's own results.** Nobody can know in advance what a point of bat speed is worth against a point of vision. The weights are measured: 3,130 games of three leagues, run value against the exact grades the players had ([the note](calibration/2026-12-25-value-weights.md)). A hitter has a bat, legs and a glove **at his position**: the same skill counts more at shortstop than at first base. An attribute the sim ignores gets no weight, so a dead attribute earns no salary.
+1. **Value is fitted from the sim's own results.** Nobody can know in advance what a point of bat speed is worth against a point of vision. The weights are measured: 3,124 games of three leagues, run value against the exact grades the players had ([the note](calibration/2026-12-25-value-weights.md)). They were measured again on 2026-12-26, after fast fielders stopped gaining too much ([#801](calibration/2026-12-26-fielders-speed.md)). A hitter has a bat, legs and a glove **at his position**: the same skill counts more at shortstop than at first base. An attribute the sim ignores gets no weight, so a dead attribute earns no salary.
    - *Build rule [C], 2026-12-25 (#317):* the weights are **not** refit in each league at O1, as this section first said. A fit to one league predicts another league no better than the fit to all of them, and the game is the same in every league. They are measured again when a change to the game changes what a skill is worth.
-   - *Build rule [C], 2026-12-25 (#317):* a hitter's runs count 0.32 in his Value. In plain runs our hitters differ about three times more than our pitchers, and no pitcher would be among the 375 best paid. With 0.32 the pitchers keep about the part of all asking prices that they had (31%, before 28%).
+   - *Build rule [C], 2026-12-25 (#317):* a hitter's runs count 0.30 in his Value (0.32 until 2026-12-26). In plain runs our hitters differ about three times more than our pitchers, and no pitcher would be among the 375 best paid. With this scale the pitchers keep about the part of all asking prices that they had (about a third).
    - The two clubs of a practice game still go by the first weights (`ValueModel::practice`), because a saved play opens its game again from its seed.
 2. Value includes a position adjustment (a hitting shortstop beats a hitting first baseman). Park fit is later.
 3. Weights are league-wide facts, the same for every club. A GM applies them to a player only through a scouting view.
@@ -612,10 +612,10 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 | Random streams | `stream`, `bb_math::rng` | purposes 256 to 267; `derive(parent, child)` |
 | Generator (section 4.1) | `generate`, `names` | body, abilities with family links, archetype, traits, arsenal, unique names |
 | Blueprint and development (4.2, 5.2, 5.3) | `player`, `develop` | peak, gap at 18, bloom, longevity; year-end step with playing-time share |
-| Value (7.1) | `value` | weights measured 2026-12-25; `Discipline` counts to 50 only |
+| Value (7.1) | `value` | weights measured 2026-12-26; `Discipline` counts to 50 only |
 | Startup history and snake draft (5.6) | `bootstrap` | 40 classes, by-role selection (see 5.6) |
 | Two clubs for an exhibition, with their true ratings shown | `exhibition` | a seed gives the same two clubs; every ability shown varies from man to man |
-| League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position |
+| League player to game player (10.2 item 1) | `game_spec`, `bb_game::spec` | a game takes given players and a DH; a grade-50 league player is the game's average player at his position; a faster man gains less in his first steps than at full speed, as in MLB ([note](calibration/2026-12-26-fielders-speed.md)) |
 | Automatic lineup (3.4 job 1) | `lineup` | best of each role by Value, DH, order by bat, five starters in turn |
 | The hundred years before Season 1 | `chronicle` | optional and made up; it changes no player, result or statistic. See [league-history](league-history.md) |
 | CLI | `sim-cli league startup`, `gate`, `more` | the startup report and the two play tests of 4.4 |

@@ -4,6 +4,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { RAISE_S, chaseOf } from './chase.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { bagDistance } from './motion.js'
+import { moundHeight } from './mound.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -24,11 +25,13 @@ for (const { plays, park } of games)
 
 test('a man who chases a runner holds the ball up in his bare hand', () => {
   assert.ok(chases.length, 'nobody chased a runner')
-  for (const { event, chase, moment } of chases) {
+  for (const { event, chase, park, moment } of chases) {
     const t = (chase.from + RAISE_S + chase.to) / 2
     const { ball, poseOf } = moment(t)
     const pose = poseOf(event.actor)
     const arm = pose.arms[1 - pose.gloveArm]
+    // A pitcher can still be on the mound. He is drawn as high as it holds him (mound.js).
+    ball.z -= moundHeight(pose.pelvis.x, pose.pelvis.y, park)
     assert.ok(ball.distanceTo(arm.hand) < 0.01, 'the ball is in his hand')
     assert.ok(arm.hand.z > arm.shoulder.z + 0.1, 'above his shoulder')
     assert.ok(arm.hand.distanceTo(pose.arms[pose.gloveArm].hand) > 0.25, 'away from his glove')

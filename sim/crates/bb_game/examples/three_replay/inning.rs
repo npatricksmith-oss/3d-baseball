@@ -677,7 +677,7 @@ mod tests {
     }
 
     /// The type is the one in the event log, the position is the box score's, and the hitters
-    /// on deck are the next ones to bat unless their manager sends up another man.
+    /// on deck are the next ones to bat unless their manager puts another man in their place.
     #[test]
     fn each_pitch_names_its_type_and_the_hitters_to_come() {
         let (mut turns, mut pinch_hitters) = (0, 0);
@@ -726,8 +726,19 @@ mod tests {
                     }
                     turns += 1;
                     if pair[1]["batter"] != pair[0]["onDeck"][0] {
-                        assert_eq!(pair[1]["batterPosition"], "PH");
-                        pinch_hitters += 1;
+                        let lines = pair[1]["box"]["teams"][side]["batters"].as_array();
+                        let slot = |name: &serde_json::Value| {
+                            let line = lines.unwrap().iter().find(|b| b["name"] == *name);
+                            line.unwrap()["slot"].clone()
+                        };
+                        assert_eq!(slot(&pair[1]["batter"]), slot(&pair[0]["onDeck"][0]));
+                        if pair[1]["batterPosition"] == "PH" {
+                            pinch_hitters += 1;
+                        } else {
+                            // A new pitcher or fielder came in while the other side batted.
+                            let inning = |p: &serde_json::Value| p["before"]["inning"].as_u64();
+                            assert!(inning(pair[1]) > inning(pair[0]));
+                        }
                     }
                 }
             }

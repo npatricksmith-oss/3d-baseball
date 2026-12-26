@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
-import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
+import { deadBallAt, easeDown, keepRunning, nearest, walls } from './ease-down.js'
 import { playerPose } from './defense.js'
 import { divesBack } from './field-slide.js'
 import { isFoul, readFouls } from './foul-read.js'
@@ -59,10 +59,15 @@ test('nobody stops dead when the recording ends, after a third out or a foul', (
       // The dirt and the bag stop a sliding man more quickly, partly in the recording itself.
       const sliding = raw.slides?.some((s) => s.runner === actor.id)
       // Never from a run to a stop in one step.
+      // The padding of a wall takes some of it from a man who runs into it.
+      const atWall = (t) => {
+        const { x, y } = poseAt(actor.track, t).position
+        return walls(e.park).some(({ from, to }) => nearest(from, to, x, y) < 0.3)
+      }
       let previous = speedAt(old, stop)
       for (let t = stop + 0.1; t <= end; t += 0.1) {
         const speed = speedAt(actor.track, t)
-        assert.ok(sliding || previous - speed < 2.6, `${play.summary}: ${actor.id} loses ${previous - speed} m/s in 0.1 s`)
+        assert.ok(sliding || previous - speed < (atWall(t) ? 3.5 : 2.6), `${play.summary}: ${actor.id} loses ${previous - speed} m/s in 0.1 s`)
         previous = speed
       }
       if (third) outs++

@@ -284,7 +284,7 @@ K = (1/m + 1/M)·𝟙  −  [r₁]× I₁⁻¹ [r₁]×  −  [r₂]× I₂⁻¹
 | e_peak | **Set so q = 0.215 at u_ss** for the default bat at |c_n| = v_ref = 70 m/s (game-speed closing, ~150–165 mph): e_ref = q(1 + r) + r = **0.460** with r = m/M_eff = 0.2015. Sourced range q 0.21–0.23 (e_ref 0.454–0.478). *Owner, 2026-11-15 (Q6); was q = 0.20, e_ref 0.442.* | [S] lab q of MLB-type 34-in wood bats 0.214 and 0.227 (BBCOR 0.490 and 0.494 at 29 in, ~110 mph; Nathan, Smith, Faber & Russell 2010, arXiv:1009.2549, Table I) and 0.228 (best MLB wood bat of 1999, NCAA BESR white paper 2004); the game-speed value allows an unmeasured fall of 0–0.02 with speed; the real Statcast p90 squared-up ratio implies a ceiling near 0.215 (docs/calibration/2026-11-15-collision-efficiency-sources.md §2–§3, §5); e derived [D] |
 | Speed dependence | e_peak(c_n) = e_ref − s_e·(|c_n| − v_ref), s_e = 0.001 per m/s, v_ref = 70 m/s | [E] COR falls with impact speed (sign [S]; Nathan 2000 finds the bat's effective COR "only weakly dependent" on speed). Lab check: at 29 in and a 110 mph ball on a bat at rest (|c_n| 49 m/s) the model gives e_n = 0.478 against the measured 0.489 (SD 0.009, 54 impacts; arXiv:1009.2549), within the band 0.469–0.509 the A8 lab test holds; e_ref 0.442 gave 0.460 |
 | e_t(c_n) (tangential restitution, e_x in KNS) | 0.405 at |c_n| ≤ 34 m/s, falling linearly to 0 at |c_n| = 65 m/s, 0 above | Speed-dependent (§8.2.1; owner, 2026-11-14, PLAN D20 Option A). Tee value [S] KNS 2017; game value [S] from Statcast's batted spin; the shape between them is [E] with no source |
-| μ (ball-bat friction) | 0.50 | [S] value used by KNS and earlier work; KNS lower bound only ≥ 0.15 |
+| μ (ball-bat friction, at game speed) | 0.22 | [S, derived] §8.2.2: from the exit speed of Statcast's high fouls. *Was 0.50, a value KNS and earlier work assumed; until 2026-12-26* |
 
 #### 8.2.1 Tangential restitution against impact speed *(added 2026-11-14, PLAN D20)*
 
@@ -307,6 +307,15 @@ e_t(|c_n|) = e_t_lab                                                 for |c_n| �
 - **Why the speed, and why downward.** Cross & Nathan 2006 measured e_x 0.16 at 4 m/s and KNS 0.405 at 34 m/s, so e_x rose with speed at low speeds. Nothing measured says it falls at game speed; the only evidence is Statcast's spin, read through this model. The law therefore anchors two physical observations of one quantity (calibration-targets §2.2) and does not claim a mechanism.
 - **What it moves.** Less spin at game speed, so less energy goes into rotation: oblique contacts leave faster (about +1.8 mph mean exit speed in games at e_t 0) and fly balls carry differently. Head-on contacts (A7, A8) are unchanged: they have no tangential velocity.
 - **What it does not move.** The direction of the ball relative to the swing's path (spray against launch angle) barely changes with e_t ([collision note §7.1](calibration/2026-11-14-collision-sloped-barrel.md#71-like-with-like-the-pa-models-contact-by-sonnets-launch-bands)). The direction gap is tracked in [#167](https://github.com/npatricksmith-oss/3d-baseball/issues/167).
+
+#### 8.2.2 Friction at game speed *(added 2026-12-26, #166)*
+
+A ball that only clips the bat slides past it. The friction decides how much speed it loses, so the exit speed of high fouls measures μ. With μ = 0.50 the sim's fouls launched at 50° and more left at a median of 67 mph; Statcast's leave at 76 mph. With 0.22 the five quantiles (p10 to p90) agree within about 1 mph ([note](calibration/2026-12-26-thin-tips-slide.md)).
+
+- **What the laboratories say.** Nobody has measured sliding friction between ball and bat at game speed. [Cross & Nathan 2006](https://arxiv.org/abs/physics/0605040) give a lower bound of 0.50, but at 4 m/s, and warn against using their results at game speed. [KNS 2017](https://arxiv.org/abs/1610.03464) give a lower bound of 0.15 at 63–88 mph, and state that their results do not depend on the 0.50 they assume. A value of 0.22 is inside that bound.
+- **What stays the same.** Every contact KNS measured still grips: with the lab e_t a ball at rest slides only past 38° round the barrel, and they went to 30°. In games (e_t 0) it slides past about 48°. Below that nothing changes, so square contact, exit speed and backspin of liners and flies, and tests A7 to A10a stay.
+- **What it moves.** Tips go back faster and farther, and more of the very high balls go foul.
+- **One number for every speed [E].** Friction probably falls from 0.5 at 4 m/s to this value; no data give the shape. Every swing and bunt meets a pitch, so the slip is always fast.
 
 **Collision-efficiency cross-check** [D] (default bat, 85 mph pitch at the plate, 75 mph bat at the contact point):
 

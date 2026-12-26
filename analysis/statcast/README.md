@@ -21,6 +21,8 @@ Attack direction's CSV sign is taken as negative = pulled (inside pitches and ou
 - `runner_leads.py`: leads off first and second for runners who stay, 2023-2026 (`docs/calibration/2026-12-23-runner-leads.md`).
 - `savant_slope_by_tilt.py`: slope of spray − attack direction on launch angle (0–50°) by terciles of the swing's tilt, the batter's mean tilt and the swing's attack angle, with standard errors.
 - `savant_square_contact_spray.py` — spray by launch angle for swings with attack direction near zero (square contact), and the offset spray minus attack direction across the attack-direction ladder. Usage: `python3 -I analysis/statcast/savant_square_contact_spray.py sim/target/data/savant [window_deg]`.
+- `square_contact_direction.py`: where the best-hit balls go against the swing's attack direction, and direction and scatter by launch angle (`docs/calibration/2026-12-26-thin-tips-slide.md`).
+- `glancing_foul_speed.py`: exit speed of tracked fouls by launch angle, the measure of ball-bat friction (same note).
 - `ev_la_bins.py`: exit speed × launch angle table, sim against Savant, HR-deficit decomposition and direction check (`docs/calibration/2026-11-15-ev-la-bins.md`).
 - `power_mix.py`: who supplies the 105+ mph contact, real batters by bat-speed fifth against the sim's batters (needs `ev_bat` example output; `docs/calibration/2026-11-15-power-mix.md`).
 - `gb_hits_by_part.py`: ground-ball hits, through the infield and infield hits, by speed, launch, direction and first fielder, MLB 2024 beside the sim's `gb_hit_probe` (`docs/calibration/2026-12-23-ground-ball-hits.md`).

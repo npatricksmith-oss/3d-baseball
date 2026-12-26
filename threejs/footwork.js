@@ -1,5 +1,5 @@
 import { across, angle, clamp, course, ease, forward, lerp, point, receiving, turn } from './motion.js'
-import { poseAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
 // A defender backing up a base and a runner can share an exact final
@@ -33,8 +33,33 @@ export function coveringStance(play, track, base) {
     const through = bag.x > 1 && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
       t > at && x + y > 2 * d + 1.5 && Math.abs(x - y) < 1))
     const stance = bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
-    const watch = angle(outward) + Math.PI / 2 + 0.34
-    const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    const usual = angle(outward) + Math.PI / 2 + 0.34
+    // With a throw on its way from behind his back he stands the other way round.
+    const ball = play.ball?.length ? ballAt(play.ball, at + 0.3) : null
+    const thrown = ball && play.catches?.some((c) => c.throwAt < at + 0.3)
+    const from = thrown ? angle(ball.sub(stance)) : usual
+    const other = angle(outward) - Math.PI / 2 - 0.34
+    const watch = !home && !through && Math.abs(turn(0, from - usual, 1)) > 2.3 &&
+      Math.abs(turn(0, from - other, 1)) < 1.2 ? other : usual
+    // If it goes by, he turns with it.
+    let by = watch === other ? at : Infinity
+    const past = (t) => {
+      const way = angle(ballAt(play.ball, t).sub(stance))
+      return Math.abs(turn(0, way - usual, 1)) < Math.abs(turn(0, way - other, 1))
+    }
+    while (by < play.ball?.at(-1)[0] && !past(by)) by += 0.05
+    if (!(by < play.ball?.at(-1)[0])) by = Infinity
+    const last = course(track, at - 0.49, 0.486)?.heading ?? watch
+    let end = turn(last, watch, 1)
+    if (watch === other && Math.abs(end - last) > 2.3) {
+      // To turn his back on the infield he goes round either way. He turns back
+      // the way he came, not on round in a full circle.
+      const ways = []
+      for (let t = track[0][0]; t < at - 0.49; t += 0.1) ways.push(course(track, t, 0.486).heading)
+      const spread = (to) => Math.max(to, last, ...ways) - Math.min(to, last, ...ways)
+      const back = end - 2 * Math.PI * Math.sign(end - last)
+      if (spread(back) < spread(end)) end = back
+    }
     // Once no runner needs the lane past the bag any more, he turns with the
     // ball as any man standing still does. The catcher has the plate in front of
     // him and the throw to wait for, so he watches the ball all the time.
@@ -52,7 +77,7 @@ export function coveringStance(play, track, base) {
       brace: (t) => ease(t, at - 0.67, at + 0.08),
       facing(t) {
         const approach = course(track, Math.min(t, at - 0.36), 0.486)?.heading ?? end
-        const set = lerp(approach, end, ease(t, at - 0.7, at + 0.18))
+        const set = lerp(approach, end, ease(t, at - 0.7, at + 0.18)) + turn(0, usual - watch, 1) * ease(t, by - 0.15, by + 0.55)
         const now = t > settled ? course(track, t, 0.486)?.heading : null
         if (now == null) return set
         const then = course(track, settled, 0.486).heading

@@ -1193,12 +1193,12 @@ export function gait(
 
   function planPrint(j, side) {
     const print = footprint(j, side)
-    const apart = print.ankle.clone().setScalar(0)
     // A checking step can land beside a shoe still pointing up the old
     // line. Reserve space for both forefeet as well as the ankles. Move
     // the print once, not the planted shoe as the other foot swings past.
     let offset = 0
     let stagger = 0
+    const apart = print.ankle.clone().setScalar(0)
     print.restart = 0
     const out = across(print.toe).multiplyScalar(side)
     for (const k of [j - 1, j + 1]) {
@@ -1227,22 +1227,22 @@ export function gait(
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
       // In a fast shuffle the hips can carry a shoe past the planted one.
-      const away = gap.clone().setZ(0).normalize()
       // It never crosses: it lands beside it, however far that is.
       offset = Math.max(
         offset,
         give(lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
       )
-      // He turns on the spot with his feet close: sideways of one shoe is then
-      // along the other. Take the two straight apart.
-      // Beside a bag the prints have their own room.
-      const open = base ? ease(bagDistance(print.ankle, base), 0.53, 0.78) : 1
-      apart.addScaledVector(away, 0.9 * open * pivot * Math.max(0, 0.3 - ankles))
+      const away = gap.clone().setZ(0).normalize()
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
       // room for the inturned toe as the trailing heel lifts.
       const pivot = ease(Math.abs(print.toe - other.toe), 0.25, 0.8)
+      // He turns on the spot with his feet close: sideways of one shoe is then
+      // along the other. Take the two straight apart.
+      // Beside a bag the prints have their own room.
+      const open = base ? ease(bagDistance(print.ankle, base), 0.53, 0.78) : 1
+      apart.addScaledVector(away, 0.9 * open * pivot * Math.max(0, 0.3 - ankles))
       const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
       offset = Math.max(offset, give((0.34 - distance) * 1.2) + extra)
     }
@@ -1357,6 +1357,7 @@ export function gait(
     const pace = distance / time
     const down = -0.8 * ease(pace, 1.7, 3) - 0.3
     const u = clamp((t - off) / time, 0, 1)
+    const last = leaving(from, off, weight)
     const shoe = swingShoe(u, time, pace, stature, (s) => {
       const at = lerp(off, next, s)
       const way = direction(at)
@@ -1371,9 +1372,9 @@ export function gait(
         joint, ahead: forward(way), out: across(way).multiplyScalar(side),
         up: across(way).multiplyScalar(Math.sin(lean.legs)).setZ(Math.cos(lean.legs)),
       }
-    }, leaving(from, off, weight), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
+    }, last, { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
     box ? 0.22 * (1 - ease(middle, first + 0.8, first + 1.4)) : 0)
-    return { ...shoe, weight }
+    return { ...shoe, weight, last }
   }
   function leaving(print, off, free) {
     const at = (s) => onPrint(print, off - print.hold, s, false, free)
@@ -1594,6 +1595,15 @@ export function gait(
     if (free.weight) {
       ankle.lerp(free.ankle, free.weight)
       tilt = lerp(tilt, free.heel, free.weight)
+      // A swing that is only partly free starts from where the shoe is as it leaves
+      // the ground too, not from a point between that and the print.
+      const early = (1 - free.weight) * (1 - ease(u, 0, 0.35))
+      if (early) {
+        const print = from.ankle.clone().addScaledVector(forward(from.toe), studShift(from.push))
+        print.z += soleHeight(from.push) - 0.092
+        ankle.addScaledVector(free.last.ankle.clone().sub(print), early)
+        tilt += early * (free.last.heel - from.push)
+      }
     }
     if (base) {
       // On a reversal the chord to the next print can cut straight

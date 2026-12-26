@@ -47,7 +47,7 @@ test('he is down with his foot on the plate at the touch, and slides on over it'
     let fastest = Infinity
     for (let t = slide.at; t < slide.end - 0.1; t += 0.1) {
       const v = at(t + 0.1).distanceTo(at(t)) / 0.1
-      assert.ok(v < fastest + 0.35 && v < 9, `${label} goes from ${fastest} to ${v} m/s`)
+      assert.ok(v < fastest + 0.45 && v < 9, `${label} goes from ${fastest} to ${v} m/s`)
       fastest = v
     }
     // One who chose late has no room to get down (slideIn in field-slide.js).

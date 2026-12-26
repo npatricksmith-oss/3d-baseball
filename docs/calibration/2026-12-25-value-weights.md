@@ -6,6 +6,10 @@ the weights had not seen, Value explains about half of what hitters truly do for
 now say more, results say less: a full season moves a club's number for a regular hitter about 49% of
 the way from the grades to the results (before: 67%).
 
+**Measured again on 2026-12-26 (#801).** Fast fielders no longer gain too much
+([note](2026-12-26-fielders-speed.md)). The weights in use are in
+[the last section](#the-second-measurement-2026-12-26). The numbers before it are those of the first measurement.
+
 ## The question
 
 Value turns skills into runs a season (league-spec §7.1). Lineups, drafts, trades, free agents and pay
@@ -99,9 +103,8 @@ These two leagues also helped to set the weights, so the new variance can be a l
 
 ## Limits
 
-- **Speed is worth too much in the field in our game.** The difference between our infielders in range runs has
-  an sd of about 28 runs a season. The weights are right for our game, but not for MLB. See
-  [#801](https://github.com/npatricksmith-oss/3d-baseball/issues/801). Measure the weights again after that fix.
+- **Speed was worth too much in the field in our game** ([#801](https://github.com/npatricksmith-oss/3d-baseball/issues/801)).
+  Corrected on 2026-12-26 and measured again, below. Infielders still gain more from it than MLB's do.
 - Extra bases that a runner takes on hits are not in a player's results, so they are not in his Value.
   Speed is worth about 4 more runs there for ten points.
 - An outfielder's arm that holds runners is not counted.
@@ -119,3 +122,25 @@ python3 ../analysis/league/results_weight.py <the copies of one league>
 ```
 
 One part of 630 games takes about 26 minutes on 4 cores.
+
+## The second measurement (2026-12-26)
+
+The same leagues, copies and days (3,124 games, 4.64 to 4.91 runs a team-game), played with the corrected speed and all
+that main had gained since: infielders' reach, outfielders' catches, dives and younger clubs at the start.
+
+| Part | Weights in use, runs a season for ten grade points |
+|:---|:---|
+| Bat | BatSpeed 17.8, Vision 11.4, Adjustability 10.0, Timing 7.0, Speed 4.0, Discipline 3.0, QuickHands 2.9, BatControl 1.6, Acceleration 0.9, SpinRecognition 0.4 |
+| Legs (steals) | Speed 0.3, JumpRead 0.3, Acceleration 0.2 |
+| Glove, C | ArmStrength 7.2, Transfer 4.6, Speed 1.5, Reaction 1.4, ArmAccuracy 1.1, Acceleration 0.9, Hands 0.3, Anticipation 0.3 |
+| Glove, 1B | Speed 9.7, Acceleration 6.0, Hands 5.8, Reaction 3.5, ArmStrength 2.7, ReadSkill 2.3, Transfer 0.6, ArmAccuracy 0.1 |
+| Glove, 2B 3B SS | Speed 15.1, ArmStrength 7.6, ArmAccuracy 7.6, Hands 5.9, Reaction 4.7, ReadSkill 4.5, Acceleration 2.9, Transfer 2.4, Anticipation 0.2 |
+| Glove, LF CF RF | Speed 14.7, ReadSkill 4.4, Reaction 3.5, Hands 3.4, Acceleration 2.6, ArmStrength 1.6, Agility 0.9, ArmAccuracy 0.6, Transfer 0.6 |
+
+- Speed and `Acceleration` together: an infielder 18.0 (before 28.4), an outfielder 17.3 (before 20.2). Hands, reads and arms now count more for infielders.
+- **In a league not seen,** Value explains 0.38, 0.29 and 0.27 of what hitters do (leagues 11, 12, 7). It was 0.52, 0.52 and 0.45.
+  Most of that fall is older than this correction: in league 11 with the old speed, the old weights explain 0.36.
+  With the new speed they explain 0.29, and the new weights fitted to the other two leagues 0.38.
+- **Hitters' scale 0.30** (before 0.32). In 8 new leagues pitchers then get 32% of all asking prices. The same 8 leagues gave 34% with the old weights.
+- **`model_sd` for hitters 4.0** (before 4.5): the variance is 17.6 ± 4.7, so 4.2, rounded down. With exact grades a full season weighs about 44%.
+- Pitchers' measured weights again predict no better, so theirs stay.
