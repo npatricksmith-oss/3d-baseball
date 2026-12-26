@@ -69,6 +69,7 @@ export const CATCHER = Object.freeze({
   pressFrom: [0.085, 0.055],
   // From the shoulder to the pocket, as a share of stature. Straight is 0.66.
   reach: 0.535,
+  blockReach: 0.62,
 })
 
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
@@ -380,6 +381,15 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     pelvis.lerp(low, blocks)
     neck.lerp(point(low, heading, 0, 0.375 * stature, 0.345 * stature), blocks)
     straighten(pelvis, neck, spine)
+    // For a ball well in front or to the side his chest goes down after it.
+    for (let i = 0; i < 4 && read.point; i++) {
+      const gap = read.point.clone().sub(shoulderAt(out))
+      const over = Math.max(0, gap.length() - CATCHER.blockReach * stature)
+      const pull = gap.setLength(Math.min(over, 0.3) * blocks)
+      neck.add(pull)
+      pelvis.add(new V(0.6 * pull.x, 0.6 * pull.y, 0))
+      straighten(pelvis, neck, spine)
+    }
   }
 
   // Feet. The knee that is down lies behind him on its toes.

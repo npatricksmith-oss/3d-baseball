@@ -17,6 +17,9 @@ const HARD = 14
 const RUN_MPS = 3
 // How long he then has on the bag before he goes again, in seconds.
 const REST_S = 0.12
+// If even the hardest stop leaves less, he may go on at once, while the recording
+// still has him this near the bag (m).
+const LEAVES_M = 0.1
 const DT = 0.05
 // A man who walks back to his base slows down over his last steps (m/s2).
 const WALK_BRAKE = 2.2
@@ -71,8 +74,11 @@ function brakeOnto(track, k, most, foul, home = false) {
   // If he does not move again before his recording ends, he has all the time he
   // needs. After a foul he does move again: he walks back to the plate.
   const stays = go === track.length - 1
-  const free = stays && !foul ? Infinity : track[go][0] - REST_S
+  const rested = stays && !foul ? Infinity : track[go][0] - REST_S
+  let near = go
+  while (!stays && near + 1 < track.length && gap(track[k], track[near + 1]) < LEAVES_M) near++
   for (const brake of BRAKE) {
+    const free = !stays && !foul && brake === BRAKE.at(-1) ? Math.max(rested, track[near][0]) : rested
     // Back along his way to where his legs have the room to stop him.
     let left = 0
     let i = k
