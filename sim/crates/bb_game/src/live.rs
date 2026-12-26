@@ -5968,7 +5968,13 @@ impl<'a> Sim<'a> {
                     // to on an appeal, ahead to on a force or a tag), at his top speed.
                     let r = &self.r[k];
                     let margin_s = match kind {
-                        OutKind::FlyOut | OutKind::InfieldFly | OutKind::Strikeout => if self.low_catch { 0.0 } else { f64::INFINITY },
+                        OutKind::FlyOut | OutKind::InfieldFly | OutKind::Strikeout => {
+                            if self.low_catch {
+                                0.0
+                            } else {
+                                f64::INFINITY
+                            }
+                        }
                         OutKind::Force | OutKind::Appeal => (*base as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                         OutKind::Tag => (r.goal as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                     };
@@ -12122,7 +12128,10 @@ impl<'a> Sim<'a> {
             }
             (bits, runs)
         };
-        let outs = self.runner_outs(k) + u8::from(caught);
+        // On an infield fly the batter is out, caught or not, before the rules have recorded it.
+        let batting = self.r.iter().any(|o| o.start == 0 && !o.out);
+        let batter_out = caught || batting && self.infield_fly_heard();
+        let outs = self.runner_outs(k) + u8::from(batter_out);
         let value = |mine: u8, outs: u8| {
             let (bits, runs) = state(mine);
             run_expectancy(bits, outs) + runs
@@ -28603,7 +28612,10 @@ mod tests {
                 assert_eq!(t.is_some(), rule, "{az} {bases:?} {outs}");
                 // Early enough for the runners: the ball has only just started down.
                 let caught = out.secured[0].0;
-                assert!(t.is_none_or(|t| t > 0.4 && t < caught - 1.0), "{t:?} {caught}");
+                assert!(
+                    t.is_none_or(|t| t > 0.4 && t < caught - 1.0),
+                    "{t:?} {caught}"
+                );
             }
             // One for the outfielders, and one hit on a line at an infielder's height.
             for ball in [(95.0, 45.0, az), (60.0, 18.0, az)] {
@@ -28618,8 +28630,13 @@ mod tests {
     #[test]
     fn a_dropped_infield_fly_puts_only_the_batter_out() {
         let mut dropped = 0;
-        for (az, up) in [-30.0, -20.0, -10.0, 5.0, 15.0, 30.0].map(|az| [(az, 70.0), (az, 78.0)]).concat() {
-            for bases in [&[1, 2][..], &[1, 2, 3]] {
+        for az in [-30.0, -20.0, -10.0, 5.0, 15.0, 30.0] {
+            for (up, bases) in [
+                (70.0, &[1, 2][..]),
+                (78.0, &[1, 2]),
+                (70.0, &[1, 2, 3]),
+                (78.0, &[1, 2, 3]),
+            ] {
                 let (out, st) = fly_with_runners((36.0, up, az), bases, 0, 0.12);
                 assert!(infield_fly_called(&out).is_some(), "{az} {up}: not called");
                 let caught = out.events.iter().any(|e| matches!(e, Event::Catch { .. }));
@@ -28635,8 +28652,8 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(outs, [OutKind::InfieldFly], "{az} {up} {bases:?}: {:?}", out.events);
-                assert!(!st.bases.contains(&Some(0x0001)), "the batter is off the bases");
+                assert_eq!(outs, [OutKind::InfieldFly], "{az} {up} {bases:?}");
+                assert!(!st.bases.contains(&Some(0x0001)), "the batter is out");
                 // The man who should have caught it has the putout, alone (OBR 9.09(b)(1)), and
                 // no error cost the out.
                 let book = crate::scorekeeping::Scorekeeper {
@@ -28651,8 +28668,8 @@ mod tests {
                 };
                 assert_eq!(credit.putout, out.scorer_muffs[0].fielder);
                 assert!(credit.assists.is_empty());
-                let warned = out.events.iter().any(|e| matches!(e, Event::RulesWarning { .. }));
-                assert!(!warned, "{:?}", out.events);
+                let warning = |e: &Event| matches!(e, Event::RulesWarning { .. });
+                assert!(!out.events.iter().any(warning), "{:?}", out.events);
             }
         }
         assert!(dropped > 5, "only {dropped} dropped");

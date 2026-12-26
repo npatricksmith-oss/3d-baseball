@@ -302,7 +302,9 @@ pub enum Event {
     FairFoulDecided { fair: bool },
     /// An umpire called an infield fly at `t` (rules-spec §5.9). It counts only if the ball is
     /// fair.
-    InfieldFly { t: f64 },
+    InfieldFly {
+        t: f64,
+    },
     Catch { fielder: AgentId },
     RunnerAdvanced { runner: AgentId, from: Base, to: Base, cause: AdvanceCause },
     RunnerOut { runner: AgentId, base: Base, kind: OutKind },
@@ -372,7 +374,9 @@ pub enum Input {
     BatContact { t: f64 },
     /// An umpire judges that an infielder can catch this fly with ordinary effort (rules-spec
     /// §5.9). Ignored unless the bases and the outs make it an infield fly.
-    InfieldFlyJudged { t: f64 },
+    InfieldFlyJudged {
+        t: f64,
+    },
     BallTouched { t: f64, what: Touch },
     /// The ball passed 1B or 3B on or near the ground, on the fair or foul side.
     BallPassedBase { t: f64, fair: bool },

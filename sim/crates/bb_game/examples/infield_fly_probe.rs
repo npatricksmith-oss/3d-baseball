@@ -19,18 +19,52 @@ fn main() {
                         let on3 = g.st.bases[2].is_some();
                         let Some(step) = g.step_pitch() else { break };
                         n += 1;
-                        let Some((ev, la, _)) = step.record.batted else { continue };
-                        let ev_ = &step.rules_events;
-                        let fair = ev_.iter().any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
-                        if !ok || !fair || la.to_degrees() < 20.0 { continue }
-                        let by = ev_.iter().find_map(|e| if let Event::Catch { fielder } = e { Some(fielder & 0x7f) } else { None }).unwrap_or(0);
-                        let called = ev_.iter().find_map(|e| if let Event::InfieldFly { t } = e { Some(*t) } else { None });
-                        let tc = step.facts.iter().find_map(|f| if let Input::BatContact { t } = f { Some(*t) } else { None }).unwrap_or(0.0);
-                        let down = step.facts.iter().find_map(|f| match f { Input::GloveSecured { t, .. } | Input::BallTouched { t, .. } => Some(*t), _ => None }).unwrap_or(0.0);
-                        let outs: Vec<String> = ev_.iter().filter_map(|e| if let Event::RunnerOut { runner, kind, base } = e { Some(format!("{runner}:{kind:?}@{base}")) } else { None }).collect();
-                        let drop = ev_.iter().any(|e| matches!(e, Event::RunnerOut { kind: OutKind::InfieldFly, .. }));
-                        println!("{seed} {n} la {:.0} ev {:.0} on3 {} by {by} called {} hang {:.2} left {:.2} {} {outs:?}",
-                            la.to_degrees(), ev * 2.23694, on3 as u8, called.is_some() as u8, down - tc, called.map_or(-1.0, |t| down - t), if drop { "DROP" } else { "-" });
+                        let Some((ev, la, _)) = step.record.batted else {
+                            continue;
+                        };
+                        let events = &step.rules_events;
+                        let fair = events
+                            .iter()
+                            .any(|e| matches!(e, Event::FairFoulDecided { fair: true }));
+                        if !ok || !fair || la.to_degrees() < 20.0 {
+                            continue;
+                        }
+                        let by = events.iter().find_map(|e| match e {
+                            Event::Catch { fielder } => Some(fielder & 0x7f),
+                            _ => None,
+                        });
+                        let called = events.iter().find_map(|e| match e {
+                            Event::InfieldFly { t } => Some(*t),
+                            _ => None,
+                        });
+                        let contact = step.facts.iter().find_map(|f| match f {
+                            Input::BatContact { t } => Some(*t),
+                            _ => None,
+                        });
+                        // Somebody has it, or it has touched something.
+                        let down = step.facts.iter().find_map(|f| match f {
+                            Input::GloveSecured { t, .. } | Input::BallTouched { t, .. } => Some(*t),
+                            _ => None,
+                        });
+                        let (Some(contact), Some(down)) = (contact, down) else {
+                            continue;
+                        };
+                        let dropped = events.iter().any(|e| {
+                            matches!(e, Event::RunnerOut { kind: OutKind::InfieldFly, .. })
+                        });
+                        let call = called.map_or("not called".into(), |t| {
+                            let (after, left) = (t - contact, down - t);
+                            format!("called {after:.2} s after contact, {left:.2} s left")
+                        });
+                        println!(
+                            "game {seed} pitch {n}: {:.0} deg, {:.0} mph, {:.2} s, third {}, {}, {call}{}",
+                            la.to_degrees(),
+                            ev * 2.23694,
+                            down - contact,
+                            if on3 { "occupied" } else { "open" },
+                            by.map_or("not caught".into(), |p| format!("caught by {p}")),
+                            if dropped { ", dropped" } else { "" },
+                        );
                     }
                 }
             });

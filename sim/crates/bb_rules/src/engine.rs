@@ -1157,7 +1157,9 @@ pub fn infield_fly_situation(st: &RulesState) -> bool {
 /// An umpire's judgment that an infielder can catch this fly with ordinary effort.
 fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
     let situation = infield_fly_situation(st);
-    let PlayState::Live(lp) = &mut st.play else { return };
+    let PlayState::Live(lp) = &mut st.play else {
+        return;
+    };
     if situation && lp.fair == FairFoul::Pending && !lp.grounded && lp.infield_fly.is_none() {
         lp.infield_fly = Some(t);
         ev.push(Event::InfieldFly { t });
@@ -1169,7 +1171,9 @@ fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
 /// then is no second out.
 fn infield_fly_out(st: &mut RulesState, ev: &mut Vec<Event>) {
     let batter = st.batter;
-    let PlayState::Live(lp) = &mut st.play else { return };
+    let PlayState::Live(lp) = &mut st.play else {
+        return;
+    };
     if lp.infield_fly.is_none() || lp.caught {
         return;
     }

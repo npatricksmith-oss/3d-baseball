@@ -207,7 +207,12 @@ pub fn reached_first(batter: bb_rules::AgentId, events: &[Event], facts: &[Input
         Event::RunnerPassed { runner, .. }
         | Event::RunnerOut {
             runner,
-            kind: OutKind::FlyOut | OutKind::InfieldFly | OutKind::Force | OutKind::Strikeout | OutKind::Appeal,
+            kind:
+                OutKind::FlyOut
+                | OutKind::InfieldFly
+                | OutKind::Force
+                | OutKind::Strikeout
+                | OutKind::Appeal,
             ..
         } => *runner == batter,
         _ => false,
