@@ -44,7 +44,7 @@ These are coaching texts. Sources 6 to 8 were read only in the parts about a sin
 
 **The cutoff man did not change.** On a single to right with a runner on first, source 3 has the second baseman. Sources 2, 4, 6, 7 and 8 have the shortstop, as our game does.
 
-**This narrows a ruling.** On 2026-11-13 Nathan ruled that the pitcher backs up third with nobody on, because a batter may stretch a hit in the gap or down a line. That stays for those hits. A single is different: the throw goes to second.
+**Nathan's ruling (2026-12-26).** On a single with nobody on, the pitcher backs up second. This replaces his ruling of 2026-11-13, which had the pitcher behind third with nobody on. On a hit in the gap or down a line the pitcher still backs up third, because the batter may try for three bases.
 
 ## 3. The rules
 
