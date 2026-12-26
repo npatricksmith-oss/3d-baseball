@@ -1298,7 +1298,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const stoop = under && form.fingers > 0 ? 1 - ease(form.height, 1.05, 1.4) : 0
   // Under a fly for the glove alone he stands nearly straight.
   const fly = flyHands(event)
-  const athletic = under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
+  // On his way over a base to throw it on he keeps his hips up, and only his hands go down.
+  const upright = event?.bag && event.throwAt != null ? 0.3 : 1
+  const athletic = upright * under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
   const bend = split?.pivot
     ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
