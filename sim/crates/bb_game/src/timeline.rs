@@ -504,6 +504,9 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         text.push_str(&format!(", {result} {base}"));
         if c.throwing_error() { text.push_str(", throwing error"); }
     }
+    if step.viz.lost_in_sun.is_some() {
+        text.push_str(", lost in the sun");
+    }
     let summary = fbb.create_string(&text);
     // The sign is available at the decision tick. Both codes use 1 stop,
     // 2 go, leaving zero for absent information in older timelines.
