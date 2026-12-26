@@ -21,7 +21,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, tipHips, turnLean, WATCH_SINK } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -1623,7 +1623,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       side * 0.203 * style.build,
       side === throwingSide ? 0 : shoulderFront,
       (side === throwingSide ? armUp - shoulderLift : shoulderLift - 0.6 * armUp) -
-        side * 0.203 * Math.sin(run.body.droop) * rotation -
+        side * 0.203 * (Math.sin(run.body.droop) * rotation + style.build * shoulderTip(run) * leaning) -
         (side === throwingSide ? 0.006 : 0.032) * settleGlove -
         LOOSE_SHOULDER * loosely,
     )
