@@ -1006,3 +1006,50 @@ makes the catch. A hit against the wall does not hurt him or make him drop the b
 
 **By eye, with no source:** how far he leans, how deep he goes into the padding, how far he comes back
 off it, and the times of the hand.
+
+## Reaching for a high ball (#254)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Anthropometric guidelines, US Department of Defense](https://www.denix.osd.mil/ergo-wg/denix-files/sites/58/2016/04/AnthropometricGuidelines.doc), from NASA's *Anthropometric Source Book* (1978) | Men's "functional overhead reach" is 82.5 and their stature 68.7 (the page gives no unit, probably inches): 1.20 times his height. | For a man of 1.81 m that is 2.17 m. The pocket of a glove is about a hand higher, so he takes a ball up to about 2.25 m with his feet flat. |
+| [McLeod & Dienes 1996](https://doi.org/10.1037/0096-1523.22.3.531) | Fielders run to where the ball drops to catch height, and stretch only as a last correction. | The game already plans the catch at 1.7 m, his eyes. |
+
+**What was wrong** (counted on 2026-12-26, before PR #875, in games 1 to 48). Easy flies were right: of
+694 flies caught in the air without a dive, 505 were taken from 1.25 to 1.9 m up, and only 33 at 2.2 m or higher.
+But of 237 balls taken over the head away from a base, 141 were caught with both feet off the ground,
+most by 5 to 25 cm and with flat shoes. The shoulder of the glove arm went down as the arm went up.
+At a base the glove stayed 7 cm or more short of 7 throws.
+
+**What the viewer does.** The shoulder goes up with the arm, he stands closer under the ball, and his heels
+come up before he leaves the ground. Now 36 of the 237 are in the air: the jumps, and a few men in the middle
+of a running stride. He also comes down when a high catch ends the play. At a base 1 throw of the 7 is
+still 21 cm out of reach. The game has that man on the bag with the ball in his glove.
+
+**From the game, not changed.** The height, place and time of each catch.
+
+**By eye, with no source:** how far the heels come up (about 7 cm) and how the shoulder moves.
+
+## Two fielders who run to the same spot (#255)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Flyball Priorities](https://tshq.bluesombrero.com/portals/29505/docs/skill%20dev/field/flyball_priorities.pdf), a youth league's coaching page | "If two players call for the ball, the player who has priority should catch it. The other player will move to a backup position." | The man who takes the ball keeps his line. The other one goes round him, behind him when he can. |
+| [Fly ball drills from Cal Ripken's youth coaching book](https://tshq.bluesombrero.com/portals/24519/docs/cal%20ripken/cal%20ripken_youth%20coaching_drills%20fly%20balls7.pdf), "Communication Drill" | One man calls "I got it!" and "The other player then backs up the other player." | The same. |
+
+**What was wrong** (counted on 2026-12-26, before PR #878, in 48 games). The game has no bodies, so
+fielders ran through each other. On balls in play the middles of two men came nearer than 0.9 m 217 times:
+129 in the open field and 88 near a base. A man who caught a fly on the run also stopped dead
+in the viewer, at up to 11 m/s².
+
+**What was already right.** The game's own men slow down at 4.75 m/s². An infielder already runs on
+after a ball that gets by him (#158).
+
+**What the viewer does.** `pass-behind.js` looks for two men who come too near each other. The man without the
+ball bends his line and comes back to it. He never leaves his line for his own catch, throw, tag, dive
+or base. Now 11 of the 217 are left. In those both men must be there: one dives at the ball that the other one takes,
+or they turn a double play. A man who catches a fly on his feet brakes as he does on any other run
+(`ease-down.js`).
+
+**From the game, not changed.** Who takes the ball, and the place and time of each catch, throw and tag.
+
+**By eye, with no source:** the room between two men, how far one goes out of his way, and how soon he starts.

@@ -990,6 +990,12 @@ when the recorded play moves him off it. The recorded play also decides
 where he stands and how fast he arrives, so a fielder who runs through a
 grounder in the replay still runs through it here.
 
+For a ball over his head he does only what the height needs. He gets under it and
+straightens his arm (up to about 2.25 m for a man of 1.81 m), then goes up on his toes
+(about 2.4 m), and jumps only for the rest. That is mostly at a wall, where the game lets
+him reach 3 m. An easy fly he waits for is taken at chest to eye height, because the
+game plans it there (`overHead` and `tallFor` in `defense.js`, #254).
+
 On a high diving catch, his whole body is off the ground as the glove gets to
 the ball, and then he drops.
 On 7, the fly comes in at chest level in the replay. The outfielder
@@ -1014,6 +1020,12 @@ A fielder who waits for a throw goes to the ball when it is off line
 (`wide-throw.js`). He steps over to have it in front of him. If it gets by him,
 he goes after it with his glove out and turns to see where it went. The ball
 flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+Fielders do not run through each other (`pass-behind.js`). The game has no bodies,
+so two men can cross the same spot. The man with the ball keeps his line. The
+other one slows down and goes round him, on the far side from home when he can.
+At a base the man who does not need it stands beside it. A man who catches a fly
+on the run takes a few steps to stop (`ease-down.js`).
 
 A fielder who comes to a wall leans back as he slows down (`wall-play.js`). Under
 a ball in the air he feels for the wall with his free hand. One who gets there too

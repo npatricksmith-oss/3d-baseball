@@ -20,8 +20,12 @@ const BRAKE = [4.5, 6, 8, 11]
 const BEND = [0, 0.35, -0.35, 0.7, -0.7, 1.2, -1.2]
 // Ways round a man standing on his way back, in metres to the side of his base.
 const AROUND = [0, 1.2, -1.2, 2.4, -2.4, 4, -4]
+// He turns out of the way before he stops harder than legs like to (#255).
+const stops = (brakes) => [brakes.slice(0, 2), brakes.slice(2)].flatMap((some) =>
+  BEND.flatMap((bend) => some.map((brake) => ({ brake, bend }))))
 const BRAKE_RAMP_S = 0.2
 const WALL_ROOM_M = 0.6
+const UPRIGHT_M = 0.9 // he takes a ball higher than this without bending down
 const MOVING_MPS = 0.5
 const RUNNING_MPS = 2
 // How fast a man goes back after a foul when he is far from his base, and how fast
@@ -53,6 +57,9 @@ const wallRoom = (sides, x, y) =>
 
 // The velocity of his last recorded steps.
 function lastVelocity(track) {
+  // A play that ends on a catch can repeat his place in one last short sample.
+  const [[t0, a], [t1, b]] = track.length > 2 ? track.slice(-2) : [[-Infinity, []], [0, []]]
+  if (t1 - t0 < 0.05 && a[0] === b[0] && a[1] === b[1]) return lastVelocity(track.slice(0, -1))
   const [end, xyz] = track.at(-1)
   const at = Math.max(track[0][0], end - 0.1)
   if (end - at < 0.02) return new V()
@@ -196,7 +203,7 @@ const lagsAtEnd = (track) => {
 export function keepRunning(play, base) {
   if (!play.pitch || !play.actors) return play
   const d = base / Math.SQRT2
-  const stops = [[0, 0], [d, d], [0, 2 * d], [-d, d]]
+  const plates = [[0, 0], [d, d], [0, 2 * d], [-d, d]]
   // A man who slid or dived, or who has got to a base, may be at rest.
   const down = new Set([...divesBack(play), ...(play.slides ?? [])].map((e) => e.runner))
   down.add(play.pivotSlide?.runner)
@@ -206,7 +213,7 @@ export function keepRunning(play, base) {
     if (down.has(id) || !lagsAtEnd(track) || stealSlide(play, actor)) return actor
     const [at] = track.at(-2)
     const [x, y] = track.at(-1)[1]
-    if (stops.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) || busyAfter(play, id, at - 0.03)) return actor
+    if (plates.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) || busyAfter(play, id, at - 0.03)) return actor
     changed = true
     return { ...actor, track: track.slice(0, -1) }
   })
@@ -298,8 +305,8 @@ export function easeDown(play, park, nextPlay) {
   // A hitter who sees on his way that the ball is foul slows down, waits there
   // until the ball is dead and walks back to the plate.
   const stopAndBack = (id, track, velocity, to, side) => {
-    const stop = clearest(id, BEND.flatMap((bend) => BRAKE.map((brake) => () =>
-      coast(track, velocity, brake, bend, until))))
+    const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
+      coast(track, velocity, brake, bend, until)))
     const [t, xyz, yaw] = stop.at(-1) ?? track.at(-1)
     const stood = [...stop, ...(t < duration ? [[duration, xyz, yaw]] : [])]
     const from = [...track, ...stood]
@@ -353,17 +360,19 @@ export function easeDown(play, park, nextPlay) {
       // With men in every way back he slows down where he is and lets them pass.
       const room = roomOn(id, knots)
       if (room < EASE_ROOM_M) {
-        const stop = clearest(id, BEND.flatMap((bend) => BRAKE.map((brake) => () =>
-          coast(track, velocity, brake, bend, until))))
+        const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
+          coast(track, velocity, brake, bend, until)))
         if (roomOn(id, stop) > room + 0.1) knots = stop
       }
     } else {
       if (speed < MOVING_MPS) continue
-      // A man bent over the ball he has just taken plants and stops sooner.
-      const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25)
+      // A man bent over the ball he has just taken plants and stops sooner. One who
+      // ran under a fly takes the steps he needs (#255).
+      const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25 &&
+        !(c.caughtInAir && !c.diving && ballAt(play.ball, c.at).z > UPRIGHT_M))
       const brakes = taking ? BRAKE.slice(3) : BRAKE
-      knots = clearest(id, BEND.flatMap((bend) => brakes.map((brake) => () =>
-        coast(track, velocity, brake, bend, until))))
+      knots = clearest(id, stops(brakes).map(({ brake, bend }) => () =>
+        coast(track, velocity, brake, bend, until)))
     }
     if (!knots.length) continue
     tracks.set(id, [...track, ...knots])

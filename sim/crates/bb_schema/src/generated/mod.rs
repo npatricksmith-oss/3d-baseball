@@ -174,6 +174,8 @@ pub mod bb {
     pub use self::scorer_ruling_generated::*;
     mod scorer_evidence_generated;
     pub use self::scorer_evidence_generated::*;
+    mod scorer_misplay_generated;
+    pub use self::scorer_misplay_generated::*;
     mod scorer_touch_generated;
     pub use self::scorer_touch_generated::*;
     mod scorer_carry_generated;

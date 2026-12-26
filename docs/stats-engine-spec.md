@@ -102,7 +102,7 @@ When the batter reaches first after a force and gets tagged trying for second, t
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
 - **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. On a choice, the remaining runners move up past all the retired runners and the batter takes the last place. Suppose the starter walks one batter and a reliever walks two more. After forces at home and third, the starter is responsible for the runner now on second and the reliever for the batter on first. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
-- **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
+- **Earned runs** leave out the runs that would not have scored without errors (OBR 9.16, rules-spec §10.6). Games from before 2026-12-25 name no errors on balls in play, so there earned runs are nearly all the runs.
   - The scorer now rules throwing errors on pickoffs and steal attempts. Runs awarded directly on these errors are unearned in both totals and splits. Full inning reconstruction remains open (rules-spec §10.6).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -110,15 +110,15 @@ When the batter reaches first after a force and gets tagged trying for second, t
 
 | Counters |
 | :--- |
-| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; putouts, assists and errors on running plays, stolen bases against and runners caught for a catcher, balls in play and plays made in each of 20 batted-ball buckets |
+| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; putouts, assists and errors, stolen bases against and runners caught for a catcher, balls in play and plays made in each of 20 batted-ball buckets |
 
-- For steals and pickoffs the log identifies the tagger for the putout and the thrower for the assist. The scorer can charge a throwing error (rules-spec §10.4). On batted balls the log names the first fielder to handle the ball. General putout, assist and error scoring on those plays remains open.
+- **Putouts, assists and errors** *(every play since 2026-12-25)*: the log names who made each out and who helped, and the scorer rules errors from its misplays (rules-spec §10.2–10.3). Games from before that have them on steals and pickoffs alone. A season with one such game shows no figure for these columns: `Constants::credited` is true only when the season's putouts equal its outs.
 - **A play** is a ball in play, home runs over the fence left out, that the fielder was the first to handle and on which a runner was put out. The side in the field is the side of the pitcher who threw the pitch, so a play that ends a half-inning is counted for the right side, and a line is by the position actually played (the two fielding faults of GitHub issue 23, items 2 and 8, do not exist here).
 - **Buckets** for range: 4 types by launch angle times 5 bands of spray angle across fair territory. A caught foul counts in the band next to its line.
 
 ### 2.4 What the game does not produce yet
 
-Wild pitches, passed balls, balks, sacrifice bunts and general fielding errors remain open. The scorer handles throwing errors on steals and pickoffs (§2.2).
+Wild pitches, passed balls, balks and sacrifice bunts remain open.
 
 ---
 
@@ -326,7 +326,7 @@ Text and CLI first (league-spec L18). Each viewer prints what one query returns.
 | How results move valuations (section 8.2) | `League::stat_evidence`, `stat_model` | `sim-cli stats value --file F` |
 | A manager's platoon card (section 8.3) | `League::stat_platoon(id)` | shown on the player page |
 
-- `sim-cli stats leaders --stat list` prints every statistic's key (56 today).
+- `sim-cli stats leaders --stat list` prints every statistic's key (59 today).
 - A rate leader needs a qualifying season [S: OBR 9.22]: 3.1 plate appearances or one inning pitched for each game of his club.
 - A retired player keeps his page. His age comes from his alumnus birth year (`class_season - draft_age`), loaded from the existing `player` table without changing any sealed format; if an alumnus record lacks a birth year, the age column shows `-`.
 
@@ -336,7 +336,7 @@ The launcher keeps one `three_league browse` process open on the save, so only t
 
 - **Tables:** batting, advanced batting, pitching, advanced pitching, fielding, clubs, pitch movement, streaks, measurements, the league beside recent MLB, and the leaders. Each sorts by any column, filters by season, level, club and position, and exports to CSV as sorted.
 - **Measurements** are the ones league-spec §8 shows exactly: sprint speed, arm strength, bat speed, fastball speed, extension, height and weight. They are the player's own, not an average of his plays. No hidden skill leaves the simulator (tested).
-- **Fielding** leaves out putouts, assists and errors until the log has them all (section 11 item 1), and says so.
+- **Fielding** has putouts, assists, errors and fielding percentage. A season with games from before the log had them shows a dash, and the screen says why (section 2.3).
 
 ---
 
@@ -472,6 +472,8 @@ The information used here was obtained free of charge from and is copyrighted by
 | :--- | :--- | :--- |
 | Counting statistics equal the official scorer | `bb_stats/tests/game_book.rs` | 3 fixture logs and 60 fresh games: every batter's PA, AB, R, H, 2B, 3B, HR, RBI, BB, K, HBP, SF; team totals; pitch counts; outs; pitchers face exactly the other side's batters; the runners the reader tracks equal the scorer's evidence on every ball in play; the splits of one kind add up, a pitcher's outs and runs too; events equal visits (a walk-off half is out of both) |
 | A game in progress | same file | the log after every 25 pitches reads; lines only grow; no decision before the end |
+| Who made each out | same file; `bb_game/tests/scorer_evidence.rs` | a side's putouts equal its outs; an assist once for each man; the catcher has the strikeouts; the box score and the engine charge the same errors |
+| Errors and earned runs by rule | `bb_stats/tests/errors.rs`, `bb_stats::earned` tests | hand-made misplays under OBR 9.12 and 9.05; hand-made innings under 9.16 |
 | Rates by hand | `bb_stats::rates` tests | AVG, OBP, SLG, OPS, ISO, BABIP, wOBA, wRAA, wRC+, OPS+ (in a neutral park and with a park factor, to the number), stolen-base runs, ERA, WHIP, K/9, FIP (with intentional walks), ERA+, both pitcher WAR, range runs and a hitter's WAR against numbers worked in the comments |
 | Edges | same | a scoreless pitcher's ERA+ is above every other; a pitcher with no innings has infinite rates that sort last, ERA+ 0 and a finite WAR; a league with no run yet keeps the MLB start values |
 | GIDP is the scorer's | `bb_stats/tests/scorer_rules.rs` | force and reverse-force double plays are GIDP; a second out on an unforced runner is not |
@@ -522,9 +524,9 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 **Left, in a sensible order:**
 
-1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
+1. **Putouts, assists, errors**, fielding percentage and unearned runs *(built 2026-12-25, issue #331; [note](calibration/2026-12-25-putouts-assists-errors.md))*.
 2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
-3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged).
+3. **Statistics in trades and in-season moves** *(built: both use `League::stat_model`)*.
 4. **Manager use** (8.3), with M6.
 5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.
 6. **More baserunning:** extra bases taken on hits and outs made on the bases, from `RunnerAdvanced` and the scorer's touches.

@@ -393,6 +393,13 @@ pub fn game_book_v2(bytes: &[u8]) -> Result<GameBook, LogError> {
     read_book(bytes, BookScorer::V2)
 }
 
+/// Verify versioned caches made before errors on balls in play were ruled and innings were
+/// played again without them (issue #331): a run was unearned only when an error itself sent
+/// the runner home.
+pub fn game_book_v10(bytes: &[u8]) -> Result<GameBook, LogError> {
+    read_book(bytes, BookScorer::V10)
+}
+
 /// Verify versioned caches made before swings without a plate crossing
 /// counted as chases. The change shipped while scorer 9 was still in use.
 pub fn game_book_v9(bytes: &[u8]) -> Result<GameBook, LogError> {
@@ -404,6 +411,7 @@ enum BookScorer {
     V1,
     V2,
     V9,
+    V10,
 }
 
 fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
@@ -471,7 +479,11 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         }
     }
 
-    for play in &v.plays {
+    let unearned = match scorer {
+        BookScorer::Current(options) => Some(crate::earned::unearned_runs(&v.plays, options)),
+        _ => None,
+    };
+    for (index, play) in v.plays.iter().enumerate() {
         let Some(events) = play.events() else { continue };
         // The pitch's facts.
         let mut p = Pitch::default();
@@ -529,6 +541,13 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         if let Some((s, i)) = pitcher {
             r.pitching[s] = Some(i);
         }
+        if unearned.is_some() {
+            for error in crate::errors::fielding_errors(*play) {
+                if let Some(&(s, i)) = r.by_field.get(&error.fielder) {
+                    r.book.sides[s].fielders[i].line.errors += 1;
+                }
+            }
+        }
         // The state before the record's events.
         let before = (state(r.outs, r.bases()), r.outs, r.runs_in_half);
         if let (Some(listed), true) = (&p.evidence_runners, p.in_play) {
@@ -542,7 +561,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
         let outs_on_play: Vec<ev::RunnerOut> = events.iter().filter_map(|e| e.body_as_runner_out()).collect();
         let ruling = match scorer {
             BookScorer::V1 | BookScorer::V2 => crate::scorer_v1::score_play(*play, before.1),
-            BookScorer::V9 => {
+            BookScorer::V9 | BookScorer::V10 => {
                 scorer::score_play_with_options(*play, before.1, ScorerOptions::default())
             }
             BookScorer::Current(options) => {
@@ -599,7 +618,7 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     let chase = p.swung
                         && match p.in_zone {
                             Some(inside) => !inside,
-                            None => matches!(scorer, BookScorer::Current(_)),
+                            None => matches!(scorer, BookScorer::Current(_) | BookScorer::V10),
                         };
                     let dms = (p.speed * 10.0).round() as u32;
                     if let Some((s, i)) = r.by_agent.get(&ctx.batter).copied() {
@@ -730,7 +749,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                                 pit_in = r.splits(&ctx, pit).1;
                             }
                         }
-                        let earned = !super::scored_on_error(play, runner);
+                        let earned = match &unearned {
+                            Some(runs) => !runs.contains(&(index, runner)),
+                            None => !super::scored_on_error(play, runner),
+                        };
                         for l in r.book.sides[s].pitchers[i].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
                             l.r += 1;
                             l.er += earned as u32;
