@@ -192,7 +192,8 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
 
 // Sample the same ball the scene draws, including both sides of each tag
 // and the return to recorded flight. At 5 ms, 11 cm allows a 20 m/s arm
-// on a man stepping into his throw at 2 m/s.
+// on a man stepping into his throw at 2 m/s. Just before the release the hand
+// comes up to the speed of the ball, 30 m/s and more.
 function checkPossession(play, events, contact, event) {
   const at = (t) => fieldingAt(play, events, t, contact)
   const end = event.throwAt ?? play.duration
@@ -205,7 +206,7 @@ function checkPossession(play, events, contact, event) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < 0.11, `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? 0.17 : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
     if (t === event.at) assert.ok(step < 0.001)
     assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))
@@ -216,7 +217,7 @@ function checkPossession(play, events, contact, event) {
     return
   }
   const release = ballAt(play.ball, end)
-  assert.ok(previous.distanceTo(release) < 0.1)
+  assert.ok(previous.distanceTo(release) < 0.17)
   const { pose, ball } = at(end - 0.0001)
   assert.ok(ball.distanceTo(pose.arms[1 - pose.gloveArm].hand) < 0.001)
   assert.ok(ball.distanceTo(release) < 0.01)
@@ -255,7 +256,8 @@ checkPlays('the catcher carries the ball from glove to throwing hand until relea
   for (let t = at; t < throwAt; t += 0.005) {
     const { pose, ball } = exchange(t)
     assert.ok(pose.arms.some((arm) => ball.distanceTo(arm.hand) < 0.001))
-    assert.ok(ball.distanceTo(previous) < 0.1)
+    // At the release his hand moves as fast as the ball it lets go: 30 m/s and more.
+    assert.ok(ball.distanceTo(previous) < 0.17)
     previous = ball
   }
   const last = exchange(throwAt - 0.0001)

@@ -1,0 +1,219 @@
+// The hips and trunk of a fielder through one play: down to the ball, up with
+// it, over the back leg and through the throw. The recording says where the ball
+// is at the catch and at the release, and the ordinary pose (defense.js) finds
+// a body that reaches it at those two moments. In between, and on both sides,
+// these curves carry him from one to the other without a stop or a jump.
+//
+// Timing and angles are read from MLB replays (see MOTION-REFERENCES.md). They
+// are estimates by eye. Seconds, metres and shares of stature.
+import { Quaternion, Vector3 as V } from 'three'
+import { across, angle, clamp, ease, forward, lerp } from './axes.js'
+import { curve } from './kinetics.js'
+import { freeHand } from './throw-arm.js'
+import { poseAt } from './tracks.js'
+
+// A fielder starts down this long before he has the ball, when he has the time.
+const DOWN_S = 1
+// How far down he is on the way, as a share of the whole.
+const DESCENT = [[-1, 0], [-0.72, 0.1], [-0.45, 0.36], [-0.24, 0.72], [-0.09, 0.95], [0, 1]]
+// Hip height as he turns with the ball at his chest, and as he strides.
+const GATHER = 0.85
+const STRIDE = 0.775
+// At the release: the ball above his shoulders at the end of a good reach, and
+// the shoulders of a man who stands up straight on his toes.
+const OVERHAND = 0.71
+const TALLEST = 1.5
+// How far his hips go toward the target in the last 0.24 s of a hard throw.
+const DRIVE = 0.42
+// The trunk through a hard throw, from upright, counted from the release:
+// toward the target, then toward the glove side (sines). He sits back over his
+// rear leg, then the chest comes over a firm front leg and on past it.
+const THROUGH = [
+  [-0.5, 0.05, 0], [-0.3, -0.07, -0.02], [-0.17, -0.09, 0.03], [-0.08, 0.06, 0.2],
+  [0, 0.27, 0.32], [0.08, 0.47, 0.33], [0.19, 0.62, 0.24], [0.34, 0.58, 0.14], [0.55, 0.33, 0.05], [0.85, 0.14, 0],
+]
+
+// The plays that are drawn this way. On a bag, in a dive, at a tag and on a
+// pickoff he has other places to be.
+export function fieldsFreely(event) {
+  return Boolean(event?.form && event.point && !event.bag && !event.diving && !event.riseAt && !event.receive &&
+    !event.reachOnly && !event.reached && !event.popped && !event.pickoff && !event.standing &&
+    !event.touches?.length && !event.tags?.length && event.form.kind !== 'dive' && event.form.kind !== 'shoulder')
+}
+
+// He takes a ball on the ground with his arms nearly straight under him, and
+// goes no lower than that asks for.
+const ARMS = 0.625
+function stretchDown(caught, stature) {
+  const { pocket, gloveShoulder, low, heading } = caught
+  if (!pocket || !low) return caught
+  const way = new V(0, 0, 0.85).addScaledVector(forward(heading), -0.53)
+  const shoulder = gloveShoulder.clone()
+  const [pelvis, neck] = [caught.pelvis.clone(), caught.neck.clone()]
+  for (let i = 0; i < 4; i++) {
+    const more = low * (ARMS * stature - shoulder.distanceTo(pocket))
+    if (more <= 0) break
+    shoulder.addScaledVector(way, more)
+    neck.addScaledVector(way, more)
+    pelvis.addScaledVector(way, 0.45 * more)
+  }
+  return { ...caught, pelvis, neck }
+}
+
+// He scoops it on the run from the waist, with his hips over legs that go on
+// stepping. Set in front of it he sits down to it instead.
+const RUN_HIPS = 0.74
+const LEVEL = 0.985 // the sine of the farthest his trunk bends from upright: nearly level
+const REACH = 0.69 // from the shoulder to the ball, by stature
+function onTheRun(caught, pace, stature) {
+  const { neck, pelvis, low = 0, heading, pocket, gloveShoulder } = caught
+  const up = low * ease(pace, 0.8, 2.6) * Math.max(0, RUN_HIPS * stature - pelvis.z)
+  if (!up) return caught
+  const spine = neck.clone().sub(pelvis)
+  const long = spine.length()
+  const drop = clamp(spine.z - up, Math.sqrt(1 - LEVEL ** 2) * long, 0.95 * long)
+  const flat = spine.setZ(0).addScaledVector(forward(heading), 0.05).setLength(Math.sqrt(long ** 2 - drop ** 2))
+  const bent = flat.setZ(drop)
+  // Bent over, his shoulders are turned with the trunk. He goes on down with
+  // them until the glove is on the ball.
+  const turned = new Quaternion().setFromUnitVectors(neck.clone().sub(pelvis).normalize(), bent.clone().normalize())
+  const shoulder = gloveShoulder.clone().sub(neck).applyQuaternion(turned).add(neck)
+  const more = pocket.clone().sub(shoulder)
+  more.setLength(Math.max(0, more.length() - REACH * stature))
+  const lower = neck.clone().add(more)
+  return { ...caught, neck: lower, pelvis: lower.clone().sub(bent) }
+}
+
+// The farthest his hips go from his recorded place before a throw, in metres for
+// a man of ordinary size.
+const FURTHEST = 0.85
+
+const plans = new WeakMap()
+
+// `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
+function plan(event, { stature, contact, side, throws, sample, effort, ball, track }) {
+  const { at, throwAt, target } = event
+  const root = (t) => poseAt(track, t).position
+  const pace = root(at + 0.05).sub(root(at - 0.05)).length() * 10
+  const caught = onTheRun(stretchDown(sample(at), stature), pace, stature)
+  const spine = caught.neck.clone().sub(caught.pelvis)
+  const long = spine.length()
+  const [ahead, aside] = [forward, across].map((way) => spine.dot(way(caught.heading)) / long)
+  // With less time than that he does all of it sooner.
+  const quick = clamp((at - contact + 0.25) / DOWN_S, 0.45, 1)
+  const start = at - DOWN_S * quick
+  const reachOff = caught.pelvis.clone().sub(root(at))
+  const tall = 0.925 * stature
+  const drop = tall - caught.pelvis.z
+  const lean = (share) => lerp(0.2, ahead, share)
+  const down = DESCENT.map(([s, share]) => [at + s * quick, share])
+  const offsets = [[start, 0, 0], [at, reachOff.x, reachOff.y]]
+  const heights = down.map(([t, share]) => [t, tall - drop * share])
+  const trunk = down.map(([t, share]) => [t, lean(share ** 0.7), aside * share])
+  // Off his feet for a high ball he falls, gives with the landing and goes on
+  // from there.
+  const high = Math.max(0, -drop)
+  const land = Math.sqrt((2 * high) / 9.81)
+  const low = high ? tall - Math.min(1.2 * high, 0.065 * stature) : caught.pelvis.z
+  const up = high ? [[at + 0.5 * land, caught.pelvis.z - 0.25 * high], [at + land, tall], [at + land + 0.12, low]] : []
+  if (!throws) {
+    const end = at + 0.9
+    // He brings the ball up with him and stands.
+    heights.push(...high ? up : [[at + 0.12, low + 0.05 * drop], [at + 0.38, lerp(low, tall, 0.55)]], [at + 0.75, tall])
+    trunk.push([at + 0.14, lean(0.86), 0.7 * aside], [at + 0.4, lerp(0.14, ahead, 0.35), 0.2 * aside], [at + 0.8, 0.12, 0])
+    offsets.push([at + 0.1, reachOff.x, reachOff.y], [end, 0, 0])
+    return { start, end, offsets, heights, trunk, long, quick }
+  }
+  const time = throwAt - at
+  const aim = angle(target)
+  const way = forward(aim)
+  const glove = across(aim).multiplyScalar(-side)
+  const released = sample(throwAt)
+  // For a ball that leaves his hand high he stands as tall as he can.
+  const shoulders = released.neck.clone()
+  shoulders.z = Math.max(shoulders.z, Math.min(ball.z - OVERHAND * stature, TALLEST * stature))
+  const size = lerp(0.72, 1, effort)
+  const [toward, over] = [curve(0, THROUGH)[0] * size, curve(0, THROUGH)[1] * size]
+  // The shoulders stay where the arm reaches the ball. The hips go under them.
+  const length = 0.515 * stature
+  const upright = Math.sqrt(1 - toward ** 2 - over ** 2)
+  // He goes to the place from which his arm brings the ball there by itself.
+  const spine0 = way.clone().multiplyScalar(toward).addScaledVector(glove, over).setZ(upright)
+  const hand = freeHand({
+    shoulder: released.shoulder.clone().sub(released.neck).add(shoulders),
+    spine: spine0, chest: released.chest, side, length: 0.343 * stature,
+  })
+  shoulders.add(ball.clone().sub(hand).setZ(0))
+  const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
+  hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, 0.99 * stature)
+  const letGo = hips.clone().sub(root(throwAt))
+  const back = reachOff.clone().lerp(letGo, 0.6).addScaledVector(way, event.hop ? -0.04 : -0.13 * size)
+  // From over his back foot he drives at the target, wherever he came from.
+  const carried = root(throwAt).sub(root(throwAt - 0.24)).dot(way)
+  const short = DRIVE * size * ease(time, 0.4, 0.8) - (letGo.dot(way) + carried - back.dot(way))
+  if (short > 0 && !event.hop) back.addScaledVector(way, -short)
+  // But no farther from his place than his legs take him.
+  back.setZ(0).clampLength(0, Math.max(FURTHEST * stature, Math.hypot(letGo.x, letGo.y)))
+  // Keys on both sides of a short exchange close up together.
+  const after = (s, share) => at + Math.min(s, share * time)
+  const before = (s, share) => throwAt - Math.min(s, share * time)
+  offsets.push(
+    [after(0.08, 0.1), reachOff.x, reachOff.y],
+    [before(0.24, 0.3), back.x, back.y],
+    [throwAt, letGo.x, letGo.y],
+    [throwAt + 0.2, letGo.x + 0.22 * size * way.x, letGo.y + 0.22 * size * way.y],
+    [throwAt + 0.95, 0, 0],
+  )
+  const gather = Math.max(low, lerp(low, GATHER * stature, ease(time, 0.35, 0.75)))
+  const striding = throwAt - Math.min(0.42, 0.44 * time)
+  heights.push(
+    ...high ? up.filter(([t]) => t < striding - 0.05) : [
+      [after(0.09, 0.12), low + 0.04 * drop],
+      [after(0.27, 0.36), lerp(low, gather, 0.62)],
+    ],
+    [striding, gather],
+    [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
+    [throwAt, hips.z],
+    [throwAt + 0.16, hips.z - 0.05 * stature],
+    [throwAt + 0.45, 0.86 * stature],
+    [throwAt + 0.95, tall],
+  )
+  trunk.push(
+    [after(0.1, 0.12), lean(0.93), 0.8 * aside],
+    [after(0.27, 0.36), lerp(0.16, ahead, 0.5), 0.3 * aside],
+    [before(0.42, 0.44), 0.16, 0],
+  )
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time }
+}
+
+// Where his hips and neck are at `t`, and how much of the ordinary pose this
+// replaces. `root` is his recorded place and `bob` the bounce of his stride.
+export function fieldingBody(event, t, { root, heading, bob, stature, key, until, ...given }) {
+  let made = plans.get(event)
+  if (!made || made.key !== key || made.track !== given.track) {
+    made = { key, track: given.track, ...plan(event, { stature, ...given }) }
+    plans.set(event, made)
+  }
+  const { start, offsets, heights, trunk, long, throwAt, aim, size, time } = made
+  // Sooner when his next play comes at once.
+  const end = Math.min(made.end, until)
+  const weight = ease(t, start, start + 0.3 * made.quick) * (1 - ease(t, end - 0.4, end))
+  if (!weight) return null
+  const [x, y] = curve(t, offsets)
+  const [z] = curve(t, heights)
+  const pelvis = new V(root.x + x, root.y + y, z + bob * (1 - ease(t, start, event.at - 0.1)))
+  const [f, s] = curve(t, trunk)
+  const lean = forward(heading).multiplyScalar(f).addScaledVector(across(heading), s)
+  if (throwAt != null) {
+    const [toward, over] = curve(t - throwAt, THROUGH)
+    const through = forward(aim).multiplyScalar(toward * size).addScaledVector(across(aim), -given.side * over * size)
+    lean.lerp(through, ease(t, throwAt - Math.min(0.42, 0.5 * time), throwAt - Math.min(0.14, 0.2 * time)))
+  }
+  lean.clampLength(0, LEVEL)
+  // His back is as long at the catch as it is in the ordinary pose there: a high
+  // ball stretches it a little.
+  const reached = ease(t, event.at - 0.45 * made.quick, event.at) * (1 - ease(t, event.at, event.at + 0.3))
+  const length = lerp(0.515 * stature, long, reached)
+  const neck = pelvis.clone().addScaledVector(lean.setZ(Math.sqrt(1 - lean.lengthSq())), length)
+  return { pelvis, neck, weight }
+}

@@ -3,6 +3,8 @@ import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
+import { moundHeight } from './mound.js'
+import { fromTheMound } from './on-the-mound.js'
 import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hopThrows } from './crow-hop.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
@@ -57,8 +59,19 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const received = events[0]?.receive
   // So does the man with the last tag, until he has shown the glove.
   const tagged = taggedLast(events)
-  const fielding = changing ? null
-    : fieldingAt(play, events, received || tagged.size ? mittTime : playTime, contact, park.base, park)
+  const holds = received || tagged.size ? mittTime : playTime
+  let fielding = changing ? null : fieldingAt(play, events, holds, contact, park.base, park)
+  const mound = changing ? null : fromTheMound(play, events, contact, park)
+  if (mound && fielding?.actor === mound.actor) {
+    fielding = fieldingAt(mound.play, mound.events, holds, contact, park.base, park)
+    // He holds the ball as high as the mound holds him.
+    if (fielding?.ball) {
+      const { x, y } = fielding.pose.pelvis
+      const ball = fielding.ball.clone()
+      ball.z += moundHeight(x, y, park)
+      fielding = { ...fielding, ball }
+    }
+  }
   const dirtBall = changing || events.length ? null : dirtBallAt(play, null, contact, mittTime)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
@@ -104,6 +117,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === fielding?.actor) return fielding.pose
     const role = actor.fielding ? actor.id & 127 : 0
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
+    if (actor === mound?.actor) return playerPose(mound.play, actor, clock, contact, mound.events, park.base)
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
   return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }

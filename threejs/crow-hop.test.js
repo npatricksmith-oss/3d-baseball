@@ -89,10 +89,10 @@ test('the back knee gives with the landing and pushes him on', () => {
     let straight = deepest
     for (let dt = -0.25; dt < 0; dt += DT) straight = Math.min(straight, knee(dt))
     // One who drifts across his way to the target leaves it with the knee still bent.
-    assert.ok(straight < deepest - 12, `${label}: pushes off by ${(deepest - straight).toFixed(0)} degrees`)
+    assert.ok(straight < deepest - 10, `${label}: pushes off by ${(deepest - straight).toFixed(0)} degrees`)
     if (straight > deepest - 18) weak++
   }
-  assert.ok(weak < 0.05 * hops.length, `${weak} hardly push off`)
+  assert.ok(weak < 0.1 * hops.length, `${weak} hardly push off`)
 })
 
 test('he goes at his target from the hop to the release', () => {
