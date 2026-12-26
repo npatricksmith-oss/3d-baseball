@@ -48,11 +48,11 @@ const THROUGH = [
 
 // A ball that he lets go from well below his shoulder. He is still bent over his back leg
 // as his arm goes back, with his hips going first. Then he stands up as he unwinds, and is
-// upright when the ball leaves. Read from six MLB infielders.
+// almost upright when the ball leaves, with that shoulder still a little lower. Read from six MLB infielders.
 const BESIDE = [
   [-0.55, 0, -0.55], [-0.4, -0.02, -0.62], [-0.3, -0.06, -0.62], [-0.22, -0.1, -0.56], [-0.17, -0.12, -0.45],
-  [-0.12, -0.12, -0.28], [-0.08, -0.09, -0.12], [-0.04, -0.04, -0.01], [0, 0.05, 0.05], [0.05, 0.16, 0.08],
-  [0.12, 0.25, 0.08], [0.2, 0.26, 0.05], [0.34, 0.2, 0.02], [0.55, 0.12, 0], [0.85, 0.12, 0],
+  [-0.12, -0.12, -0.28], [-0.08, -0.1, -0.2], [-0.04, -0.06, -0.15], [0, 0.02, -0.1], [0.05, 0.14, -0.02],
+  [0.12, 0.25, 0.04], [0.2, 0.26, 0.04], [0.34, 0.2, 0.02], [0.55, 0.12, 0], [0.85, 0.12, 0],
 ]
 // His hips are as high then, by stature: long legs, not a crouch.
 const STANDS = 0.88

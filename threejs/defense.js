@@ -1491,16 +1491,17 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const inside = role <= 6 && role !== 2
   // For a low arm he does not turn his back to the target: his chest goes down over the ball
   // instead. Nor does he turn as far for a high one.
+  // His hips open a little sooner, over the long step.
   const squarer = releasePoint && inside && !runs
     ? Math.max(sideArm(slotOf(releasePoint.z, style.stature)), 0.7 * highArm(releasePoint.z, style.stature)) : 0
-  const closed = (keys) => squarer ? keys.map(([s, a]) => [s, a - 0.75 * squarer * Math.max(0, a - 88)]) : keys
+  const closed = (keys, first = 0) => squarer ? keys.map(([s, a]) => [s, a - squarer * (0.75 * Math.max(0, a - 88) + first * ease(s, -0.4, -0.24) * (1 - ease(s, -0.18, -0.07)))]) : keys
   const hipTurn = twist(
     heading + 0.039 * sway +
     0.937 * open +
     run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
-    runs > 0.5 ? RUN_HIPS : inside ? closed(infieldHips) : throwHips, 0,
+    runs > 0.5 ? RUN_HIPS : inside ? closed(infieldHips, 14) : throwHips, 0,
   )
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded

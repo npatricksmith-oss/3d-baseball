@@ -212,6 +212,8 @@ function plan(event, pose, base) {
   // down sooner, and the back one is off the ground before the ball is.
   const slots = [release?.stature ?? 1].flatMap((tall) => [sideArm(slotOf(event.releaseHeight ?? 1.7, tall)), highArm(event.releaseHeight ?? 1.7, tall)])
   const ownSlot = release && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? Math.max(...slots) : 0
+  // How much sooner that front foot goes, when he has the time.
+  const sooner = 0.028 * ownSlot * ease(throwAt - event.at, 0.65, 0.9)
   const throwStep = release !== null && !release.flip && releaseIndex < Infinity
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
@@ -365,7 +367,7 @@ function plan(event, pose, base) {
         (1 - ease(speed, 0.8, 3.25)))
       // His back toe drags until the ball is about to go.
       // With a low or a high arm it is off the ground before that.
-      off = lerp(off, throwAt + (outfield ? -0.01 : 0.015 - 0.095 * ownSlot), still)
+      off = lerp(off, throwAt + (outfield ? -0.01 : 0.015 - 0.08 * ownSlot), still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
       // Hips that go on toward the target need this foot farther out in front of them.
@@ -405,7 +407,7 @@ function plan(event, pose, base) {
       const set = event.bag || event.touches?.length || event.diving
         ? 0
         : Math.max(plant * ease(time, 0.42, 0.62), 0.5 * sideOn)
-      land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14 + 0.035 * ownSlot), set)
+      land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14 + sooner), set)
     }
     if (throwStep && i === releaseIndex + 1) {
       land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4), plant)
@@ -492,7 +494,7 @@ function plan(event, pose, base) {
     // Set to throw across the infield he keeps the front foot down until the short, quick step.
     if (throwStep && i === releaseIndex - 2 && !outfield && !prints[i].hops && (event.actor.id & 127) !== 2) {
       const past = (at) => sample(at).pelvis.sub(ankle).dot(forward(angle(event.target))) / release.stature
-      const late = lerp(off, throwAt - 0.36 - 0.035 * ownSlot, sideOn * planted)
+      const late = lerp(off, throwAt - 0.36 - 1.75 * sooner, sideOn * planted)
       while (off < late && Math.abs(past(off + 0.01) + 0.1) < 0.5) off += 0.01
     }
     // A long stride takes his hips away from the foot he pushes off. It leaves
@@ -823,9 +825,9 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       if (finish) {
         const aim = angle(event.target)
-        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4) * finish)
+        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0)) * finish)
         ankle.addScaledVector(across(aim), side * 0.096 * finish)
-        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.14 * (a.ownSlot ?? 0)) * finish
+        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0)) * finish
       }
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel = 0.264 * finish - 0.4 * reaches * ease(u, 0.3, 0.6) * (1 - ease(u, 0.86, 1)) +
