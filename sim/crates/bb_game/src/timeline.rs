@@ -722,7 +722,12 @@ mod tests {
     #[test]
     fn covering_infielder_breaks_the_same_on_contact_and_a_miss() {
         let mut checked = 0;
-        for seed in 0..6 {
+        // Runners who go on a ball that is hit, with an early cover, are rare: play on
+        // until there are three.
+        for seed in 0..60 {
+            if checked >= 3 {
+                break;
+            }
             let mut game = Game::new(seed, true);
             while game.st.inning <= 2 {
                 let Some(hit) = game.step_pitch() else { break };
@@ -778,7 +783,10 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 0, "no early breaks to cover a steal on contact");
+        assert!(
+            checked >= 3,
+            "too few early breaks to cover a steal on contact: {checked}"
+        );
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
@@ -900,7 +908,6 @@ mod tests {
                 assert!((knots[2].1 - *standing).norm() < 1e-3);
                 let knots = &knots[2..];
                 let first_move = knots.windows(2).find(|w| (w[1].1-w[0].1).norm()>1e-6).unwrap()[0].0;
-                assert!(first_move >= delivery.commit-1e-6);
                 // A second BaseLeft at contact belongs to live play. Only the
                 // pitch's initial BaseLeft facts are attempted breaks.
                 let mut breaks = step.facts.iter().skip(1).take_while(|f| matches!(f, bb_rules::Input::BaseLeft { .. }));
@@ -909,6 +916,9 @@ mod tests {
                     _ => None,
                 }) {
                     if t >= 0.0 { continue; } // delayed break
+                    // Only a man who steals third is on his way before the pitcher commits:
+                    // his walking lead (`bb_agents::running::WALKING_LEAD_MPS2`).
+                    assert!(base == 2 || first_move >= delivery.commit - 1e-6);
                     // Going, he is at a run by the time the pitch reaches the plate.
                     let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));
                     let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) > 2.0 * sh.speed_mps);
@@ -916,6 +926,7 @@ mod tests {
                     goes += 1;
                     continue;
                 }
+                assert!(first_move >= delivery.commit - 1e-6);
                 // Never faster than a shuffle before contact, or on a pitch not hit at all (a
                 // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
                 // awarded to him (a walk), after which he jogs to it.
@@ -956,7 +967,12 @@ mod tests {
             let mut game = Game::new(seed, true);
             while let Some(step) = game.step_pitch() {
                 let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == step.batter));
-                let runners_on = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0 && *id != step.batter).count();
+                let runners_on = step
+                    .viz
+                    .standing
+                    .iter()
+                    .filter(|(id, _)| id & 0x80 == 0 && *id != step.batter)
+                    .count();
                 if !awarded || runners_on == 0 {
                     continue;
                 }
@@ -973,9 +989,17 @@ mod tests {
                     .iter()
                     .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
                     .collect();
-                let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0).expect("the batter goes to first");
+                let first_move = knots
+                    .windows(2)
+                    .find(|w| (w[1].1 - w[0].1).norm() > 1e-6)
+                    .map(|w| w[0].0)
+                    .expect("the batter goes to first");
                 let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
-                assert!((first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3, "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s", step.play);
+                assert!(
+                    (first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3,
+                    "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s",
+                    step.play
+                );
                 checked += 1;
             }
         }

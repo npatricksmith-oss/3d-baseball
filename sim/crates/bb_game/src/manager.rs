@@ -43,15 +43,16 @@
 //! 6. Pinch-run from the eighth for the runner on second or first who is the tying or
 //!    winning run, with a bench runner [`PR_EDGE_MPS`] faster.
 //!
-//! **A club's own manager** (`crate::style`) moves the numbers of rules 2, 4, 5 and 6 a little and
-//! makes two more calls. A game that is not between clubs has neither.
-//! 7. Walk a batter on purpose, before his first pitch, with first base open and a runner in
+//! **In the field, before every pitch**
+//! 7. With a runner on third and fewer than two outs the infield, or only the men at the corners,
+//!    come in to throw him out at home, as often as big-league infields do (`crate::infield_in`).
+//!
+//! **A club's own manager** (`crate::style`) moves the numbers of rules 2, 4, 5, 6 and 7 a little
+//! and makes one more call. A game that is not between clubs does not have it.
+//! 8. Walk a batter on purpose, before his first pitch, with first base open and a runner in
 //!    scoring position, when his bat is clearly faster than the next batter's: from the seventh
 //!    from three runs behind to one ahead, or with two outs earlier in the game if it is much
 //!    faster ([`EARLY_WALK_MPS`]). With none out only in the last inning of a tie.
-//! 8. With a runner on third, fewer than two outs and a score within a run, late in the game: the
-//!    infield comes in to throw him out at home. With a runner on first too, only the men at the
-//!    corners do.
 //!
 //! Constants are [E] unless marked: they are a manager's habits, set so the game's starters
 //! go about five to six innings and four or five pitchers a side pitch, as in MLB (2024:
@@ -114,6 +115,9 @@ pub const DEF_EDGE: f64 = 0.3;
 /// game).
 pub const EARLY_WALK_MPS: f64 = 2.0;
 
+/// Sub-index of the draw for bringing the infield in (`Purpose::AgentPolicy`).
+const INFIELD_IN_SUB: u32 = 498;
+
 /// Make both managers' calls at this decision point. Returns the batter who was walked on
 /// purpose, who can be a pinch hitter sent up by the other manager's call.
 pub fn manage(g: &mut Game) -> Option<PlayerView> {
@@ -147,7 +151,7 @@ pub fn manage(g: &mut Game) -> Option<PlayerView> {
     walked
 }
 
-/// Rule 7: is this the batter to walk on purpose?
+/// Rule 8: is this the batter to walk on purpose?
 fn wants_walk(g: &Game, side: usize) -> bool {
     let Some(edge) = g.habits[side].walk_edge_mps else {
         return false;
@@ -174,18 +178,11 @@ fn wants_walk(g: &Game, side: usize) -> bool {
     bat(up) - bat(up + 1) >= needed
 }
 
-/// Rule 8: where the infield stands.
+/// Rule 7: where the infield stands. One draw for each plate appearance.
 fn infield(g: &Game, side: usize) -> crate::tactics::Infield {
-    use crate::tactics::Infield;
-    let from = g.habits[side].infield_in_from.unwrap_or(u8::MAX);
-    let close = (-1..=1).contains(&lead(g, side));
-    if g.st.inning < from || !close || g.st.outs >= 2 || g.st.bases[2].is_none() {
-        Infield::Auto
-    } else if g.st.bases[0].is_some() {
-        Infield::Corners
-    } else {
-        Infield::In
-    }
+    let half = u32::from(g.st.inning) * 2 + g.st.half.batting() as u32;
+    let draw = crate::running::choice(g.seed, half, g.st.batter, INFIELD_IN_SUB);
+    crate::infield_in::call(&g.st, lead(g, side), g.habits[side].infield_in_odds, draw)
 }
 
 /// The changes that fill the places pinch players left open. They go before a person's own order

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { playerPose } from './defense.js'
+import { isFlip, playerPose } from './defense.js'
 import { angle, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -8,7 +8,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every underhand toss by a man on his feet (#256).
+// Every underhand toss by a man on his feet (#256). A hard ball from as low is a sidearm throw.
 const cache = new WeakMap()
 function tosses(game) {
   if (cache.has(game)) return cache.get(game)
@@ -20,7 +20,7 @@ function tosses(game) {
     for (const e of events) {
       const { actor, throwAt } = e
       if (throwAt == null || !e.target || e.bag || e.diving || e.riseAt || e.touches?.length ||
-          e.tags?.length || ballAt(play.ball, throwAt).z >= 1.25) continue
+          e.tags?.length || !isFlip(play, e)) continue
       const toward = forward(angle(e.target))
       const spot = (dt) => poseAt(actor.track, throwAt + dt).position
       const move = spot(0.05).sub(spot(-0.05)).setZ(0).multiplyScalar(10)

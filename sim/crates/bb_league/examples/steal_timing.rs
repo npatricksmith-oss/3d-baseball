@@ -41,11 +41,19 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
         if up != batter {
             (batter, throws) = (up, 0);
         }
+        let on: String = st
+            .bases
+            .iter()
+            .zip("123".chars())
+            .map(|(b, n)| if b.is_some() { n } else { '-' })
+            .collect();
+        let outs = st.outs;
         let alone = st.bases[0].is_some() && st.bases[1].is_none() && st.bases[2].is_none();
         let full = (st.balls, st.strikes) == (3, 2);
         let count = format!("{}-{}", st.balls, st.strikes);
         let out = if st.outs == 2 { "2 out" } else { "0-1 out" };
-        let going = g.pitch_moves()[1] == OnThePitch::Go;
+        let moves = g.pitch_moves();
+        let going = moves[1] == OnThePitch::Go;
         let after = throws.min(2);
         let step = match g.step_action() {
             Some(Action::Pitch(p)) => p,
@@ -62,6 +70,15 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
             }
             None => continue,
         };
+        if on != "1--" && !full && ["-2-", "12-", "1-3"].contains(&on.as_str()) {
+            let go = moves[1..3].contains(&OnThePitch::Go);
+            add(
+                &mut c,
+                format!("i going, {on}, {outs} out"),
+                f64::from(go),
+                1.0,
+            );
+        }
         for e in &step.rules_events {
             match *e {
                 Event::RunnerAdvanced {
@@ -70,6 +87,7 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
                     ..
                 } => {
                     add(&mut c, format!("f SB{to}"), 1.0, 0.0);
+                    add(&mut c, format!("j {on} {outs} out, SB{to}"), 1.0, 0.0);
                 }
                 Event::RunnerOut { runner: r, .. } if step.batted.is_none() => {
                     let steal = step
@@ -79,6 +97,7 @@ fn play(seed: u64, spec: &GameSpec) -> Counts {
                         .find(|k| k.runner == r && !k.uncaught_third);
                     if let Some(k) = steal {
                         add(&mut c, format!("f CS{}", k.base), 1.0, 0.0);
+                        add(&mut c, format!("j {on} {outs} out, CS{}", k.base), 1.0, 0.0);
                     }
                 }
                 _ => {}

@@ -27,10 +27,13 @@ impl Sim<'_> {
             return Some(f64::INFINITY);
         }
         match self.ball {
-            Ball::Held { by } => (by != i && self.r.iter().all(at_rest)).then_some(f64::INFINITY),
+            Ball::Held { by } if by == i => {
+                (i >= 6 && !self.f[i].dove && self.nobody_on()).then_some(f64::INFINITY)
+            }
+            Ball::Held { .. } => self.r.iter().all(at_rest).then_some(f64::INFINITY),
             // Nobody on: the throw is only bringing the ball in.
             Ball::Thrown { receiver, .. } => {
-                (receiver != i && self.r.iter().all(|r| r.out || r.scored)).then_some(f64::INFINITY)
+                (receiver != i && self.nobody_on()).then_some(f64::INFINITY)
             }
             Ball::Free { .. } => {
                 self.off_bat()?;
@@ -49,6 +52,25 @@ impl Sim<'_> {
                 Some(down - self.t).filter(|&left| left > 0.0)
             }
         }
+    }
+
+    fn nobody_on(&self) -> bool {
+        self.r.iter().all(|r| r.out || r.scored)
+    }
+
+    /// Outfielder `by` has caught a fly on the run and nobody is on base: he runs on, slowing
+    /// down easily, and throws the ball in once his feet are under him.
+    pub(super) fn runs_on(&mut self, by: usize) -> bool {
+        let free = by >= 6 && !self.f[by].dove && self.nobody_on();
+        let fd = &mut self.f[by];
+        if !free || fd.vel.norm() <= throwing::PLANT_FREE_MPS {
+            return false;
+        }
+        if fd.role == Role::Chase {
+            go_idle(fd);
+            fd.target = easy_stop(fd);
+        }
+        true
     }
 }
 
