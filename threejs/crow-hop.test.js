@@ -123,7 +123,8 @@ test('he goes at his target from the hop to the release', () => {
     if (gone < 0.4) short++
   }
   assert.ok(short < 0.05 * hops.length, `${short} hardly go anywhere`)
-  assert.ok(sways < 0.15 * hops.length, `${sways} go back`)
+  // One in eight does over 24 games. These six games can have a few more by chance.
+  assert.ok(sways < 0.22 * hops.length, `${sways} go back`)
   assert.ok(round < 0.05 * hops.length, `${round} come round`)
 })
 

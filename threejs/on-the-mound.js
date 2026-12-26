@@ -19,7 +19,11 @@ export function fromTheMound(play, events, contact, park) {
     // The pitch itself left his hand from this same mound: see fitMound.
     const ball = play.ball.map(([t, [x, y, z], ...rest]) => [t, [x, y, t > contact ? z - under(actor, t, park) : z], ...rest])
     const level = { ...play, ball }
-    seen = { actor, play: level, events: review(level).events }
+    // He gets up when the ball in his glove comes up. The slope under him moves it
+    // up and down a little too, so that moment comes from the recording.
+    const own = review(level).events
+    own.forEach((e, i) => { e.riseAt = events[i]?.riseAt })
+    seen = { actor, play: level, events: own }
   }
   kept.set(play, seen)
   return seen

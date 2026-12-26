@@ -151,8 +151,8 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
         const k = track.findIndex(([t, spot], i) => i && t > 0.5 && distance(spot, bag) < 0.05 && distance(track[i - 1][1], bag) >= 0.05)
         if (k < 0) continue
         const at = track[k][0] + 0.1
-        // He has run in, and stays for a second.
-        if (at + 1 > play.duration || distance(where(at), where(at + 1)) > 0.01 ||
+        // He has run in, and stays for a second. His feet start to turn a little before he goes again.
+        if (at + 1 > play.duration || distance(where(at), where(at + 1.5)) > 0.01 ||
           distance(where(at), where(at + 0.5)) > 0.01 || distance(where(at - 1.6), where(at - 1.4)) / 0.2 < 6.5) continue
         found++
         const info = review(play)

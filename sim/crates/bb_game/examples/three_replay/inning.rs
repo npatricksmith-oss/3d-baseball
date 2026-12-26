@@ -677,7 +677,7 @@ mod tests {
     }
 
     /// The type is the one in the event log, the position is the box score's, and the hitters
-    /// on deck are the next ones to bat unless their manager sends up another man.
+    /// on deck are the next ones to bat unless their manager puts another man in their place.
     #[test]
     fn each_pitch_names_its_type_and_the_hitters_to_come() {
         let (mut turns, mut pinch_hitters) = (0, 0);
@@ -725,23 +725,21 @@ mod tests {
                         continue;
                     }
                     turns += 1;
-                    let (due, up) = (&pair[0]["onDeck"][0], &pair[1]["batter"]);
-                    if up == due {
-                        continue;
+                    if pair[1]["batter"] != pair[0]["onDeck"][0] {
+                        let lines = pair[1]["box"]["teams"][side]["batters"].as_array();
+                        let slot = |name: &serde_json::Value| {
+                            let line = lines.unwrap().iter().find(|b| b["name"] == *name);
+                            line.unwrap()["slot"].clone()
+                        };
+                        assert_eq!(slot(&pair[1]["batter"]), slot(&pair[0]["onDeck"][0]));
+                        if pair[1]["batterPosition"] == "PH" {
+                            pinch_hitters += 1;
+                        } else {
+                            // A new pitcher or fielder came in while the other side batted.
+                            let inning = |p: &serde_json::Value| p["before"]["inning"].as_u64();
+                            assert!(inning(pair[1]) > inning(pair[0]));
+                        }
                     }
-                    if pair[1]["batterPosition"] == "PH" {
-                        pinch_hitters += 1;
-                        continue;
-                    }
-                    // Without a designated hitter, a new pitcher bats in the old one's place.
-                    let lines = pair[1]["box"]["teams"][side]["batters"].as_array();
-                    let [old, new] = [due, up].map(|name| {
-                        let line = lines.unwrap().iter().find(|b| b["name"] == *name);
-                        let line = line.expect("in the box score");
-                        assert_eq!(line["position"], "P", "{name}");
-                        &line["slot"]
-                    });
-                    assert_eq!(old, new, "{up} bats in the place of {due}");
                 }
             }
         }

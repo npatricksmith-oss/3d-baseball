@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #927 · The metrics ledger now has the numbers for the cutoff man who steps to a throw.
+- 2026-12-26 · #905 · Cutoff men now step to an outfielder's throw that comes past them, so fewer throws go on to a base where there is nobody to put out.
 - 2026-12-26 · #925 · The metrics ledger now has the numbers for the pitcher who runs toward first with a ball hit back to him.
 - 2026-12-26 · #888 · With time in hand on a ball hit back to him, the pitcher now runs toward first and tosses the ball to the first baseman.
 - 2026-12-26 · #913 · The viewer shows who is due up, the batter's and pitcher's numbers, the batter's position, the type of each pitch, and a Replay tag.

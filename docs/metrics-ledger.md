@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-26, [the cutoff man steps to a throw that comes past him](calibration/2026-12-26-step-to-the-cut.md) (#155, PR #905).** Runs per team-game 4.50 → 4.50 [4.56 → 4.56], K 19.6% [19.3%], BB 11.7% [12.0%], HR/PA 2.28% [2.43%], reached on BIP 31.2% [30.7%], GB hit .242 [.236] (MLB .242), FB hit .112 [.105] (MLB .129). Both versions have PRs #867, #869, #871, #876, #880 and #889, and neither has #888, #894 or #901. Throws with no play that go past the cutoff man: 23 → 6 of 131 in 100 games. No rules warnings. See §3.
+
 **2026-12-26, [the pitcher with a ball hit back to him goes toward first and tosses it](calibration/2026-12-26-pitcher-comebacker.md) (#258, PR #888).** On main with this work and all before it (`356292f6`): runs per team-game 4.51 [4.57], K 19.7% [19.4%], BB 11.8% [11.9%], HR/PA 2.26% [2.44%], reached on BIP 31.3% [30.7%], GB hit .244 [.236] (MLB .242), FB hit .113 [.103] (MLB .129). The change itself, measured on PR #876: runs 4.66 → 4.66 [4.49 → 4.50]. No rules warnings. See §3.
 
 **2026-12-26, [the relay man goes out by the outfielder's arm](calibration/2026-12-26-relay-man-by-arm.md) (#153, PR #901).** Runs per team-game 4.44 → 4.42 [4.53 → 4.51], K 19.7% [19.4%], BB 11.8% [12.0%], HR/PA 2.27% [2.42%], reached on BIP 31.1% [30.7%], GB hit .241 [.236] (MLB .242), FB hit .108 [.101] (MLB .129). Both versions are without PRs #880, #889 and #894. On flies with a runner on third and arms 6 mph stronger than average, runners sent at 250–275 ft: 70% → 56%. No rules warnings. See §3.
@@ -385,6 +387,27 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-26 (the cutoff man steps to a throw, #155, PR #905)
+
+While an outfielder's throw is in the air, a cutoff man near its line reads it as the man at the base does and moves his feet to take it, up to 5 m; before, he stood on his spot and the throw went past him ([note](calibration/2026-12-26-step-to-the-cut.md)). Before is main at 8d763f24; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.50 → 4.50 | 4.56 → 4.56 |
+| K% | 19.7 → 19.6 | 19.3 → 19.3 |
+| BB% | 11.8 → 11.7 | 12.0 → 12.0 |
+| HR/PA | 2.27 → 2.28 | 2.43 → 2.43 |
+| Reached on BIP | 31.1 → 31.2 | 30.7 → 30.7 |
+| GB hit | .242 → .242 | .236 → .236 |
+| LD hit | .687 → .687 | .674 → .674 |
+| FB hit | .113 → .112 | .105 → .105 |
+| PU hit | .003 → .003 | .004 → .004 |
+| GB fielder's choice | .029 → .029 | .032 → .032 |
+| PA/team-game | 39.3 → 39.3 | 38.8 → 38.8 |
+| Pitches/game | 291 → 291 | 286 → 286 |
+
+Cause: nothing moves beyond chance, and nothing was meant to: these are throws with nobody to put out. Of the 6 that still go past him, 5 are 2.8 to 4.0 m up, too high to reach. Open: a short-hop throw can get past the man who covers third, and he then looks away from the ball after about a second.
 
 ### 2026-12-26 (the pitcher with a ball hit back to him, #258, PR #888)
 
