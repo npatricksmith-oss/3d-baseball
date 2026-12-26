@@ -266,10 +266,19 @@ impl Sim<'_> {
     /// original set-up clock while running to the bag and owes only the plant and turn from his
     /// motion at the touch (no fresh pivot or catch-to-release transfer; agent-models §5.5–§5.6,
     /// dp-cover review P2-2), and `delay` for a runner who slides in on him.
-    fn carried_release(&self, by: usize, option: &HolderOption, next: u8, delay: f64) -> (f64, f64) {
+    fn carried_release(
+        &self,
+        by: usize,
+        option: &HolderOption,
+        next: u8,
+        delay: f64,
+    ) -> (f64, f64) {
         let fd = &self.f[by];
         let to = base_pos(next) - base_pos(option.base);
-        let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
+        let turn = fd
+            .face
+            .map(|face| throwing::turn_extra_s(face, to, fd.a.throws))
+            .unwrap_or(0.0);
         let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
         let drift = if fd.took_diving {
             f64::INFINITY
@@ -287,7 +296,10 @@ impl Sim<'_> {
         let post_touch = carry_touch_extra_s(option.bag_vel, fd.face, to, fd.a.throws);
         let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
         let hurry = su.hurry(release_at - fd.up_at);
-        (release_at, self.release_speed(by, base_pos(next), &su, hurry))
+        (
+            release_at,
+            self.release_speed(by, base_pos(next), &su, hurry),
+        )
     }
 
     /// First base, then second (agent-models §5.6): a man who steps on first with the ball takes
@@ -297,7 +309,11 @@ impl Sim<'_> {
     fn tag_after_first(&self, by: usize, option: &HolderOption) -> Option<(f64, f64)> {
         let choice = self.f[by].a.throw_choice;
         let runner = self.r.iter().find(|r| {
-            r.start == 1 && !r.out && !r.scored && r.s < 2.0 * BASE_L && visible_target(r, choice) == Some(2)
+            r.start == 1
+                && !r.out
+                && !r.scored
+                && r.s < 2.0 * BASE_L
+                && visible_target(r, choice) == Some(2)
         })?;
         let runner_at = self.t + runner_eta_to(runner.s, 2, runner.v);
         let (release_at, speed) = self.carried_release(by, option, 2, 0.0);
@@ -551,10 +567,17 @@ impl Sim<'_> {
                 // Only a second out whose throw would be attempted (the pivot man's own gate:
                 // `PIVOT_MIN_P` when the turn risks nothing, else `RACE_MIN_P`) adds to the value
                 // (Gemini A4 review P1-2).
-                let pivot_gate = if self.dp_turn_risk_free() && base > 1 { PIVOT_MIN_P } else { RACE_MIN_P };
-                if let Some((p_second, second_at)) = option.continuation.filter(|c| c.0 > pivot_gate) {
+                let pivot_gate = if self.dp_turn_risk_free() && base > 1 {
+                    PIVOT_MIN_P
+                } else {
+                    RACE_MIN_P
+                };
+                if let Some((p_second, second_at)) =
+                    option.continuation.filter(|c| c.0 > pivot_gate)
+                {
                     // A run that comes home before a tag at second counts (OBR 5.08(a)).
-                    let saves_run = run_coming && (base > 1 || !self.home_before(params, second_at));
+                    let saves_run =
+                        run_coming && (base > 1 || !self.home_before(params, second_at));
                     let mut w_second = match self.st.outs {
                         0 => 0.9,
                         _ if saves_run => RUN_SAVING_SECOND_OUT_W,
@@ -565,7 +588,8 @@ impl Sim<'_> {
                         // same in all: the runner from first counts for what the batter did not.
                         w_second += out_weight_at(2, self.st.outs, true) - weight;
                     }
-                    option.value += params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
+                    option.value +=
+                        params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
                 }
                 option
             };
