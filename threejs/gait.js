@@ -1193,6 +1193,7 @@ export function gait(
 
   function planPrint(j, side) {
     const print = footprint(j, side)
+    const apart = print.ankle.clone().setScalar(0)
     // A checking step can land beside a shoe still pointing up the old
     // line. Reserve space for both forefeet as well as the ankles. Move
     // the print once, not the planted shoe as the other foot swings past.
@@ -1226,11 +1227,15 @@ export function gait(
       const close = 1 - ease(ankles, 0.23, 0.32)
       const parallel = 1 - ease(Math.abs(print.toe - other.toe), 0.1, 0.45)
       // In a fast shuffle the hips can carry a shoe past the planted one.
+      const away = gap.clone().setZ(0).normalize()
       // It never crosses: it lands beside it, however far that is.
       offset = Math.max(
         offset,
         give(lerp(0.18, 0.22, shuffling) - gap.dot(out)) * lerp(close * parallel, 1, shuffling),
       )
+      // He turns on the spot with his feet close: sideways of one shoe is then
+      // along the other. Take the two straight apart.
+      apart.addScaledVector(away, 0.9 * pivot * Math.max(0, 0.3 - ankles))
       const toes = gap.addScaledVector(ahead, 0.13).addScaledVector(next, -0.13)
       const distance = Math.min(ankles, toes.length())
       // On a pivot the two outward directions diverge. Leave extra
@@ -1239,7 +1244,7 @@ export function gait(
       const extra = 0.048 * pivot * (1 - ease(distance, 0.32, 0.54))
       offset = Math.max(offset, give((0.34 - distance) * 1.2) + extra)
     }
-    print.ankle.addScaledVector(out, offset)
+    print.ankle.addScaledVector(out, offset).add(apart)
     // A short track can end during the first plant. The next running
     // print is then a poor guide to the front shoe still in the box.
     // Keep the back ankle at least 22 cm outside swing.js's planted
