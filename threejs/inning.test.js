@@ -203,10 +203,11 @@ function checkPossession(play, events, contact, event) {
   // A mitt that lies on the ground holds the ball this high, so a man who dives
   // for a ball on the ground lifts it that far as he takes it.
   // In the last moment before the release his hand moves as fast as the ball that
-  // leaves it, 30 m/s and more, and no faster.
+  // leaves it, 30 m/s and more, and no faster. The air has taken 1 or 2% of the
+  // ball's speed by the time it is measured here.
   const thrown = event.throwAt == null ? 0
     : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
-  const fastest = Math.max(0.17, 0.005 * thrown)
+  const fastest = Math.max(0.17, 0.0051 * thrown)
   let previous = event.point.clone()
   if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
