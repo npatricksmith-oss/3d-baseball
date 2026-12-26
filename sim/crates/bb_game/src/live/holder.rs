@@ -166,7 +166,7 @@ impl Sim<'_> {
         // P3-2: timed to the holder's own hurried release, the man was believed 0.1 s sooner
         // than he came).
         let arrives = if through { v } else { d };
-        let feed = if self.carrying_seen(by, base) { f64::INFINITY } else { self.feed_seen(by, base) };
+        let feed = self.feed_expected(by, base);
         let receiver_at = self.receiver_ready(receiver, base, feed);
         // A force is made at the touch: a man who takes the throw short of the bag has the out
         // when he gets to it (as a carry is timed to the touch radius).
