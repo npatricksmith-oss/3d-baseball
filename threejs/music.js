@@ -28,11 +28,13 @@ export const musicBank = {
   roll: [176190, 25280],
   pedal: [201570, 22690],
   shuffle: [224360, 9420],
-  stretch: [233880, 20470],
-  garage: [254450, 22470],
-  pop: [277020, 23440],
-  hipHop: [300560, 25820],
-  reggaeton: [326480, 25350],
+  stretch: [233880, 19970],
+  garage: [253950, 22470],
+  pop: [276520, 23440],
+  hipHop: [300060, 25820],
+  reggaeton: [325980, 25350],
+  boardwalk: [351430, 20470],
+  galop: [372000, 3500],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
@@ -46,7 +48,9 @@ const intermissions = [
 const starts = {
   relay: [1.89, 3.8, 5.7, 7.61, 9.5, 11.42], rock: [1.74, 3.58, 5.39, 7.21, 9.03, 10.84],
   latin: [1.88, 3.82, 5.74, 7.69, 9.62, 11.56],
-  roll: [3.29, 6.63, 9.96, 13.29], pedal: [3.56, 7.18, 10.8], stretch: [1.62, 3.28, 6.56, 9.85],
+  roll: [3.29, 6.63, 9.96, 13.29], pedal: [3.56, 7.18, 10.8], boardwalk: [1.62, 3.28, 6.56, 9.85],
+  // Drop the prelude, then the first pass through the refrain.
+  stretch: [3.91, 11.74],
   garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
   hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
   reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
@@ -98,9 +102,12 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       // Play the defense off after an out, never cheer a visiting hit.
       // A late, close call or a runner in scoring position gets more air.
       if (!scored && next.outs > before.outs && !(close && runners(next)) &&
-          (next.outs === 2 || (game + before.inning) % 3 !== 0))
-        add('organ', Math.max(delay, (close ? 3.4 : 1.8) * rate), end,
-          next.outs === 2 ? ['hop', 'jab', 'run', 'swell'][key % 4] : answer, answer)
+          (next.outs === 2 || (game + before.inning) % 3 !== 0)) {
+        // Save the Can-Can for one two-out opportunity per game.
+        const out = next.outs === 2 ? ['hop', 'jab', 'run', 'swell'][key % 4] : answer
+        const galop = next.outs === 2 && before.inning === 2 + game % 4
+        add('organ', Math.max(delay, (close ? 3.4 : 1.8) * rate), end, galop ? 'galop' : out, answer)
+      }
     } else {
       if (scored) delay = Math.max(3.7 * rate, delay)
       if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
@@ -128,7 +135,9 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
         // Fixed quiet breaks and the stretch don't use up a song.
         const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
         const pick = (game + slotNumber) % intermissions.length
-        add('change', (close || runners(before) ? 4.55 : 2.7) * rate, until, intermissions[pick], 'shuffle', answer)
+        // The park's previous stretch shuffle still gets a turn in the rotation.
+        const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
+        add('change', (close || runners(before) ? 4.55 : 2.7) * rate, until, song, 'shuffle', answer)
       }
     }
     if (leadoff) add('walkUp', entrance, end, signature)

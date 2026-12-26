@@ -1,3 +1,4 @@
+import { paSystem } from './pa-system.js'
 import { stadiumIntroductions } from './batter-pa.js'
 import { stadiumMusic } from './music.js'
 import { loadBanks } from './sound-bank.js'
@@ -38,7 +39,7 @@ function hashSeed(gameSeed, playIndex) {
 export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   const introductions = musicVolume && stadiumIntroductions()
   const music = musicVolume && stadiumMusic(musicVolume)
-  let context, master, field, scene, fallbackCrowd
+  let context, master, pa, field, scene, fallbackCrowd
   const layers = new Map()
   let pendingResume, retryAt = 0
   let muted = false
@@ -121,6 +122,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         master.connect(output).connect(context.destination)
       } else master.connect(context.destination)
       field = fieldMixer(context, master)
+      pa = paSystem(context, master)
       installCrowd()
     }
     if (needsResume()) {
@@ -191,19 +193,19 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       aisleIn = 16 + seed % 23
     }
   }
-  function planMusic(play, nextPlay, change, gameSeed, substitute = false, opening) {
+  function planMusic(play, nextPlay, change, gameSeed, introductionsForPlay) {
     music?.select(play, nextPlay, change, gameSeed)
-    introductions?.select(play, nextPlay, change, gameSeed, substitute, opening)
+    introductions?.select(play, nextPlay, change, gameSeed, introductionsForPlay)
   }
   return {
     ready, enable, planMusic,
-    select(play, info, park, nextPlay, gameSeed, change, { opening, pinch } = {}) {
-      planMusic(play, nextPlay, change, gameSeed, pinch, opening)
+    select(play, info, park, nextPlay, gameSeed, change, introductionsForPlay = {}) {
+      planMusic(play, nextPlay, change, gameSeed, introductionsForPlay)
       const sfx = impacts(play, info, park, nextPlay)
       scene = listenTo(play, info, park)
       // A mid-count substitution keeps the count. Let the new introduction
       // take the place of any chant that was due during this windup.
-      const reactions = opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
+      const reactions = introductionsForPlay.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
       cues = [...reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
       // A call or a passing spectator can straddle consecutive pitches,
       // especially at 2×. A jump to any other moment cuts off old sounds.
@@ -239,7 +241,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         const key = plate ? callSeed :
           (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
         if (cue.kind === 'pa') {
-          announcement = standEffect(context, master, kit, cue, hashSeed(nextSeed, 0) + cue.message)
+          announcement = standEffect(context, pa, kit, cue, hashSeed(nextSeed, 0) + cue.message)
           track(announcement)
         } else if (cue.level != null) {
           track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key))
@@ -249,7 +251,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       }
       const levels = scene?.levels(elapsed, strength, attendance)
       const quiet = skip || sources.has(announcement)
-      const duck = introductions?.update(context, master, quiet, elapsed, rate, levels, attendance)
+      const duck = introductions?.update(context, pa, quiet, elapsed, rate, levels, attendance)
       const song = music?.update(context, master, quiet, elapsed, rate, duck)
       if (!skip && !song && (duck ?? 1) === 1 && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time

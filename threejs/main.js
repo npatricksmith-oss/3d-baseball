@@ -32,7 +32,7 @@ import { breakAfter, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
 import { playStart } from './swing.js'
-import { batterChanged, entersToHit } from './batter-pa.js'
+import { batterChanged, entersToHit, firstTrip } from './batter-pa.js'
 import { kits as exhibitionKits } from './uniform.js'
 import { parseReplayText, validateReplay } from './validate.js'
 import { showSpeed, speedForKey } from './playback-speed.js'
@@ -743,7 +743,9 @@ async function start(initial = null) {
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       // In a live game the viewer learns about this break only now.
-      sound.planMusic(play, data.plays[newest], sideChange, data.seed, substitute || entersToHit(data.plays, newest))
+      sound.planMusic(play, data.plays[newest], sideChange, data.seed, {
+        pinch: substitute || entersToHit(data.plays, newest), first: firstTrip(data.plays, newest),
+      })
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
       if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
@@ -882,14 +884,20 @@ async function start(initial = null) {
     homer = homeRunFor(play, data)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = playStart(play)
-    if (substitute) startTime = Math.min(startTime, -5.9)
     const prev = data.plays[list.selectedIndex - 1]
     const legacy = prev && !isSideChange(prev, play) && batterChanged(prev, play) &&
       !play.actors.some(a => !a.fielding && a.id === play.batter && a.playerId != null)
-    const opening = substitute || !takenBack && inning && !reel && everyPitch() && (!prev || legacy)
-      ? { at: startTime, substitute } : null
-    const pinch = sideChange && entersToHit(data.plays, list.selectedIndex + 1)
-    sound.select(play, info, data.park, nextPlay, data.seed, sideChange, { opening, pinch })
+    let opening
+    if (substitute || !takenBack && inning && !reel && everyPitch() && (!prev || legacy)) {
+      // The opening hitter and old recordings have no entrance to speak
+      // over. Leave time for the order and the name before the delivery.
+      startTime = Math.min(startTime, -4.95)
+      opening = { at: startTime, substitute, first: firstTrip(data.plays, list.selectedIndex) }
+    }
+    const index = list.selectedIndex + 1
+    sound.select(play, info, data.park, nextPlay, data.seed, sideChange, {
+      opening, pinch: sideChange && entersToHit(data.plays, index), first: sideChange && firstTrip(data.plays, index),
+    })
     maxTime = sideChange ? play.duration + sideChange.duration
       : Math.max(play.duration, catcherDone(play, info.events[0]), scorersDone(play), tagsShown(info.events))
     time.min = startTime

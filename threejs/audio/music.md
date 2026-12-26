@@ -12,7 +12,7 @@ use the **Next hitter**, **New pitcher** or **Change sides** button, then
 press **Play**.
 
 - Listen for the organ after the home defense gets an out. With two outs,
-  a short rising riff can get the stands going for the next pitch. Late
+  listen for a short rising riff or the Can-Can. Late
   in a close game with runners on, the organist lets the crowd take over.
 - Each of the nine home batting slots has a different walk-up song. When
   the lineup comes around, listen for the same drum groove, brass, guitar
@@ -29,7 +29,9 @@ press **Play**.
   Each game can start at a different point in the rotation. Going back
   to the same break brings back the same song.
 - The stadium messages have space to play after the top of the first
-  and bottom of the fourth. The organist gets the seventh-inning stretch.
+  and bottom of the fourth. At the seventh-inning stretch, listen for
+  “Take Me Out to the Ball Game”. If time is short, the organist skips
+  the prelude and comes straight in on the refrain.
   As the home team comes to bat, the inning music can give way to the
   leadoff hitter's song. The music level dips under introductions.
 
@@ -49,12 +51,22 @@ at least half a real second of space before the next play. At 2× the
 piece may be shorter or absent. It keeps its original tempo and pitch.
 At higher speeds all stadium sound is off.
 
-All 32 pieces in **music.mp3** were made for this game with OpenAI Sound.
-They include eleven electric organ responses, nine walk-up songs, eleven
-pieces for changes of sides and one relief pitcher's theme. The inning breaks mix
-rock, dance pop, instrumental hip-hop and reggaetón with drawbar organ,
-brass and Latin percussion.
-There are no licensed songs, broadcast samples or voices in the file.
+There are 34 tracks in **music.mp3**. OpenAI Sound generated 32 original
+instrumentals for this game, including the nine walk-up songs. The other
+two are new instrumental renditions of public-domain music.
+
+- **Take Me Out to the Ball Game** uses the opening of the refrain by
+  Albert Von Tilzer from the 1908 York Music Co. sheet music, with words
+  by Jack Norworth. The organ plays the phrase twice, with brighter stops
+  on the second pass. The whole arrangement lasts just under 20 seconds.
+  The earlier organ shuffle stays in the between-innings rotation.
+- **Can-Can** uses a short phrase from the Galop infernal in Jacques
+  Offenbach’s original 1858 score of *Orphée aux enfers*. The organist
+  saves it for a second out by the home defense in one of the early innings.
+
+Both were rendered for this game with a tonewheel organ model, two manuals,
+bass pedals and a rotary speaker. No outside recordings or modern arrangements
+were sampled. All tracks are instrumental.
 
 Several original instrumental arrangements gained four extra bars cut
 on the beat, with a short crossfade into the return to the main riff.
@@ -73,7 +85,7 @@ seconds from the start of the recording for that piece. Check these
 against the beat when replacing a track.
 Leave a 100 ms gap after each piece, including the last, and
 encode the complete file once with gapless metadata, 24 kHz mono and
-FFmpeg libmp3lame quality 2. One decoded buffer uses about 34 MB. The music
+FFmpeg libmp3lame quality 2. One decoded buffer uses about 36 MB. The music
 is optional and independent of the field and crowd files. Run
 `node --test music.test.js sound.test.js stands-sound.test.js` from
 `threejs/` after setting up the viewer to check the timing and controls.

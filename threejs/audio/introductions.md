@@ -7,6 +7,11 @@ scoring position make that answer louder. Visitors get a short introduction
 without the home welcome. **Music** controls the band and DJ. The announcer
 follows the main volume with the rest of the park.
 
+The first trip through each batting order uses the same lineup positions
+you see on the scoreboard, from “Batting first” through “Batting ninth”.
+Later appearances mix in three readings of “Now batting”. Replay a play
+and you’ll hear the same introduction. Jersey numbers stay on the uniforms.
+
 A manager can change the hitter even after the announcer has called him.
 The replacement gets another introduction, including when the same lineup
 slot and count are still on the scoreboard. A player coming straight from
@@ -17,19 +22,24 @@ facing the same batter doesn't start another introduction.
 ## The voice
 
 OpenAI Sound generated the synthetic stadium announcer for this game.
-The 174 original takes include 63 full names, jersey numbers 0 through 99
-and 11 ways of introducing the hitter. The three phone exhibitions have
-name coverage, including their substitutes. Other lineups can include new
-names. In that case the announcer uses the jersey number on the field.
-Older recordings may have only the name. If both are unavailable, the
-announcer stays quiet.
+The 76 recordings include 63 full names, nine batting order calls, three
+versions of “Now batting” and “Pinch hitting”. The three phone exhibitions
+have name coverage, including their substitutes. For other rosters the PA
+can announce the batting spot alone if a name is missing. An unknown name
+without a valid spot stays quiet.
 
-The voice takes were trimmed, levelled, filtered for clarity over a crowd
-and packed with 80 ms gaps into one 16 kHz mono MP3. The viewer adds a
-quieter reflection from the far side of the stadium. The decoded recording
-uses about 18 MB. [The recording index](../batter-bank.js) gives offsets
-and lengths in milliseconds. Match the exact full name or number in the
-game before adding a take. Keep the file gapless and update both together.
+The voice takes were trimmed, levelled and packed with 80 ms gaps into
+one 16 kHz mono MP3. The decoded recording uses about 8 MB.
+[The recording index](../batter-bank.js) gives offsets and lengths
+in milliseconds. Match the exact full name in the game before adding a
+take. Keep the file gapless and update both together.
+
+Batter calls and park notices share the [stadium PA](../pa-system.js).
+A bandpass filter gives the speakers their characteristic midrange sound.
+The first reflections arrive after 31 ms. A stronger echo crosses the
+stands at about 108 ms and decays into a wider stereo tail. Only the PA
+travels through this speaker system. The plate umpire and players keep
+their positions on the field.
 
 ## Listening checks
 
@@ -39,7 +49,6 @@ game before adding a take. Keep the file gapless and update both together.
   the plate. The new call should match the new batter. A change of tactics
   on its own should leave the same hitter up.
 - Jump into a break, pause and resume. Only the remaining part of the call
-  plays. A shorter window can drop the number or the opening words to
-  finish before the pitch. The voice keeps its natural pitch at 2×.
+  plays. A short walk can leave time only for the name before the pitch. The voice keeps its natural pitch at 2×.
 - From the viewer folder run `node --test batter-pa.test.js music.test.js
   sound.test.js stands-sound.test.js manager.test.js`.

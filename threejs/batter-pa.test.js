@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { paSystem } from './pa-system.js'
 import { calls } from './batter-bank.js'
-import { batterIntro, batterChanged, entersToHit, openingIntro, stadiumIntroductions } from './batter-pa.js'
+import { batterIntro, batterChanged, entersToHit, firstTrip, openingIntro, stadiumIntroductions } from './batter-pa.js'
 import { musicCues } from './music.js'
 
 const names = Object.keys(calls).filter(k => k.includes(' '))
@@ -26,13 +27,13 @@ test('a substitute gets a new call in the same lineup spot, another pitch or rel
   assert.equal(batterChanged(old, { ...sub, pitch: old.pitch }), true)
   assert.equal(batterIntro(old, old, walk, 3), null)
   assert.equal(batterIntro(old, old, relief, 3), null)
-  assert.deepEqual(keys(batterIntro(old, sub, walk, 3)), ['pinch', '0', sub.pitch.batter])
-  assert.deepEqual(keys(batterIntro(old, next, walk, 3, 1, true)), ['pinch', '7', next.pitch.batter])
-  assert.deepEqual(keys(openingIntro(sub, { at: -6.5, substitute: true }, 1)), ['pinch', '0', sub.pitch.batter])
+  assert.deepEqual(keys(batterIntro(old, sub, walk, 3)), ['pinch', sub.pitch.batter])
+  assert.deepEqual(keys(batterIntro(old, next, walk, 3, 1, true)), ['pinch', next.pitch.batter])
+  assert.deepEqual(keys(openingIntro(sub, { at: -6.5, substitute: true }, 1)), ['pinch', sub.pitch.batter])
   assert.equal(openingIntro(sub, null, 1), null)
 })
 
-test('old games use available names, other rosters get their own number, missing information stays quiet', () => {
+test('use the order even without player numbers and never speak a jersey as a fallback', () => {
   const visitor = make(undefined, 1, undefined, names[3], true)
   const legacy = make(undefined, 1, undefined, names[4], true)
   assert.equal(batterChanged(legacy, visitor), true)
@@ -40,13 +41,39 @@ test('old games use available names, other rosters get their own number, missing
   assert.deepEqual(keys(call), ['pinch', visitor.pitch.batter])
   assert.equal(call.support, 0)
   const unknown = make(80, 4, 99, 'New prospect')
-  const byNumber = batterIntro(old, unknown, walk, 2)
-  assert.equal(keys(byNumber).at(-1), '99')
-  assert.equal(keys(byNumber).length, 2)
-  assert.equal(batterIntro(old, { ...unknown, actors: [] }, walk, 2), null)
+  assert.deepEqual(keys(batterIntro(old, unknown, walk, 2)), ['order4'])
+  assert.equal(batterIntro(old, { ...unknown, batter: 0 }, walk, 2), null)
+  assert.ok(!Object.keys(calls).some(key => /^\d+$/.test(key)))
 })
 
-test('all the name and number recordings fit before play resumes, at their natural speed', () => {
+test('the first trip through each lineup uses first to ninth, including after the inning changes', () => {
+  const plays = []
+  for (const side of [0, 256]) {
+    for (let slot = 1; slot <= 9; slot++) {
+      const p = make(side + slot, side + slot, 99 - slot, names[slot], side === 0)
+      if (slot > 3) p.pitch.before.inning++
+      const index = plays.push(p) - 1
+      assert.equal(firstTrip(plays, index), true)
+      const call = openingIntro(p, { at: -4.95, first: firstTrip(plays, index) }, 1)
+      assert.deepEqual(keys(call), ['order' + slot, p.pitch.batter])
+      assert.ok(call.end <= -.65)
+    }
+  }
+  const later = new Set()
+  for (let index = 0; index < 18; index++) {
+    const repeat = { ...plays[index], index }
+    plays.push(repeat)
+    assert.equal(firstTrip(plays, plays.length - 1), false)
+    const call = openingIntro(repeat, { at: -5 }, 1)
+    const tag = keys(call)[0]
+    if (tag.startsWith('order')) assert.equal(tag, 'order' + (repeat.batter & 127))
+    else later.add(tag)
+    assert.deepEqual(openingIntro(repeat, { at: -5 }, 1), call)
+  }
+  assert.deepEqual(later, new Set(['now1', 'now2', 'now3']))
+})
+
+test('all names and the lineup calls fit before play resumes at their natural speed', () => {
   assert.ok(readFileSync(new URL('./audio/introductions.mp3', import.meta.url)).length > 100000)
   let position = 0
   for (const [offset, length] of Object.values(calls).sort(([a], [b]) => a - b)) {
@@ -56,11 +83,11 @@ test('all the name and number recordings fit before play resumes, at their natur
   }
   assert.ok(names.length > 0)
   let heard = 0
-  for (let n = 0; n <= 99; n++) {
-    const player = make(51, n % 9 + 1, n, names[n % names.length])
+  for (const [n, name] of names.entries()) {
+    const player = make(51, 256 + n % 9 + 1, n, name)
     for (const rate of [1, 2]) {
-      const intro = batterIntro(old, player, walk, 29, rate)
-      if (rate === 1) assert.ok(keys(intro).includes(String(n)))
+      const intro = batterIntro(old, player, walk, 29, rate, false, true)
+      if (rate === 1 || intro.parts.length > 1) assert.equal(keys(intro)[0], 'order' + (n % 9 + 1))
       assert.equal(keys(intro).at(-1), player.pitch.batter)
       assert.ok(intro.end <= old.duration + walk.duration - rate * .55)
       for (const part of intro.parts) {
@@ -69,7 +96,7 @@ test('all the name and number recordings fit before play resumes, at their natur
       }
     }
   }
-  assert.ok(heard >= 400)
+  assert.ok(heard >= names.length * 3)
   assert.equal(batterIntro(old, next, { ...walk, duration: 1 }, 29), null)
   assert.equal(batterIntro(old, next, walk, 29, 4), null)
 })
@@ -88,8 +115,8 @@ test('a close game lifts the home introduction, with the song under the call and
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }))
   const starts = []
   let stopped = 0
-  const node = () => ({ gain: { setTargetAtTime() {} }, delayTime: {}, connect(to) { return to } })
-  const ctx = { currentTime: 1, createGain: node, createDelay: node,
+  const node = () => ({ gain: { setTargetAtTime() {} }, connect(to) { return to } })
+  const ctx = { currentTime: 1, createGain: node,
     createBufferSource: () => ({ ...node(), start(...args) { starts.push(args) }, stop() { stopped++ } }) }
   const pa = stadiumIntroductions()
   await pa.ready
@@ -134,4 +161,36 @@ test('a late defensive organ reply still leaves a visiting announcement before t
   assert.ok(intro.at >= organ.at)
   assert.equal(keys(intro).at(-1), visitor.pitch.batter)
   assert.ok(intro.end < before.duration + brief.duration - .5)
+})
+
+test('PA has a centered horn and distinct stadium returns on either side at phone sample rates', () => {
+  for (const sampleRate of [44100, 48000]) {
+    const filters = []
+    const convolver = { connect() {} }
+    const channels = []
+    const context = {
+      sampleRate,
+      createBiquadFilter() {
+        const filter = { frequency: {}, gain: {}, Q: {}, connect(to) { return to } }
+        filters.push(filter)
+        return filter
+      },
+      createBuffer(n, size) {
+        for (let i = 0; i < n; i++) channels.push(new Float32Array(size))
+        return { getChannelData: i => channels[i] }
+      },
+      createConvolver: () => convolver,
+    }
+    const horn = paSystem(context, {})
+    assert.equal(horn.type, 'bandpass')
+    assert.ok(filters.some(f => f.type === 'lowpass'))
+    assert.equal(convolver.normalize, false)
+    assert.equal(channels.length, 2)
+    assert.notDeepEqual(channels[0], channels[1])
+    for (const data of channels) {
+      assert.ok(data.subarray(0, sampleRate * .02).every(x => x === 0))
+      assert.ok(data.subarray(sampleRate * .09, sampleRate * .13).some(x => x > .3))
+      assert.ok(data.subarray(sampleRate * .7).every(x => Math.abs(x) < .001))
+    }
+  }
 })

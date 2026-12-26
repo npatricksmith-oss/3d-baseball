@@ -1635,10 +1635,13 @@ slider to adjust sound.
 
 Choose **Every pitch** to hear the organ after a home out or during a
 rally. Each home lineup spot has its own walk-up song. Listen for applause
-as the hitter starts in, the PA announcement over the music, and cheers
-as his name rings out. A replacement hitter gets a fresh introduction,
-even if the previous hitter was already announced. Inning breaks mix
-longer tracks of rock, pop, rap beats and reggaetón with the ballpark band.
+as the hitter starts in and cheers when the PA announcer finishes his name.
+The first time through each lineup you’ll hear “Batting first”, “Batting
+second” and so on. Listen for “Now batting” on later trips. A pinch hitter
+gets a fresh introduction, even if the previous hitter was already announced.
+The organist can play the Can-Can after a second out and leads “Take Me Out
+to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
+rap beats and reggaetón with the ballpark band.
 Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)

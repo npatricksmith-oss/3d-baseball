@@ -273,3 +273,41 @@ test('an inning song yields to the walk-up, which dips for the announcer and rec
   assert.equal(level.value, gain)
   assert.equal(sources.length, 2)
 })
+
+test('the stretch skips the prelude in a shorter break and preserves the ending before the next song', () => {
+  const before = { ...state, inning: 7, top: true, score: [1, 1], bases: [] }
+  const last = { ...play, pitch: { before, lineScore: {} } }
+  const first = { batter: 258, pitch: { before: { ...before, top: false, outs: 0 } } }
+  const versions = new Set()
+  for (const duration of [21, 28, 35]) {
+    const [organ, song] = musicCues(last, first, { duration, walkUpAt: 9 }, 0)
+    assert.equal(organ.track, 'stretch')
+    const [start, length] = musicBank.stretch
+    assert.ok(Math.abs(organ.offset + organ.seconds - (start + length) / 1000) < 1e-6)
+    assert.equal(song.kind, 'walkUp')
+    assert.ok(organ.at + organ.length < song.at)
+    versions.add(organ.offset)
+  }
+  assert.equal(versions.size, 3)
+})
+
+test('the Can-Can answers a second out at most once during a game', () => {
+  for (let seed = 0; seed < 8; seed++) {
+    let answers = 0
+    for (let inning = 1; inning <= 10; inning++) {
+      for (const outs of [1, 2]) {
+        const before = { ...state, inning, outs: outs - 1, bases: [] }
+        const after = { ...before, outs }
+        const cues = musicCues({ ...play, pitch: { before } }, { pitch: { before: after } },
+          { duration: 12, walkUp: { depart: .4 } }, seed)
+        for (const cue of cues) {
+          if (cue.track !== 'galop') continue
+          assert.equal(outs, 2)
+          assert.equal(cue.kind, 'organ')
+          answers++
+        }
+      }
+    }
+    assert.equal(answers, 1)
+  }
+})
