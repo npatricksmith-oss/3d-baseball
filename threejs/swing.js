@@ -671,7 +671,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     const short = (past + Math.hypot(past, 0.04)) / 2
     // Once they are over that shoe they run on past it.
     const ahead = ease(reach.dot(forward(heading)), 0, 0.3)
-    reach.setZ(0).setLength(short * ahead * (step.initial ? ease(step.travel, 0, 1) : 1))
+    reach.setZ(0).setLength(short * ahead * ease(t, finish, finish + 0.12) * (step.initial ? ease(step.travel, 0, 1) : 1))
     pelvis.add(reach)
     neck.add(reach)
   }
