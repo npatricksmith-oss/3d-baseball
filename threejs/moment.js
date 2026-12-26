@@ -20,6 +20,7 @@ import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
 import { ballAt } from './tracks.js'
+import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
 import { goToThrows } from './wide-throw.js'
 
@@ -40,8 +41,10 @@ const posesIn = (park) => (play) => {
   const info = review(play)
   return (t) => momentAt(play, t, info, park).poseOf
 }
+// What the fielders do for the ball and for each other from there.
+const meetOthers = (play, park) => passBehind(goToThrows(play, park), park)
 const makeRoom = (ready, recorded, park) => leaveRoom(ready, park, recorded, (play) => {
-  const moved = goToThrows(play, park)
+  const moved = meetOthers(play, park)
   return [moved, posesIn(park)(moved)]
 })
 function getReady(recorded, park, next) {
@@ -53,12 +56,13 @@ function getReady(recorded, park, next) {
 // The recording as the viewer shows it. After a man's own recording ends he
 // slows down, walks off or gets the ball back. On a clear foul the hitter stays
 // at the plate and the runners go back. An outfielder hops into his throw.
-// A man goes to a throw that is off line. A runner goes round a base on a curve
+// A man goes to a throw that is off line. A man in the way of a teammate goes
+// round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
   const ready = getReady(recorded, park, next)
   const known = rooms.get(recorded)
-  const roomy = goToThrows(known && known.next === next ? useRoom(ready, known.room) : makeRoom(ready, recorded, park), park)
+  const roomy = meetOthers(known && known.next === next ? useRoom(ready, known.room) : makeRoom(ready, recorded, park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), posesIn(park))
   const staged = returnThrow(clear, next)
   // The bench is looked up by the play as it was recorded.

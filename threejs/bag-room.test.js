@@ -148,8 +148,10 @@ test('he is where the recording has him when he tags a man or makes an out', () 
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
     // After the recording ends the viewer lets him run out his last steps.
     const end = Math.min(play.duration, own.at(-1)[0])
+    // While he goes round a teammate he can be farther off (pass-behind.js).
+    const passes = (t) => man.passes?.some(({ from, home }) => t > from && t < home)
     for (const t of [...Array.from({ length: Math.ceil(end / 0.02) }, (_, k) => k * 0.02), end])
-      assert.ok(off(t) < 1.5, `${play.index} (${play.summary}): ${man.id} is ${off(t).toFixed(2)} m from his place at ${t.toFixed(2)}`)
+      assert.ok(off(t) < 1.5 || passes(t), `${play.index} (${play.summary}): ${man.id} is ${off(t).toFixed(2)} m from his place at ${t.toFixed(2)}`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       // For a tag he can step out of the runner's lane (tag-room.js).
