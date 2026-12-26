@@ -13,7 +13,39 @@ pub struct Conditions {
     pub humidity_pct: u8,
     pub elevation_ft: i16,
     pub rain: bool,
+    /// First pitch, minutes after midnight by the park's clock. 0: not known.
+    pub first_pitch_min: u16,
+    /// The league day (1 = April 1). 0: not known.
+    pub league_day: u16,
+    /// The sun is out: no cloud before it.
+    pub sunny: bool,
 }
+
+/// January 1 is day 1 of the year, and league day 1 is April 1.
+const DAYS_BEFORE_APRIL: f64 = 90.0;
+/// How long a pitch takes with everything between it and the next, minutes: a nine-inning game
+/// of 2024 took 2 h 36 min [SOURCED: AP, 2024-10-01], for about 292 pitches [E].
+const PITCH_MIN: f64 = 156.0 / 292.0;
+/// The share of games that start before 5 PM, Monday to Sunday (9,888 MLB games, 2022 to 2025).
+const DAY_SHARE: [f64; 7] = [0.13, 0.05, 0.39, 0.48, 0.07, 0.50, 0.94];
+/// Opening day is a Thursday, as MLB's usually is [C].
+const OPENING_WEEKDAY: u16 = 3;
+/// First pitches, minutes after midnight, with their shares (MLB, parks without a roof).
+const DAY_STARTS: [(u16, f64); 4] = [
+    (12 * 60 + 10, 0.12),
+    (13 * 60 + 10, 0.67),
+    (14 * 60 + 10, 0.03),
+    (16 * 60 + 5, 0.18),
+];
+const NIGHT_STARTS: [(u16, f64); 4] = [
+    (18 * 60 + 10, 0.12),
+    (18 * 60 + 40, 0.31),
+    (19 * 60 + 5, 0.52),
+    (19 * 60 + 40, 0.05),
+];
+/// Of the dry day games in parks without a roof, the share that MLB's own game report calls
+/// sunny, clear or partly cloudy.
+const SUNNY_SHARE: f64 = 0.73;
 
 impl Default for Conditions {
     fn default() -> Self {
@@ -24,6 +56,9 @@ impl Default for Conditions {
             humidity_pct: 50,
             elevation_ft: 15,
             rain: false,
+            first_pitch_min: 0,
+            league_day: 0,
+            sunny: false,
         }
     }
 }
@@ -62,6 +97,20 @@ impl Conditions {
         self.wind() * (1.0 + 0.10 * rng.truncated_normal(2.5))
     }
 
+    /// The way to the sun as pitch `play` of a game in `park` is thrown, while it shines on the
+    /// field. `None` at night, under cloud, or when the time is not known.
+    pub fn sun(self, park: u16, play: u32) -> Option<Vec3> {
+        if !self.sunny || self.rain || self.first_pitch_min == 0 {
+            return None;
+        }
+        let minute = self.first_pitch_min as f64 + play as f64 * PITCH_MIN;
+        crate::sun::toward(
+            crate::sun::site(park),
+            DAYS_BEFORE_APRIL + self.league_day as f64,
+            minute,
+        )
+    }
+
     /// Approximate outdoor climates [E]. Day 1 is opening day in early spring.
     pub fn seeded(seed: u64, park: u16, day: u16) -> Self {
         let mut rng = KeyedRng::new(RngKey {
@@ -89,7 +138,7 @@ impl Conditions {
         let rain = rng.uniform() < wet;
         let temp = spring + (summer - spring) * heat - if rain { 5. } else { 0. };
         let breeze = if matches!(park, 5 | 20 | 29) { 10. } else { 7. };
-        Self {
+        let mut c = Self {
             elevation_ft,
             rain,
             temp_f: rng.gauss(temp, 6.).round().clamp(38., 108.) as i16,
@@ -99,7 +148,26 @@ impl Conditions {
                 .clamp(10., 100.) as u8,
             wind_mph: rng.gauss(breeze, 4.).round().clamp(0., 24.) as u8,
             toward_deg: (rng.uniform() * 360.) as u16,
-        }
+            league_day: day,
+            ..Self::default()
+        };
+        let weekday = (day + 6 + OPENING_WEEKDAY) % 7;
+        let starts = if rng.uniform() < DAY_SHARE[weekday as usize] {
+            DAY_STARTS
+        } else {
+            NIGHT_STARTS
+        };
+        let mut u = rng.uniform();
+        c.first_pitch_min = starts
+            .iter()
+            .find(|s| {
+                u -= s.1;
+                u < 0.0
+            })
+            .unwrap_or(&starts[3])
+            .0;
+        c.sunny = rng.uniform() < SUNNY_SHARE && !rain;
+        c
     }
 
     pub(crate) fn prepare(self, matchups: &mut [crate::pa::Matchup]) {

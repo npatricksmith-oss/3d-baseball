@@ -141,13 +141,13 @@ test('no part of a fielder at the wall is drawn inside it', () => {
   let throws = 0
   const close = (actor, play, park) => actor.fielding && (actor.id & 127) >= 7 &&
     actor.track.some(([, [x, y]]) => room(park, { x, y }).gap < 1)
-  for (const { park, actor, events, play, pose, label } of players(close)) {
+  for (const { park, actor, events, play, contact, pose, label } of players(close)) {
     if (events.some((e) => e.actor === actor && e.throwAt != null &&
       room(park, poseAt(actor.track, e.throwAt).position).gap < 1)) throws++
     for (let t = 0; t < play.duration; t += 1 / 30) {
       const root = poseAt(actor.track, t).position
       if (room(park, root).gap > 1.8) continue
-      const p = offTheWall(pose(t), actor, t, park, events)
+      const p = offTheWall(pose(t), actor, t, park, events, play, contact)
       const parts = {
         neck: p.neck, pelvis: p.pelvis,
         ...Object.fromEntries(p.arms.flatMap((a, i) => [['shoulder' + i, a.shoulder], ['elbow' + i, a.elbow], ['hand' + i, a.hand]])),

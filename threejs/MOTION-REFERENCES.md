@@ -958,3 +958,51 @@ them with a throw on to third.
 
 **By eye, with no source:** the height of the hop, its 0.15 s in the air, how much the back knee
 gives, the distance he goes, and the times of the hands and of the call.
+
+## A throw that bounces or goes wide (#252)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [First base, UNC](https://mason.web.unc.edu/2018/10/first-base/) | The first baseman should not hesitate to leave the base for a bad throw, because the first rule is to get the ball. | He steps to a ball that is off line, and goes after one that he does not reach. |
+| [Infield Skills and Drills](https://cdn4.sportngin.com/attachments/document/0116/9536/Infield_Skills_and_Drills.pdf) | "Always Expect a Bad Throw!" He faces the thrower, does not stretch until the ball is near, and takes it with one hand. "Ball First": see that the throw is bad and go to the ball. | He waits square to the thrower. His steps start 0.25 s or more after the release. He puts out only the glove. |
+
+**What was wrong** (counted on 2026-12-25, before PR #870, in games 1 to 48). Low throws and short
+hops already looked right. In 32 plays a throw went by a man near a base, or came off his glove,
+while he stood with his arms down. In 258 more he stood on his spot and leaned to a ball that he
+caught up to 1.5 m from his feet.
+
+**What the viewer does.** `wide-throw.js` changes the viewer's copy of the play. A man who is not on
+the base moves over, up to 1 m, until the ball is in front of him, and goes back afterwards. He stays
+where he is when he has less than 0.45 s before his own throw or tag, or when another man is in the
+way. A man whom the throw gets by goes after it with his glove out, stays 0.3 m short of it, and then
+turns to see where it went. The way he faces while he waits does not change with these steps.
+
+**From the game, not changed.** How often a throw is off line, who gets it, when, and the flight of
+the ball. A man who takes the ball on the base stays on it, as the game has him.
+
+**By eye, with no source:** how long the steps take (0.62 s), how far he goes, how far short the
+glove is, and how fast he turns after the ball.
+
+## A fielder at the wall (#253)
+
+| Source | What it says | In the viewer |
+| --- | --- | --- |
+| [Advanced Drill: Outfielder's Toolbox](https://cdn3.sportngin.com/attachments/document/efa9-2709803/Advanced_Drill_Outfielder_s_Toolbox.pdf), stage 6 | The player jumps, or will "find the fence with the throwing hand before making the catch". | Under a ball in the air his bare hand is on the wall until he needs it for the catch. |
+| [Outfield Article](https://cdn1.sportngin.com/attachments/document/0147/3170/Outfield_Article.pdf), "Catches At the Wall" | "use our glove or throwing hand out to help us get a sense of where the wall/fence is at" | With the wall on the side of his glove, the glove goes to the wall while the ball is still far away. |
+| [Outfield wall drill, BV Sports Academy](https://bvacademy.com/?p=29201) | He is "feeling with his other hand to let him know how close he is", and he knows "when to pull up". | He leans back as the recording slows him down. |
+| [Wall awareness, Baseball Tips](https://baseballtips.com/?p=303033) | He shortens his strides on the warning track. At the wall his throwing arm protects him, and he meets it with his forearm and shoulder, not his head or knees. | He puts his hand out first. His chest or shoulder then meets the padding, and he comes back off it. |
+
+**What was wrong** (counted on 2026-12-25, before PR #872, in games 1 to 60). On balls in play 667
+men came within 1.6 m of a wall, and they touched it about 790 times, at 2.6 m/s in the middle case and
+6.7 m/s at most. The game already slowed them down, and the viewer already drew the jump. But nobody
+leaned back, put a hand on the wall or showed that he hit it.
+
+**What the viewer does.** `wall-play.js` changes only the pose. The free hand leaves the wall in time for
+a two-handed catch, a pickup, a throw or a tag. After a hit against the wall the ball stays in
+the glove until the other hand is free. In a corner the hand stays on the wall that he ran into.
+
+**From the game, not changed.** Where he is and when, how fast he meets the wall, and whether he
+makes the catch. A hit against the wall does not hurt him or make him drop the ball.
+
+**By eye, with no source:** how far he leans, how deep he goes into the padding, how far he comes back
+off it, and the times of the hand.

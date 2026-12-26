@@ -29,7 +29,7 @@ def match(oaa, bip):
     plays = collections.defaultdict(list)
     for f in glob.glob(oaa + '/*.json'):
         for r in json.load(open(f)):
-            if r['target_id'] not in ('7', '8', '9') or r['intercept_point_x'] is None or r['intercept_fielder_starting_position_x'] is None:
+            if r['target_id'] not in ('7', '8', '9') or r['intercept_point_x'] is None or r['intercept_fielder_starting_position_x'] is None or r['h_launch_speed'] is None:
                 continue
             res = 'hit' if r['is_hit_into_play_basehit'] == '1' else 'err' if r['is_hit_into_play_field_error'] == '1' else 'out'
             plays[int(r['api_game_date_month_mm']), r['target_mlb_id'], r['resp_bat_side'], int(num(r['h_launch_speed'])), res].append(r)

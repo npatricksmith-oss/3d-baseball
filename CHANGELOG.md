@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #868 · Fielders can lose a fly ball in the sun, as real ones do, and league games now start by day or at night.
+- 2026-12-25 · #872 · Fielders near a wall now lean back as they slow down, feel for the padding with a free hand, and go into it if they come too fast.
+- 2026-12-25 · #870 · In the 3D viewer, a fielder now goes after a wild throw with his glove out, and steps over to a wide throw that he catches.
 - 2026-12-25 · #861 · Fielders' dives that miss, and runners' dives back to a base, also show in the viewer's short set of plays.
 - 2026-12-25 · #862 · In the 3D viewer, an outfielder hops into his throw, the catcher holds up his hands and calls the cut on a throw home, and an infielder who lets the ball go by acts as if he cuts it.
 - 2026-12-25 · #859 · In the League Hub you can now hand your off-season contracts, free agents and last cuts to your assistant, each with its own switch.
