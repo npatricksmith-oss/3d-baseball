@@ -80,8 +80,12 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
             const where = `seed ${seed} play #${play.index} ${at.toFixed(2)} s`
             assert.ok(pose.pelvis.z < 0.55, `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
             const glove = pose.arms[pose.gloveArm].hand
-            const reach = glove.clone().sub(poseAt(event.actor.track, event.at).position).setZ(0).length()
-            assert.ok(reach > event.offset - 0.35, `${where}: glove ${reach.toFixed(2)} m out, not ${event.offset.toFixed(2)}`)
+            const from = poseAt(event.actor.track, event.at).position
+            const out = (p) => p.clone().sub(from).setZ(0).length()
+            // A ball he knocked down can stop nearer to him. He reaches for it there, from 0.3 s before he has it.
+            const loose = info.events.find((e) => e.actor === event.actor && e.at > event.at && e.at < event.up && at > e.at - 0.3)
+            const far = loose ? Math.min(event.offset, out(loose.point)) : event.offset
+            assert.ok(out(glove) > far - 0.35, `${where}: glove ${out(glove).toFixed(2)} m out, not ${far.toFixed(2)}`)
           }
         }
         const { worst, maxLegRatio } = longestLowSweep(play, event, game.park.base)

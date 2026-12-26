@@ -5,16 +5,25 @@ import { playerPose } from './defense.js'
 import { voiceCues } from './impacts.js'
 import { angle, turn } from './motion.js'
 import { stagedPlay } from './moment.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
+// A throw home that is cut and thrown on to another base is rare.
+const redirected = ({ park, plays }) => plays.some((recorded) => {
+  if (recorded.pitch?.call !== 'InPlay') return false
+  const play = stagedPlay(recorded, park)
+  const { timing, events } = review(play)
+  const catcher = play.actors.find((a) => a.fielding && (a.id & 127) === 2)
+  return timing && homeThrow(play, events) && cutPlan(play, catcher, events)?.to != null
+})
 // Every outfield throw toward the plate in these games, and every man such a
 // throw is let through by (#251).
 const home = []
 const passed = []
 const inPlay = []
-for (const { park, plays } of await wholeGames([2, 6, 10, 14, 17, 25])) {
+for (const { park, plays } of await gamesUntil([2, 6, 10, 14, 17, 25], [redirected], 100, wholeGames)) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay') continue
     const play = stagedPlay(recorded, park)

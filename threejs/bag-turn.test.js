@@ -125,6 +125,8 @@ test('his shoes keep clear of each other and of the base on these new steps', (t
       : curved.actors.some((a, i) => a.track !== play.actors[i].track) ? 'curve'
         : play.pitch.after.bases[0] === play.batter && hitter(staged).track !== hitter(play).track ? 'walk' : null
     if (!kind || !wanted[kind]) continue
+    // On a foul the viewer leaves the hitter at the plate: nobody runs, so there are no steps.
+    if (!staged.actors.some((a) => !a.fielding && a.track.length > 1)) continue
     wanted[kind]--
     checkClips(t, kind, [staged], park.base)
   }

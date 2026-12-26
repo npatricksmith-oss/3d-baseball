@@ -21,7 +21,7 @@ function matching(label, predicate) {
 }
 
 // Pick cases from the recorded possessions, independently of the viewer.
-const relays = matching('a 5-4-3 relay', (c) =>
+const relays = firstWith('a 5-4-3 relay', ({ catches: c = [] }) =>
   c.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const flies = matching('a caught fly and return', (c) =>
@@ -311,6 +311,8 @@ test('old reels measure the stretch from first with the receiver behind the bag'
     const p = structuredClone(relay)
     const first = p.actors.find((a) => a.id === p.catches.at(-1).id)
     delete p.catches
+    // They had no coach's signs either, which can come after the last catch.
+    delete p.homeDecisions
     first.track = [[0, [d, d - 0.25, 0]], [5, [d, d - 0.25, 0]]]
     const end = p.ball.at(-1)
     end[1] = [d, d + 2, 1.2]

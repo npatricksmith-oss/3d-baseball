@@ -203,7 +203,12 @@ function checkPossession(play, events, contact, event) {
     const step = ball.distanceTo(previous)
     assert.ok(step < 0.11, `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
-    if (t === event.at) assert.ok(step < 0.001)
+    // A mitt lying on the ground has its middle 15.2 cm up (fielder-dive.js), so the ball
+    // of a man who dives for a lower one is that high in it.
+    if (t === event.at) {
+      const at = event.diving ? event.point.clone().setZ(Math.max(0.152, event.point.z)) : event.point
+      assert.ok(ball.distanceTo(at) < 0.001)
+    }
     assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))
     previous = ball
   }
@@ -222,7 +227,9 @@ function checkPossession(play, events, contact, event) {
 test('smooth pickups, tags and throws through every possession in the sample innings', () => {
   let tags = 0
   let throws = 0
-  for (const [seed, number] of possessionInnings) {
+  // The sample innings, then the first innings of more games until one has a tag.
+  for (let i = 0; i < possessionInnings.length || (!tags && i < 100); i++) {
+    const [seed, number] = possessionInnings[i] ?? [i, 1]
     // As the scene draws them: a man still running with the ball when the
     // recording stops slows down over a few steps.
     const { plays: recorded, park } = exportReplay(seed, number)

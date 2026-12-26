@@ -1526,8 +1526,10 @@ export function gait(
         // A quick short step has little time to clear the edge. Give the
         // shoe up to 0.04 s to come up, and hold it from the wall until it
         // has, but keep most of the step for the swing itself.
-        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
-        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
+        // It needs about as long to come down again beside the bag.
+        const part = Math.min(u, 1 - u)
+        const slow = clamp(u < 0.5 ? 0.04 / (0.105 * (next - off)) : 0.03 / (0.095 * (next - off)), 1, 1.6)
+        const end = part / lerp(slow, 1, ease(part, 0.2, 0.5))
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
@@ -1692,6 +1694,8 @@ export function runningArm(shoulder, heading, side, run, style) {
     // Clear the thigh as the forearm unfolds beside the hip.
     0.006 * run.walk - 0.014 * jog + 0.039 * back +
     0.086 * Math.max(0, style.build - 1) +
+    // A slim man's shoulders hang his arms closer to his thighs.
+    0.1 * Math.max(0, 1 - style.build) +
     0.009 * pace * (1 - effort)
   const length = 0.34 * style.stature
   const sprintDrive = effort * (1 - run.walk) * (1 - shuffle)

@@ -143,7 +143,7 @@ test('Broadcast does not cut to a runner or coach close-up when there is no play
 test('Broadcast skips base cut on throws to an empty bag while keeping contested base plays', (t) => {
   let emptyThrows = 0
   let contestedThrows = 0
-  for (const { plays } of sample) {
+  for (const { plays } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) {
     for (const play of plays) {
       const { timing, events } = review(play)
       if (!timing) continue
@@ -481,7 +481,8 @@ test('Broadcast pitch camera matches the WBC picture: pitcher head to cleats, mo
 })
 
 // A foul nobody caught. A caught foul pop-up stays on the fielder (#569).
-const looseFoul = (play, events) => play.pitch?.call === 'Foul' && !events.length
+// A clip of the reel has no `pitch`, only its summary.
+const looseFoul = (play, events) => (play.pitch?.call ?? play.summary) === 'Foul' && !events.length
 
 test('Broadcast High Home zooms in after contact and stops panning short of the corners', (t) => {
   let corner = 0, cornerIn = 0, firsts = 0, frames = 0

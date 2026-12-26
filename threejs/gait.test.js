@@ -622,10 +622,10 @@ test('a relay man steps around the ball as he turns to carry it away', () => {
 })
 
 test('the shortstop carries the running rhythm through the last step into a grounder', () => {
-  for (const play of matching(reels(17), 'a running shortstop pickup', (p) => {
+  for (const play of firstWith('a running shortstop pickup', (p) => {
     const e = review(p).events[0]
     return e?.throwAt && (e.actor.id & 127) === 6 && !e.diving && e.height < 0.3
-  })) {
+  }, 17)) {
     const { timing, events } = review(play)
     const e = events[0]
     let air = 0
