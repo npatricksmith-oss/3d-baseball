@@ -390,6 +390,28 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-26 (double plays the first baseman starts, PR #912, #159)
+
+After a first baseman's throw the turn at second takes 0.12 s longer; he goes back to first for the return throw; the men who judge the double play time the turn and the stretched glove at first correctly ([note](calibration/2026-12-26-first-base-double-plays.md)). Before is `b020d42` (PRs 884 and 887 on main), after is `fdbd597`; both without the other changes that went into main with it in PR #926 (`2d34892a`); 300 games per set. No rules warnings. `dp_probe`, 600 games: first basemen's throws to second that become a double play 47% → 30% (MLB 35%), double plays per opportunity 10.1 → 9.9% (MLB 9.8%). Runs do not move.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.71 → 4.75 | 4.66 → 4.63 |
+| K% | 20.7 → 20.7 | 20.5 → 20.5 |
+| BB% | 12.3 → 12.3 | 12.3 → 12.2 |
+| HR/PA | 2.32 → 2.37 | 2.39 → 2.35 |
+| Reached on BIP | 32.4 → 32.4 | 31.9 → 32.2 |
+| GB hit | .257 → .257 | .249 → .252 |
+| LD hit | .682 → .677 | .670 → .674 |
+| FB hit | .109 → .109 | .113 → .116 |
+| PU hit | .002 → .002 | .003 → .003 |
+| GB fielder's choice | .029 → .030 | .031 → .032 |
+| GB with 2+ outs | .063 → .061 | .060 → .060 |
+| PA/team-game | 40.0 → 39.8 | 39.5 → 39.7 |
+| Pitches/game | 301 → 299 | 296 → 296 |
+
+Open: the double play "first base, then second" does not exist in the game; the turn at second is quicker than on video while feeds reach second late.
+
 ### 2026-12-26 (thin tips slide off the bat, #166, PR #884)
 
 The friction between ball and bat goes from 0.50 to 0.22, fitted to the speed of the high fouls of MLB, so a ball that the bat only touches slides past and keeps more of its speed and direction ([note](calibration/2026-12-26-thin-tips-slide.md)). The spin that fielders expect is fitted again. Before is PR #876; 300 games per set. No rules warnings.
