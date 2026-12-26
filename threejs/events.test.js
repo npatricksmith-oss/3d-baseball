@@ -271,7 +271,8 @@ test('a 3-1 groundout goes to the recorded pitcher even with another defender ne
     p.summary = ''
     const { events, cues, timing } = review(p)
     assert.deepEqual(events.map(role), [3, 1])
-    assert.equal(cues.at(-1).name, 'Receive')
+    // A coach can still give a runner a sign after the catch.
+    assert.equal(cues.filter((cue) => cue.name !== 'Coach').at(-1).name, 'Receive')
     assert.equal(events[1].base, 1)
     assert.ok(playerPose(p, pitcher, at + 0.09, timing.contact, events).glove.close > 0.8)
   }

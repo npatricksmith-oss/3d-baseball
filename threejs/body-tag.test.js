@@ -165,7 +165,8 @@ test('he steps aside for a tag only between the ball and his next throw (#244)',
   let aside = 0
   const spot = (track, t) => poseAt(track, t).position.setZ(0)
   for (const { recorded, event, tag } of some(tags)) {
-    // A man who steps over to a throw that is off line takes it there (wide-throw.js).
+    // The path that he steps aside from. It is the recorded one, unless he
+    // first goes to a throw that is off line (wide-throw.js).
     const track = event.actor.stepsFrom?.to ?? recorded.actors.find((a) => a.id === event.actor.id).track
     const off = (t) => spot(event.actor.track, t).distanceTo(spot(track, t))
     for (const t of [event.at, event.throwAt, ...event.touches.map((e) => e.at)])

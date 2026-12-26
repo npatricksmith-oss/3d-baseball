@@ -2122,16 +2122,14 @@ mod tests {
         );
         assert!(l.people.contains_key(&cut));
         assert!(l.pool_since.is_empty());
-        // Those who stay unsigned through the next whole season do retire. A club can sign
-        // one of them during it, the man who was cut too.
-        let mut unsigned = l.free_agents.clone();
+        // Those who stay unsigned through the next whole season do retire, and nobody else. (The
+        // player above can be one of them, or a club signs him during that season.)
         l.play_out(1).unwrap();
-        unsigned.retain(|id| l.free_agents.contains(id) && !l.pool_since.contains_key(id));
-        assert!(!unsigned.is_empty());
+        let mut whole = l.free_agents.clone();
+        whole.retain(|id| !l.pool_since.contains_key(id));
+        assert!(!whole.is_empty(), "somebody is unsigned all season");
         let rep = l.offseason(&OffConfig::default()).unwrap();
-        for id in unsigned {
-            assert!(rep.retired_unsigned.contains(&id), "player {id}");
-        }
+        assert_eq!(rep.retired_unsigned, whole);
     }
 
     /// A winter after a short season, for the tests of a [`WinterPlan`] of club 0.
