@@ -523,10 +523,21 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             })
         }).collect();
         if let Some(s) = step.viz.first_sign {
-            let sign = tl::RunnerDecisionArgs { agent: s.runner, t: s.at as f32, coach_signal: 3 + u8::from(s.go), ..Default::default() };
+            let sign = tl::RunnerDecisionArgs {
+                agent: s.runner,
+                t: s.at as f32,
+                coach_signal: 3 + u8::from(s.go),
+                ..Default::default()
+            };
             decisions.push(tl::RunnerDecision::create(&mut fbb, &sign));
             if let Some((t, go, margin_s)) = s.choice {
-                let choice = tl::RunnerDecisionArgs { agent: s.runner, t: t as f32, option: 1 + u8::from(go), margin_s: margin_s as f32, ..Default::default() };
+                let choice = tl::RunnerDecisionArgs {
+                    agent: s.runner,
+                    t: t as f32,
+                    option: 1 + u8::from(go),
+                    margin_s: margin_s as f32,
+                    ..Default::default()
+                };
                 decisions.push(tl::RunnerDecision::create(&mut fbb, &choice));
             }
         }

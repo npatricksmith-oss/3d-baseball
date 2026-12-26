@@ -29,7 +29,10 @@ fn first_coach_sign_and_the_batters_choice_are_recorded() {
             let at = rows.iter().position(|r| r.coach_signal() > 2).unwrap();
             let row = rows[at];
             assert_eq!(row.coach_signal(), 3 + u8::from(sign.go));
-            assert_eq!((row.t(), row.agent(), row.option()), (sign.at as f32, sign.runner, 0));
+            assert_eq!(
+                (row.t(), row.agent(), row.option()),
+                (sign.at as f32, sign.runner, 0)
+            );
             match sign.choice {
                 Some((t, go, margin)) => {
                     choices += 1;
@@ -43,6 +46,9 @@ fn first_coach_sign_and_the_batters_choice_are_recorded() {
         }
         assert!(plain.step_pitch().is_none());
     }
-    assert!(signs.iter().all(|&n| n > 0), "missing round or go: {signs:?}");
+    assert!(
+        signs.iter().all(|&n| n > 0),
+        "missing round or go: {signs:?}"
+    );
     assert!(choices > 0, "no batter reached first after a sign");
 }
