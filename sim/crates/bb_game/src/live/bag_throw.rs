@@ -153,7 +153,11 @@ impl Sim<'_> {
             && side <= reach
             && (0.0..=farthest).contains(&along)
             && m::hypot(s.v.x, s.v.y) >= HOP_MIN_MPS)
-            .then_some(Hop { receiver, base, landed: self.t })
+            .then_some(Hop {
+                receiver,
+                base,
+                landed: self.t,
+            })
     }
 
     /// The hop is over once the ball has gone by the man or has all but stopped: everybody plays

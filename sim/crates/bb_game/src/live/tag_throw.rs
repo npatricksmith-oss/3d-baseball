@@ -28,7 +28,11 @@ const TAG_POINT_Z: f64 = 0.1;
 /// How much longer a throw of `d` m to a base takes because it comes in on one long hop, as
 /// anyone on the field believes it, s.
 pub(super) fn long_hop_cost_s(d: f64) -> f64 {
-    if d < LONG_HOP_FROM_M { 0.0 } else { LONG_HOP_COST_S_PER_M * d }
+    if d < LONG_HOP_FROM_M {
+        0.0
+    } else {
+        LONG_HOP_COST_S_PER_M * d
+    }
 }
 
 impl Sim<'_> {
