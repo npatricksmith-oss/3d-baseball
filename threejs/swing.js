@@ -656,14 +656,14 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   const hipOffset = tipHips(across(hips).multiplyScalar(HIP_HALF * build),
     (run.body.list * run.pace + turned.roll * Math.cos(hips - heading)) * exit - trunk.belt * (1 - exit))
-  if (run.box && mirror === 1 && t > finish) {
+  if (run.box && mirror === 1 && t > finish && gone < 1.2) {
     // He reaches out past his front foot with that first step. His hips go
-    // down and out after the shoe, as far as the leg needs.
+    // out after the shoe, as far as the leg needs.
     const step = run.foot(-1)
     const reach = step.ankle.clone().sub(pelvis).add(hipOffset)
-    const short = Math.max(0, reach.length() - FIRST_REACH * stature)
-    reach.setLength(short * (step.initial ? ease(step.travel, 0.3, 0.9) : 1))
-    reach.z *= 0.4
+    const spread = Math.sqrt(Math.max(0, (FIRST_REACH * stature) ** 2 - reach.z ** 2))
+    const short = Math.max(0, Math.hypot(reach.x, reach.y) - spread)
+    reach.setZ(0).setLength(short * (step.initial ? ease(step.travel, 0.3, 0.9) : 1 - ease(gone, 0.8, 1.2)))
     pelvis.add(reach)
     neck.add(reach)
   }
