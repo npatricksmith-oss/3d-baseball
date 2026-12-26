@@ -16,7 +16,7 @@ The man's target became the spot where braking stops him, as soon as he had the 
 
 `Sim::throws_on_the_run` (`live/on_the_run.rs`): an infielder who took a batted ball at 3 m/s or more, and who by his own read has no time for a set throw, runs straight on at the same speed until he lets the ball go. After it he slows down over a few strides. He keeps the bare-hand pickup's limit of 3 m/s [E].
 
-A man who runs away from his base faster than he can stop in one exchange (`PLANT_FREE_MPS`, 3.2 m/s) still has to stop first.
+A man who took the ball going away from his base still plants first.
 
 Not changed: how soon he can let go, and how much speed and aim a hurried throw loses. Those are fitted to MLB throws, and most of the close ones were made on the run.
 

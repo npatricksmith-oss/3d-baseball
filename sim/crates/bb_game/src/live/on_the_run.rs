@@ -30,7 +30,7 @@ impl Sim<'_> {
         (hurries
             && runs
             && self.steps_into_throw(by, base_pos(b))
-            && throwing::away_mps(fd.catch_vel, to) <= throwing::PLANT_FREE_MPS)
+            && throwing::away_mps(fd.catch_vel, to) <= 0.0)
             .then(|| fd.vel.norm())
     }
     /// Whether `by` took the ball he holds with his bare hand.
