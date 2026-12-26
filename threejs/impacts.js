@@ -1,3 +1,4 @@
+import { standSounds } from './stands-sound.js'
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
 import { homeThrow } from './cut-call.js'
@@ -43,9 +44,9 @@ function batHit(play, at) {
 
 export function impacts(play, info, park, nextPlay) {
   const cues = []
-  function add(kind, at, speed) {
+  function add(kind, at, speed, spot) {
     if (!Number.isFinite(at)) return
-    cues.push({ kind, at, speed: Math.max(0, Math.min(60, speed)) })
+    cues.push({ kind, at, speed: Math.max(0, Math.min(60, speed)), spot })
   }
   const { ball, pitch } = play
   const contact = pitch?.contact ?? info.timing?.contact
@@ -72,16 +73,16 @@ export function impacts(play, info, park, nextPlay) {
   }
   const slides = [...(play.slides ?? []), play.pivotSlide, ...(play.actors ?? []).map(a => stealSlide(play, a))]
   for (const slide of slides)
-    if (slide) add('slide', slide.start ?? slide.end - .42, slide.speed ?? 8)
-  for (const dive of divesBack(play)) add('slide', (dive.touch ?? dive.end) - .25, 7)
+    if (slide) add('slide', slide.start ?? slide.end - .42, slide.speed ?? 8, slide.spot ?? slide.to)
+  for (const dive of divesBack(play)) add('slide', (dive.touch ?? dive.end) - .25, 7, dive.to)
 
   // Recorded arrays are authoritative independently, including an empty array.
   for (const e of play.groundContacts ?? []) {
     const point = e.point ?? ballAt(ball, e.at).toArray()
-    add('bounce_' + (['track','grass','dirt'].includes(e.surface) ? e.surface : surface(point, park)), e.at, e.speed ?? atSpeed(e.at))
+    add('bounce_' + (['track','grass','dirt'].includes(e.surface) ? e.surface : surface(point, park)), e.at, e.speed ?? atSpeed(e.at), e.point)
   }
   for (const e of play.wallContacts ?? [])
-    add(e.backstop ? 'backstop' : 'wall', e.at, e.speed ?? atSpeed(e.at))
+    add(e.backstop ? 'backstop' : 'wall', e.at, e.speed ?? atSpeed(e.at), e.point)
   let lastBounce = -Infinity, lastWall = -Infinity
   for (let i = 1; i < ball.length; i++) {
     const [at, point, outgoing] = ball[i], [prev, , incoming] = ball[i-1]
@@ -111,10 +112,10 @@ const voices = {
   bat_sweet: [.19, 1080, 2470, .64, .83], bat_off: [.24, 162, 460, .51, .66],
   bat_tip: [.055, 1930, 3300, .53, .32], break: [.3, 580, 1520, 1, .72],
   mitt: [.16, 243, 740, .72, .79], glove: [.14, 184, 390, .53, .67],
-  bounce_grass: [.1, 110, 189, .51, .37], bounce_dirt: [.095, 249, 412, .65, .56],
-  bounce_track: [.14, 352, 605, .94, .55], wall: [.31, 87, 138, .21, .77],
-  backstop: [.36, 216, 963, .64, .74], slide: [.48, 108, 171, 1, .42],
-  whoosh: [.16, 141, 190, 1, .31], return: [.16, 190, 310, .64, .45],
+  bounce_grass: [.1, 110, 189, .51, .14], bounce_dirt: [.095, 249, 412, .65, .24],
+  bounce_track: [.14, 352, 605, .94, .21], wall: [.31, 87, 138, .21, .77],
+  backstop: [.36, 216, 963, .64, .74], slide: [.48, 108, 171, 1, .265],
+  whoosh: [.16, 141, 190, 1, .31], return: [.16, 190, 310, .64, .27],
 }
 
 export function effect(context, kind) {
@@ -130,6 +131,7 @@ export function effect(context, kind) {
     const phase = t * 2*Math.PI
     const body = .46*Math.sin(low*phase) + .25*Math.sin(high*phase)
     let value = body*Math.exp(-6*u) + grit*filtered*Math.exp(-10*u)
+    if (kind.startsWith('bounce_')) value = body*.44*Math.exp(-12*u) + filtered*grit*Math.exp(-6*u)
     if (kind === 'whoosh') value = filtered*Math.sin(Math.PI*u)**2
     if (kind === 'slide') value = filtered*.57*Math.sin(Math.PI*u) + body*Math.exp(-30*u)
     if (kind === 'break' && t > .037) value += filtered*Math.exp(-23*(t-.037))
@@ -315,7 +317,9 @@ export function playEffect(context, master, kit, fallback, cue, seed) {
     gain.gain.value = VOICE_GAIN
     source.playbackRate.value = 1
     source.connect(gain).connect(master)
-    source.start()
+    // Let the leather pop come through before the plate umpire speaks.
+    const plate = kind.startsWith('umpire/ball') || kind.startsWith('umpire/strike')
+    source.start(plate ? context.currentTime + .105 : 0)
     return source
   }
   const choices = kit.get(kind)
@@ -337,7 +341,7 @@ function kitKey(file) {
   const parts = (file.webkitRelativePath || file.name).replace(/\\/g, '/').split('/').filter(Boolean)
   if (parts.length < 2 || !/\.wav$/i.test(parts.at(-1))) return null
   const parent = parts.at(-2)
-  if (Object.hasOwn(voices, parent)) return parent
+  if (Object.hasOwn(voices, parent) || standSounds.includes(parent)) return parent
   const grand = parts.at(-3)?.toLowerCase()
   if (grand === 'umpire' || grand === 'fielder') {
     const voice = `${grand}/${parent.toLowerCase()}`

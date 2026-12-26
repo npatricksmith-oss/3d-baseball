@@ -1,6 +1,11 @@
 # Sound
 
-**Status (2026-12-10):** recorded kit added (§1.1). **First status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
+**Three.js (2026-12-26).** See [§4](#4-threejs-sound) for the current viewer.
+Nathan clarified that Q123 keeps separately licensed placeholder sounds
+outside the public repository. The original game sounds can ship with it.
+Sections 1–3 describe the paused Unreal client.
+
+**Unreal status (2026-12-10):** recorded kit added (§1.1). **First status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
 
 ## 1. Physical sounds (made in code)
 
@@ -62,18 +67,43 @@ A phone recording works: speak each line two or three times, cut each take into 
 
 ## 4. Three.js sound
 
-Press Play to start the stereo crowd. Its background level follows attendance.
-The same play events that move the fans raise the volume. The viewer makes
-the murmur in the browser with filtered noise and changing resonances.
-Mute and the volume slider control the mix. Pauses, inning cards and speeds
-above 2× silence it. No recordings or downloads are needed.
+Press Play to listen from a seat behind home plate. The viewer includes
+[original sound effects, crowd layers and voices](../threejs/audio/README.md).
+No kit or internet connection is required. You hear nearby conversations,
+the far stands and occasional movement in the aisle. A vendor calls out
+during quieter stretches in a well-attended game. If you let the teams
+change sides, listen for a public address announcement after the top of
+the first or the end of the fourth. The wind follows the
+park's reported speed. Raindrops are audible only in games with rain.
+
+Fans react to what they can see. Two strikes against a visiting hitter can
+bring out a few claps before the pitch. A deep drive draws attention before
+anyone knows where it will land. Home fans cheer a big play for their side,
+and can groan at a costly out or a run against them. They respond to a
+home run when the ball leaves the park. A grand slam that puts the home
+club ahead keeps the crowd roaring as the runners circle the bases.
+A close game from the seventh on
+brings a stronger response. The audience size affects both the hum and
+the reactions.
+
+The listening position stays fixed through camera cuts. Field sounds pan
+from third on the left to first on the right. Distant catches are softer
+and less bright. Short echoes off the stands and a diffuse tail follow
+the direct sound. A soft limit keeps loud sounds from clipping the mix.
+
+Mute and the volume slider control the full mix. Pauses, inning cards
+and speeds above 2× silence it. If the browser cannot decode a sound bank,
+the other bank and the built-in synthesized effects remain available.
 
 ### Field effects
 
 Choose **Sound kit** and pick the local `sfx` folder from §1.1 (or a parent
 folder that also holds optional `umpire/` and `fielder/` voice folders). The
 browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
-`backstop`, `bounce_track` and `return` folders. It never uploads them.
+`backstop`, `bounce_track` and `return` folders. To replace a background
+layer use a seamless WAV in `crowd`, `stands`, `breeze`, `rain`, `applause`,
+`cheer` or `roar`. The viewer loops the first readable take in each. `groan`,
+`eruption`, `aisle`, `vendor` and `pa` take one or more individual effects. Files stay on the device.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 
@@ -99,23 +129,25 @@ for that type. A recorded `returnAt` overrides the estimated catcher return.
 
 ### Umpire and fielder voices
 
-Voice clips stay outside the repository. Picking a folder that holds `umpire/`
-and `fielder/` (for example the parent `Sounds` folder alongside `sfx/`, or
-either voice folder directly) loads optional WAV takes locally in the browser
-and counts them on the **Sound kit** button alongside the `sfx` groups. Both
+To replace built-in voices, choose the folder holding `umpire/` and
+`fielder/` alongside `sfx/`, or either voice folder directly. The **Sound kit**
+button counts the loaded voices alongside the `sfx` groups. Both
 `umpire/<name>.wav` (plus numbered takes like `strike_1.wav`, `strike_2.wav`
 as in §3) and `umpire/<name>/<take>.wav` subfolders work, and the same applies
 to `fielder/`. Supported names are `umpire/strike`, `umpire/strike_three`
 (falls back to `umpire/strike`), `umpire/ball` (fallback for `ball_low`,
 `ball_high`, `ball_inside`, `ball_outside` and `ball_four`),
 `umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`, `umpire/foul`,
-`fielder/i_got_it` and `fielder/take_it`. Missing or unreadable voice clips
-stay silent with no synthesized fallback.
+`fielder/i_got_it`, `fielder/take_it` and `fielder/cut`. A local catch-all
+takes priority over built-in variations. If both the local kit and the
+built-in bank lack a call, that call is silent.
 
 Pitch-location misses compare the ball's crossing against the fixed Three.js
 strike zone (`threejs/strike-zone.js`) and the batter's box side (`+x`
 first-base side for left-handed hitters, `-x` third-base side for
-right-handed hitters) to pick low, high, inside or outside. On a ball caught
+right-handed hitters) to pick low, high, inside or outside. The built-in umpire usually says
+“Ball” and occasionally adds the location. Plate calls leave a little
+time after the mitt pop. On a ball caught
 in the air at least 2.5 s after contact (with no prior bounce), the fielder
 making the catch calls `fielder/i_got_it` at `max(contact + 1.2, catch - 2.2)`
 seconds, and the nearest other fielder within 20 m of the catch (and not much

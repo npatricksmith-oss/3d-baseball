@@ -1,0 +1,72 @@
+# Sound in the stands
+
+## Sources
+
+The two MP3 files are original sounds made for this game with OpenAI Sound.
+They include synthetic voices. The game also makes some effects and the
+stadium reflections in Web Audio. The files contain no music, broadcast
+audio, third-party recordings or samples from the listening references.
+
+- **field.mp3** holds 84 mono takes. Six voices cover two umpires, two
+  fielders, the vendor and the public address announcer. The physical effects include a wood bat, a foul
+  tip, a catcher's mitt, a fielder's glove, the return, a ball skipping in
+  dirt and runners sliding. There are also scuffs and rustles in the aisle.
+- **stands.mp3** holds nine stereo sounds. Nearby conversations and the
+  far sections run on different clocks, with separate layers for applause,
+  cheering, a distant roar, wind and rain. Two more sounds capture
+  the crowd groaning and the first burst of excitement after a home run.
+
+The owner's clarification of Q123 on December 26, 2026 allows the original
+sounds to ship with Three.js. Separately licensed placeholder recordings
+stay outside the public repository.
+
+## Listening references
+
+- [Wood and a crowd reacting to a hit](https://github.com/Frankie61/Baseball-Sounds).
+  The short wooden crack has weight under the snap and an airy tail.
+  In the crowd example the fans react together, then individual voices
+  emerge again over a few seconds.
+- [ESC-50](https://github.com/karolpiczak/ESC-50), clapping example
+  1-104089-A-22. One pair of hands comes through before many overlap.
+- [The project's bat acoustics notes](../../docs/sound.md#1-physical-sounds-made-in-code)
+  summarize Russell's measurements of the bending modes of wood bats.
+
+For the bat we layered two kinds of generated hits. We kept the low
+thump very short, staggered the sharper attacks over about 11 ms and
+added a short, diffuse tail. We cut a second tick that sounded metallic.
+The flight of the ball sets how loud the hit is. On a catch the weight
+is lower in pitch and there is less high-frequency snap.
+
+## File layout
+
+The launcher saves the same two files with the viewer. Vite finds them
+through the two URLs in [sound-bank.js](../sound-bank.js). That file lists
+each group's start time, the length of a slot in milliseconds, and the number
+of takes. The longest take sets the slot length. Each shorter take has
+silence at the end to fill its slot. A separate 100 ms of silence follows
+**every** slot, including the last one. Decoding extracts just the slots.
+
+To repack, work from the uncompressed sounds at 48 kHz. Crossfade the end
+of each continuous layer into its start before packing. The shipped beds
+use an 800 ms equal-power crossfade and about −20 dBFS RMS per channel.
+Lay out the slots in the order above, then encode each complete file once
+with FFmpeg's libmp3lame encoder at quality 2 and keep the gapless metadata.
+Update the time table when moving or changing the length of a slot.
+
+## Checking the mix
+
+Run `node --test sound.test.js stands-sound.test.js impacts.test.js crowd.test.js`
+in `threejs/` after setting up the viewer. Listen to a mix of situations.
+
+1. Start a whole game and press Play. Compare a quiet take with a hard
+   hit, a routine out with a close call, and both clubs' scoring plays.
+   A home run gets one reaction when it clears the fence.
+2. Listen through a long pause between hitters and a change of sides.
+   Check the return of the ball, the distance of throws across the
+   diamond and whether a nearby conversation repeats too soon.
+3. Pause, mute, seek, switch camera and play at 2× and above. A change
+   of camera should leave you in the same seat. Crossing a missed call
+   by a jump should stay silent.
+4. Replace one effect with **Sound kit**. Check that the rest still play.
+   Try a saved game as well as the launcher. Both banks should load
+   locally, including when the machine has no internet access.
