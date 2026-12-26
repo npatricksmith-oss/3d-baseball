@@ -444,8 +444,8 @@ mod tests {
                 continue; // The first managers all start together.
             }
             known += changes.iter().filter(|c| (c.new as usize) < men).count();
-            for club in 0..30 {
-                let share = f64::from(l.records[club].w) / 162.0;
+            for (club, record) in l.records.iter().enumerate() {
+                let share = f64::from(record.w) / 162.0;
                 let band = (((share - 0.4) / 0.05).max(0.0) as usize).min(4);
                 of[band] += 1;
                 gone[band] += usize::from(changes.iter().any(|c| c.club as usize == club));

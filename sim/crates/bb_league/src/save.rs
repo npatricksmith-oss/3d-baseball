@@ -855,7 +855,8 @@ fn write_skippers(tx: &rusqlite::Transaction, all: &Skippers) -> Result<(), Save
     for (id, m) in all.men.iter().enumerate() {
         let style = m.style as u8;
         add.execute(params![
-            id as u32, m.given, m.family, m.born, style, m.club, m.since, m.wins, m.losses, m.retired
+            id as u32, m.given, m.family, m.born, style, m.club, m.since, m.wins, m.losses,
+            m.retired
         ])?;
     }
     let sql = "INSERT INTO skipper_change VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
@@ -900,7 +901,8 @@ fn read_skippers(conn: &Connection, clubs: usize) -> Result<Option<Skippers>, Sa
     if let Some(club) = (0..clubs as TeamId).find(|c| all.of(*c).is_none()) {
         return Err(SaveError::Damaged(format!("club {club} has no manager")));
     }
-    let sql = "SELECT season, team_id, wins, losses, old, new, chosen FROM skipper_change ORDER BY ord";
+    let sql =
+        "SELECT season, team_id, wins, losses, old, new, chosen FROM skipper_change ORDER BY ord";
     let mut q = conn.prepare(sql)?;
     let changes = q.query_map([], |r| {
         Ok(Change {
@@ -4792,10 +4794,15 @@ mod tests {
         );
         let mut save = Save::create(&path, &league).unwrap();
         assert!(save.advance_day(&mut league, 4).unwrap());
-        assert!(save.hire_manager(&mut league, 2, Wanted::Style(Style::Balanced)).is_err());
+        assert!(
+            save.hire_manager(&mut league, 2, Wanted::Style(Style::Balanced))
+                .is_err()
+        );
         let [first, second] = [1, 2].map(|k| Style::ALL[(drawn[0] as usize + k) % 7]);
-        save.hire_manager(&mut league, 0, Wanted::Style(first)).unwrap();
-        save.hire_manager(&mut league, 0, Wanted::Style(second)).unwrap();
+        save.hire_manager(&mut league, 0, Wanted::Style(first))
+            .unwrap();
+        save.hire_manager(&mut league, 0, Wanted::Style(second))
+            .unwrap();
         save.close().unwrap();
 
         let (mut save, mut l) = Save::open(&path).unwrap();

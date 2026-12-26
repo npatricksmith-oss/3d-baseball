@@ -2753,11 +2753,17 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     let free = &market["skippers"][0];
     assert_eq!(market["skippers"].as_array().unwrap().len(), 1);
     assert_eq!(free["style"], old.name());
-    assert_eq!(market["clubs"][other as usize]["skipper"]["style"], new.name());
+    assert_eq!(
+        market["clubs"][other as usize]["skipper"]["style"],
+        new.name()
+    );
     let number = free["id"].to_string();
     run("manager", &file, Some(&number)).unwrap();
     assert_eq!(manager(), old);
-    assert!(run("manager", &file, Some(&number)).is_err(), "he has a club");
+    assert!(
+        run("manager", &file, Some(&number)).is_err(),
+        "he has a club"
+    );
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2768,7 +2774,11 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
 fn the_news_says_which_clubs_changed_managers() {
     use bb_league::skipper::Change;
     let mut league = League::new(42, 4, 6).unwrap();
-    for (record, (w, l)) in league.records.iter_mut().zip([(1, 5), (5, 1), (2, 4), (4, 2)]) {
+    for (record, (w, l)) in league
+        .records
+        .iter_mut()
+        .zip([(1, 5), (5, 1), (2, 4), (4, 2)])
+    {
         (record.w, record.l) = (w, l);
     }
     league.history.push(league.summary());
@@ -2791,12 +2801,30 @@ fn the_news_says_which_clubs_changed_managers() {
     let name = |id: usize| league.skippers.men[id].name();
     let club = |id| club_name(&league, id);
     let wanted = [
-        format!("the {} dismiss their manager, {} (1\u{2013}5). {}", club(0), name(0), name(3)),
-        format!("{} leaves the {} as manager (5\u{2013}1). {}", name(1), club(1), name(2)),
-        format!("{} retires as manager of the {} (2\u{2013}4). {}", name(2), club(2), name(1)),
+        format!(
+            "the {} dismiss their manager, {} (1\u{2013}5). {}",
+            club(0),
+            name(0),
+            name(3)
+        ),
+        format!(
+            "{} leaves the {} as manager (5\u{2013}1). {}",
+            name(1),
+            club(1),
+            name(2)
+        ),
+        format!(
+            "{} retires as manager of the {} (2\u{2013}4). {}",
+            name(2),
+            club(2),
+            name(1)
+        ),
     ];
     for (club, (item, text)) in texts.iter().zip(wanted).enumerate() {
-        assert_eq!(item["text"], format!("Season 1: {text} is the new manager."));
+        assert_eq!(
+            item["text"],
+            format!("Season 1: {text} is the new manager.")
+        );
         assert_eq!(item["clubIds"], json!([club]));
     }
 }
