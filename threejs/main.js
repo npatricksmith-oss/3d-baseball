@@ -197,7 +197,7 @@ async function start(initial = null) {
   ])
   const exhibition = loaded.data
   const exhibitionWarnings = loaded.warnings
-  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'))
+  const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
   viewerReady = true
@@ -736,6 +736,8 @@ async function start(initial = null) {
       }
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
+      // In a live game the viewer learns about this break only now.
+      sound.planMusic(play, data.plays[newest], sideChange, data.seed)
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
       if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
@@ -870,7 +872,7 @@ async function start(initial = null) {
     readBanner()
     info = review(play)
     homer = homeRunFor(play, data)
-    sound.select(play, info, data.park, nextPlay, data.seed)
+    sound.select(play, info, data.park, nextPlay, data.seed, sideChange)
     signals = umpireSignals(play, info.events, data.park.base)
     startTime = playStart(play)
     maxTime = sideChange ? play.duration + sideChange.duration
@@ -1019,7 +1021,7 @@ async function start(initial = null) {
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed)
+    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {

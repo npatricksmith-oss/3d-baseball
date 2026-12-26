@@ -2140,11 +2140,13 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 }
 #scoreboard .team-score { margin-left: auto; }
 
-#volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
+#music-control { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+#volume, #music-volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
 #mute { min-width: 72px; }
-@media (max-width: 680px) {
+@media (max-width: 940px) {
   .row:has(#volume) { flex-wrap: wrap; }
-  #volume { width: 55px; }
+  #volume, #music-volume { width: 64px; }
+  #time { min-width: 90px; }
 }
 /* Orders in a live practice game. */
 #manager {

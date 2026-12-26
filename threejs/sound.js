@@ -1,3 +1,4 @@
+import { stadiumMusic } from './music.js'
 import { loadBanks } from './sound-bank.js'
 import { listenTo, fieldMixer, standEffect } from './stands-sound.js'
 import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
@@ -33,7 +34,8 @@ function hashSeed(gameSeed, playIndex) {
   return (h ^ Math.imul(playIndex ?? 0, 16777619)) >>> 0
 }
 
-export function stadiumSound(button, slider, kitButton, files) {
+export function stadiumSound(button, slider, kitButton, files, musicVolume) {
+  const music = musicVolume && stadiumMusic(musicVolume)
   let context, master, field, scene, fallbackCrowd
   const layers = new Map()
   let pendingResume, retryAt = 0
@@ -43,10 +45,12 @@ export function stadiumSound(button, slider, kitButton, files) {
   let local = new Map(), kit = defaults
   let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
   let aisleIn = 8, vendorIn = 48, lastTick, announcement
-  const ready = loadBanks(bank => {
+  const banks = loadBanks(bank => {
     for (const [kind, takes] of bank) defaults.set(kind, takes)
     mergeKit()
   })
+
+  const ready = Promise.all([banks, music?.ready])
 
   function mergeKit() {
     kit = new Map([...defaults, ...local])
@@ -132,11 +136,15 @@ export function stadiumSound(button, slider, kitButton, files) {
     muted = !muted
     button.setAttribute('aria-pressed', String(muted))
     button.textContent = muted ? 'Unmute' : 'Mute'
-    if (muted) stopEffects()
+    if (muted) {
+      stopEffects()
+      music?.stop()
+    }
     if (muted && master) master.gain.setTargetAtTime(0, context.currentTime, .012)
     if (!muted) enable()
   }
   slider.oninput = enable
+  if (musicVolume) musicVolume.oninput = enable
   kitButton.onclick = () => {
     enable()
     if (context) files.click()
@@ -181,8 +189,9 @@ export function stadiumSound(button, slider, kitButton, files) {
     }
   }
   return {
-    ready, enable,
-    select(play, info, park, nextPlay, gameSeed) {
+    ready, enable, planMusic: music?.select,
+    select(play, info, park, nextPlay, gameSeed, change) {
+      music?.select(play, nextPlay, change, gameSeed)
       const sfx = impacts(play, info, park, nextPlay)
       scene = listenTo(play, info, park)
       cues = [...scene.reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
@@ -200,7 +209,7 @@ export function stadiumSound(button, slider, kitButton, files) {
       callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
     },
-    update(playing, strength, attendance, elapsed) {
+    update(playing, strength, attendance, elapsed, rate = 1) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -229,7 +238,8 @@ export function stadiumSound(button, slider, kitButton, files) {
         }
       }
       const levels = scene?.levels(elapsed, strength, attendance)
-      if (!skip && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
+      const song = music?.update(context, master, skip || sources.has(announcement), elapsed, rate)
+      if (!skip && !song && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time
       master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
       for (const [name, { gain }] of layers) {

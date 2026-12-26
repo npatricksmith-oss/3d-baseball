@@ -1633,8 +1633,14 @@ replay. On a foul ball you hear the bat and see the umpire signal.
 A caught foul tip still gets a strike call. Use Mute or the volume
 slider to adjust sound.
 
+Listen for the organist after a home out, short entrance music for home
+hitters, and longer numbers while the teams change sides. Some breaks
+stay quiet. **Music** adjusts just the music, down to silence at the left.
+On a phone, tap **More** to reach the sliders. **Play** resumes the game.
+See [Stadium music](audio/music.md) for the recordings and listening checks.
+
 The [original sounds](audio/README.md) ship with the viewer. To replace
-any of them, choose **Sound kit**, then select the local `sfx` folder
+field effects, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

@@ -122,7 +122,7 @@
     }
     header > :not(#plays, #view),
     #steps, #game-info, main .row:not(:last-child),
-    #volume, #kit, #flag {
+    #volume, #music-control, #kit, #flag {
       display: none;
     }
     main .row:last-child {
