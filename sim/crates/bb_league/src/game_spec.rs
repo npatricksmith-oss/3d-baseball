@@ -68,7 +68,11 @@ pub const HARD_SWING_COST: f64 = 0.4;
 /// from the skills of the swing itself, not from his eyes.
 fn contact(attrs: &Attrs, a: Attr, role: Role) -> f64 {
     let above = |a: Attr| attrs.grade(a, role) - 50.0;
-    let cost = if a == Attr::Vision { 0.0 } else { HARD_SWING_COST * above(Attr::BatSpeed) };
+    let cost = if a == Attr::Vision {
+        0.0
+    } else {
+        HARD_SWING_COST * above(Attr::BatSpeed)
+    };
     value_of(a, role, 50.0 + CONTACT_STEP * above(a) - cost)
 }
 
@@ -344,8 +348,11 @@ mod tests {
             }
             player_spec(&p, 9, 1, 7)
         };
-        let (slow, plain, hard) =
-            (man(&[(Attr::BatSpeed, 35.0)]), man(&[]), man(&[(Attr::BatSpeed, 65.0)]));
+        let (slow, plain, hard) = (
+            man(&[(Attr::BatSpeed, 35.0)]),
+            man(&[]),
+            man(&[(Attr::BatSpeed, 65.0)]),
+        );
         for (a, b) in [(&slow, &plain), (&plain, &hard)] {
             assert!(a.batter.bat_speed < b.batter.bat_speed);
             assert!(a.batter.timing < b.batter.timing);
@@ -374,11 +381,21 @@ mod tests {
     fn a_contact_skill_shows_in_part() {
         let role = Role::B2;
         let p50 = at_50(someone(role));
-        for a in [Attr::Vision, Attr::Timing, Attr::BatControl, Attr::Adjustability] {
+        for a in [
+            Attr::Vision,
+            Attr::Timing,
+            Attr::BatControl,
+            Attr::Adjustability,
+        ] {
             let mut p = p50.clone();
-            p.attrs.set(a, value_of(a, role, 50.0 + 10.0 / CONTACT_STEP));
+            p.attrs
+                .set(a, value_of(a, role, 50.0 + 10.0 / CONTACT_STEP));
             let (got, one_step) = (contact(&p.attrs, a, role), value_of(a, role, 60.0));
-            assert!((got / one_step - 1.0).abs() < 1e-9, "{}: {got} and {one_step}", a.name());
+            assert!(
+                (got / one_step - 1.0).abs() < 1e-9,
+                "{}: {got} and {one_step}",
+                a.name()
+            );
         }
     }
 

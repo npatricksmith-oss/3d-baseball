@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import { across, angle, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 import { setForm } from './catch-form.js'
+import { profile } from './profiles.js'
 
 // In older reels, infer possession from a ball following a player at
 // constant height. Require consecutive samples so a close pass, ground roll
@@ -23,6 +24,9 @@ const d = 27.432 / Math.SQRT2
 const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d), new Vector3()]
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const root = (actor, at) => poseAt(actor.track, at).position
+
+// From a foot on the bag to the ball: his leg, his back and his arm in one line, by stature.
+const FROM_THE_BAG = 2.1
 
 function reception(ball, actor, at, base) {
   const point = ballAt(ball, at)
@@ -65,6 +69,10 @@ function recordedEvents(play, defenders) {
       event.terminal = true
       return event
     }
+    // He leaves the bag for a high, wide throw that he cannot reach from it, if he throws it on.
+    if (event.bag && c.throwAt != null && !event.tags.length && !event.touches.length &&
+      Math.hypot(event.stretchDistance, event.height) > FROM_THE_BAG * profile(actor).stature &&
+      event.offset <= 1.1) Object.assign(event, { base: null, bag: undefined, stretchDistance: 0 })
     // The timeline retains every catch knot, but can skip the release tick.
     const i = ball.findIndex(([t]) => t > c.at)
     if (i >= 0 && (c.throwAt == null || ball[i][0] < c.throwAt)) {

@@ -121,7 +121,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     // He brings the ball up with him and stands.
     heights.push(...high ? up : [[at + 0.12, low + 0.05 * drop], [at + 0.38, lerp(low, tall, 0.55)]], [at + 0.75, tall])
     trunk.push([at + 0.14, lean(0.86), 0.7 * aside], [at + 0.4, lerp(0.14, ahead, 0.35), 0.2 * aside], [at + 0.8, 0.12, 0])
-    offsets.push([at + 0.1, reachOff.x, reachOff.y], [end, 0, 0])
+    // His hips are over his feet again as he comes to a stop, before he is quite up.
+    offsets.push([at + 0.1, reachOff.x, reachOff.y], [at + 0.75, 0, 0])
     return { start, end, offsets, heights, trunk, long, quick }
   }
   const time = throwAt - at

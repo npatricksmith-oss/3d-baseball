@@ -261,7 +261,8 @@ function phases(event, t, flip) {
   const stay = event?.reachOnly || (event?.terminal && !keepsGoing(event))
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
-    ease(dt, -0.4, -0.028) *
+    // The man who holds a runner goes for a throw over from his target, so he starts sooner.
+    ease(dt, event?.actor.hold?.ball ? -0.5 : -0.4, -0.028) *
     lerp(1 - ease(dt - hang, 0.025, event?.bag ? 0.272 : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
@@ -1475,8 +1476,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // the knees or letting a chest-high fly disappear into the jersey.
       if (!event.riseAt) {
         // He stays behind it the way he faced at the catch. If he turns to throw
-        // from a base, he would otherwise go round the ball in a circle.
-        const ahead = pivots && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
+        // from a base, or to a runner to tag, he would otherwise go round the ball in a circle.
+        const ahead = (pivots || tagAfter(event)) && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
         const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field

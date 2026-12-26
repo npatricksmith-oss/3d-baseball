@@ -121,17 +121,43 @@ fn main() {
     let mut balls = std::io::BufWriter::new(
         std::fs::File::create(format!("{}.bip", args[2])).expect("the output file"),
     );
-    let grades: Vec<_> = Attr::ALL.iter().map(|a| format!("g_{}", a.name())).collect();
-    writeln!(out, "i,role,age,k,bb,hbp,bip,none,pitches,zone,z_swing,o_swing,z_contact,o_contact,bat_mps,{}", grades.join(",")).unwrap();
+    let grades: Vec<_> = Attr::ALL
+        .iter()
+        .map(|a| format!("g_{}", a.name()))
+        .collect();
+    writeln!(
+        out,
+        "i,role,age,k,bb,hbp,bip,none,pitches,zone,z_swing,o_swing,z_contact,o_contact,bat_mps,{}",
+        grades.join(",")
+    )
+    .unwrap();
     writeln!(balls, "i,ev_mps,la,spray,dist_m").unwrap();
     for (i, c, bip) in rows {
         let h = &hitters[i];
         let role = h.player.role;
-        let g: Vec<_> = Attr::ALL.iter().map(|a| format!("{:.2}", h.attrs.grade(*a, role))).collect();
+        let g: Vec<_> = Attr::ALL
+            .iter()
+            .map(|a| format!("{:.2}", h.attrs.grade(*a, role)))
+            .collect();
         let c: Vec<_> = c.iter().map(u32::to_string).collect();
-        writeln!(out, "{i},{},{},{},{:.3},{}", role.code(), h.player.age(league.season), c.join(","), h.attrs.get(Attr::BatSpeed), g.join(",")).unwrap();
+        writeln!(
+            out,
+            "{i},{},{},{},{:.3},{}",
+            role.code(),
+            h.player.age(league.season),
+            c.join(","),
+            h.attrs.get(Attr::BatSpeed),
+            g.join(",")
+        )
+        .unwrap();
         for (ev, la, spray, dist) in bip {
-            writeln!(balls, "{i},{ev:.2},{:.2},{:.2},{dist:.1}", la.to_degrees(), spray.to_degrees()).unwrap();
+            writeln!(
+                balls,
+                "{i},{ev:.2},{:.2},{:.2},{dist:.1}",
+                la.to_degrees(),
+                spray.to_degrees()
+            )
+            .unwrap();
         }
     }
 }
