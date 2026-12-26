@@ -1,4 +1,5 @@
 import { loadBanks } from './sound-bank.js'
+import { ease } from './axes.js'
 import { listenTo, fieldMixer, standEffect } from './stands-sound.js'
 import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
 
@@ -231,13 +232,18 @@ export function stadiumSound(button, slider, kitButton, files) {
       const levels = scene?.levels(elapsed, strength, attendance)
       if (!skip && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time
-      master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
+      // Let the last whistle and roar recede before the final card.
+      const fade = scene?.finalAt == null ? 1 : ease(scene.finalAt - elapsed, 0, .65)
+      master.gain.setTargetAtTime(audible ? Number(slider.value) * fade : 0, time, .012)
       for (const [name, { gain }] of layers) {
         const target = levels?.[name] ?? 0
         const swell = name === 'cheer' || name === 'applause' || name === 'roar'
-        const decay = swell && target < gain.value && !skip ? .46 : .1
+        // Release a pre-pitch swell quickly enough for the mitt. After
+        // a jump, replace the old play's residual roar immediately.
+        const decay = skip || from == null ? .012 : swell && target < gain.value && elapsed > .5 ? .37 : .1
         gain.setTargetAtTime(target, time, decay)
       }
     },
+    finalCardAt(t) { scene.finalAt = t },
   }
 }
