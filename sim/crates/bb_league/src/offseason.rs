@@ -2125,8 +2125,15 @@ mod tests {
         // One who stays unsigned through the next whole season does retire.
         if l.free_agents.contains(&cut) {
             l.play_out(1).unwrap();
+            // A club can sign him during the season. Then he is not unsigned and does not retire.
+            let whole_season = |id: &PlayerId| !l.pool_since.contains_key(id);
+            let unsigned: Vec<PlayerId> =
+                l.free_agents.iter().copied().filter(whole_season).collect();
+            assert!(!unsigned.is_empty());
+            let stayed = unsigned.contains(&cut);
             let rep = l.offseason(&OffConfig::default()).unwrap();
-            assert!(rep.retired_unsigned.contains(&cut));
+            assert!(unsigned.iter().all(|id| rep.retired_unsigned.contains(id)));
+            assert_eq!(rep.retired_unsigned.contains(&cut), stayed);
         }
     }
 
