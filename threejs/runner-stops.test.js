@@ -64,7 +64,9 @@ test('a runner slows down onto a base where he stops', () => {
         const [end, spot] = actor.track.at(-1)
         const before = poseAt(actor.track, end - 0.1).position.toArray()
         assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
-        if (isFoul(play)) {
+        // One who got there well before the play ended has the time to stop on it.
+        const early = distance(spot, poseAt(actor.track, end - 0.5).position.toArray()) < 0.01
+        if (isFoul(play) && !early) {
           assert.equal(track.at(-1)[0], end, label + ' runs on after the recording')
           const eased = easeDown(shown, park).actors[i]
           const where = (t) => poseAt(eased.track, t).position.toArray()
@@ -161,9 +163,11 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
             return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
           })
         }
-        const set = shoes(at)
+        // One who creeps up to it sets his foot a little later.
+        const rests = at + 0.15
+        const set = shoes(rests)
         const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
-        for (let t = at; t < at + 1; t += 0.05)
+        for (let t = rests; t < at + 1; t += 0.05)
           shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
         assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
       }

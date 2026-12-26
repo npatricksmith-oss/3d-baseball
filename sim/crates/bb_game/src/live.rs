@@ -4343,7 +4343,8 @@ fn go_idle(fd: &mut Fielder) {
 /// models §5.1, "The unseen spin"), by launch angle (rows: 10° bins centred −25° … 55°) and
 /// exit speed (columns: 10 mph bins centred 65 … 105 mph; the outer columns take everything
 /// below 70 and from 100 up), rpm, from `examples/batted_spin.rs` (400 games, seeds 200–599,
-/// outside the tests' seeds 100–195, played on `cf71556`; balls launched within the foul lines
+/// outside the tests' seeds 100–195, played on 2026-12-26 with ball–bat friction 0.22,
+/// docs/calibration/2026-12-26-thin-tips-slide.md; balls launched within the foul lines
 /// and ruled fair: a ball that curves foul has heavy side spin and would pull the fair balls'
 /// reads short, Opus typical-spin-refit review P2-1). `SPIN_BACK_RPM`:
 /// the median backspin. `SPIN_REST_RPM`: the side and gyro spin he cannot see, as a drag-only allowance
@@ -4355,26 +4356,26 @@ fn go_idle(fd: &mut Fielder) {
 const SPIN_LA_DEG: [f64; 9] = [-25.0, -15.0, -5.0, 5.0, 15.0, 25.0, 35.0, 45.0, 55.0];
 const SPIN_EV_MPH: [f64; 5] = [65.0, 75.0, 85.0, 95.0, 105.0];
 pub const SPIN_BACK_RPM: [[f64; 5]; 9] = [
-    [-6053.0, -5339.0, -5006.0, -4492.0, -3998.0],
-    [-2713.0, -2962.0, -3044.0, -2911.0, -2680.0],
-    [-1547.0, -1963.0, -1802.0, -1637.0, -1599.0],
-    [-341.0, -738.0, -596.0, -515.0, -480.0],
-    [680.0, 495.0, 551.0, 618.0, 699.0],
-    [1730.0, 1574.0, 1739.0, 1811.0, 1778.0],
-    [2669.0, 2654.0, 2874.0, 3009.0, 2825.0],
-    [3571.0, 3863.0, 4243.0, 4148.0, 3950.0],
-    [5619.0, 6218.0, 5845.0, 5395.0, 5199.0],
+    [-5024.0, -5271.0, -5149.0, -4504.0, -3992.0],
+    [-2726.0, -2974.0, -2979.0, -2915.0, -2678.0],
+    [-1132.0, -1929.0, -1791.0, -1622.0, -1547.0],
+    [-366.0, -738.0, -594.0, -522.0, -443.0],
+    [676.0, 409.0, 596.0, 639.0, 693.0],
+    [1609.0, 1533.0, 1736.0, 1806.0, 1767.0],
+    [2648.0, 2576.0, 2912.0, 2996.0, 2928.0],
+    [3520.0, 3840.0, 4162.0, 4140.0, 3930.0],
+    [5093.0, 5722.0, 5894.0, 5488.0, 5181.0],
 ];
 pub const SPIN_REST_RPM: [[f64; 5]; 9] = [
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0, 0.0],
-    [0.0, 0.0, 0.0, 0.0, 0.0],
-    [5519.0, 5079.0, 4459.0, 4531.0, 3429.0],
-    [5160.0, 4550.0, 3696.0, 3196.0, 2798.0],
-    [3335.0, 3098.0, 3447.0, 2957.0, 2418.0],
-    [3240.0, 2626.0, 2910.0, 2399.0, 2008.0],
-    [0.0, 0.0, 0.0, 894.0, 3218.0],
+    [0.0, 0.0, 0.0, 0.0, 893.0],
+    [4992.0, 5615.0, 5208.0, 4424.0, 3729.0],
+    [3574.0, 4172.0, 3778.0, 3178.0, 2879.0],
+    [3780.0, 2953.0, 3494.0, 3019.0, 2538.0],
+    [3446.0, 3336.0, 2774.0, 2761.0, 1692.0],
+    [0.0, 0.0, 0.0, 0.0, 4099.0],
 ];
 
 /// Bilinear look-up of a [`SPIN_LA_DEG`] × [`SPIN_EV_MPH`] table at launch angle `la` (rad)
@@ -24936,6 +24937,8 @@ mod tests {
     // of 144, so it goes from 41.04 to 41.3 m/s and lands 0.8 m nearer him (112 of 144).
     // Slower straight in and straight back under a ball in the air (#141, same day), he gets to
     // neither often enough: 41.9 and 46.6 m/s land 1.7 and 3 m nearer him (113 and 111 of 144).
+    // 2026-12-26, a typical ball spins a little differently (#166): the deep one goes from 46.6
+    // to 46.4 m/s.
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -24943,7 +24946,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.6, 18.0, 13.4)] {
+        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.4, 18.0, 13.0)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
