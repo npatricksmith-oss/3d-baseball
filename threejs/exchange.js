@@ -72,8 +72,10 @@ export function gatherBall(pose, event, t) {
     const length = 0.343 * stature
     pocket.lerp(mitt.hand, own)
     if (leaps) {
+      // From the ball he brings them to his belt first.
+      pocket.z -= 0.2 * stature * rise * (1 - ease(dt, span - 0.4, span - 0.26))
       const [aside, ahead, up] = AT_SHOULDER
-      pocket.lerp(point(pose.neck, pose.chest, side * aside * stature, ahead * stature, up * stature), ease(dt, span - 0.44, span - 0.24))
+      pocket.lerp(point(pose.neck, pose.chest, side * aside * stature, ahead * stature, up * stature), ease(dt, span - 0.38, span - 0.2))
     }
     // Roll the pocket toward the bare wrist before the grip closes.
     const roll = ease(dt, 0.022, 0.78 * meet) * (1 - separate)

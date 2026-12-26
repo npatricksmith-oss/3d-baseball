@@ -159,7 +159,7 @@ const paced = (release, hard) => {
 
 function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
-  const at = paced(release, hard) * (1 - 0.58 * short * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
+  const at = paced(release, hard) * (1 - 0.58 * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)
@@ -168,7 +168,7 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   if (circle) curve(at, ROUND).forEach((a, i) => (angles[i] = lerp(angles[i], a, circle)))
   const near = quick * (1 - ease(at, ...LATE_JOIN))
   if (near) curve(at, QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
-  const up = leaps ? 1 - ease(at, -0.055, -0.035) : 0
+  const up = leaps ? 1 - ease(at, -0.03, -0.006) : 0
   if (up) curve(at, IN_THE_AIR).forEach((a, i) => (angles[i] = lerp(angles[i], a, up)))
   const lower = ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
   const low = short * lower
@@ -188,7 +188,7 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
     const low = LOWEST.map((a) => a * share)
     curve(at, SIDE).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], beside)))
   }
-  const over = high * (1 - quick) * ease(at, leaps ? -0.07 : -0.11, leaps ? -0.03 : -0.07) * (1 - ease(at, 0.03, 0.075))
+  const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
   if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
   if (runs) {
     const low = lowArm(release, slot)

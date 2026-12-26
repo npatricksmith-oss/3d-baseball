@@ -348,7 +348,7 @@ function plan(event, pose, base) {
       off = lerp(off, until, tossStep)
     }
     // On the run that foot is down as long as his leg lets it be.
-    const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.62 : 0.5) * frame.stature
+    const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.7 : 0.5) * frame.stature
     if (prints[i].runs) {
       const down = event.jump ? TAKE_OFF : PLANT
       if (event.jump) {
@@ -360,6 +360,8 @@ function plan(event, pose, base) {
       while (land < t - 0.05 && far(land)) land += 0.01
       while (off > t + 0.05 && far(off)) off -= 0.01
     }
+    // The other foot is off the ground before that.
+    if (event.jump && prints[i + 1]?.runs) off = Math.min(off, throwAt + TAKE_OFF.land - 0.08)
     if (prints[i].lands) {
       land = t
       off = Math.max(off, land + 0.16)
@@ -758,12 +760,13 @@ export function pickupSteps(event, t, sample, split, base) {
         const release = t - event.throwAt
         const [ahead, aside, up] = curve(release, b.flies.path)
         const share = ease(t, a.off, a.off + b.flies.joins) * (1 - ease(t, b.land - 0.1, b.land))
-        const out = point(pelvis, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + up * b.stature)
+        const hip = pelvis.clone().addScaledVector(across(hips), side * HIP_HALF * b.stature)
+        const out = point(hip, angle(event.target), side * aside * b.stature, ahead * b.stature, 0).setZ(pelvis.z + up * b.stature)
         const from = t < (a.off + b.land) / 2 ? a : b
         const pitch = lerp(from === a ? push : heelStrike(b), curve(release, b.flies.toes)[0], share)
         const ankle = from.ankle.clone().addScaledVector(forward(from.toe), studShift(pitch)).setZ(soleHeight(pitch)).lerp(out, share)
         ankle.z = Math.max(ankle.z, soleHeight(pitch))
-        return { ...swing, ankle, toe: stepTurn(a.toe, b.toe, u, ease(u, 0.2, 0.9)), heel: pitch }
+        return { ...swing, ankle, toe: stepTurn(a.toe, b.toe, u, ease(u, 0, 0.45)), heel: pitch }
       }
       if (b.swings) {
         const release = t - event.throwAt
