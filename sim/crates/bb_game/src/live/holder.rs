@@ -531,7 +531,7 @@ impl Sim<'_> {
             let throw_tag = if touch {
                 0.0
             } else {
-                self.f[race.receiver].a.tag_apply_s + self.tag_extra(base)
+                self.f[race.receiver].a.tag_apply_s + crate::play::tag_extra_at(base)
             };
             // The appeal is made at the touch too (`holder_act`), so like a force (`throw_race`)
             // it waits for a man who takes the throw short of the bag to get to it. Kept to
