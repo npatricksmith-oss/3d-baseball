@@ -161,7 +161,8 @@ checkEvents('a full dive keeps both arms in proportion through the rise',
         }
         previous[j] = { upper, bend }
         if (i >= 0 && i < 12) {
-          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < 0.15)
+          // He is still in the air at the catch, and his legs come up as he lands.
+          assert.ok(p.legs[j].knee.z > 0.075 && p.legs[j].knee.z < p.pelvis.z)
           assert.ok(p.legs[j].ankle.z > 0.2)
         }
       }

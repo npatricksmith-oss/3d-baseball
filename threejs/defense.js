@@ -2658,9 +2658,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         field * (1 - 0.81 * high * ease(dt, 0.024, 0.19)),
       )
       // Under a fly his elbow is below the glove, not out to the side of it.
-      if (fly) pole.lerp(facing(new V(), side * 0.45, -0.2, -1), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
+      // Down from over his head it bends out to his side and ahead, not behind his face.
+      const above = (fly?.high ?? 0) * ease(hand.z - shoulder.z, 0.1, 0.4)
+      if (fly) pole.lerp(facing(new V(), side * lerp(0.45, 1, above), lerp(-0.2, 0.5, above), lerp(-1, -0.4, above)), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
       // Far across his body, the elbow hangs under the arm, clear of his chin.
-      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15))
+      pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15) * (1 - above))
     } else if (flip) {
       const through = ease(release, -0.145, 0.008)
       const enter = 1 - ease(release, 0.4, 0.75)
