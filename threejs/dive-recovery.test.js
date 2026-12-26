@@ -75,7 +75,9 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
         if (event.missed) {
           missed++
           // Down on the dirt behind an outstretched glove until he starts to rise.
-          for (const at of [event.at + 0.25, event.at + 0.55]) {
+          // From a ball he meets high in the air he falls first, to the 0.3 m of a chest on the ground.
+          const falls = Math.sqrt((2 * Math.max(0, event.point.z - 0.3)) / 9.8)
+          for (const at of [event.at + Math.max(0.25, falls), event.at + 0.55]) {
             const pose = playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
             const where = `seed ${seed} play #${play.index} ${at.toFixed(2)} s`
             assert.ok(pose.pelvis.z < 0.55, `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)

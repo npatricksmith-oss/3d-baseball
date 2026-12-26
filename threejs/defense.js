@@ -370,7 +370,9 @@ function throwForm(play, event) {
     const carry = planted * ease(along, 0.5, 2.2)
     // Metres per second off the hand.
     const effort = ease(ballAt(play.ball, throwAt + 0.04).distanceTo(release) / 0.04, 22, 33)
-    const sideOn = release.z < 1.25 ? 0 : ease(time, 0.4, 0.58) * (1 - 0.3 * hurry) *
+    // With his back to the target and little time he turns no farther than he has to.
+    const round = event.facing ? Math.abs(turn(0, angle(event.target) - angle(event.facing), 1) + (actor.throwingSide ?? event.throwingSide ?? 1) * 1.73) : 0
+    const sideOn = release.z < 1.25 ? 0 : ease(time, 0.4, 0.58 + 0.25 * ease(round, 3.2, 4.6)) * (1 - 0.3 * hurry) *
       (1 - lerp(0.6, 0.3, effort) * ease(pace, 2, 5)) * lerp(0.5, 1, effort)
     // An infielder with the ball in hand early turns as he comes out of the
     // pickup, not at the last moment, and shuffles at the target from there.
@@ -1327,7 +1329,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.z -= 0.4 * gathered
     neck.z -= 0.4 * gathered
   }
-  const behind = event && lineUp(event)
+  // Not a man who has left the bag to a runner (bag-room.js): he would step back into him.
+  const aside = actor.beside && actor.own && event && poseAt(actor.track, event.at).position.distanceTo(poseAt(actor.own, event.at).position) > 0.1
+  const behind = event && !aside && lineUp(event)
   if (behind) {
     const step = ease(dt, -0.82, -0.08) * (1 - ease(dt, 0.08, 0.62)) * (1 - throwMove)
     pelvis.addScaledVector(behind, step)
@@ -1801,15 +1805,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ankle.x += (from.x - ankle.x) * pinned
       ankle.y += (from.y - ankle.y) * pinned
     }
-    // Once he starts to step off he does not hold on to the bag with it.
-    withinReach(hip, ankle, 0.443 * style.stature, stepOff)
+    // Once he starts to step off he does not hold on to the bag with it. Nor does a
+    // foot that is in the air as he turns on the bag get away from his hips.
+    withinReach(hip, ankle, 0.443 * style.stature, Math.max(stepOff, split?.pivot ? airborne(ankle, heel) : 0))
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a
     // plant, a base or a dive keeps the height that move gave it.
     const following = running * (1 - stance) * (1 - low) * (1 - throwMove) * (1 - (slide || 0))
     const strided = print ? step.ankle.clone().lerp(print.ankle, weight) : step.ankle
-    const astray = ease(Math.hypot(ankle.x - strided.x, ankle.y - strided.y), 0.005, 0.05)
+    const astray = ease(Math.hypot(ankle.x - strided.x, ankle.y - strided.y), 0.005, 0.15)
     const clear =
       (1 - astray) *
       (print

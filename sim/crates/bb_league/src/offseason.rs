@@ -2122,11 +2122,15 @@ mod tests {
         );
         assert!(l.people.contains_key(&cut));
         assert!(l.pool_since.is_empty());
-        // One who stays unsigned through the next whole season does retire.
-        if l.free_agents.contains(&cut) {
-            l.play_out(1).unwrap();
-            let rep = l.offseason(&OffConfig::default()).unwrap();
-            assert!(rep.retired_unsigned.contains(&cut));
+        // Those who stay unsigned through the next whole season do retire. A club can sign
+        // one of them during it, the man who was cut too.
+        let mut unsigned = l.free_agents.clone();
+        l.play_out(1).unwrap();
+        unsigned.retain(|id| l.free_agents.contains(id) && !l.pool_since.contains_key(id));
+        assert!(!unsigned.is_empty());
+        let rep = l.offseason(&OffConfig::default()).unwrap();
+        for id in unsigned {
+            assert!(rep.retired_unsigned.contains(&id), "player {id}");
         }
     }
 

@@ -64,6 +64,8 @@ export function goToThrows(play, park) {
     // Not when he had to get up or run it down first.
     if (missed && taken.id === missed.actor.id) continue
     const actor = man(taken.id)
+    // Beside a base with a runner on it he already stands where he can take it (bag-room.js).
+    if (actor.beside) continue
     const next = Math.min(taken.throwAt ?? Infinity, ...[...taken.tags ?? [], ...taken.touches ?? []].map((e) => e.at))
     const by = wide(play, actor, taken.at)?.multiplyScalar(ease(next - taken.at, ...BUSY_S))
     if (by) add(actor, stepTo(play, actor, by, thrown.throwAt, taken.at, Math.min(taken.at + STAYS_S + BACK_S, next - 0.05)))
