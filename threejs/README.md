@@ -1027,6 +1027,12 @@ A fielder who waits for a throw goes to the ball when it is off line
 he goes after it with his glove out and turns to see where it went. The ball
 flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
 
+Fielders do not run through each other (`pass-behind.js`). The game has no bodies,
+so two men can cross the same spot. The man with the ball keeps his line. The
+other one slows down and goes round him, on the far side from home when he can.
+At a base the man who does not need it stands beside it. A man who catches a fly
+on the run takes a few steps to stop (`ease-down.js`).
+
 A fielder who comes to a wall leans back as he slows down (`wall-play.js`). Under
 a ball in the air he feels for the wall with his free hand. One who gets there too
 fast puts his hand out, goes into the padding and comes back off it.
