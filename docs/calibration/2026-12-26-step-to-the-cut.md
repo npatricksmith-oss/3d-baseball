@@ -38,7 +38,7 @@ Seeds 0–99, throws straight to a base that pass a cutoff man:
 
 Of the 6, he could not reach 5: they were 2.8 m to 4.0 m up as they passed. One was a throw to second past a shortstop who was lined up for third.
 
-GAMES
+The rest of the game does not move. In 300 games, runs a team-game stay at 4.50 [4.56], and hits on ground balls at .242 [.236] (MLB .242). Only 4 of the first 100 games end with a different set of plays.
 
 To see each throw: apply `docs/calibration/patches/2026-12-26-cut-trace.patch` and run `BB_CUT_TRACE=1 cargo run --release -p bb_game --example cut_trace -- 0 100`.
 
