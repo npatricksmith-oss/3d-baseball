@@ -482,7 +482,7 @@ heuristic, not a full counterfactual of how far he would have run absent the thr
 
 The clean play must beat the runner by `m_err`. A wild throw for the second out of a double play is an error only for the bases it gives away, and a good throw dropped there is an error (9.12(d)(3) and its Comment). One man is out once and takes a base once: when two misplays could have cost the same out, the last one did. The batter's award is never part of a hit's value. An error that saves the batter at second or later leaves the hit he had by then.
 
-A log from before `ScorerMisplay` (schema minor under 7) has none of these errors. There a throw out of play stays `ReachedOnThrowAward`: an at-bat with no hit and no error charged, if the reference throw would have retired him by `m_fc` or more. If he would have beaten the ordinary throw it is a hit, however early the throw left. If the batter reached first before the relay went out of play, score a choice.
+A log from before `ScorerMisplay` (schema minor under 8) has none of these errors. There a throw out of play stays `ReachedOnThrowAward`: an at-bat with no hit and no error charged, if the reference throw would have retired him by `m_fc` or more. If he would have beaten the ordinary throw it is a hit, however early the throw left. If the batter reached first before the relay went out of play, score a choice.
 A run scored only by the award is not an RBI unless the batter's hit would have scored him
 anyway (start base + hit bases ≥ 4, 9.04(a)(1)); one who touched home before the dead ball is
 an ordinary run.

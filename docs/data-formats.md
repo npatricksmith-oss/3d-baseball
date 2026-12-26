@@ -270,7 +270,7 @@ Grouped by producer. "Physical" events record what the world did. "Rules" events
 | Event | Key fields |
 | :--- | :--- |
 | `RunnerAdvanced` | runner, from base, to base, arrival time, cause (hit, walk, steal, error, wild pitch, …) |
-| `RunnerOut` | runner, base, kind (force, tag, fly-out, strikeout, …), putout agent, assist agents (on every out since schema minor 7; before that on steals and pickoffs alone) |
+| `RunnerOut` | runner, base, kind (force, tag, fly-out, strikeout, …), putout agent, assist agents (on every out since schema minor 8; before that on steals and pickoffs alone) |
 | `RunScored` | runner, time, batter credited with the RBI if any |
 | `StolenBaseAttempt` | runner, jump time after the pitcher's first move, result. A double steal records both attempts even if the throw goes out of play. |
 
@@ -301,7 +301,7 @@ reference throw that lands short continues through the noise-free bounce model; 
 never reaches the bag has a negative-infinite margin.
 Runner outs and their destination bases are recorded by `RunnerOut`.
 
-**Misplays (schema minor 7, 2026-12-25).** `ScorerEvidence.misplays` has a `ScorerMisplay` row for each out that a misplay lost and each base that a runner took because of it: who, which kind, when, the runner and the bases, by how much a clean play from that moment beats him (`clean_margin_s`), and the facts for ordinary effort (`reach_frac`, `ball_speed_mps`, `off_feet`, `in_place`, `in_flight`). `after_out` says that an out had been made on the play already. The rows are facts; the scorer decides what is an error (rules-spec §10.2). A clean play that never loses the race, as with an awarded base, has an infinite margin.
+**Misplays (schema minor 8, 2026-12-25).** `ScorerEvidence.misplays` has a `ScorerMisplay` row for each out that a misplay lost and each base that a runner took because of it: who, which kind, when, the runner and the bases, by how much a clean play from that moment beats him (`clean_margin_s`), and the facts for ordinary effort (`reach_frac`, `ball_speed_mps`, `off_feet`, `in_place`, `in_flight`). `after_out` says that an out had been made on the play already. The rows are facts; the scorer decides what is an error (rules-spec §10.2). A clean play that never loses the race, as with an awarded base, has an infinite margin.
 
 *Reading rules (Codex unreviewed-merges review, 2026-11-14):* `ScorerThrow.batter_goal` caps the batter's hit value for any attempted throw at a preceding runner, before or after his first touch (the touch time gates only the fielder's-choice decision); a throw to first with `t_release` after `first_touch_s` never supplies his arrival; a caught foul is a sacrifice fly only by the same fielder rule as a fair fly; the walk-off cap applies to every hit record form but a home run; `RunnerOut` kind `Appeal` denies the hit only for a runner forced by the batter (his start base's lower bases occupied in `runners`).
 
