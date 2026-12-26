@@ -596,6 +596,24 @@ function plan(event, pose, base) {
       const short = BACKHAND_PAST - event.point.clone().sub(print.ankle).dot(ahead)
       print.ankle.addScaledVector(ahead, -event.form.backhand * Math.max(0, Math.min(BARE_MOST, short)))
     }
+  // The other one has only just left the ground, and trails far behind him.
+  if (event.form?.backhand && !event.bag)
+    for (const [k, list] of steps.entries()) {
+      const i = list.findIndex((print, n) => print.off < event.at + TRAILS && list[n + 1]?.land > event.at)
+      if (i < 0) continue
+      const [print, next] = [list[i], list[i + 1]]
+      const hip = (at) => {
+        const now = sample(at)
+        return now.pelvis.clone().addScaledVector(across(now.hips), (k ? 1 : -1) * HIP_HALF)
+      }
+      let off = print.off
+      while (off < event.at + TRAILS && hip(off).distanceTo(print.ankle) < 0.95 * taken.stature) off += 0.01
+      off = lerp(print.off, off, event.form.backhand)
+      const land = Math.min(Math.max(next.land, off + 0.2), next.off - 0.08)
+      if (land - off < 0.17) continue
+      print.off = off
+      next.land = land
+    }
   // The longer stance of a low stride must still leave that foot time
   // to swing to its next print. Give back the extra time where it does not.
   for (const list of steps)
@@ -643,6 +661,7 @@ const BARE_BESIDE = 0.2
 const BARE_BEHIND = 0.12
 const BARE_MOST = 0.42
 const BACKHAND_PAST = 0.45
+const TRAILS = -0.03 // when his back foot leaves the ground, from the catch (s)
 
 export function pickupSteps(event, t, sample, split, base) {
   if (!event || split || event.receive || event.reachOnly || t < event.at - 1.48) return
