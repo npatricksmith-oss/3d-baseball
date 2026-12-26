@@ -1124,7 +1124,7 @@ hand went through points in space and the elbow followed, so it could turn over 
 
 **What the viewer does.** On a step, the angles of the leg come first and the shoe follows from them. On a
 throw, the angles of the shoulder and the elbow come first and the hand follows. A small correction
-puts the hand on the ball at the recorded release. The feet on the ground stay where they were planned.
+puts the hand on the ball at the recorded release, and he stands where that correction is small. The feet on the ground stay where they were planned.
 
 **From the game, not changed.** Where and when he catches and throws, his place and his speed.
 
@@ -1132,4 +1132,15 @@ puts the hand on the ball at the recorded release. The feet on the ground stay w
 a fielder goes down, how a soft throw differs from a hard one, and the finish of a toss at shoulder height.
 
 **How to check it.** Look for sudden changes in the speed of a joint from one frame to the next, at 60 frames a second.
-SCAN
+In a thousand pictures of 24 balls in play (`steady-motion.test.js`):
+
+| Joint | Before | After |
+| --- | ---: | ---: |
+| Hips | 15.9 | 1.5 |
+| Neck | 14.0 | 2.0 |
+| Elbows | 22.0 | 2.2 |
+| Hands | 28.1 | 3.1 |
+
+**Also seen by eye.** A ball scooped on the run is taken with the hips up, at about 0.74 of his stature scale, and
+the trunk nearly level. With the hips as low as for a set pickup the leg that steps through goes into his chest.
+On a turn round a base the arms hang along the leaning trunk. Hung straight down, a hand goes through the thigh.

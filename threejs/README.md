@@ -679,6 +679,24 @@ folds up behind the runner, the knee drives forward, then the shin
 unfolds and the toes come up. The extra lift fades on short steps,
 side shuffles and steps over the bag.
 
+The body motion of a man who runs or fields a ball comes from three tables,
+not from separate corrections:
+
+- [stride.js](./stride.js): the angles of the legs, trunk and arms through one
+  step, for a walk, a jog and a sprint. The walk and the jog are averages of
+  motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
+  footprints and the time of each step, and these tables fill in the rest.
+- [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
+  down to the ball, up over the back leg and through the throw. On the run he
+  bends from the waist. Set in front of the ball he sits down to it.
+- [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
+  to the follow-through. The hand is on the recorded ball at the release.
+
+`steady-motion.test.js` counts the jerks in every ball in play of two games: a
+joint that changes its speed too much from one picture to the next. Run it after
+each change to these files. A frame-by-frame row of pictures shows what the count
+does not. Sources are in [MOTION-REFERENCES.md](./MOTION-REFERENCES.md).
+
 ## Swing and first steps
 
 Every hitter picks up his front foot before the pitcher lets go and has it
