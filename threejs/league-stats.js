@@ -152,7 +152,7 @@ const CLUBS = [
   col('K', 'pitching.k', whole, 'Strikeouts by its pitchers'),
   col('BB', 'pitching.bb', whole, 'Walks by its pitchers', low),
   col('DER', 'der', fixed(1), 'Balls in play that its fielders turned into outs, %'),
-  col('Park', 'parkRuns', whole, 'Scoring in its park: 100 is an average park. One season is a small sample, so this stays near 100'),
+  col('Park', 'parkRuns', whole, 'Scoring in its park: 100 is an average park'),
   col('Park HR', 'parkHr', whole, 'Home runs in its park: 100 is an average park'),
 ]
 const streak = (label, name, title) => [
