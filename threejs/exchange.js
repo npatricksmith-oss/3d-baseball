@@ -66,9 +66,11 @@ export function gatherBall(pose, event, t) {
     // toward the belt until the stride begins.
     const wait = ease(dt, split, split + 0.24) * ease(leave - split, 0.29, 0.61) * !leaps
     const depth = 0.296 + 0.071 * Math.sin(Math.PI * rise) - 0.048 * wait
-    const height = lerp(-0.135 - 0.448 * low, -0.155, rise) - 0.091 * wait
+    // Bent over a backhand he keeps the glove down under his chest, where the hands meet.
+    const hangs = outfield ? 0 : (event.form?.backhand ?? 0) * low * (1 - ease(dt, meet, meet + 0.24))
+    const height = lerp(-0.135 - 0.448 * low, -0.155 - 0.27 * hangs, rise) - 0.091 * wait
     const pocket = point(pose.neck, pose.chest, side * lerp(-0.094, 0.034, rise),
-      depth * stature, height * stature)
+      (depth - 0.12 * hangs * rise) * stature, height * stature)
     const length = 0.343 * stature
     pocket.lerp(mitt.hand, own)
     if (leaps) {
