@@ -224,6 +224,7 @@ const overHead = (event) =>
     ? ease(event.height / profile(event.actor).stature, 1.95, 2.15) : 0
 // On a bag he keeps his foot where it is and has his own way up (`tiptoe`).
 const tallFor = (event) => event?.bag ? 0 : overHead(event)
+const TOES_IN = 0.06 // metres
 // How far his heel is up to stand this tall.
 function heelFor(height) {
   let [low, high] = [0, TIPTOE]
@@ -1892,7 +1893,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     if (tiptoe && !glove) {
       heel += 0.9 * tiptoe * stance
-      ankle.addScaledVector(forward(toe), studShift(heel) * tiptoe * stance)
+      // His toes point across the bag. They come in from its edge as the heel goes up.
+      ankle.addScaledVector(forward(toe), (studShift(heel) - TOES_IN) * tiptoe * stance)
     }
     ankle.z = Math.max(ankle.z, soleHeight(heel))
     // A foot its stride has put out of reach comes up and trails. A foot
@@ -1916,6 +1918,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The back leg gives a little before the foot leaves the ground. Straight
     // up to the last moment, the knee would fold in a single frame.
     withinReach(hip, ankle, 0.435 * style.stature, pushed)
+    // On his way up for a high throw off to a side his hips cannot come down over both
+    // feet. The free one then lands no farther out than he can reach.
+    if (glove && split?.stepThrough && weightShift?.now) withinReach(hip, ankle, 0.443 * style.stature, stance, 0.4)
     // His shoes stay where they were at the catch, the back one until it
     // steps off. At full stretch the shifting hips would drag them along.
     if (planted) {
