@@ -33,6 +33,28 @@ const ACTION = [
   [0.42, 27, 70, 18, 44],
 ]
 
+// With time and a long way to throw, the arm makes a longer way round. The hand
+// goes down past the hip and back, the elbow opens until the arm is almost
+// straight behind him, and only then does the forearm come up. It is long when
+// he is turned the most, just before his hips and chest unwind. Read frame by
+// frame from outfielders' throws: see MOTION-REFERENCES.md.
+const LONG = [
+  [-0.56, 14, 42, 4, 122],
+  [-0.49, 12, 34, 2, 108],
+  [-0.42, 8, 18, 2, 70],
+  [-0.365, 7, 2, 4, 34],
+  [-0.32, 11, -16, 12, 16],
+  [-0.28, 31, -28, 26, 11],
+  [-0.24, 56, -33, 46, 11],
+  [-0.2, 81, -34, 70, 18],
+  [-0.17, 91, -30, 82, 38],
+  [-0.145, 96, -23, 88, 62],
+  [-0.12, 98, -18, 97, 83],
+  [-0.09, 99, -11, 112, 96],
+]
+// The two join where the forearm is up.
+const JOIN = [-0.11, -0.09]
+
 // A soft throw takes the arm along the same way, slower and with less layback.
 const SLOWEST = 1.7
 
@@ -45,10 +67,12 @@ const LOAD = [-8, -24, 10] // upper arm, forearm, bend, in degrees
 // and not over it. On the way up the hand stays near his head too.
 const SHORT = [-14, 34, 24] // upper arm, bend at the release, bend on the way up, in degrees
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0 }, hard) {
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0 }, hard) {
   const slow = 1 + (SLOWEST - 1) * (1 - hard)
   const load = own * ease(release / slow, -0.4, -0.24) * (1 - ease(release / slow, -0.14, -0.05))
+  const wide = long * (1 - ease(release / slow, ...JOIN))
   const angles = curve(release / slow, ACTION)
+  if (wide) curve(release / slow, LONG).forEach((a, i) => (angles[i] = lerp(angles[i], a, wide)))
   const low = short * ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
   const bent = short * ease(release, -0.075, -0.03) * (1 - ease(release, 0.005, 0.07))
   const folded = short * ease(release, -0.36, -0.22) * (1 - ease(release, -0.09, -0.05))

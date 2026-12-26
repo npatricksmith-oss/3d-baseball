@@ -153,7 +153,7 @@ const HOP_PAST = 0.24
 const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
-const LEAST_STRIDE = 0.8
+const LEAST_STRIDE = 0.83
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
 // goes during it. A step into a throw, off a bag or in a deep crouch has a path
@@ -186,12 +186,9 @@ function plainStride(a, b, side, sample) {
 // the catch (s), and where they stand from his hips (shares of stature): out to the
 // side, and ahead for the foot under the glove and for the other one.
 const SET_FEET = { first: [-0.25, 0.06], last: [-0.15, 0.15] }
-const SET_WIDE = 0.44
+const SET_SQUARE = { glove: [0.44, 0.36], throwing: [0.44, 0.06] }
 // With a throw to make he is over the throwing-side foot, the other leg out wide.
-const SET_IN = 0.36
-const SET_OUT = 0.55
-const SET_AHEAD = 0.4
-const SET_BACK = 0.2
+const SET_BESIDE = { glove: [0.55, 0.4], throwing: [0.36, 0.2] }
 // How far his hips may be from that foot as he lets go, if he throws off it.
 const PLANTED_STRIDE = 0.95
 
@@ -426,9 +423,9 @@ function plan(event, pose, base) {
       // The other foot stays until the pushing foot is down again.
       if (i === catching && onceUp(event, taken)) up = Math.max(up, throwAt - event.at - 0.42)
       const glove = side !== taken.throwingSide
-      const wide = !throwsFromIt(event) ? SET_WIDE : glove ? SET_OUT : SET_IN
+      const [wide, ahead] = (throwsFromIt(event) ? SET_BESIDE : SET_SQUARE)[glove ? 'glove' : 'throwing']
       ankle.lerp(point(taken.pelvis, taken.heading, side * wide * taken.stature,
-        (glove ? SET_AHEAD : SET_BACK) * taken.stature, 0).setZ(0.092), setting)
+        ahead * taken.stature, 0).setZ(0.092), setting)
       toe = turn(toe, taken.heading + side * 0.35, setting)
       land = lerp(land, event.at + down, setting)
       off = lerp(off, event.at + up, setting)
@@ -439,6 +436,13 @@ function plan(event, pose, base) {
       }
       for (let at = event.at; at < off; at += 0.02) if (span(at) > 0.93 * taken.stature) off = Math.max(land + 0.05, at)
     }
+    // A long stride takes his hips away from the foot he pushes off. It leaves
+    // before that leg is stretched, and not in a hurry after the throw.
+    if (drive && !hops && throwsFromIt(event) && setBase(event, sample(event.at).low, sample(event.at).speed) > 0.5)
+      for (let at = land + 0.05; at < off; at += 0.02) {
+        const now = sample(at)
+        if (now.pelvis.clone().addScaledVector(across(now.hips), side * HIP_HALF).distanceTo(ankle) > 0.95 * now.stature) off = at
+      }
     const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
     // With no time to shuffle he pushes off the foot he took the ball at.
     const own = steps[side > 0 ? 1 : 0].at(-1)

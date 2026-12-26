@@ -1126,6 +1126,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const inSet = setHold ? setBody(play, actor, t, style) : null
   // How far the hips and the chest turn from side-on through a throw.
   const lag = phaseLag()
+  const throws = event?.throwAt != null && !flip && !event.pickoff
+  // An outfielder with time makes the long way round with his arm.
+  const long = throws && role >= 7 ? ease(event.throwAt - event.at, 0.62, 0.9) : 0
   const hipCoil = 0.817 - 1.231 * ease(release, -0.214, 0.012)
   const coilAt = (delay) => 1.054 - 1.807 * ease(release - delay, -0.214, 0.005)
   const sideways = event?.target && !event.pickoff && !flip ? SIDE_ON * throwingSide : 0
@@ -1361,8 +1364,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     run.body.chest * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * coilAt(delay)
-  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06))
-  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06)
+  // An outfielder with time turns his chest a little more away from the target
+  // while his hips already open, and unwinds from there.
+  const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
+  const chest = twist(upperTurn(1.38 * lag), throwChest, 1.38 * (lag - 0.06)) + wind
+  const shoulders = twist(upperTurn(1.55 * lag), throwChest, 1.55 * lag - 1.38 * 0.06) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
   // room to bring the glove up under the eyes during the exchange.
   const gatherLow =
@@ -2018,8 +2024,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // A rolled cleat can have its ankle above the bag but its studs off the edge.
   if (split?.stepThrough) legs[throwingSide > 0 ? 1 : 0].fitStuds = true
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
-  const throws = event?.throwAt != null && !flip && !event.pickoff
-  const whip = throws ? ease(release, -0.5, -0.24) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
+  const whip = throws ? ease(release, lerp(-0.5, -0.6, long), lerp(-0.24, -0.42, long)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
   // The older hand path serves tosses, and the way back down after a throw.
   // Before an overhand throw the hand goes from the glove into the action.
   const eased = throwMove * (throws ? ease(release, -0.1, 0) : 1)
@@ -2029,7 +2034,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const length = 0.343 * style.stature
     const short = (actor.id & 127) <= 6 ? 1 : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
@@ -2322,7 +2327,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         // For a toss it gets out of the way, so that the other man sees the ball.
         ? flip ? aim(0.3, 0.2, -0.36) : aim(
             -0.08 + 0.366 * tuck,
-            0.58 + 0.084 * lead - 0.444 * tuck,
+            0.58 + 0.084 * lead - 0.444 * tuck + 0.2 * long * (1 - tuck),
             -0.08 + 0.099 * lead - 0.201 * tuck,
           )
         : throwPath(release, anchor, aim, coil, flip, outfield, style.stature, driveThrough, sideOn)
@@ -2552,6 +2557,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       arm.hinge =
         throwMove *
         (0.461 - 0.761 * ease(release, -0.003, 0.068) + 0.3 * ease(release, 0.09, 0.231))
+      if (long) {
+        // His hand is on top of the ball as it goes down and back: the palm is to
+        // the rear, and stays there until the forearm comes up.
+        const over = long * ease(release, -0.52, -0.4) * (1 - ease(release, -0.29, -0.19))
+        arm.roll += 0.85 * over
+        // The wrist is bent back the most when he is turned the most.
+        arm.hinge += long * 0.28 * ease(release, -0.27, -0.2) * (1 - ease(release, -0.17, -0.1)) - 0.4 * over
+      }
     }
     if (flip && throwMove && !glove) {
       // Turn the palm up and uncurl the throwing fingers as the

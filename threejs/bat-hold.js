@@ -22,7 +22,7 @@ const TOP_GRIP = 0.177
 const FOLDED = 34.5 * Math.PI / 180
 const X = new V(1, 0, 0)
 // Out to the front-arm side, ahead and up, from the middle of his hips. Shares of his height.
-const HANDS = [[0.28, 0.05, -0.21], [0.1, 0.35, 0.13]]
+const HANDS = [[0.3, 0.05, -0.2], [0.1, 0.35, 0.13]]
 const BARREL = [[0.17, 0.8, -0.56], [-0.1, 0.46, 0.88]]
 // How much of a free hand's swing the hand with the bat has.
 const BAT_SWING = 0.5

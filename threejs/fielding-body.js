@@ -121,7 +121,7 @@ const HIPS_ASIDE = 0.24
 // He lets the ball come in under his face instead of reaching out for it, and
 // his feet are close behind it.
 const FUNNEL = 0.3
-const AHEAD_OF_HIM = 0.14 // from under his shoulders to the ball, by stature
+const AHEAD_OF_HIM = 0.19 // from under his shoulders to the ball, by stature
 const HEAD_ASIDE = 0.04
 export const throwsFromIt = (event) => event.throwAt != null && Boolean(event.target)
 function besideBall(caught, side, share, stature) {
