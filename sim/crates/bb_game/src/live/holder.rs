@@ -261,11 +261,72 @@ impl Sim<'_> {
         unaware + runner_time_from(left, back, TYPICAL_RUNNER_SPEED, RUNNER_TAU)
     }
 
-    /// One subsequent force at first. It survives a force elsewhere; retiring the
+    /// When a man who carries the ball to a base as `option` says lets it go from there for base
+    /// `next`, as he judges it, and how fast he throws it. He fielded it himself, so he keeps his
+    /// original set-up clock while running to the bag and owes only the plant and turn from his
+    /// motion at the touch (no fresh pivot or catch-to-release transfer; agent-models §5.5–§5.6,
+    /// dp-cover review P2-2), and `delay` for a runner who slides in on him.
+    fn carried_release(&self, by: usize, option: &HolderOption, next: u8, delay: f64) -> (f64, f64) {
+        let fd = &self.f[by];
+        let to = base_pos(next) - base_pos(option.base);
+        let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
+        let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
+        let drift = if fd.took_diving {
+            f64::INFINITY
+        } else {
+            throwing::off_line_mps(fd.catch_vel, to)
+        };
+        let su = if fd.relayed {
+            SetUp::relay(
+                fd.set_base,
+                throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving),
+            )
+        } else {
+            SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift)
+        };
+        let post_touch = carry_touch_extra_s(option.bag_vel, fd.face, to, fd.a.throws);
+        let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
+        let hurry = su.hurry(release_at - fd.up_at);
+        (release_at, self.release_speed(by, base_pos(next), &su, hurry))
+    }
+
+    /// First base, then second (agent-models §5.6): a man who steps on first with the ball takes
+    /// the force off the runner from first, who can still be tagged at second. His chance of
+    /// that out too, and when the tag is made: he lets the ball go after the touch, and the man
+    /// at second catches it and tags a runner who is seen to run there.
+    fn tag_after_first(&self, by: usize, option: &HolderOption) -> Option<(f64, f64)> {
+        let choice = self.f[by].a.throw_choice;
+        let runner = self.r.iter().find(|r| {
+            r.start == 1 && !r.out && !r.scored && r.s < 2.0 * BASE_L && visible_target(r, choice) == Some(2)
+        })?;
+        let runner_at = self.t + runner_eta_to(runner.s, 2, runner.v);
+        let (release_at, speed) = self.carried_release(by, option, 2, 0.0);
+        let arrives = release_at + throw_time(speed, (base_pos(2) - base_pos(1)).norm());
+        let receiver = self.receiver_for(by, 2);
+        let tag = self.f[receiver].a.tag_apply_s + crate::play::tag_extra_at(2);
+        let ball_at = arrives.max(self.receiver_ready(receiver, 2, arrives)) + 0.05 + tag;
+        Some((phi((runner_at - ball_at) / RACE_SIGMA_S), ball_at))
+    }
+
+    /// Whether a runner who is seen on his way home will be there before `t`.
+    fn home_before(&self, params: throwing::ChoiceParams, t: f64) -> bool {
+        self.r.iter().any(|r| {
+            !r.out
+                && !r.scored
+                && visible_target(r, params) == Some(4)
+                && self.t + runner_eta_to(r.s, 4, r.v) < t
+        })
+    }
+
+    /// One subsequent out: the force at first, or after a carry to first the tag at second
+    /// ([`Self::tag_after_first`]). The force at first survives a force elsewhere; retiring the
     /// batter first removes it. No private intention or future physical path is read.
     fn force_continuation(&self, by: usize, option: &HolderOption) -> Option<(f64, f64)> {
-        if self.st.outs >= 2 || !option.force || option.base <= 1 {
+        if self.st.outs >= 2 || !option.force {
             return None;
+        }
+        if option.base <= 1 {
+            return option.carry.then(|| self.tag_after_first(by, option)).flatten();
         }
         let fd = &self.f[by];
         let batter = self.r.iter().find(|r| r.start == 0 && !r.out && !r.scored && r.overrun == OverrunPhase::None)?;
@@ -287,22 +348,8 @@ impl Sim<'_> {
             0.0
         };
         let (next_holder, release_at, speed) = if option.carry && !fd.pivot_wait_bag {
-            // A carrier who fielded the ball keeps his original setup clock while running to
-            // the bag and owes only the plant and turn from his motion at the touch (no fresh
-            // pivot or catch-to-release transfer; agent-models §5.5–§5.6, dp-cover review P2-2).
-            let bag = base_pos(option.base);
-            let to = base_pos(1) - bag;
-            let turn = fd.face.map(|face| throwing::turn_extra_s(face, to, fd.a.throws)).unwrap_or(0.0);
-            let footwork = throwing::footwork_s(fd.catch_vel, to, fd.took_diving);
-            let drift = if fd.took_diving { f64::INFINITY } else { throwing::off_line_mps(fd.catch_vel, to) };
-            let su = if fd.relayed { SetUp::relay(fd.set_base, throwing::exchange_footwork_s(fd.catch_vel, to, fd.took_diving)) } else { SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift) };
-            let post_touch = carry_touch_extra_s(option.bag_vel, fd.face, to, fd.a.throws);
-            let release_at = (option.ball_at + post_touch + delay).max(fd.up_at + su.earliest_s);
-            (
-                by,
-                release_at,
-                self.release_speed(by, base_pos(1), &su, su.hurry(release_at - fd.up_at)),
-            )
+            let (release_at, speed) = self.carried_release(by, option, 1, delay);
+            (by, release_at, speed)
         } else if option.base == 2 {
             // A double-play pivot at second (a thrown feed, or a feed receiver stepping onto
             // second to start his pivot), by the same model as the world's (agent-models §5.5).
@@ -504,13 +551,20 @@ impl Sim<'_> {
                 // Only a second out whose throw would be attempted (the pivot man's own gate:
                 // `PIVOT_MIN_P` when the turn risks nothing, else `RACE_MIN_P`) adds to the value
                 // (Gemini A4 review P1-2).
-                let pivot_gate = if self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
-                if let Some((p_second, _)) = option.continuation.filter(|c| c.0 > pivot_gate) {
-                    let w_second = match self.st.outs {
+                let pivot_gate = if self.dp_turn_risk_free() && base > 1 { PIVOT_MIN_P } else { RACE_MIN_P };
+                if let Some((p_second, second_at)) = option.continuation.filter(|c| c.0 > pivot_gate) {
+                    // A run that comes home before a tag at second counts (OBR 5.08(a)).
+                    let saves_run = run_coming && (base > 1 || !self.home_before(params, second_at));
+                    let mut w_second = match self.st.outs {
                         0 => 0.9,
-                        _ if run_coming => RUN_SAVING_SECOND_OUT_W,
+                        _ if saves_run => RUN_SAVING_SECOND_OUT_W,
                         _ => 1.0,
                     };
+                    if base == 1 {
+                        // The same two men are out in either order, so both orders are worth the
+                        // same in all: the runner from first counts for what the batter did not.
+                        w_second += out_weight_at(2, self.st.outs, true) - weight;
+                    }
                     option.value += params.continuation_weight * p_out * p_out * p_second * p_second * w_second;
                 }
                 option
