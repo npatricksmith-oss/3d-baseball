@@ -375,5 +375,11 @@ mod tests {
         assert_eq!(g.steal_sign(0), StealSign::Hold);
         g.person_manages(0);
         assert_eq!(g.steal_sign(0), StealSign::Free);
+        // Nor his outfield where the computer put it.
+        let mut g = at(Some(Style::Balanced), 9, 0, [false; 3], -1);
+        g.managers_call();
+        assert_eq!(g.tactics(1).field.outfield, Outfield::Deep);
+        g.person_manages(1);
+        assert_eq!(g.tactics(1).field.outfield, Outfield::Normal);
     }
 }
