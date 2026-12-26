@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { moverMotion } from './change-steps.js'
-import { crest, glide, planPath, planSteps } from './camera-path.js'
+import { crest, glide, PATH_STEP, planPath, planSteps } from './camera-path.js'
 import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
 import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
@@ -932,7 +932,10 @@ const WATCH_FOV = 46
 // A runner near the camera moves fast across the frame, so stand a little farther back.
 const WATCH_ROOM = 4
 const WATCH_DIP = Math.atan(0.42)
-function watchAction(play, events, analysis, aspect, base, metrics) {
+// Metres that the camera flies to this shot or back for each second of smoothing
+// either way, at most. At 60 pictures a second it then moves about 1.4 m a picture.
+const WATCH_PACE = 75
+function watchAction(play, events, analysis, aspect, base, metrics, placeAt) {
   const watch = runnerWatch(play, events, analysis, base)
   if (!watch) return null
   const from = analysis.contact
@@ -985,7 +988,15 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
   const shot = watch.wide?.trailing && frame(watch.wide.points)
   const still = shot && holds(shot) ? shot : null
   const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => frame(points), still)
-  return values && ((t) => glide({ from, values }, t, ACTION_REACH))
+  if (!values) return null
+  // How far he has to fly to this shot or back: a long way takes more time.
+  const far = Math.max(0, ...values.map(([weight, x, y, z], i) => {
+    if (!i || weight === values[i - 1][0]) return 0
+    return new V(x, y, z).distanceTo(placeAt(from + i * PATH_STEP))
+  }))
+  const reach = Math.max(ACTION_REACH, far / WATCH_PACE)
+  const weights = { from, values: values.map(([weight]) => [weight]) }
+  return (t) => [glide(weights, t, reach)[0], ...glide({ from, values }, t, ACTION_REACH).slice(1)]
 }
 
 function planAction(play, events, aspect, base, metrics) {
@@ -1068,7 +1079,8 @@ function planAction(play, events, aspect, base, metrics) {
     const lens = lerp(lerp(41, 46, wide), 31, fly) + 6 * ease(live.z, 6, 22)
     return [...position.toArray(), ...target.toArray(), lerp(start.fov, lens, away)]
   })
-  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics)
+  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics,
+    (t) => new V(...glide(moves, t, ACTION_REACH, true)))
   const moveAt = (t) => {
     let v = glide(moves, t, ACTION_REACH, true)
     const [weight, ...seen] = watching?.(t) ?? [0]

@@ -18,7 +18,7 @@
 //! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a
 //! penalty for a position he does not know.
 
-use crate::attr::{Attr, Attrs, Scale, scale};
+use crate::attr::{Attr, Attrs, Scale, scale, value_of};
 use crate::bootstrap::Person;
 use crate::generate::arm_anchor_mps;
 use crate::role::Role;
@@ -26,6 +26,7 @@ use bb_agents::batter::{DISCIPLINE_B50, DISCIPLINE_C50, Discipline, Perception};
 use bb_agents::pitcher::{PitchDef, PitcherAttrs};
 use bb_agents::running::{LEAGUE_TAU_S, LEAGUE_TOP_SPEED_MPS};
 use bb_agents::swing::BatterAttrs;
+use bb_agents::throwing::{arm_accuracy, hands_scale};
 use bb_game::pa::ArsenalPitch;
 use bb_game::play::{FielderAttrs, arm_strength_50_mps};
 use bb_game::roster::Player as GamePlayer;
@@ -50,6 +51,30 @@ fn on_base(attrs: &Attrs, a: Attr, role: Role, base: f64) -> f64 {
         Scale::Linear { mu, .. } | Scale::Style { mu, .. } => base + (v - mu),
         Scale::Ratio { v50, .. } => base * v / v50,
     }
+}
+
+/// How much of the §10 step of a contact skill (`Vision`, `Timing`, `Adjustability`,
+/// `BatControl`) shows at the plate [S: fitted to how far the qualified hitters of 2023 to 2025
+/// truly are apart in strikeouts and misses, Baseball Savant]. The stored value keeps the §10
+/// scale, so the grades of a saved league stay as they are.
+/// docs/calibration/2026-12-26-hitters-apart.md.
+pub const CONTACT_STEP: f64 = 0.7;
+/// What a hard swing costs: for each grade of `BatSpeed` above 50 a hitter times, places and
+/// corrects his swing like a man with this many grades less, and a slow swing gains as much
+/// [S: the same hitters. Ten grades of bat speed (2.8 mph) go with 3.8 points more misses and
+/// 2.9 points more strikeouts].
+pub const HARD_SWING_COST: f64 = 0.4;
+
+/// A contact skill as it shows at the plate, in the unit of the attribute. A hard swing takes
+/// from the skills of the swing itself, not from his eyes.
+fn contact(attrs: &Attrs, a: Attr, role: Role) -> f64 {
+    let above = |a: Attr| attrs.grade(a, role) - 50.0;
+    let cost = if a == Attr::Vision {
+        0.0
+    } else {
+        HARD_SWING_COST * above(Attr::BatSpeed)
+    };
+    value_of(a, role, 50.0 + CONTACT_STEP * above(a) - cost)
 }
 
 /// How the time constant τ of a fielder's speed-up grows with his top speed: with this power of
@@ -91,9 +116,9 @@ pub fn batter(p: &Person) -> BatterAttrs {
         height: a.get(Attr::Height),
         bat_speed: a.get(Attr::BatSpeed),
         t_swing: a.get(Attr::QuickHands),
-        bat_control: a.get(Attr::BatControl),
-        timing: a.get(Attr::Timing),
-        adjustability: a.get(Attr::Adjustability).max(0.0),
+        bat_control: contact(a, Attr::BatControl, p.player.role),
+        timing: contact(a, Attr::Timing, p.player.role),
+        adjustability: contact(a, Attr::Adjustability, p.player.role),
         stance: p.player.stance,
     }
 }
@@ -102,9 +127,10 @@ pub fn batter(p: &Person) -> BatterAttrs {
 /// arrival; `SpinRecognition` is the spin-cue σ and, in the same ratio, its sharpening time.
 pub fn perception(attrs: &Attrs, role: Role) -> Perception {
     let d = Perception::default();
+    let eyes = contact(attrs, Attr::Vision, role) / anchor(Attr::Vision, role).0;
     Perception {
-        sigma_ang: on_base(attrs, Attr::Vision, role, d.sigma_ang),
-        weber: on_base(attrs, Attr::Vision, role, d.weber),
+        sigma_ang: d.sigma_ang * eyes,
+        weber: d.weber * eyes,
         sigma_s0: on_base(attrs, Attr::SpinRecognition, role, d.sigma_s0),
         tau_s: on_base(attrs, Attr::SpinRecognition, role, d.tau_s),
         ..d
@@ -136,16 +162,19 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
     let base = FielderAttrs::average(pos);
     let speed = on_base(a, Attr::Speed, role, base.speed);
     let f = FielderAttrs {
+        height: a.get(Attr::Height),
         speed,
         tau_a: start_tau(a, role, base.tau_a, FIELDER_START_BY_SPEED),
         a_lat: on_base(a, Attr::Agility, role, base.a_lat),
         reaction: on_base(a, Attr::Reaction, role, base.reaction),
-        hands: on_base(a, Attr::Hands, role, base.hands),
+        // The stored values of these two keep their old, wider scale (so a save's grades stay);
+        // on the field men differ by what MLB's errors show.
+        hands: base.hands * hands_scale(a.grade(Attr::Hands, role)),
         // His arm is his own at any position: his distance from the mean of the position he
         // was made for, on the game's average arm there.
         arm: arm_strength_50_mps(role.position() as usize - 1) + a.get(Attr::ArmStrength)
             - arm_anchor_mps(role),
-        arm_sigma: a.get(Attr::ArmAccuracy),
+        arm_sigma: arm_accuracy(a.grade(Attr::ArmAccuracy, role)),
         transfer: on_base(a, Attr::Transfer, role, base.transfer),
         transfer_quick: on_base(a, Attr::Transfer, role, base.transfer_quick),
         // Straight in and straight back he runs as the ball lets him, not flat out: he loses the
@@ -204,7 +233,6 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::attr::value_of;
     use crate::generate::{GenConfig, generate};
     use crate::names::NameSet;
     use crate::stream::Seeds;
@@ -280,6 +308,32 @@ mod tests {
         }
     }
 
+    /// MLB infielders at one position differ by about a quarter (one standard deviation, ten
+    /// grade points) in fielding errors and a third in throwing errors (#908): a glove or an arm
+    /// ten points worse may not be a fifth wilder, as the stored values are.
+    #[test]
+    fn men_differ_in_hands_and_aim_by_less_than_their_stored_values() {
+        let role = Role::SS;
+        let with = |a: Attr, g: f64| {
+            let mut p = at_50(someone(role));
+            p.attrs.set(a, value_of(a, role, g));
+            (p.attrs.get(a), player_spec(&p, 6, 1, 7).fielder)
+        };
+        for a in [Attr::Hands, Attr::ArmAccuracy] {
+            let ((stored_40, f40), (stored_60, f60)) = (with(a, 40.0), with(a, 60.0));
+            let ratio = if a == Attr::Hands {
+                f40.hands / f60.hands
+            } else {
+                f40.arm_sigma / f60.arm_sigma
+            };
+            assert!(ratio > 1.05 && ratio < 1.2, "{a:?}: {ratio}");
+            assert!(
+                (stored_40 / stored_60 - 1.44).abs() < 1e-9,
+                "a save keeps its values"
+            );
+        }
+    }
+
     /// Ten grade points move each game parameter the way that helps the player, and
     /// `Discipline` stops helping at 50 (the cap).
     #[test]
@@ -308,6 +362,71 @@ mod tests {
         let low = with(Attr::Discipline, 40.0).discipline;
         assert!(low.c < 1.0 && low.b > 0.0);
         assert_eq!(with(Attr::Discipline, 70.0).discipline, Discipline::default());
+    }
+
+    /// A man who swings harder than another with the same grades times, places and corrects his
+    /// swing less well, and one who swings slower better (docs/calibration/2026-12-26-hitters-apart.md).
+    /// His eyes, and the average man, are not touched.
+    #[test]
+    fn a_hard_swing_costs_contact() {
+        let role = Role::RF;
+        let p50 = at_50(someone(role));
+        let man = |grades: &[(Attr, f64)]| {
+            let mut p = p50.clone();
+            for &(a, g) in grades {
+                p.attrs.set(a, value_of(a, role, g));
+            }
+            player_spec(&p, 9, 1, 7)
+        };
+        let (slow, plain, hard) = (
+            man(&[(Attr::BatSpeed, 35.0)]),
+            man(&[]),
+            man(&[(Attr::BatSpeed, 65.0)]),
+        );
+        for (a, b) in [(&slow, &plain), (&plain, &hard)] {
+            assert!(a.batter.bat_speed < b.batter.bat_speed);
+            assert!(a.batter.timing < b.batter.timing);
+            assert!(a.batter.bat_control < b.batter.bat_control);
+            assert!(a.batter.adjustability > b.batter.adjustability);
+            assert_eq!(a.perception, b.perception);
+        }
+        // Enough skill buys the hard swing back.
+        let skill = 50.0 + 15.0 * HARD_SWING_COST / CONTACT_STEP;
+        let both = man(&[
+            (Attr::BatSpeed, 65.0),
+            (Attr::Timing, skill),
+            (Attr::BatControl, skill),
+            (Attr::Adjustability, skill),
+        ]);
+        assert!((both.batter.timing / plain.batter.timing - 1.0).abs() < 1e-9);
+        assert!((both.batter.bat_control / plain.batter.bat_control - 1.0).abs() < 1e-9);
+        assert!((both.batter.adjustability - plain.batter.adjustability).abs() < 1e-9);
+        // The hardest swing with the worst hands still gives a swing the game can play.
+        let wild = man(&[(Attr::BatSpeed, 90.0), (Attr::Adjustability, 10.0)]);
+        assert!(wild.batter.adjustability >= 0.0);
+    }
+
+    /// The §10 step of a contact skill shows in part, for his eyes as for his hands.
+    #[test]
+    fn a_contact_skill_shows_in_part() {
+        let role = Role::B2;
+        let p50 = at_50(someone(role));
+        for a in [
+            Attr::Vision,
+            Attr::Timing,
+            Attr::BatControl,
+            Attr::Adjustability,
+        ] {
+            let mut p = p50.clone();
+            p.attrs
+                .set(a, value_of(a, role, 50.0 + 10.0 / CONTACT_STEP));
+            let (got, one_step) = (contact(&p.attrs, a, role), value_of(a, role, 60.0));
+            assert!(
+                (got / one_step - 1.0).abs() < 1e-9,
+                "{}: {got} and {one_step}",
+                a.name()
+            );
+        }
     }
 
     /// Statcast's running splits, 2023 to 2025: how much quicker a man 1 ft/s faster is over the

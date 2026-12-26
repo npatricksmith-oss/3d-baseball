@@ -109,13 +109,14 @@ function eventFor(actor, events, t) {
   return plays.find((e) => ends.get(e) > t)
 }
 const ends = new WeakMap()
+const INTO_NEXT_S = 0.25
 
 // He comes all the way up from one play before he starts on the next, if he has
 // the time.
 function playEnds(event, next) {
   const last = event.throwAt ?? event.touches?.at(-1)?.at ?? event.at
   if (!next) return Infinity
-  return last + clamp(next.at - 1 - last, event.reached ? REACH_ENDS_S : 0.5, event.reached ? REACH_ENDS_S : 0.95)
+  return last + clamp(next.at - 1.24 - last, event.reached ? REACH_ENDS_S : 0.5, event.reached ? REACH_ENDS_S : 0.95)
 }
 
 // Turn to the ball over the last steps, or on pulling up under a fly.
@@ -232,6 +233,7 @@ const overHead = (event) =>
     ? ease(event.height / profile(event.actor).stature, 1.95, 2.15) : 0
 // On a bag he keeps his foot where it is and has his own way up (`tiptoe`).
 const tallFor = (event) => event?.bag ? 0 : overHead(event)
+const TOES_IN = 0.06 // metres
 // How far his heel is up to stand this tall.
 function heelFor(height) {
   let [low, high] = [0, TIPTOE]
@@ -293,7 +295,8 @@ function phases(event, t, flip) {
   const lastly = event?.bag && event.throwAt == null ? ease(event.stretchDistance, 1.1, 2.1) : 0
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
-    ease(dt, -0.4 + 0.15 * lastly, -0.028 + 0.024 * lastly) *
+    // The man who holds a runner goes for a throw over from his target, so he starts sooner.
+    ease(dt, (event?.actor.hold?.ball ? -0.5 : -0.4) + 0.15 * lastly, -0.028 + 0.024 * lastly) *
     lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * lastly : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
@@ -802,7 +805,16 @@ function upright(play, actor, t, contact, events, base) {
   const change = (popped.length ? afterPop(event, events) : null) ?? (actor.fielding
     ? afterForce(event) ?? afterPivot(event) ?? afterTag(play, event, (at) => playPose(play, actor, at, contact, event, base), base) : null)
   const own = change?.stays ?? actor
-  if (!change || t <= change.start) return playPose(play, own, t, contact, event, base)
+  if (!change || t <= change.start) {
+    const pose = playPose(play, own, t, contact, event, base)
+    const last = actor.fielding && Array.isArray(events) && event ? events.filter((e) => e.actor === actor && e.at < event.at).at(-1) : null
+    // He goes from the end of one play into the next in a moment, not in one picture.
+    const begun = last?.throwAt == null ? Infinity : ends.get(last)
+    const time = Math.min(INTO_NEXT_S, event?.at - begun - INTO_NEXT_S)
+    if (!(t < begun + time)) return pose
+    const from = playPose(play, own, t, contact, last, base)
+    return handOver(from, pose, (t - begun) / time, turn(0, pose.hips - from.hips, 1))
+  }
   const then = change.actor ?? actor
   const to = playPose(play, then, t, contact, change.next, base)
   if (t >= change.end) return to
@@ -1947,7 +1959,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Only a short man needs the last of this reach: he goes up on the toes of
   // the foot that holds the bag. So does anyone for a throw well over his head.
   const extent = split && !split.pivot && event.point && anchor ? anchor.distanceTo(event.point) / style.stature : 0
-  const tiptoe = Math.max(ease(extent, 2.45, 2.65), overHead(event) * ease(extent, 2.1, 2.3)) * (1 - ease(dt, 0.08, 0.2))
+  const tiptoe = Math.max(ease(extent, 2.27, 2.45), overHead(event) * ease(extent, 2.1, 2.3)) * (1 - ease(dt, 0.08, 0.2))
   const tall = tallFor(event) * ease(dt, -0.4, -0.2) * (1 - ease(dt, 0.35, 0.6)) * (1 - throwMove)
   function legPose(side, step) {
     const own = settle[side > 0 ? 1 : 0]
@@ -2120,7 +2132,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     if (tiptoe && !glove) {
       heel += 0.9 * tiptoe * stance
-      ankle.addScaledVector(forward(toe), studShift(heel) * tiptoe * stance)
+      // His toes point across the bag. They come in from its edge as the heel goes up.
+      ankle.addScaledVector(forward(toe), (studShift(heel) - TOES_IN) * tiptoe * stance)
     }
     ankle.z = Math.max(ankle.z, soleHeight(heel))
     // A foot its stride has put out of reach comes up and trails. A foot
@@ -2144,6 +2157,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The back leg gives a little before the foot leaves the ground. Straight
     // up to the last moment, the knee would fold in a single frame.
     withinReach(hip, ankle, 0.435 * style.stature, pushed)
+    // On his way up for a high throw off to a side his hips cannot come down over both
+    // feet. The free one then lands no farther out than he can reach.
+    if (glove && split?.stepThrough && weightShift?.now) withinReach(hip, ankle, 0.443 * style.stature, stance, 0.4)
     // His shoes stay where they were at the catch, the back one until it
     // steps off. At full stretch the shifting hips would drag them along.
     if (planted) {

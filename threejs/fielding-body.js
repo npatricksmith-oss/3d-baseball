@@ -189,6 +189,9 @@ function besideBall(caught, side, share, stature) {
   neck.sub(pelvis).setLength(long).add(pelvis)
   return { ...caught, pelvis, neck }
 }
+// How much of the way down to a low throw, or up to a high one, comes from his legs.
+// The rest comes from his arm.
+const SIT = 0.8
 
 const plans = new WeakMap()
 
@@ -237,11 +240,12 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     const end = at + 0.9
     // He brings the ball up with him and stands.
     heights.push(...high ? up : [[at + 0.12, low + 0.05 * drop], [at + 0.38, lerp(low, tall, 0.55)]], [at + 0.75, tall])
-    // After one at his knees he stays down over the glove as it swings under him.
-    const stays = (s, share) => lerp(share, s, swept)
-    trunk.push([at + 0.14, lean(stays(1, 0.86)), 0.7 * aside], [at + 0.4, lerp(0.14, ahead, stays(0.72, 0.35)), 0.2 * aside],
-      ...(swept > 0.3 ? [[at + 0.62, lerp(0.14, ahead, 0.3), 0]] : []), [at + 0.85, 0.12, 0])
-    offsets.push([at + 0.1, reachOff.x, reachOff.y], [end, 0, 0])
+      // After one at his knees he stays down over the glove as it swings under him.
+      const stays = (s, share) => lerp(share, s, swept)
+      trunk.push([at + 0.14, lean(stays(1, 0.86)), 0.7 * aside], [at + 0.4, lerp(0.14, ahead, stays(0.72, 0.35)), 0.2 * aside],
+        ...(swept > 0.3 ? [[at + 0.62, lerp(0.14, ahead, 0.3), 0]] : []), [at + 0.85, 0.12, 0])
+      // His hips are over his feet again as he comes to a stop, before he is quite up.
+      offsets.push([at + 0.1, reachOff.x, reachOff.y], [at + 0.75, 0, 0])
     return { start, end, offsets, heights, trunk, long, quick }
   }
   const time = throwAt - at
@@ -278,7 +282,10 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     slot: infield ? slotOf(ball.z, stature) : 0,
   })
   const off = ball.clone().sub(hand)
-  if (infield) off.setZ(0)
+    // An infielder lets go from the height of his arm. An outfielder sits into his
+    // legs for a low one and stands taller for a high one.
+    if (infield) off.setZ(0)
+    else off.z = Math.min(SIT * off.z, Math.max(0, TALLEST * stature - shoulders.z))
   shoulders.add(off)
   const hips = shoulders.clone().addScaledVector(way, -toward * length).addScaledVector(glove, -over * length)
   hips.z = clamp(shoulders.z - upright * length, 0.76 * stature, (infield ? 0.99 : 0.9) * stature)
