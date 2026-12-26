@@ -84,7 +84,8 @@ header {
 }
 #plays {
   min-width: 135px;
-  flex: 1;
+  /* Room for a late pitch with its batter: Inning 11 · Pitch 328/328 · Christian Rodriguez. */
+  flex: 1 1 340px;
   max-width: 510px;
   margin-left: auto;
 }
@@ -318,6 +319,10 @@ p {
   background: #5c4620;
 }
 @media (max-width: 940px) {
+  /* One more row of tools would cost more than a whole name is worth. */
+  #plays {
+    flex-basis: 135px;
+  }
   #seed {
     display: none;
   }
@@ -834,6 +839,19 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   flex-wrap: wrap;
   gap: 10px;
   margin: 14px 0;
+}
+/* The Save button of a long form stays in view while the form scrolls under it. */
+.hub-save {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 8px 0;
+  padding: 8px 0;
+  background: #152b3c;
+  box-shadow: 0 8px 8px -8px #021420;
+}
+#hub-content:has(> .hub-save) {
+  scroll-padding-top: 64px;
 }
 #hub .hub-grid > div {
   min-width: 0;

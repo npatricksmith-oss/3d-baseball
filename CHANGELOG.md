@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-25 · #876 · An infielder who runs to a base with the ball now finishes the play, and no longer stops short of the base to throw somewhere else.
+- 2026-12-25 · #882 · Infielders who toss the ball underhand now stay low, step at the target, keep the glove out of the way and leave the hand up after the toss.
 - 2026-12-25 · #877 · Computer clubs now work out their weekly trades about 20 times faster, and they make the same trades as before.
 - 2026-12-25 · #878 · Fielders no longer run through each other: the man without the ball slows down and goes round his teammate, and a man who catches a fly on the run takes a few steps to stop.
 - 2026-12-25 · #875 · Fielders in the viewer now reach for a high ball with a straight arm and go up on their toes, and jump only when the ball is out of reach.
