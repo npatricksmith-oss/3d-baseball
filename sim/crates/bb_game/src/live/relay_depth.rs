@@ -85,11 +85,10 @@ mod tests {
             let (a, b) = (depth(f64::from(mph)), depth(f64::from(mph + 1)));
             assert!(b > a, "{mph} mph: {a:.1} m, one more: {b:.1} m");
         }
-        for (k, arm) in (6..9).map(|i| FielderAttrs::average(i).arm).enumerate() {
-            println!("position {}: arm {arm:.1} m/s, {:.1} m", k + 7, relay_depth_m(arm));
-        }
-        for mph in [75, 80, 85, 90, 95, 100] {
-            println!("{mph} mph: {:.1} m, {:.0} ft", depth(f64::from(mph)), depth(f64::from(mph)) / 0.3048);
+        // The owner's write-up: a relay man from about 280 ft (docs/baseball-throw.md).
+        for of in 6..9 {
+            let ft = relay_depth_m(FielderAttrs::average(of).arm) / 0.3048;
+            assert!((255.0..=300.0).contains(&ft), "average man at {}: {ft:.0} ft", of + 1);
         }
     }
 }
