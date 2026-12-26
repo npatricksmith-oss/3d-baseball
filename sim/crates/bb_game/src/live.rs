@@ -42,6 +42,7 @@ mod leave_to_second;
 mod misplay;
 mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
+mod on_the_run;
 mod overthrow;
 mod pickup;
 mod pivot_slide;
@@ -14127,6 +14128,10 @@ impl<'a> Sim<'a> {
         {
             self.f[by].target = base_pos(b);
             self.f[by].step_in = Some(pace);
+        } else if let Some(pace) = self.throws_on_the_run(by, b, margins) {
+            // Straight on: a spot he does not get to before the ball is gone.
+            self.f[by].target = fd.pos + fd.vel * 2.0;
+            self.f[by].step_in = Some(pace);
         } else if self.steps_into_throw(by, base_pos(b)) {
             // What speed he took the ball with toward his target he keeps, up to the crow hop's.
             let to = base_pos(b) - fd.pos;
@@ -14171,6 +14176,8 @@ impl<'a> Sim<'a> {
             let gate = if self.dp_turn_risk_free() { PIVOT_MIN_P } else { RACE_MIN_P };
             let feed = best.is_some_and(|i| options[i].continuation.is_some_and(|c| c.0 > gate));
             let hurry = match margins {
+                // With the ball in his bare hand he has chosen the quick throw already.
+                Some(_) if self.took_bare_handed(by) => true,
                 Some((now, set)) => (feed || (set < SAFE_MARGIN_S && now <= SAFE_MARGIN_S)) && now > set + HURRY_GAIN_MIN_S,
                 None => false,
             };
@@ -15038,8 +15045,14 @@ impl<'a> Sim<'a> {
         self.f[by].jog_in = false;
         self.f[by].turn_back_mps2 = BRAKE;
         if self.f[by].step_in.take().is_some() {
-            // His follow-through: the step into the throw dies out where braking stops him.
-            self.f[by].target = stop_point(&self.f[by]);
+            // His follow-through: the step into the throw dies out where braking stops him. A
+            // man who threw on the run slows down over a few strides.
+            let on_the_run = self.f[by].vel.norm() >= on_the_run::RUN_MPS;
+            self.f[by].target = if on_the_run {
+                no_hurry::easy_stop(&self.f[by])
+            } else {
+                stop_point(&self.f[by])
+            };
         }
         self.f[by].carry_touch = None;
         let su = self.set_up_for(by, tgt);
@@ -16262,6 +16275,7 @@ mod tests {
     mod left_fly_tests;
     mod liner_freeze_tests;
     mod no_hurry_tests;
+    mod on_the_run_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
     mod pickup_tests;
