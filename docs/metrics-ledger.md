@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151).** Runs per team-game 4.66 → 4.66 [4.49 → 4.47], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.32%], reached on BIP 31.5% [30.7%], GB hit .243 [.234] (MLB .242). Before is PR #876. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,427 → 18 in 40 games. No rules warnings. See §3.
+**2026-12-26, [men with time in hand slow down slowly](calibration/2026-12-26-no-hurry.md) (#151, PR #894).** Runs per team-game 4.66 → 4.66 [4.49 → 4.47], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.32%], reached on BIP 31.5% [30.7%], GB hit .243 [.234] (MLB .242). Before is PR #876. Hard stops by men off the ball with 1 s or more to spare under a ball in the air: 1,427 → 18 in 40 games. No rules warnings. See §3.
 
 **2026-12-26, [a fielder who runs to a base with the ball finishes the play](calibration/2026-12-26-carry-to-a-bag.md) (#151, #362, PR #876).** Runs per team-game 4.65 → 4.66 [4.50 → 4.49], K 19.6% [19.4%], BB 11.6% [12.0%], HR/PA 2.38% [2.34%], reached on BIP 31.5% [30.7%], GB hit .243 [.235] (MLB .242). Before is PR #869. Fielders who set off to a base with the ball and then throw: 22 → 3 in 152 games. No rules warnings. See §3.
 
@@ -376,7 +376,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-### 2026-12-26 (men with time in hand slow down slowly, #151)
+### 2026-12-26 (men with time in hand slow down slowly, #151, PR #894)
 
 A man who only covers a base, backs up or goes to a cutoff spot runs no faster than he needs and slows down at 2.5 m/s² while the play cannot need him yet ([note](calibration/2026-12-26-no-hurry.md)). Before is the row of PR #876; 300 games per set. No rules warnings.
 
