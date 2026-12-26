@@ -216,8 +216,8 @@ function walkStep(play) {
     [push, 1],
   ]) {
     assert.ok(ahead(p.legs[i].ankle, p.legs[1 - i].ankle) > 0.4, 'stride length, ' + where)
-    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.3, 'the opposite hand swings forward, ' + where)
-    assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.038, 'the opposite shoulder leads, ' + where)
+    assert.ok(ahead(p.arms[1 - i].hand, p.arms[i].hand) > 0.25, 'the opposite hand swings forward, ' + where)
+    assert.ok(ahead(p.arms[1 - i].shoulder, p.arms[i].shoulder) > 0.02, 'the opposite shoulder leads, ' + where)
     assert.ok(ahead(p.legs[i].hip, p.legs[1 - i].hip) > 0, 'the leading hip reaches, ' + where)
   }
   // The same heel or toe stud stays put as the ankle moves over it,

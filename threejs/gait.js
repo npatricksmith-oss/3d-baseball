@@ -1797,18 +1797,23 @@ export function runningArm(shoulder, heading, side, run, style) {
 const PAST_THIGH = 0.18
 export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   const upper = knee.clone().sub(hip)
-  const gap = arm.hand.clone().sub(hip)
-  gap.addScaledVector(upper, -clamp(gap.dot(upper) / upper.lengthSq(), 0, 1))
   const out = across(hips).multiplyScalar(side)
-  const beside = gap.dot(out)
   const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
-  const least = margin - gap.addScaledVector(out, -beside).lengthSq() / margin
-  // A soft start, so that the hand does not turn a corner.
-  const short = least - beside
-  arm.hand.addScaledVector(out, share * 0.5 * (short + Math.hypot(short, 0.06)))
   const length = arm.shoulder.distanceTo(arm.elbow)
-  const span = arm.hand.clone().sub(arm.shoulder)
-  arm.hand.copy(arm.shoulder).add(span.clampLength(0, 1.98 * length))
+  // Twice, because the end of his reach can bring the hand back toward the thigh.
+  for (let i = 0; i < 2; i++) {
+    const gap = arm.hand.clone().sub(hip)
+    gap.addScaledVector(upper, -clamp(gap.dot(upper) / upper.lengthSq(), 0, 1))
+    const beside = gap.dot(out)
+    // A soft start, so that the hand does not turn a corner.
+    const short = margin - gap.addScaledVector(out, -beside).lengthSq() / margin - beside
+    arm.hand.addScaledVector(out, share * 0.5 * (short + Math.hypot(short, 0.06)))
+    // At the end of his reach the hand comes up, not back in against the thigh.
+    const span = arm.hand.clone().sub(arm.shoulder)
+    const wide = span.dot(out)
+    span.addScaledVector(out, -wide).clampLength(0, Math.sqrt(Math.max(0, (1.98 * length) ** 2 - wide ** 2)))
+    arm.hand.copy(arm.shoulder).add(span).addScaledVector(out, wide)
+  }
   const axis = arm.hand.clone().sub(arm.shoulder)
   const half = axis.length() / 2
   axis.normalize()

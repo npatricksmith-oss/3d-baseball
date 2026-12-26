@@ -332,7 +332,10 @@ function plan(event, pose, base) {
       // by then puts it down under himself, not where he was.
       ankle.add(sample((land + off) / 2).pelvis.sub(pelvis).setZ(0))
     }
-    if (throwStep && i === releaseIndex + 2) land += 0.119 * plant
+    if (throwStep && i === releaseIndex + 2) {
+      land += 0.119 * plant
+      off = Math.max(off, land + 0.08)
+    }
     // The front foot that held through a toss needs its time to come through.
     if (tossStep && !anchor && i === releaseIndex + 2) {
       const left = steps[side > 0 ? 1 : 0].at(-1).off
@@ -416,8 +419,9 @@ function plan(event, pose, base) {
       const short = 0.16 - (b.land - a.off)
       if (short <= 0) continue
       const back = Math.min(a.late, short * (a.late / (a.late + b.early || 1)))
-      a.off -= back
-      b.land += Math.min(b.early, short - back)
+      // The shoe has to land before it can leave again.
+      a.off = Math.max(a.off - back, Math.min(a.off, a.land + 0.06))
+      b.land = Math.max(b.land, Math.min(b.land + b.early, b.land + short - back, b.off - 0.06))
     }
   // A plain stride between two of these prints swings as any other stride does.
   for (const [k, list] of steps.entries())
