@@ -1321,14 +1321,15 @@ export function gait(
     const pace = distance / time
     const down = -0.8 * ease(pace, 1.7, 3) - 0.3
     const u = clamp((t - off) / time, 0, 1)
+    const last = leaving(from, off, weight)
     const shoe = swingShoe(u, time, pace, stature, (s) => {
       const at = lerp(off, next, s)
       const way = direction(at)
       const joint = center(at).addScaledVector(across(way), side * 0.109 * stature)
       return { joint: joint.setZ(0.92 * stature + (s === u ? bob : 0)), ahead: forward(way), out: across(way).multiplyScalar(side) }
-    }, leaving(from, off, weight), { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
+    }, last, { ...onPrint(to, next, next, to.stays), velocity: forward(to.toe).multiplyScalar(0.16 * pace).setZ(down) },
     box ? 0.22 * (1 - ease(middle, first + 0.8, first + 1.4)) : 0)
-    return { ...shoe, weight }
+    return { ...shoe, weight, last }
   }
   function leaving(print, off, free) {
     const at = (s) => onPrint(print, off - print.hold, s, false, free)
@@ -1546,6 +1547,15 @@ export function gait(
     if (free.weight) {
       ankle.lerp(free.ankle, free.weight)
       tilt = lerp(tilt, free.heel, free.weight)
+      // A swing that is only partly free starts from where the shoe is as it leaves
+      // the ground too, not from a point between that and the print.
+      const early = (1 - free.weight) * (1 - ease(u, 0, 0.35))
+      if (early) {
+        const print = from.ankle.clone().addScaledVector(forward(from.toe), studShift(from.push))
+        print.z += soleHeight(from.push) - 0.092
+        ankle.addScaledVector(free.last.ankle.clone().sub(print), early)
+        tilt += early * (free.last.heel - from.push)
+      }
     }
     if (base) {
       // On a reversal the chord to the next print can cut straight
