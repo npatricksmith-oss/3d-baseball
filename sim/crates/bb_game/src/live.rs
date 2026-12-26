@@ -31,6 +31,7 @@ mod fly_dive;
 mod give_way;
 mod ground_cue;
 mod holder;
+mod hop;
 mod infield_fly;
 mod keep_after;
 mod leave_to_second;
@@ -38,6 +39,7 @@ mod misplay;
 mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
+mod pickup;
 mod pivot_slide;
 mod relay_depth;
 mod rounding;
@@ -3502,6 +3504,8 @@ pub struct LiveOutput {
     pub dives: Vec<(f64, AgentId, Vec3, Vec3)>,
     /// Every runner's dive back to a bag, in time order (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<RunnerDive>,
+    /// Every try at a ball with the bare hand (t, fielder), in time order.
+    pub bare_hands: Vec<(f64, AgentId)>,
     /// The man nearest to where the ball first came down, when the sun had hidden it from him, and
     /// when it did (agent-models §5.1, "Lost in the sun").
     pub sun_in_eyes: Option<(f64, AgentId)>,
@@ -3631,6 +3635,15 @@ pub mod read_trace {
         pub view: f64,
         /// A throw (the receiver's attempt), not a batted or loose ball.
         pub thrown: bool,
+        /// With his bare hand.
+        pub bare: bool,
+        /// Where he is and how he moves; the ball, and how it moves.
+        pub pos: Vec3,
+        pub vel: Vec3,
+        pub ball: Vec3,
+        pub ball_v: Vec3,
+        /// Where the ball last touched the ground, if it has.
+        pub touched: Option<Vec3>,
     }
     thread_local! {
         pub static CAPS: RefCell<Vec<Cap>> = const { RefCell::new(Vec::new()) };
@@ -5410,11 +5423,11 @@ fn glove_deflection(v: Vec3, ex: f64, ez: f64, d: f64) -> Vec3 {
     v - n * ((1.0 + GLOVE_E_N) * v.dot(n))
 }
 
-/// How long a ball has been on its present path at `t` on `path`: since the path began (off
-/// the bat or a glove) or its last ground or wall touch, s.
+/// How long a ball has been on its way at `t` on `path`: since the path began (off the bat or a
+/// glove) or its last wall touch, s. (Its hops: `hop`.)
 fn view_on(path: &BallPath, t: f64) -> f64 {
     let last = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x <= t).fold(f64::NEG_INFINITY, f64::max);
-    (t - path.t_start().max(last(&path.bounces)).max(last(&path.walls))).max(0.0)
+    (t - path.t_start().max(last(&path.walls))).max(0.0)
 }
 
 /// A fielder's position and velocity after the movement step of the tick at time `t`
@@ -7729,7 +7742,7 @@ impl<'a> Sim<'a> {
         // (Past the end of its path the ball lies still: a ball he reaches after it has stopped
         // has no deadline, and his time in hand there grows with the time he takes.)
         let t_last = fd.t_int + APPROACH_LOOK_S;
-        // An infielder with time in hand takes it under control (`control_deadline`).
+        // With time in hand he takes it under control (`control_deadline`, `safe_deadline`).
         #[cfg(test)]
         let no_control = tests::NO_CONTROL.with(|c| c.get());
         #[cfg(not(test))]
@@ -7737,6 +7750,8 @@ impl<'a> Sim<'a> {
         let deadline: [Option<f64>; 5] = core::array::from_fn(|b| {
             if i < 6 && !no_control && b > 0 && bases & 1 << b != 0 {
                 self.control_deadline(&st, b as u8)
+            } else if of_base == Some(b as u8) && !no_control {
+                Some(self.safe_deadline(i, &st, b as u8))
             } else {
                 None
             }
@@ -8684,6 +8699,12 @@ impl<'a> Sim<'a> {
         }
     }
 
+    /// Where the ball last touched the ground, if it has since it was hit or came off a glove.
+    fn last_touch(&self) -> Option<Vec3> {
+        let Ball::Free { path, .. } = &self.ball else { return None };
+        path.bounces.iter().rfind(|x| x.0 <= self.t).map(|x| Vec3::new(x.1, x.2, 0.0))
+    }
+
     /// How long fielder `p`'s read expects the ball to have been on its final path at `td`
     /// (the glove's viewing time, agent-models §5.4), for weighing a take he has not made yet.
     /// The path starts at the latest of what he has seen (the ball leaving the bat, a glove or
@@ -8692,7 +8713,7 @@ impl<'a> Sim<'a> {
     /// start (the time he made it) is not a path change (Opus glove-muffs review P1-1).
     fn expected_view(&self, p: &BallPath, td: f64) -> f64 {
         let after = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x > self.t + 1e-9 && x <= td).fold(f64::NEG_INFINITY, f64::max);
-        let start = (self.t - self.view_time(self.t)).max(after(&p.bounces)).max(after(&p.walls));
+        let start = (self.t - self.view_time(self.t)).max(after(&p.walls));
         (td - start).max(0.0)
     }
 
@@ -10611,7 +10632,13 @@ impl<'a> Sim<'a> {
                 && fd.gather.is_some()
                 && b.z <= RIM
                 && horiz <= RIM;
-            if standing && !stretch_take && !at_feet {
+            // A ball coming at him on the ground he takes out in front of him.
+            let in_front = if standing && !stretch_take && !at_feet && !down && receiver.is_none() && !self.ball_still_up() {
+                self.takes_in_front(i)
+            } else {
+                None
+            };
+            if standing && !stretch_take && !at_feet && in_front != Some(true) {
                 let t1 = self.t + DT;
                 let (bn, _) = self.ball_at(t1);
                 let within = |x: f64| x > self.t && x <= t1;
@@ -10625,7 +10652,7 @@ impl<'a> Sim<'a> {
                 let hn = m::hypot(bn.x - pn.x, bn.y - pn.y);
                 // (Still down then, he is held to a low ball then too: Codex dive review #2.)
                 let zmax_next = if fd.dove && t1 < fd.ready_at { DIVE_MAX_Z } else { zmax_at(bn) };
-                if !boundary && hn < horiz && near(hn, bn) && !must_go_down(bn, vn) && bn.z <= zmax_next && bn.z >= 0.0 {
+                if (!boundary || in_front.is_some()) && hn < horiz && near(hn, bn) && !must_go_down(bn, vn) && bn.z <= zmax_next && bn.z >= 0.0 {
                     continue;
                 }
             }
@@ -10716,7 +10743,8 @@ impl<'a> Sim<'a> {
                 as_at_shoulder(horiz, b.z)
             };
             let (view, off) = self.glove_sight(i);
-            let sg = fd.a.hands * glove_sigma_mult(view, out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing });
+            let (bare, harder) = if diving || down { (false, 0.0) } else { self.pickup(i) };
+            let sg = fd.a.hands * (harder + glove_sigma_mult(view, out, match extending { Some(true) => Take::Dive, Some(false) => Take::Stretch, None => Take::Standing }));
             let mut r = rng(self.inp.seed, self.inp.play, fd.id, Purpose::GlovePlacement, fd.attempts);
             let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
             let (gx, gz, d) = if off == [0.0; 2] {
@@ -10727,15 +10755,19 @@ impl<'a> Sim<'a> {
             };
             if read_trace::on() {
                 let thrown = matches!(self.ball, Ball::Thrown { .. });
-                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown };
+                let cap = read_trace::Cap { t: self.t, i, v: bv.norm(), z: b.z, horiz, extending: extending.is_some(), diving, in_air: self.ball_still_up(), sigma: sg, d, view: self.view_time(self.t), thrown, bare, pos: fd.pos, vel: fd.vel, ball: b, ball_v: bv, touched: self.last_touch() };
                 read_trace::CAPS.with(|r| r.borrow_mut().push(cap));
+            }
+            if bare {
+                let id = self.f[i].id;
+                self.out.bare_hands.push((self.t, id));
             }
             if d > POCKET {
                 self.note_muff(
                     i,
                     (b, bv),
                     out / reach,
-                    down || extending.is_some(),
+                    down || extending.is_some() || bare,
                     d <= RIM,
                 );
             }
@@ -11004,7 +11036,7 @@ impl<'a> Sim<'a> {
         };
         let (bd, vd) = p.at(td);
         let vh = Vec3::new(vd.x, vd.y, 0.0);
-        let sg = fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, Take::Dive);
+        let sg = m::hypot(fd.a.hands * glove_sigma_mult(self.expected_view(p, td), h, Take::Dive), self.hop_spread(i, p, td) * core::f64::consts::FRAC_1_SQRT_2);
         let within = |r: f64| 1.0 - m::exp(-0.5 * (r / sg) * (r / sg));
         let (p_catch, p_rim) = (within(POCKET), within(RIM));
         // He lands with his glove at the ball, his body an arm's reach short of it, and is
@@ -15666,6 +15698,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             effort: Vec::new(),
             dives: Vec::new(),
             runner_dives: Vec::new(),
+            bare_hands: Vec::new(),
             sun_in_eyes: None,
             runner_slides: Vec::new(),
             calls: Vec::new(),
@@ -15770,6 +15803,7 @@ impl<'a> Sim<'a> {
                     effort: o.effort.clone(),
                     dives: o.dives.clone(),
                     runner_dives: o.runner_dives.clone(),
+                    bare_hands: o.bare_hands.clone(),
                     sun_in_eyes: o.sun_in_eyes,
                     runner_slides: o.runner_slides.clone(),
                     calls: o.calls.clone(),
@@ -15942,6 +15976,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         }
         sim.update_thrown();
         sim.try_captures();
+        sim.body_stops();
         if sim.done {
             break;
         }
@@ -16166,6 +16201,7 @@ mod tests {
     mod no_hurry_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
+    mod pickup_tests;
     mod retouch_tests;
     mod rounding_tests;
     mod rundown_behind_tests;
@@ -31631,6 +31667,8 @@ mod tests {
             (sim.f[LF].role, sim.f[LF].vel) = (Role::Chase, away * 6.0);
             sim.f[LF].belief = Some(sim.predict(LF));
             NO_GATHER.with(|c| c.set(!gather));
+            // (With nobody to throw out he would come in under control anyway.)
+            NO_CONTROL.with(|c| c.set(!gather));
             let mut taken = None;
             for _ in 0..600 {
                 let (b, bv) = sim.ball_at(sim.t);
@@ -31643,6 +31681,7 @@ mod tests {
                 }
             }
             NO_GATHER.with(|c| c.set(false));
+            NO_CONTROL.with(|c| c.set(false));
             taken.unwrap_or_else(|| panic!("a ball rolling at {roll} m/s: never taken"))
         }
         // A ball nearly at rest, and one still rolling well as he gets to it. (One that dies as he
