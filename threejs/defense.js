@@ -1627,6 +1627,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const lowBall = event ? 1 - ease(event.height ?? 1, 0.35, 1.04) : 0
   // How much he took it at his throwing-side foot: see besideBall.
   let beside = 0
+  let takenAt = null
   if (freely && !weightShift?.raw) {
     const body = fieldingBody(event, t, {
       root, heading, bob, stature: style.stature, contact, side: throwingSide, effort, track: actor.track,
@@ -1639,13 +1640,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // A pitcher has to come out of his finish first. A ball that is on him
       // sooner he takes as he is.
       const free = role === 1 ? ease(t, 0.85, 1.12) * ease(event.at, 1.1, 1.4) : 1
-      beside = body.beside
       const own = body.weight * free * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
       if (event.hop) {
         const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
         body.pelvis.z += rise
         body.neck.z += rise
       }
+      beside = body.beside * own
+      takenAt = body.pocket
       pelvis.lerp(body.pelvis, own)
       neck.lerp(body.neck, own)
     }
@@ -2205,11 +2207,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // Both hands travel with the rib cage until they separate.
       // fieldingAt keeps the ball in the pocket through the handoff.
       const tuck = facing(neck, side * 0.056, 0.325, -0.205 - 0.085 * scoop.carry)
-      // From there they come straight up past that hip and ribs to his shoulder.
-      if (beside) {
-        const up = ease(dt, 0.12, 0.45)
-        tuck.lerp(facing(neck, side * 0.056 + throwingSide * lerp(0.26, 0.17, up), lerp(0.12, 0.25, up), lerp(-0.37, -0.16, up)), beside)
-      }
       hand.lerp(tuck, scoop.gather)
     }
     // Arc the web out in front of the face both up and down.
@@ -2414,6 +2411,18 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           }
         }
       }
+    }
+    // He funnels it: the glove is down and open where the ball will be, then both
+    // hands bring it in to his body, and up past the hip and ribs on his throwing
+    // side to that shoulder.
+    const funnel = beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41, -0.165))
+    if (funnel && takenAt) {
+      const catching = glove ? takenAt.clone() : coverHand(takenAt, heading, side, low)
+      catching.z += 0.9 * Math.max(0, -dt)
+      const up = ease(dt, 0.14, 0.42)
+      const body = facing(neck, side * 0.056 + throwingSide * lerp(0.22, 0.17, up), lerp(-0.05, 0.25, up), lerp(-0.4, -0.16, up))
+      const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
+      hand.lerp(way, funnel)
     }
     const pole = facing(new V(), side * 0.86, -0.75, -1)
     // Let go of the running stroke before the hands come up together.

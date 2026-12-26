@@ -179,8 +179,10 @@ const SET_WIDE = 0.44
 // With a throw to make he is over the throwing-side foot, the other leg out wide.
 const SET_IN = 0.36
 const SET_OUT = 0.55
-const SET_AHEAD = 0.36
-const SET_BACK = 0.06
+const SET_AHEAD = 0.4
+const SET_BACK = 0.2
+// How far his hips may be from that foot as he lets go, if he throws off it.
+const PLANTED_STRIDE = 0.95
 
 const pickups = new WeakMap()
 function plan(event, pose, base) {
@@ -425,7 +427,19 @@ function plan(event, pose, base) {
       for (let at = event.at; at < off; at += 0.02) if (span(at) > 0.93 * taken.stature) off = Math.max(land + 0.05, at)
     }
     const near = 1 - ease(bagDistance(ankle, base), 0.437, 0.824)
+    // With no time to shuffle he pushes off the foot he took the ball at.
+    const own = steps[side > 0 ? 1 : 0].at(-1)
+    if (drive && !hops && own && setting > 0.9 && throwsFromIt(event) && throwAt - event.at < 0.7 && own.set) {
+      const step = release.pelvis.clone().sub(own.ankle).setZ(0)
+      if (step.length() < PLANTED_STRIDE * release.stature) {
+        own.off = Math.max(own.off, off)
+        own.drive = true
+        own.pivot = clamp(turn(own.toe, toe, 1) - own.toe - 0.7 * sideOn * release.throwingSide, -1.6, 1.6)
+        continue
+      }
+    }
     steps[side > 0 ? 1 : 0].push({
+      set: setting && (i === catching || i === catching - 1),
       ankle,
       toe,
       land,

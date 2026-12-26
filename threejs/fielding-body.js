@@ -118,6 +118,9 @@ const FURTHEST = 0.85
 // So his weight is already on the leg he pushes off, and his hands come straight
 // up that side into the throw. From the ball toward the glove side, by stature:
 const HIPS_ASIDE = 0.24
+// He lets the ball come in under his face instead of reaching out for it, and
+// his feet are close behind it.
+const FUNNEL = 0.2
 const HEAD_ASIDE = 0.04
 export const throwsFromIt = (event) => event.throwAt != null && Boolean(event.target)
 function besideBall(caught, side, share, stature) {
@@ -128,6 +131,11 @@ function besideBall(caught, side, share, stature) {
   const long = neck.distanceTo(pelvis)
   pelvis.addScaledVector(glove, share * (HIPS_ASIDE * stature - hips))
   neck.addScaledVector(glove, share * (HEAD_ASIDE * stature - head))
+  // As far in front of his shoulders as his arms need, and no more.
+  const ahead = caught.pocket.clone().sub(caught.gloveShoulder).dot(forward(caught.heading))
+  const closer = forward(caught.heading).multiplyScalar(share * clamp(ahead, 0, FUNNEL * stature))
+  pelvis.add(closer)
+  neck.add(closer)
   // His back keeps its length.
   neck.sub(pelvis).setLength(long).add(pelvis)
   return { ...caught, pelvis, neck }
@@ -227,7 +235,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
       : [[after(0.08, 0.1), reachOff.x, reachOff.y]],
     [before(0.24, 0.3), back.x, back.y],
     [throwAt, letGo.x, letGo.y],
-    [throwAt + 0.2, letGo.x + 0.22 * size * way.x, letGo.y + 0.22 * size * way.y],
+    [throwAt + 0.2, letGo.x + (infield ? 0.28 : 0.22) * size * way.x, letGo.y + (infield ? 0.28 : 0.22) * size * way.y],
     [throwAt + 0.95, 0, 0],
   )
   const gather = Math.max(low, lerp(low, GATHER * stature, ease(time, 0.35, 0.75)))
@@ -250,7 +258,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     [after(0.27, 0.36), lerp(0.6, ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
     [before(0.36, 0.38), infield ? 0.52 : 0.3, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush, beside: setting }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, quick, throwAt, aim, size, time, rush, beside: setting, pocket: caught.pocket }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -283,5 +291,5 @@ export function fieldingBody(event, t, { root, heading, bob, stature, key, until
   const reached = ease(t, event.at - 0.45 * made.quick, event.at) * (1 - ease(t, event.at, event.at + 0.3))
   const length = lerp(0.515 * stature, long, reached)
   const neck = pelvis.clone().addScaledVector(lean.setZ(Math.sqrt(1 - lean.lengthSq())), length)
-  return { pelvis, neck, weight, beside: made.beside ?? 0 }
+  return { pelvis, neck, weight, beside: made.beside ?? 0, pocket: made.pocket }
 }
