@@ -270,8 +270,8 @@ pub fn get(index: u16) -> Park {
             [0x1f3a2e, 0x6b4a8f, 0xd9d9d9],
             5280,
             [341, 425, 341],
-            [29.5, 29.5, 29.5],
-            [80, 65],
+            [13., 12., 14.],
+            [78, 64],
         ), // DEN
         28 => (
             "Embarcadero Yard",
@@ -305,7 +305,7 @@ pub fn get(index: u16) -> Park {
     let metres = |feet: i32| f64::from(feet) * FT;
     let [fence_lf, fence_cf, fence_rf] = distances.map(metres);
     let [backstop_m, foul_clear_m] = foul.map(metres);
-    let mut field = Field {
+    let field = Field {
         fence_lf,
         fence_cf,
         fence_rf,
@@ -314,10 +314,6 @@ pub fn get(index: u16) -> Park {
         fence_heights: tops.map(|h| h * FT),
         ..Field::default()
     };
-    // Denver keeps the full width of its foul ground well into the outfield.
-    if index == 27 {
-        field.foul_taper_m = 270. * FT;
-    }
     Park {
         index,
         name,

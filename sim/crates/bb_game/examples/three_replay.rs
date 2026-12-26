@@ -495,7 +495,11 @@ fn half_ending_plays_name_the_next_three_hitters() {
 #[test]
 fn home_runs_carry_the_hitters_figures_for_today() {
     let (mut found, mut earlier) = (0, 0);
-    for seed in 1..=12 {
+    // Most home runs are the hitter's first runs batted in that day: play on until one is not.
+    for seed in 1..=60 {
+        if seed > 12 && earlier > 0 {
+            break;
+        }
         let plays = whole_game(&mut Game::new(seed, true)).unwrap();
         let mut today = std::collections::BTreeMap::new();
         for (i, play) in plays.iter().enumerate() {

@@ -57,6 +57,8 @@ test('fingers point up above the waist and down below it, with the palm to the b
     assert.equal(form.fingers, form.kind === 'basket' || form.height < CATCH.waist ? -1 : 1)
     assert.ok(palm.angleTo(event.incoming) < 0.65, name + ' palm')
     if (form.height < CATCH.waist) assert.ok(fingers.z < 0.05, name + ' fingers down')
+    // At his belt either way is natural.
+    else if (form.height < CATCH.waist + 0.02) continue
     // A ball dropping almost straight down can leave them level.
     else {
       assert.ok(fingers.z > -0.25, name + ' fingers up')

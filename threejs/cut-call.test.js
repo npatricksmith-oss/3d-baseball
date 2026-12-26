@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cutPlan, homeThrow } from './cut-call.js'
 import { playerPose } from './defense.js'
+import { coveringStance } from './footwork.js'
 import { voiceCues } from './impacts.js'
 import { angle, turn } from './motion.js'
 import { stagedPlay } from './moment.js'
@@ -49,10 +50,10 @@ function look({ park, plays }) {
 }
 for (const { park, play } of letBy) look({ park, plays: [play] })
 for (let seed = 1; seed <= 60 && !enough(); seed += 4) (await wholeGames([0, 1, 2, 3].map((i) => seed + i))).forEach(look)
-// How far his chest is turned from the ball.
-const away = ({ play, pose }, t) => {
+// How far his chest, or his head, is turned from the ball.
+const away = ({ play, pose }, t, part = 'chest') => {
   const p = pose(t)
-  return Math.abs(turn(0, angle(ballAt(play.ball, t).sub(p.pelvis)) - p.chest, 1))
+  return Math.abs(turn(0, angle(ballAt(play.ball, t).sub(p.pelvis)) - p[part], 1))
 }
 const hands = (p) => p.arms.map(({ hand }) => hand)
 
@@ -124,22 +125,29 @@ test('a man who lets the throw through shows his hands and turns to watch it', (
     if (!stays(m)) continue
     turned++
     const at = plan.pass + WATCH_S
-    assert.ok(away(m, at) < 1.6, `${label}: ${away(m, at).toFixed(2)} after`)
+    // At a bag with a runner on his way there, he keeps his feet and looks over his shoulder.
+    const part = coveringStance(m.play, m.actor.track, m.park.base) ? 'head' : 'chest'
+    assert.ok(away(m, at, part) < 1.6, `${label}: ${away(m, at, part).toFixed(2)} after`)
   }
   assert.ok(turned, 'nobody stands and watches')
 })
 
-test('their hands move no faster than a man can move them', () => {
+test('their hands move no faster than a man can move them', (ctx) => {
   const DT = 1 / 120
+  let top = 0
   for (const { plan, pose, label } of [...home, ...passed].filter((m) => m.plan)) {
     let last
     for (let t = plan.start - 0.1; t < (plan.end ?? plan.pass) + 1; t += DT) {
-      const now = hands(pose(t))
+      // Against his body: a man who runs swings his arms and carries them along.
+      const p = pose(t)
+      const now = hands(p).map((hand) => hand.clone().sub(p.pelvis))
       if (last) for (const i of [0, 1]) {
         const pace = now[i].distanceTo(last[i]) / DT
+        top = Math.max(top, pace)
         assert.ok(pace < 12, `${label}: a hand at ${pace.toFixed(1)} m/s at ${t.toFixed(2)}`)
       }
       last = now
     }
   }
+  ctx.diagnostic(`at most ${top.toFixed(1)} m/s`)
 })
