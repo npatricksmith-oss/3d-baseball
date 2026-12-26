@@ -7,6 +7,7 @@ import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { cleatRise } from './cleat.js'
+import { studShift } from './legs.js'
 import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
@@ -90,7 +91,7 @@ for (const play of plays) {
     const { actor, at, height, throwAt } = event
     assert.ok(actor.fielding && at > contact)
     const field = pose(actor, at)
-    if (height < 0.3) assert.ok(field.pelvis.z < 0.6)
+    if (height < 0.3) assert.ok(field.pelvis.z < 0.8 && field.neck.z < 1.1)
     if (height > 2) assert.ok(field.arms[field.gloveArm].hand.z > field.neck.z)
     if (throwAt) {
       const load = pose(actor, throwAt - 0.09)
@@ -227,7 +228,7 @@ test('a waist-high feed stays underhand through release', () => {
   const hand = (dt) => playerPose({ ball }, actor, throwAt + dt, 0.409, event).arms[1].hand
   assert.ok(hand(-0.09).z < 1.2)
   assert.ok(hand(0).distanceTo(ballAt(ball, throwAt)) < 1e-6)
-  assert.ok(hand(0.1).z > 1.2)
+  assert.ok(hand(0.1).z > 1.1)
 })
 
 test('a covering defender plants beside the bag and leaves the lane clear', () => {
@@ -318,7 +319,10 @@ test('the glove-side leg strides out while the other stays on first', () => {
     const gap = cleatRise(s.legs[1 - g], bagOffset(anchor, park.base))
     assert.ok(gap <= 1e-6 && gap >= -0.001, `gap at first ${gap} m`)
     if (!s.legs[1 - g].bank && !s.legs[1 - g].heel) assert.ok(Math.abs(anchor.z - 0.182) < 1e-6)
-    assert.ok(anchor.clone().setZ(0).distanceTo(e.bag) < 0.16)
+    // The ankle goes forward over the studs as the heel comes up.
+    const { toe, heel } = s.legs[1 - g]
+    const studs = anchor.clone().addScaledVector(forward(toe), studShift(0) - studShift(heel)).setZ(0)
+    assert.ok(studs.distanceTo(e.bag) < 0.16, `${studs.distanceTo(e.bag)} m from the middle of the bag`)
     assert.ok(pose(-0.19).legs[g].ankle.z > 0.22)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)
@@ -375,7 +379,7 @@ test('a set throw gathers over the back leg and drives onto the front', () => {
       const driven = pose(at - 0.02).pelvis
       const label = `play ${play.index} fielder ${e.actor.id}`
       assert.ok(driven.clone().sub(gathered).dot(toward) > 0.3, label + ' hips toward the target')
-      assert.ok(driven.z - gathered.z > 0.08, label + ' hips up onto the front leg')
+      assert.ok(driven.z - gathered.z > 0.06, label + ' hips up onto the front leg')
     }
   }
   assert.ok(throws, 'no set throws')

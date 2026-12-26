@@ -104,7 +104,7 @@ Runners:
 
 Throws:
 - [ ] [#250](https://github.com/npatricksmith-oss/3d-baseball/issues/250) A. Fielders step into throws. Show a plant when there is time and a hurried feed when… (`priority-A`, `threejs`)
-- [ ] [#359](https://github.com/npatricksmith-oss/3d-baseball/issues/359) Saved play 3647/68: OF decides throw behind runner vs safe cutoff throw (`owner-first`, `sim`)
+- [x] [#359](https://github.com/npatricksmith-oss/3d-baseball/issues/359) Saved play 3647/68: OF decides throw behind runner vs safe cutoff throw (`owner-first`, `sim`) *Checked 2026-12-26: he weighs the throw behind the runner on each catch, and throws to the cutoff man when it would be late.*
 - [ ] [#360](https://github.com/npatricksmith-oss/3d-baseball/issues/360) Saved play 3647/26: Pitcher catching hot liner looks to double runner off (`owner-first`, `sim`)
 - [ ] [#361](https://github.com/npatricksmith-oss/3d-baseball/issues/361) Saved play 47638/0: 1B made no attempt to throw to pitcher covering (`owner-first`, `sim`)
 

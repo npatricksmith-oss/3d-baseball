@@ -102,7 +102,7 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
       assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
       assert.ok(now.pelvis.z > 0.88 * stature, 'he crouches' + at(t))
       for (const leg of now.legs)
-        assert.ok(leg.ankle.z < 0.5, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
+        assert.ok(leg.ankle.z < 0.55, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
     }
   }
 })

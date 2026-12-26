@@ -252,7 +252,11 @@ The matchup, the last
 play and the weather are in the line under the picture. Over-the-fence home runs
 show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
-call (within 0.15 s). The pitch speed is beside the named moments, or in that
+call (within 0.15 s). The line names the men: who made an error, what kind and which
+bases it gave; who was out on a fielder's choice or on the bases, and who threw to
+whom; and whom a runner passed. The game writes it from the scorer's rulings
+(`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
+gets his first initial. The pitch speed is beside the named moments, or in that
 line on a narrow screen.
 
 ## Weather
@@ -344,7 +348,16 @@ to the six-play reel.
 **Coach** pauses on the third-base coach’s signal. In Broadcast the shot includes
 the approaching runner. Two hands up means stop. A circling arm sends him home.
 The caption gives the runner’s choice on that look. He may disagree or get
-another look later. **Receive** or **Touch** marks the play at second, while
+another look later.
+
+**Coach at first** pauses on the first-base coach's sign. He gives one as the batter comes to the
+45-foot mark, on a ball that goes through on the third-base side of the shortstop. Two arms
+up mean round first and find the ball. One arm in circles, with the other hand pointing to
+second, means go for second. He keeps his arms down when the batter should run through the
+bag. The caption adds what the batter does once he is at first. He decides that by his own look, so
+he may go on when he was only told to round the bag (`firstSign` in the replay JSON).
+
+**Receive** or **Touch** marks the play at second, while
 **Slide** shows the heel arriving after the force. Step between them to see
 the fielder clear the line. A throw to first depends on the time left.
 
@@ -678,6 +691,29 @@ At ¼×, follow one cleat from toe-off to the next landing. The heel
 folds up behind the runner, the knee drives forward, then the shin
 unfolds and the toes come up. The extra lift fades on short steps,
 side shuffles and steps over the bag.
+
+The body motion of a man who runs or fields a ball comes from three tables,
+not from separate corrections:
+
+- [stride.js](./stride.js): the angles of the legs, trunk and arms through one
+  step, for a walk, a jog and a sprint. The walk and the jog are averages of
+  motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
+  footprints and the time of each step, and these tables fill in the rest.
+- [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
+  down to the ball, up over the back leg and through the throw. On the run he
+  bends from the waist. Set in front of the ball he sits down to it.
+- [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
+  to the follow-through. The hand is on the recorded ball at the release.
+
+Poses are worked out on level ground. A pitcher who fields a ball on the mound
+sees it lower by the height of the mound under him (`on-the-mound.js`), so that
+his glove is on the ball once the picture lifts him. A man who throws with his
+back to the outfield wall uses a short arm (`wall-room.js`).
+
+`steady-motion.test.js` counts the jerks in every ball in play of two games: a
+joint that changes its speed too much from one picture to the next. Run it after
+each change to these files. A frame-by-frame row of pictures shows what the count
+does not. Sources are in [MOTION-REFERENCES.md](./MOTION-REFERENCES.md).
 
 ## Swing and first steps
 
@@ -1023,6 +1059,13 @@ down in front of his chest and waits for the ball (`relay-ready.js`). If he is
 still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
+With the ball he turns to his glove side, comes side-on and throws, all in one
+direction. His body goes back from the target and not round the ball.
+
+A man who tags a runner leans out in time for the tag and comes back after it
+(`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
+(`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose
+body jumps from one picture to the next.
 
 An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
 toward home the catcher holds both hands up, calls for the cut and points to the
@@ -1221,7 +1264,8 @@ them. Each man reacts a little sooner or later than the next.
 Both base coaches stand in their boxes on the batting side, square to the mound.
 They put their hands on their knees for the pitch, then watch the ball. They clap
 when their club gets a hit or a run and a runner has reached their base, and on a
-walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+walk, a hit batter or a home run. The first-base coach's sign to the batter stays up until
+the batter reaches the bag. A new sign by the third-base coach rises straight
 out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
 base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
 does not spin them around. That time, the bench's reaction spread and the
@@ -1359,6 +1403,7 @@ A new `*.test.js` file is included without a change to the workflow.
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `first-coach.test.js` checks the first-base coach's two signs and the caption beside them.
 - `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
   the bench never jump between poses, that the coaches watch the ball, and that
   they clap only after a good play has reached their base.

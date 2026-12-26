@@ -86,7 +86,7 @@ test('the final stretch requires both a recorded out and a reachable throw', () 
     const single = { ...p, catches: undefined, summary: 'Single to short' }
     const safe = review(single)
     // The coach at third can have a sign of his own to give after it.
-    const lastPlay = ({ cues }) => cues.filter((c) => c.name !== 'Coach').at(-1).name
+    const lastPlay = ({ cues }) => cues.filter((c) => !c.name.startsWith('Coach')).at(-1).name
     assert.equal(lastPlay(safe), 'Reach')
     assert.equal(playerPose(single, actor, at, timing.contact, safe.events).glove.close, 0)
     const wide = structuredClone(p)
@@ -271,7 +271,8 @@ test('a 3-1 groundout goes to the recorded pitcher even with another defender ne
     p.summary = ''
     const { events, cues, timing } = review(p)
     assert.deepEqual(events.map(role), [3, 1])
-    assert.equal(cues.at(-1).name, 'Receive')
+    // A coach can still give a runner a sign after the catch.
+    assert.equal(cues.filter((cue) => cue.name !== 'Coach').at(-1).name, 'Receive')
     assert.equal(events[1].base, 1)
     assert.ok(playerPose(p, pitcher, at + 0.09, timing.contact, events).glove.close > 0.8)
   }

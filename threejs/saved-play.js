@@ -358,7 +358,7 @@ function makePlay(save, line, players, before) {
   const contact = marker('Contact')?.t ?? null
   const ball = joinBall(line.ball)
   // The call in the recording is a first guess from where the ball came down. The ruling is in the words.
-  const foul = /^(?:.*: )?Foul$/.test(line.summary)
+  const foul = /^(?:.*: )?Foul(?:, error\b.*)?$/.test(line.summary)
   const call = contact == null || line.call === 'FoulTip' ? line.call : foul ? 'Foul' : 'InPlay'
   if (!call) refuse('The recording does not say what the umpire called.')
   // The recording is made after the rules have set up the next half. Hold the third out on screen.
@@ -376,6 +376,8 @@ function makePlay(save, line, players, before) {
   const wave = marker('FirstBaseCall')
   const start = marker('DeliveryStart')
   const [back, short] = [divesBack(line), missedDives(line)]
+  const first = line.signs.find((s) => [3, 4].includes(s.coach))
+  const answer = first && line.signs.find((s) => !s.coach && s.option && s.runner === first.runner)
   return {
     index: line.index, summary: line.summary, batter: line.batter, speed: line.speed,
     duration: Math.max(line.duration, line.bat.at(-1)?.[0] ?? 0),
@@ -385,6 +387,10 @@ function makePlay(save, line, players, before) {
       ?? start)?.t ?? null,
     homeDecisions: line.signs.filter((s) => [1, 2].includes(s.coach) && [1, 2].includes(s.option))
       .map((s) => ({ at: s.at, runner: s.runner, go: s.coach === 2, runnerGo: s.option === 2 })),
+    firstSign: first
+      ? { at: first.at, runner: first.runner, go: first.coach === 4,
+        choice: answer ? { at: answer.at, go: answer.option === 2 } : null }
+      : null,
     ball, ballSpin: ballSpin(line.ball, touched), bat: line.bat, catches: had,
     actors: line.actors.map(({ id, track }) => {
       const player = players.get(id)

@@ -20,6 +20,9 @@ const WIDTH = 0.68 // from one ankle to the other
 const OPEN = 0.24 // how far he turns from the pitcher toward the plate, radians
 const READY = { hips: 0.76, back: 0.17, lean: 0.52 }
 const TALL = { hips: 0.885, back: 0.05, lean: 0.14 }
+// How far the open mitt tips down and its fingers turn from straight up, radians.
+// Upright and at arm's length, the wrist would bend farther than a wrist goes.
+const MITT = { down: 0.35, turn: 0.5 }
 // Until the runner has gone off the bag he leaves him room there: his weight is
 // over his other foot, this much to the side and forward. The runner leaves
 // just after the pitcher is set.
@@ -130,15 +133,16 @@ function atTheBag(like, plan, t, style) {
     const glove = i === like.gloveArm
     const shoulder = point(neck, face, side * build * 0.203, 0, 0)
     const hand = glove
-      ? point(neck, face, side * 0.25, 0.27 * s, -0.4).lerp(point(neck, face, side * 0.13, 0.55 * s, -0.17), ready)
+      ? point(neck, face, side * 0.25, 0.27 * s, -0.4).lerp(point(neck, face, side * 0.2, 0.55 * s, -0.03), ready)
       : point(neck, face, side * 0.24, 0.24 * s, -0.42).lerp(point(neck, face, side * 0.17, 0.33 * s, -0.36), ready)
     const pole = point(new V(), face, side, -0.4, -0.8)
     return { ...arm, shoulder, hand, elbow: joint(shoulder, hand, pole, 0.343 * s), guide: undefined }
   })
-  // The open pocket to the pitcher, with the fingers up.
+  // The open pocket to the pitcher, with the fingers up and a little to the side.
   const side = like.gloveArm ? 1 : -1
-  const back = forward(toMound).setZ(0.12).normalize().negate()
+  const back = forward(toMound).setZ(-Math.tan(MITT.down)).normalize().negate()
   const fingers = new V(0, 0, 1).addScaledVector(back, -back.z).normalize()
+    .applyAxisAngle(back, side * MITT.turn)
   const frame = new Matrix4().makeBasis(back, fingers.clone().cross(back), fingers)
   const loose = { roll: 0.35, hinge: 0.2, deviation: 0 }
   Object.assign(pose.glove, wristFor(pose, pose.arms[like.gloveArm], side, s, frame, loose, 0, ready), { turn: 0, close: 0.25 * (1 - ready) })

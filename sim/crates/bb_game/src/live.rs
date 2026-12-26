@@ -26,11 +26,14 @@ mod dive_reach;
 mod easy_fly;
 mod expected_throw;
 mod fly_dive;
+mod give_way;
 mod ground_cue;
 mod holder;
 mod infield_fly;
 mod keep_after;
+mod leave_to_second;
 mod misplay;
+mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
@@ -42,6 +45,8 @@ pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
 pub use sun_glare::lost_in_sun;
 pub use pivot_slide::PivotSlide;
+mod first_coach;
+pub use first_coach::{FirstCoach, FirstSign};
 mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
@@ -3158,11 +3163,17 @@ struct Fielder {
     /// the catch from, short of where his own read has it coming down. Kept across re-calls
     /// he is not part of, until the ball comes down or he is given another job.
     peel: Option<Vec3>,
+    /// The loose ball (`Sim::ball_gen`) this outfielder left to a teammate he was about to run
+    /// into (`give_way`).
+    gave_way: Option<u64>,
     /// The bag he is carrying the ball to (agent-models §5.5 A4), so that abandoning the
     /// carry for a throw or for no play brakes him instead of leaving him running at it.
     carry_to: Option<u8>,
     /// He runs across that bag rather than slowing onto it (`holder::carry_step`).
     carry_across: bool,
+    /// How long he has before the play can need him at his spot, s (`Sim::time_in_hand`),
+    /// worked out as he moves; `None`: it may need him now.
+    in_hand: Option<f64>,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -3447,6 +3458,7 @@ pub struct LiveOutput {
     /// Time, first baseman and position of his public “I got it” signal.
     pub first_base_call: Option<(f64, AgentId, Vec3)>,
     pub home_decisions: Vec<HomeDecision>,
+    pub first_coach: FirstCoach,
     pub pivot_slide: Option<PivotSlide>,
     pub scorer_carries: Vec<ScorerCarryFact>,
     /// Every ball a fielder got his glove to, or should have, and did not hold.
@@ -4316,7 +4328,12 @@ fn go_idle(fd: &mut Fielder) {
     fd.setup = 0;
     (fd.after, fd.laying_out) = (None, false);
     fd.backs = None;
-    fd.target = stop_point(fd);
+    // With time in hand he slows down easily (§5.7, "No hurry").
+    fd.target = if fd.in_hand.is_some() {
+        no_hurry::easy_stop(fd)
+    } else {
+        stop_point(fd)
+    };
 }
 
 /// The typical spin of a batted ball, an observer's belief about the contact model (agent-
@@ -5648,6 +5665,9 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         if fd.target == base_pos(b) {
             return cover_step(fd.pos, fd.vel, fd.target, &fd.a, t, fd.feed_at);
         }
+    }
+    if let Some(step) = no_hurry::easy_step(fd) {
+        return step;
     }
     // (Keeping after a ball he might get he never eases up: `Sim::long_shot`.)
     let early = fd.role != Role::Chase
@@ -7945,6 +7965,9 @@ impl<'a> Sim<'a> {
     /// known to be going, and all could stop at once).
     fn decide(&self, i: usize) -> Decision {
         let tier = self.f[i].call;
+        if self.has_given_way(i) {
+            return Decision::Stay;
+        }
         let heard = self.heard_call(i);
         if tier >= 1 {
             return match heard {
@@ -8151,7 +8174,8 @@ impl<'a> Sim<'a> {
     /// intercept. The first baseman goes only for a ball on the first-base side of the line
     /// through the mound (the side on which the pitcher's job is to cover first), and not
     /// when by his own estimate the pitcher gets to it first (the pitcher who fields it
-    /// cannot cover first; Opus infield-fixes review P1-1). A middle infielder goes only if
+    /// cannot cover first; Opus infield-fixes review P1-1) or the second baseman fields it in
+    /// time to throw the batter out (`second_baseman_has_it`; 3647/19). A middle infielder goes only if
     /// his partner does not field it by his own estimate (`partner_fields_it`); if the partner
     /// does, he covers second, in range or not (the man who does not field it covers;
     /// `Decision::CoverSecond`). Each judges this himself,
@@ -8174,7 +8198,7 @@ impl<'a> Sim<'a> {
             !(this_ball && !chasing) && (theirs < fd.t_int || (theirs == fd.t_int && j < i))
         };
         Some(match i {
-            2 => fd.int_pt.x > 0.0 && !beats_me(0),
+            2 => fd.int_pt.x > 0.0 && !beats_me(0) && !self.second_baseman_has_it(),
             3 | 5 => partner == Some(false),
             _ => true,
         })
@@ -10344,6 +10368,9 @@ impl<'a> Sim<'a> {
                 fd.a = fd.a.ball_down();
             }
         }
+        for i in 0..9 {
+            self.f[i].in_hand = self.time_in_hand(i);
+        }
         let (t, t_contact) = (self.t, self.inp.t_contact);
         let field = self.inp.field;
         #[cfg(test)]
@@ -12296,6 +12323,9 @@ impl<'a> Sim<'a> {
         let go = advice.map_or(own_go, |a| third_coach::listen(adv, &values, margin, a.go));
         if self.inp.record && let Some(sign) = advice {
             self.out.home_decisions.push(HomeDecision { runner: r.id, advice: sign, margin_s: margin, own_go, go });
+        }
+        if at_base == 1 {
+            self.first_coach_answer(k, go, margin);
         }
         if runner_trace::enabled() {
             let mut d = self.trace_decision(k, next, t_ball, self.t + t_run, noise, go, false);
@@ -15437,8 +15467,10 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 catch_shown_relay: false,
                 backs: None,
                 peel: None,
+                gave_way: None,
                 carry_to: None,
                 carry_across: false,
+                in_hand: None,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
@@ -15542,6 +15574,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             runner_slips: 0,
             first_base_call: None,
             home_decisions: Vec::new(),
+            first_coach: FirstCoach::default(),
             pivot_slide: None,
             scorer_carries: Vec::new(),
             scorer_muffs: Vec::new(),
@@ -15645,6 +15678,7 @@ impl<'a> Sim<'a> {
                     fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
+                    first_coach: o.first_coach,
                     pivot_slide: o.pivot_slide,
                     scorer_carries: o.scorer_carries.clone(),
                     scorer_muffs: o.scorer_muffs.clone(),
@@ -15692,6 +15726,7 @@ impl<'a> Sim<'a> {
             "recall" => self.recall(),
             "expire_peels" => self.expire_peels(),
             "chasers_see_the_ball_secured" => self.chasers_see_the_ball_secured(),
+            "outfielders_give_way" => self.outfielders_give_way(),
             "holder_act" => self.holder_act(),
             "heed_requests" => self.heed_requests(),
             "cover_home_again" => self.cover_home_again(),
@@ -15827,6 +15862,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "chasers_see_the_ball_secured");
             sim.chasers_see_the_ball_secured();
+            #[cfg(test)]
+            iso_check(&sim, "outfielders_give_way");
+            sim.outfielders_give_way();
         }
         sim.update_thrown();
         sim.try_captures();
@@ -15876,6 +15914,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             }
         } else {
             sim.move_runners();
+            sim.first_coach_look();
         }
         if sim.done {
             break;
@@ -16041,13 +16080,17 @@ mod tests {
     mod easy_fly_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_coach_tests;
     mod first_look_tests;
     mod fly_dive_tests;
+    mod give_way_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
     mod keep_after_tests;
+    mod leave_to_second_tests;
     mod left_fly_tests;
     mod liner_freeze_tests;
+    mod no_hurry_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
     mod retouch_tests;
@@ -22410,10 +22453,10 @@ mod tests {
         (
             (f.pos, f.vel, f.jump, f.role, f.target, f.next_plan, f.err, f.attempts, f.blocked_until, f.ready_at, f.dove, f.lunge),
             (f.t_int, f.int_pt, f.read_at, f.read_ball, f.call, f.shown.clone(), f.last_close_read, f.must_dive_since, f.last_dive_read, f.will_dive.get(), f.throws, f.up_at),
-            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, f.asks, f.pivot, f.pivot_wait_bag, f.relayed),
+            (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, (f.asks, f.gave_way), f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
-            f.carry_across,
+            (f.carry_across, f.in_hand),
         )
     }
 
@@ -22503,6 +22546,9 @@ mod tests {
             f.t_int += 1.0;
         })));
         v.push(("peel".into(), Box::new(|f: &mut Fielder| f.peel = if f.peel.is_some() { None } else { Some(f.pos) })));
+        let ball = sim.ball_gen;
+        let gave_way = move |f: &mut Fielder| f.gave_way = f.gave_way.xor(Some(ball));
+        v.push(("gave way".into(), Box::new(gave_way)));
         for c in 0..=3u8 {
             if c != sim.f[j].call {
                 v.push((format!("call {c}"), Box::new(move |f: &mut Fielder| f.call = c)));
@@ -22557,6 +22603,12 @@ mod tests {
         v.push((
             "carry_across".into(),
             Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across),
+        ));
+        v.push((
+            "in_hand".into(),
+            Box::new(|f: &mut Fielder| {
+                f.in_hand = if f.in_hand.is_some() { None } else { Some(2.0) }
+            }),
         ));
         v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
@@ -30196,6 +30248,10 @@ mod tests {
         let mut sim = new_sim(&inp, &mut st);
         for f in sim.f.iter_mut() { f.err = [0.0; 4]; }
         sim.t = inp.t_contact + 0.19;
+        // The batter is so far up the line that a throw from second would be late: the first
+        // baseman does not leave it to the second baseman (`second_baseman_has_it`).
+        sim.r[0].s = 15.0;
+        sim.r[0].v = 8.0;
         sim.assign();
         assert_eq!(sim.f[3].role, Role::Chase, "setup expects 2B to go for this grounder (t_int_1b={:.3})", sim.f[2].t_int);
         assert_eq!(sim.f[2].role, Role::Chase, "1B must break for reachable right-side infield grounder: t_int={:.3}, bounce={:?}, target={:?}", sim.f[2].t_int, sim.f[2].belief.as_ref().and_then(|p| p.first_bounce()), sim.f[2].target);
