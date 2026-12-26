@@ -133,6 +133,7 @@
     </aside>
     <aside id="scoreboard" hidden aria-label="Scoreboard">
       <strong class="bug-sr-score"></strong>
+      <div class="bug-replay" hidden>Replay</div>
       <div class="bug-title"></div>
       <div class="bug-panel">
         <svg class="bug-logo" aria-hidden="true" viewBox="0 0 32 32">
@@ -167,11 +168,13 @@
       <div class="bug-footer">
         <div>
           <span class="bug-batter"></span>
+          <span class="bug-batter-about"></span>
           <span class="bug-batter-average"></span>
           <span class="bug-batter-day"></span>
         </div>
         <div>
           <span class="bug-pitcher"></span>
+          <span class="bug-pitcher-number"></span>
           <span class="bug-pitcher-count"></span>
           <span class="bug-pitcher-speed"></span>
         </div>
@@ -219,6 +222,7 @@
       </div>
       <div id="game-info" class="row" hidden>
         <span class="bug-matchup"></span>
+        <span class="bug-due-up"></span>
         <span class="last-play"></span>
         <span id="weather" hidden></span>
         <span id="strip-mph"></span>

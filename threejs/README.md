@@ -239,25 +239,31 @@ smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
 
 Two lines under the box name the men at work, each on his club's color:
 
-- **The batter:** last name, batting average and his day so far, such as “1-3, HR, 2 RBI”. His day
-  changes when the play ends. The average is his regular season before this game, the same figure as on the
+- **The batter:** last name, number and position, batting average and his day so far, such as
+  “1-3, HR, 2 RBI”. His day changes when the play ends. The average is his regular season before this game, the same figure as on the
   change-of-sides banner. It shows only in league games and once he has an at-bat this season.
   Exhibition players have no season.
-- **The pitcher:** last name, pitches thrown and the speed of his last pitch. The speed changes when
-  the ball reaches the plate or the bat, and stays until his next pitch gets there.
+- **The pitcher:** last name, number, pitches thrown and the speed and type of his last pitch, such as
+  “81 mph Slider”. They change when the ball reaches the plate or the bat, and stay until his next pitch
+  gets there. A long name or pitch type cuts off the count, which the box above also has.
+
+A pinch hitter's position is PH until he takes the field. A gold **Replay** tag at the top left of the
+box marks a moment that has been on before: a close play shown again, a highlight, or an earlier moment of
+a live game. Stepping back through a recording shows no tag.
 
 A recording that starts partway through a game leaves out the batter's day and the pitch count.
 
-The matchup, the last
-play and the weather are in the line under the picture. Over-the-fence home runs
-show the hitter's full name, distance and exit speed once the ball lands (during
+The matchup, the next three hitters of the club at bat, the last
+play and the weather are in the line under the picture. On a phone that line is under **More**. The
+simulator names the hitters with every play (`onDeck`), so a live game has them too.
+Over-the-fence home runs show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
 call (within 0.15 s). The line names the men: who made an error, what kind and which
 bases it gave; who was out on a fielder's choice or on the bases, and who threw to
 whom; and whom a runner passed. The game writes it from the scorer's rulings
 (`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
-gets his first initial. The pitch speed is beside the named moments, or in that
-line on a narrow screen.
+gets his first initial. The pitch's speed and type, and the ball's
+speed and angle off the bat, are beside the named moments, or in that line on a narrow screen.
 
 ## Weather
 
