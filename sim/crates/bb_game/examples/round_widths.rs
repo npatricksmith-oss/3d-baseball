@@ -27,12 +27,18 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let num = |i: usize, d: u64| a.get(i).map_or(d, |x| x.parse().unwrap());
     let (n, first) = (num(1, 100), num(2, 0));
-    let names = ["out, error or choice", "single", "double", "triple or homer"];
+    let names = [
+        "out, error or choice",
+        "single",
+        "double",
+        "triple or homer",
+    ];
     // [swung out, leaves at, width before, width after, speed at first, time to first]
     let mut rows: [Vec<[f64; 6]>; 4] = Default::default();
     let mut legs: [Vec<(f64, f64)>; 2] = Default::default();
     for seed in first..first + n {
-        let mut g = Game::new(seed, true).with_fielders(core::array::from_fn(FielderAttrs::average));
+        let mut g =
+            Game::new(seed, true).with_fielders(core::array::from_fn(FielderAttrs::average));
         let mut plays = Vec::new();
         while let Some(s) = g.step_pitch() {
             plays.push((s.log_index, s.outs_before, s.batter, s.facts, s.viz.actors));
@@ -48,7 +54,12 @@ fn main() {
             for (id, track) in &actors {
                 let touch = |base: u8| {
                     facts.iter().find_map(|f| match *f {
-                        Input::BaseTouched { t, agent, base: b, holding_ball: false } if agent == *id && b == base => Some(t),
+                        Input::BaseTouched {
+                            t,
+                            agent,
+                            base: b,
+                            holding_ball: false,
+                        } if agent == *id && b == base => Some(t),
                         _ => None,
                     })
                 };
@@ -57,29 +68,64 @@ fn main() {
                     part.map(|(_, p)| on_leg(*p, b).1).fold(0.0, f64::max)
                 };
                 for b in 2..=3u8 {
-                    if let (Some(t0), Some(t1), Some(t2)) = (touch(b - 1).or(Some(contact)), touch(b), touch(b + 1)) {
+                    if let (Some(t0), Some(t1), Some(t2)) =
+                        (touch(b - 1).or(Some(contact)), touch(b), touch(b + 1))
+                    {
                         legs[b as usize - 2].push((wide(b, t0, t1), wide(b + 1, t1, t2)));
                     }
                 }
-                let Some(t1) = touch(1).filter(|_| *id == batter) else { continue };
-                let Some(score) = score_play(log.plays[ix], outs as u32, DEFAULT_CHOICE_MARGIN_S) else { continue };
+                let Some(t1) = touch(1).filter(|_| *id == batter) else {
+                    continue;
+                };
+                let Some(score) = score_play(log.plays[ix], outs as u32, DEFAULT_CHOICE_MARGIN_S)
+                else {
+                    continue;
+                };
                 let kind = match score.outcome {
                     Outcome::Hit(b) => b.min(3) as usize,
                     _ => 0,
                 };
-                let before: Vec<_> = track.iter().filter(|(t, _)| *t > contact && *t <= t1).collect();
-                let leaves = before.iter().map(|(_, p)| on_leg(*p, 1)).find(|(x, y)| *x > 5.0 && *y > 0.05).map_or(f64::NAN, |q| q.0);
-                let width = before.iter().map(|(_, p)| on_leg(*p, 1)).filter(|q| q.0 > 5.0).map(|q| q.1).fold(0.0, f64::max);
+                let before: Vec<_> = track
+                    .iter()
+                    .filter(|(t, _)| *t > contact && *t <= t1)
+                    .collect();
+                let leaves = before
+                    .iter()
+                    .map(|(_, p)| on_leg(*p, 1))
+                    .find(|(x, y)| *x > 5.0 && *y > 0.05)
+                    .map_or(f64::NAN, |q| q.0);
+                let width = before
+                    .iter()
+                    .map(|(_, p)| on_leg(*p, 1))
+                    .filter(|q| q.0 > 5.0)
+                    .map(|q| q.1)
+                    .fold(0.0, f64::max);
                 let i = before.len();
-                let v = if i > 2 { (before[i - 1].1 - before[i - 3].1).norm() / (before[i - 1].0 - before[i - 3].0) } else { f64::NAN };
+                let v = if i > 2 {
+                    (before[i - 1].1 - before[i - 3].1).norm() / (before[i - 1].0 - before[i - 3].0)
+                } else {
+                    f64::NAN
+                };
                 let after = wide(2, t1, touch(2).unwrap_or(t1 + 1.5));
-                rows[kind].push([(width > 0.3) as u8 as f64, leaves, width, after, v, t1 - contact]);
+                rows[kind].push([
+                    (width > 0.3) as u8 as f64,
+                    leaves,
+                    width,
+                    after,
+                    v,
+                    t1 - contact,
+                ]);
             }
         }
     }
     for (name, rows) in names.iter().zip(&rows) {
         let col = |i: usize, swung: bool| -> f64 {
-            let v: Vec<f64> = rows.iter().filter(|r| !swung || r[0] == 1.0).map(|r| r[i]).filter(|x| x.is_finite()).collect();
+            let v: Vec<f64> = rows
+                .iter()
+                .filter(|r| !swung || r[0] == 1.0)
+                .map(|r| r[i])
+                .filter(|x| x.is_finite())
+                .collect();
             mean(&v)
         };
         println!(
@@ -95,6 +141,11 @@ fn main() {
     }
     for (b, v) in ["second", "third"].iter().zip(&legs) {
         let (x, y): (Vec<f64>, Vec<f64>) = v.iter().copied().unzip();
-        println!("round {b} and on: {} runners, {:.2} m wide before, {:.2} m after", v.len(), mean(&x), mean(&y));
+        println!(
+            "round {b} and on: {} runners, {:.2} m wide before, {:.2} m after",
+            v.len(),
+            mean(&x),
+            mean(&y)
+        );
     }
 }

@@ -31,7 +31,11 @@ pub(super) fn easy_radius(v_max: f64) -> f64 {
 /// sees there: `may_go` unless the next base is out of the question.
 pub(super) fn goal_radius(v_max: f64, may_go: bool) -> f64 {
     let easy = easy_radius(v_max);
-    if may_go { easy } else { easy.min(LOOK_RADIUS_M) }
+    if may_go {
+        easy
+    } else {
+        easy.min(LOOK_RADIUS_M)
+    }
 }
 
 /// Where a runner is and which way he heads, in a bag's frame: `x` along the line into the
@@ -75,10 +79,17 @@ impl Leg {
         let rt = core::f64::consts::SQRT_2;
         // The centres of the bend out (`c`) and of the circle through the bag (−r/√2, r/√2) are
         // √(straight² + (swing_r + r)²) apart. That gives straight² = room − r·cost.
-        let c = (from.x + swing_r * m::sin(from.heading), from.y - swing_r * m::cos(from.heading));
+        let c = (
+            from.x + swing_r * m::sin(from.heading),
+            from.y - swing_r * m::cos(from.heading),
+        );
         let room = c.0 * c.0 + c.1 * c.1 - swing_r * swing_r;
         let cost = 2.0 * swing_r - rt * (c.0 - c.1);
-        let r = if room - want * cost >= 0.0 { want } else { room / cost };
+        let r = if room - want * cost >= 0.0 {
+            want
+        } else {
+            room / cost
+        };
         if from.x >= 0.0 || r < TIGHT_TURN_RADIUS_M {
             return Err(NoLeg::NoRoom);
         }
@@ -90,7 +101,15 @@ impl Leg {
         }
         let bend = swing_r * (from.heading - out).max(0.0);
         let arc = r * (core::f64::consts::FRAC_PI_4 - out);
-        Ok(Leg { from, r, swing_r, out, bend, straight, arc })
+        Ok(Leg {
+            from,
+            r,
+            swing_r,
+            out,
+            bend,
+            straight,
+            arc,
+        })
     }
 
     /// Metres he runs on it.
@@ -110,7 +129,12 @@ impl Leg {
         if l > self.bend + self.straight {
             let c = r * core::f64::consts::FRAC_1_SQRT_2;
             let h = self.out + (l - self.bend - self.straight) / r;
-            return Pose { u, x: -c + r * m::sin(h), y: c - r * m::cos(h), heading: h };
+            return Pose {
+                u,
+                x: -c + r * m::sin(h),
+                y: c - r * m::cos(h),
+                heading: h,
+            };
         }
         let h = f.heading - l.min(self.bend) / big;
         let on = (l - self.bend).max(0.0);
@@ -143,20 +167,53 @@ impl RoundPath {
         if v * v > RUNNER_A_LAT * into.r + 2.0 * BRAKE * room {
             return Err(NoLeg::NoRoom);
         }
-        let next = Pose { u: -BASE_L, x: -BASE_L, y: 0.0, heading: 0.0 };
-        Ok(RoundPath { bag, into, out: Leg::new(next, into.r, swing_r)? })
+        let next = Pose {
+            u: -BASE_L,
+            x: -BASE_L,
+            y: 0.0,
+            heading: 0.0,
+        };
+        Ok(RoundPath {
+            bag,
+            into,
+            out: Leg::new(next, into.r, swing_r)?,
+        })
     }
 
     /// The path round `bag` from the line between the bases, `u` from the bag and `off` metres
     /// outside the line.
-    pub(super) fn from_line(bag: u8, u: f64, off: f64, want: f64, v: f64, v_max: f64) -> Option<RoundPath> {
-        Self::plan(bag, Pose { u, x: u, y: -off, heading: 0.0 }, want, v, v_max).ok()
+    pub(super) fn from_line(
+        bag: u8,
+        u: f64,
+        off: f64,
+        want: f64,
+        v: f64,
+        v_max: f64,
+    ) -> Option<RoundPath> {
+        Self::plan(
+            bag,
+            Pose {
+                u,
+                x: u,
+                y: -off,
+                heading: 0.0,
+            },
+            want,
+            v,
+            v_max,
+        )
+        .ok()
     }
 
     /// Coming off this path at coordinate `u` past its bag to round the next one too.
     fn onto_next(&self, u: f64, want: f64, v: f64, v_max: f64) -> Result<RoundPath, NoLeg> {
         let p = self.pose(u);
-        let from = Pose { u: u - BASE_L, x: p.y - BASE_L, y: -p.x, heading: p.heading - core::f64::consts::FRAC_PI_2 };
+        let from = Pose {
+            u: u - BASE_L,
+            x: p.y - BASE_L,
+            y: -p.x,
+            heading: p.heading - core::f64::consts::FRAC_PI_2,
+        };
         Self::plan(self.bag + 1, from, want, v, v_max)
     }
 
@@ -196,7 +253,11 @@ impl RoundPath {
 
     /// Metres he runs for each metre of his coordinate at `u`.
     pub(super) fn lam(&self, u: f64) -> f64 {
-        if u < 0.0 { self.into.lam() } else { self.out.lam() }
+        if u < 0.0 {
+            self.into.lam()
+        } else {
+            self.out.lam()
+        }
     }
 
     /// How far he has run past the bag at coordinate `u`, m (negative: how far he has to it).
@@ -215,7 +276,12 @@ impl RoundPath {
             return self.into.at(u);
         }
         let q = self.out.at(-u);
-        Pose { u, x: -q.y, y: -q.x, heading: core::f64::consts::FRAC_PI_2 - q.heading }
+        Pose {
+            u,
+            x: -q.y,
+            y: -q.x,
+            heading: core::f64::consts::FRAC_PI_2 - q.heading,
+        }
     }
 
     /// Where a runner at path coordinate `s` from home is on the field.
@@ -246,8 +312,22 @@ impl RoundPath {
 /// between, s (agent-models §6.2): the law his legs run in `move_runners`. He takes each path
 /// from where he is if there is room, and turns tight at the bag if not. `path`: the one he is
 /// on now (`Runner::round`).
-pub(super) fn run_time_rounding(s: f64, to: f64, v0: f64, v_max: f64, tau: f64, path: Option<RoundPath>) -> f64 {
-    let mut run = Run { at: s, v: v0, t: 0.0, v_max, tau, path };
+pub(super) fn run_time_rounding(
+    s: f64,
+    to: f64,
+    v0: f64,
+    v_max: f64,
+    tau: f64,
+    path: Option<RoundPath>,
+) -> f64 {
+    let mut run = Run {
+        at: s,
+        v: v0,
+        t: 0.0,
+        v_max,
+        tau,
+        path,
+    };
     if v0 < 0.0 {
         // Stop first (as `runner_dist_from`), giving ground.
         run.t = -v0 / BRAKE;
@@ -298,26 +378,49 @@ impl Run {
             let (mut lo, mut hi) = (self.at, bs - BASE_L + prev.out.arc / prev.out.lam());
             for _ in 0..30 {
                 let mid = 0.5 * (lo + hi);
-                if matches!(plan(mid), Err(NoLeg::NotYet)) { lo = mid } else { hi = mid }
+                if matches!(plan(mid), Err(NoLeg::NotYet)) {
+                    lo = mid
+                } else {
+                    hi = mid
+                }
             }
             self.go(hi, false);
         }
-        self.path = prev.onto_next(u(self.at), want, self.v, self.v_max).ok().or(Some(prev));
+        self.path = prev
+            .onto_next(u(self.at), want, self.v, self.v_max)
+            .ok()
+            .or(Some(prev));
     }
 
     /// Runs on to coordinate `to`, on his path if he has one, to the tight turn's speed there
     /// if `tight`. By the speed law where nothing holds him, else by his legs' own ticks.
     fn go(&mut self, to: f64, tight: bool) {
         while self.at < to {
-            let lam = |at: f64, p: &Option<RoundPath>| p.map_or(1.0, |p| p.lam(at - p.bag as f64 * BASE_L));
+            let lam = |at: f64, p: &Option<RoundPath>| {
+                p.map_or(1.0, |p| p.lam(at - p.bag as f64 * BASE_L))
+            };
             let l = lam(self.at, &self.path);
             let cap = |at: f64| {
-                let path = self.path.map_or(f64::INFINITY, |p| p.cap(at - p.bag as f64 * BASE_L));
-                if tight { path.min(tight_cap(at - to)) } else { path }
+                let path = self
+                    .path
+                    .map_or(f64::INFINITY, |p| p.cap(at - p.bag as f64 * BASE_L));
+                if tight {
+                    path.min(tight_cap(at - to))
+                } else {
+                    path
+                }
             };
             // The bag of his path is a change of leg.
-            let stop = self.path.map(|p| p.bag as f64 * BASE_L).filter(|&bs| bs > self.at + 1e-9).map_or(to, |bs| bs.min(to));
-            let held = if tight { tight_turn_speed() } else { self.path.map_or(f64::INFINITY, |p| p.bag_speed()) };
+            let stop = self
+                .path
+                .map(|p| p.bag as f64 * BASE_L)
+                .filter(|&bs| bs > self.at + 1e-9)
+                .map_or(to, |bs| bs.min(to));
+            let held = if tight {
+                tight_turn_speed()
+            } else {
+                self.path.map_or(f64::INFINITY, |p| p.bag_speed())
+            };
             if held >= self.v_max || cap(self.at).is_infinite() {
                 let d = (stop - self.at) * l;
                 let dt = runner_time_from(d, self.v, self.v_max, self.tau);

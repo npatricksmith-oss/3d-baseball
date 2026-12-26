@@ -285,14 +285,7 @@ impl Sim<'_> {
         if self.base_stood_on_ahead(k, next) {
             return true;
         }
-        let t_run = run_time_rounding(
-            r.s,
-            next as f64 * BASE_L,
-            r.v,
-            r.vmax,
-            r.tau,
-            r.round,
-        );
+        let t_run = run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round);
         let t_ball = self.ball_time_to(k, next, 2 * (r.decisions + 1) + 1, self.t + t_run)
             + self.inp.tag_up.typical_tag_s
             + tag_extra_at(next);
@@ -417,7 +410,9 @@ impl Sim<'_> {
         // (A slide never stops short of the bag: he keeps the speed to reach it.)
         let v = (r.v - SLIDE_DECEL * DT).max(1.0);
         let lam = match r.round {
-            Some(p) if p.bag == sl.base || p.bag + 1 == sl.base => p.lam(r.s - p.bag as f64 * BASE_L),
+            Some(p) if p.bag == sl.base || p.bag + 1 == sl.base => {
+                p.lam(r.s - p.bag as f64 * BASE_L)
+            }
             _ => 1.0,
         };
         let prev = r.s;

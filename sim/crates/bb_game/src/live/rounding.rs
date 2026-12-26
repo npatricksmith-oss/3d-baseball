@@ -57,7 +57,11 @@ impl Sim<'_> {
     /// base before it.
     fn coming_to_round(&self, k: usize) -> bool {
         let r = &self.r[k];
-        (1..=3).contains(&r.goal) && r.direction > 0.0 && r.v > 0.0 && r.s > (r.goal - 1) as f64 * BASE_L && r.s < r.goal as f64 * BASE_L
+        (1..=3).contains(&r.goal)
+            && r.direction > 0.0
+            && r.v > 0.0
+            && r.s > (r.goal - 1) as f64 * BASE_L
+            && r.s < r.goal as f64 * BASE_L
     }
 
     /// Whether the batter-runner, coming to first, sees the play go to a runner at third or home
