@@ -63,12 +63,17 @@ class SourceTests(unittest.TestCase):
         self.list_saved.return_value = [{"path": Path("/saves/2026 seed 42")}]
         self.assertEqual(app.as_seen(report), (None, ("--open-saved", "2026 seed 42")))
 
-    def test_a_league_play_needs_its_own_recording(self):
-        report = app._report(issue(league={"day": 3, "teams": "BOS @ NYE"}, saved=None))
-        with self.assertRaisesRegex(app.ReplayError, "league or practice"):
-            app.as_seen(report)
-        self.list_saved_plays.return_value = [{"issue": report["url"], "has_play_archive": True, "name": "a.json"}]
-        self.assertEqual(app.as_seen(report), (None, ("--open-saved-play", "a.json")))
+    def test_a_league_or_practice_play_needs_its_own_recording(self):
+        for league in ({"day": 3, "teams": "BOS @ NYE"}, {"teams": "BOS @ NYE", "practice": True}):
+            with self.subTest(league=league):
+                self.list_saved_plays.return_value = []
+                report = app._report(issue(league=league, saved=None))
+                self.assertTrue(report["link"])
+                with self.assertRaisesRegex(app.ReplayError, "league or practice"):
+                    app.as_seen(report)
+                self.list_saved_plays.return_value = [
+                    {"issue": report["url"], "has_play_archive": True, "name": "a.json"}]
+                self.assertEqual(app.as_seen(report), (None, ("--open-saved-play", "a.json")))
 
     def test_code_that_is_not_on_main_is_not_run(self):
         with patch.object(app, "git", return_value=None), \

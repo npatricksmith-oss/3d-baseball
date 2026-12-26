@@ -397,7 +397,8 @@ rules: a man is forced when everyone behind him has to run, and any other out on
 is a replay JSON with the play and the one after it, which shows how the first one ends. **Flag play** writes one for
 a league or practice game. It keeps `seed`, `park`, `kits`, `day`, `matchup`, `codes`,
 `names`, `batting`, `inSeason`, `game_commit` and `saved` (as above), so it needs no
-other file. The substitutes are in `pitch.box` and the men on the field in `actors`. `play.json` beside it has the
+other file. `thrown` is how many pitches the pitcher had thrown before each of the plays. A practice game has
+`practice: true` and no `day`. The substitutes are in `pitch.box` and the men on the field in `actors`. `play.json` beside it has the
 comment, the moment, the camera and the SHA-256 of the recording. The record in `Play reports/` names the folder
 (`play_archive`). For part of that day a **Save play** button wrote one too, for any game. Such a record has no
 `issue_body`, so it is never sent to GitHub. It opens like the others.

@@ -7,6 +7,7 @@ the agents. If GitHub can't be reached the local record still stands and says so
 """
 import json
 import math
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -89,7 +90,21 @@ def clean(report):
             "day": day if isinstance(day, int) and not isinstance(day, bool) else None,
             "teams": _text(league.get("teams"), 40, "teams"),
         }
+        if league.get("practice") is True:
+            out["league"].update(day=None, practice=True)  # It is on no day of the league.
     return out
+
+
+# Until #734 the viewer wrote these words after the clubs of a practice game.
+_PRACTICE_WORDS = re.compile(r" practice(, seed \d+)?$")
+
+
+def league_game(league):
+    """What kind of game a league report comes from: (is it a practice game, its day or None, its clubs)."""
+    teams = league.get("teams") or ""
+    clubs = _PRACTICE_WORDS.sub("", teams)
+    practice = league.get("practice") is True or clubs != teams
+    return practice, None if practice else league.get("day"), clubs
 
 
 def _check_play(play_data):
@@ -162,6 +177,8 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     day_raw = raw_report.get("day") if raw_report.get("day") is not None else (league["day"] if league else None)
     if day_raw is not None and (type(day_raw) is not int or day_raw < 0):
         raise FlagError("The saved play day must be a whole number.")
+    practice, day_raw, matchup = league_game(
+        {"teams": matchup, "day": day_raw, "practice": bool(league and league.get("practice"))})
     players = raw_report.get("players")
     if players is not None and not isinstance(players, (list, dict)):
         raise FlagError("The saved play players are not in the expected form.")
@@ -175,6 +192,10 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     batting = raw_report.get("batting")
     if batting is not None and not isinstance(batting, dict):
         raise FlagError("The saved play batting figures are not in the expected form.")
+    thrown = raw_report.get("thrown")
+    if thrown is not None and not (isinstance(thrown, list) and len(thrown) == len(plays)
+                                   and all(type(n) is int and 0 <= n < 1000 for n in thrown)):
+        raise FlagError("The saved play pitch counts are not in the expected form.")
 
     walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
     archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
@@ -196,13 +217,19 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         replay["names"] = names
     if batting is not None:
         replay["batting"] = batting
+    if thrown is not None:
+        replay["thrown"] = thrown
+    if practice:
+        replay["practice"] = True
     if raw_report.get("inSeason") is True:
         replay["inSeason"] = True
-    codes = [code.split(" ")[0] for code in matchup.split(" @ ")]  # A practice game adds words after the clubs.
+    codes = matchup.split(" @ ")
     if len(codes) == 2 and all(codes):
         replay["codes"] = codes
     # The recording says by itself which play it is, so it needs no other file.
     game = matchup + (f", day {day_raw}" if day_raw is not None else "") if matchup else f"Seed {seed}"
+    if practice:
+        game = f"Practice game, {game}"
     replay["saved"] = {"about": " · ".join(filter(None, [game, report["play_label"]])), "note": report["note"],
                        "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": game_commit}
     try:
@@ -259,13 +286,15 @@ def title(report, meta):
     return f"Play report: {first} (seed {meta.get('seed')}, play {report['play'] + 1})"
 
 
-def body(report, meta, *, commit, saved, hash_link):
+def body(report, meta, *, commit, saved, hash_link, archive=None):
     """Markdown for the issue. Written for an agent reproducing the moment."""
     lines = ["**Nathan's note**", "", _quote(report["note"]), ""]
     rows = [("Seed", f"`{meta.get('seed')}`")]
     league = report.get("league")
     if league:
-        rows.append(("Game", f"League game, day {league['day']}, {league['teams']}".strip(", ")))
+        practice, day, clubs = league_game(league)
+        rows.append(("Game", ", ".join(filter(None, [
+            "Practice game" if practice else "League game", f"day {day}" if day is not None else "", clubs]))))
     else:
         rows.append(("Game", _what(meta)[0]))
     rows += [
@@ -278,11 +307,24 @@ def body(report, meta, *, commit, saved, hash_link):
     rows.append(("Game code", f"`{commit}`" if commit else "unknown"))
     if saved:
         rows.append(("Saved replay", f"`~/3D Baseball Saved Games/{saved}`"))
+    if archive:
+        rows.append(("Saved play", f"`~/3D Baseball Saved Games/Play archives/{archive}`"))
     lines += ["| | |", "|---|---|"] + [f"| {k} | {v} |" for k, v in rows] + [""]
     lines += ["**Watch it again**", ""]
     if league:
-        lines.append(f"Open the league in the launcher, go to day {league['day']} and choose **Replay in 3D**, "
-                     f"then pick the play and add `{hash_link}` to the address.")
+        if practice:
+            lines.append("- This was a practice game. It is not saved in the league, so the League Hub can't show it"
+                         " again." + ("" if archive else " No recording of the play was kept."))
+        if archive:
+            lines.append("- The laptop that flagged it kept this play. There, `bin/play_reports.py` with the number of "
+                         "this issue shows the moment and takes pictures. Or press **Saved plays** in the viewer and "
+                         "find the play by its note.")
+        if practice:
+            lines.append(f"- In the play list of the whole game the moment was `{hash_link}`.")
+        else:
+            lines.append((f"- To see the whole game, open the league in the launcher, go to day {day}" if day is not None
+                          else "- To see the whole game, open the league in the launcher, find the game")
+                         + f" and choose **Replay in 3D**. Then pick the play and add `{hash_link}` to the address.")
     else:
         if saved:
             lines.append(f"- Exactly as Nathan saw it: `bin/threejs_launcher.py --open-saved \"{saved}\" --open`")
