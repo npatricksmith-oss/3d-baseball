@@ -41,6 +41,7 @@ const PASS = 0.3 // between the ankles as one shoe goes past the other, m
 const BEYOND = 0.18 // his first step lands at least this far past the front shoe, m
 const DRIVE_LIFT = 0.13 // how high the sole of each of his first two steps comes, m
 const OVER_EDGE = 0.1 // how high he picks up a shoe that stands on the base before it goes to its place, m
+const BESIDE = 0.03 // a shoe on the dirt this near the side of the base goes straight up first, m
 
 const plans = new WeakMap()
 const next = (base) => {
@@ -120,7 +121,10 @@ export const tagFacing = (plan, course) => (t) => course(t) + opened(plan, t)
 // gives that pose at another moment.
 export function getSet(run, plan, t, stature, gaitAt) {
   const { from, leave, down, line, foot, bag, quick } = plan
-  if (t < from - 0.3 || t > leave + 1.5) return
+  // He is out of it when both shoes have joined the steps of his run. From a slow
+  // start the second one comes down late.
+  const gone = plan.exit?.get(stature)
+  if (t < from - 0.3 || t > Math.max(leave + 1.5, gone?.front.land ?? 0, gone?.back.next ?? 0)) return
   const body = inStance(plan, t)
   // On a long wait he gets down just before the catch. If he does not go then,
   // he comes up again.
@@ -155,6 +159,17 @@ export function getSet(run, plan, t, stature, gaitAt) {
     const { ankle, toe, heel } = gaitAt(strideAt).foot(-foot)
     plan.onBag.set(stature, clamp(cleatRise({ ankle, toe, heel, bank: 0 }, ankle.clone().sub(bag)) / 0.09, 0, 1))
   }
+  // The other shoe can stand on the dirt right beside the base. It goes straight
+  // up before it goes onto it, or it slides into the side.
+  const startOn = from - 0.06 * quick
+  plan.beside ??= new Map()
+  if (!plan.beside.has(stature)) {
+    const { ankle, toe, heel } = gaitAt(startOn).foot(foot)
+    const off = ankle.clone().sub(bag).setZ(0)
+    const nearer = off.clone().setLength(Math.max(0, off.length() - BESIDE))
+    const rise = (offset) => cleatRise({ ankle, toe, heel, bank: 0 }, offset)
+    plan.beside.set(stature, rise(off) <= 0 && rise(nearer) > 0 ? { ankle, toe } : null)
+  }
   const step = run.foot
   // The way each shoe turns on its way to the stance: with the step he is in.
   // The shorter way can change in the middle of a turn, and the shoe snaps round.
@@ -167,7 +182,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
   run.foot = (side) => {
     const back = side === foot
     // The foot on the base first, then the stride.
-    const start = back ? from - 0.06 * quick : strideAt
+    const start = back ? startOn : strideAt
     const land = start + (back ? 0.32 : 0.36) * quick
     const go = out?.[back ? 'back' : 'front']
     const ran = step(side)
@@ -188,6 +203,17 @@ export function getSet(run, plan, t, stature, gaitAt) {
       const u = (t - start) / (land - start)
       goRound(shoe.ankle, planted(own(-side)).ankle, line, side, u)
       const over = OVER_EDGE * plan.onBag.get(stature) * ease(u, 0, 0.13) * (1 - ease(u, 0.5, 0.95))
+      shoe.clear = Math.max(shoe.clear, over)
+      shoe.ankle.z = Math.max(shoe.ankle.z, soleHeight(shoe.heel) + over)
+    }
+    const beside = back && t < land ? plan.beside.get(stature) : null
+    if (beside) {
+      const u = (t - start) / (land - start)
+      const stay = 1 - ease(u, 0.07, 0.3)
+      shoe.ankle.x = lerp(shoe.ankle.x, beside.ankle.x, stay)
+      shoe.ankle.y = lerp(shoe.ankle.y, beside.ankle.y, stay)
+      shoe.toe = turn(shoe.toe, beside.toe, stay)
+      const over = OVER_EDGE * ease(u, 0, 0.13) * (1 - ease(u, 0.5, 0.95))
       shoe.clear = Math.max(shoe.clear, over)
       shoe.ankle.z = Math.max(shoe.ankle.z, soleHeight(shoe.heel) + over)
     }

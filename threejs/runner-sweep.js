@@ -96,6 +96,24 @@ function shoeGap(closest) {
   return Math.max(gap, ...sides.map((side) => gapAlong(side.multiplyScalar(Math.sign(side.dot(axis))))))
 }
 
+const bagAt = (bag, base) => {
+  const d = base / Math.SQRT2
+  return [[d, d], [0, 2 * d], [-d, d]][bag - 1]
+}
+
+// Whether his recorded path goes over the middle of a bag.
+function passes(actor, bx, by) {
+  for (let j = 1; j < actor.track.length; j++) {
+    const [, [x, y]] = actor.track[j - 1]
+    const [, [u, v]] = actor.track[j]
+    const dx = u - x, dy = v - y
+    const projection = ((bx - x) * dx + (by - y) * dy) / (dx * dx + dy * dy || 1)
+    const t = Math.min(1, Math.max(0, projection))
+    if (Math.hypot(x + t * dx - bx, y + t * dy - by) <= 0.28) return true
+  }
+  return false
+}
+
 // Scoreboard advances require every intervening bag, even if both
 // viewers used to miss it. Include scoring runs, returns and crossings
 // before an out (the next half's scoreboard can already be empty).
@@ -110,17 +128,7 @@ function requiredBags(play, actor, base) {
   const d = base / Math.SQRT2
   for (const [i, [bx, by]] of [[d, d], [0, 2 * d], [-d, d]].entries()) {
     if (actor.id === play.batter && !fair) continue
-    for (let j = 1; j < actor.track.length; j++) {
-      const [, [x, y]] = actor.track[j - 1]
-      const [, [u, v]] = actor.track[j]
-      const dx = u - x, dy = v - y
-      const projection = ((bx - x) * dx + (by - y) * dy) / (dx * dx + dy * dy || 1)
-      const t = Math.min(1, Math.max(0, projection))
-      if (Math.hypot(x + t * dx - bx, y + t * dy - by) <= 0.28) {
-        required.add(i + 1)
-        break
-      }
-    }
+    if (passes(actor, bx, by)) required.add(i + 1)
   }
   return required
 }
@@ -429,6 +437,9 @@ export function checkClips(t, source, clips, base, checked) {
       for (const key of ['bags60', 'bags'])
         for (const bag of before[key]) {
           if (bag === hand?.bag) continue
+          // A hitter who runs out a foul can be a stride short of first when the
+          // recording stops. Which foot is down by then is chance.
+          if (!required.has(bag) && !passes(actor, ...bagAt(bag, base))) continue
           // A recording can stop with a foot still coming down onto a bag
           // the runner does not have to touch: a hitter running out a foul,
           // say. Whether the studs have met it on that very last frame is
