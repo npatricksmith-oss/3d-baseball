@@ -41,11 +41,18 @@ test('every general manager has a style in words, a plan and his cap room', () =
 
 test('every manager has a style in words', () => {
   const styles = Object.keys(front.MANAGERS)
-  const market = { clubs: styles.map((manager, id) => ({ id, manager })) }
+  const man = (style, id) => ({ id, style, name: 'Man ' + id, age: 50 + id, since: 1, w: 60 + id, l: 40 })
+  const market = { clubs: styles.map((style, id) => ({ id, manager: style, skipper: man(style, id) })) }
   const table = front.managerTable(market, new Map(styles.map((_, id) => [id, { name: 'Club ' + id }])), 1)
   whole(table)
   assert.ok(table.rows.every((_, i) => cell(table, i, 'What he does').length > 10))
   assert.deepEqual(table.rows.filter((r) => r.mine).map((r) => r.values[0]), ['Club 1'])
+  assert.equal(cell(table, 2, 'Manager'), 'Man 2')
+  assert.equal(cell(table, 2, 'Record'), '62\u201340')
+  assert.ok(cell(table, 2, 'Record', 'sortValues') > cell(table, 1, 'Record', 'sortValues'))
+  const free = front.freeManagerTable([man('Old school', 3), { ...man('Balanced', 4), w: 0, l: 0 }])
+  whole(free)
+  assert.deepEqual([cell(free, 1, 'Record'), cell(free, 1, 'Record', 'sortValues')], ['0\u20130', null])
 })
 
 test('a pick of the draft shows its turn in the round', () => {
