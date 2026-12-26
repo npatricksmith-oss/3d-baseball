@@ -24,9 +24,11 @@ mod come_in;
 mod dive_reach;
 mod expected_throw;
 mod fly_dive;
+mod give_way;
 mod ground_cue;
 mod holder;
 mod keep_after;
+mod leave_to_second;
 mod misplay;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
@@ -3152,6 +3154,9 @@ struct Fielder {
     /// the catch from, short of where his own read has it coming down. Kept across re-calls
     /// he is not part of, until the ball comes down or he is given another job.
     peel: Option<Vec3>,
+    /// The loose ball (`Sim::ball_gen`) this outfielder left to a teammate he was about to run
+    /// into (`give_way`).
+    gave_way: Option<u64>,
     /// The bag he is carrying the ball to (agent-models §5.5 A4), so that abandoning the
     /// carry for a throw or for no play brakes him instead of leaving him running at it.
     carry_to: Option<u8>,
@@ -7899,6 +7904,9 @@ impl<'a> Sim<'a> {
     /// known to be going, and all could stop at once).
     fn decide(&self, i: usize) -> Decision {
         let tier = self.f[i].call;
+        if self.has_given_way(i) {
+            return Decision::Stay;
+        }
         let heard = self.heard_call(i);
         if tier >= 1 {
             return match heard {
@@ -8128,7 +8136,7 @@ impl<'a> Sim<'a> {
             !(this_ball && !chasing) && (theirs < fd.t_int || (theirs == fd.t_int && j < i))
         };
         Some(match i {
-            2 => fd.int_pt.x > 0.0 && !beats_me(0),
+            2 => fd.int_pt.x > 0.0 && !beats_me(0) && !self.second_baseman_has_it(),
             3 | 5 => partner == Some(false),
             _ => true,
         })
@@ -15356,6 +15364,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 catch_shown_relay: false,
                 backs: None,
                 peel: None,
+                gave_way: None,
                 carry_to: None,
                 carry_touch: None,
                 asks: None,
@@ -15605,6 +15614,7 @@ impl<'a> Sim<'a> {
             "recall" => self.recall(),
             "expire_peels" => self.expire_peels(),
             "chasers_see_the_ball_secured" => self.chasers_see_the_ball_secured(),
+            "outfielders_give_way" => self.outfielders_give_way(),
             "holder_act" => self.holder_act(),
             "heed_requests" => self.heed_requests(),
             "cover_home_again" => self.cover_home_again(),
@@ -15739,6 +15749,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "chasers_see_the_ball_secured");
             sim.chasers_see_the_ball_secured();
+            #[cfg(test)]
+            iso_check(&sim, "outfielders_give_way");
+            sim.outfielders_give_way();
         }
         sim.update_thrown();
         sim.try_captures();
