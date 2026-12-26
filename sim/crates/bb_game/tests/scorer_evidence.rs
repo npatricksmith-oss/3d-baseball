@@ -47,7 +47,8 @@ fn live_contacts_and_throws_survive_log_round_trip() {
 }
 
 /// OBR 9.09 and 9.10: every out names one man for the putout, from the side in the field, and
-/// each man who helped once. The catcher has the putout of a strikeout (9.09(b)(1)).
+/// each man who helped once. The catcher has the putout of a strikeout (9.09(b)(1)), or the assist
+/// when he drops the third strike and throws the batter out at first.
 #[test]
 fn every_out_names_who_made_it() {
     let (mut outs, mut helped, mut strikeouts) = (0, 0, 0);
@@ -79,7 +80,8 @@ fn every_out_names_who_made_it() {
                 helped += usize::from(all > 0);
                 if out.kind() == bb_schema::ev::OutKind::Strikeout {
                     strikeouts += 1;
-                    assert_eq!((out.putout() & 127, all), (2, 0), "seed {seed}");
+                    let (by, helpers) = (out.putout() & 127, assists.iter().map(|a| a & 127).collect::<Vec<_>>());
+                    assert!((by == 2 && all == 0) || (by == 3 && helpers == [2]), "seed {seed}: putout {by}, assists {helpers:?}");
                 }
             }
         }
