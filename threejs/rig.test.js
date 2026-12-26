@@ -510,6 +510,7 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25) continue
       const at = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
       const g = at(0).gloveArm
+      const outfielder = (actor.id & 127) >= 7
       const world = new Group()
       const move = playerRig(world, athlete, actor, 1, g)
       const side = g ? '_l' : '_r'
@@ -538,7 +539,8 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(load.separation < lift.separation && lift.separation > 0.65)
       assert.ok(lift.separation > release.separation)
       // The hand lies back behind the elbow until the last few hundredths.
-      assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > 0.1)
+      // An infielder's arm is shorter, with the elbow more bent as he lets go.
+      assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > (outfielder ? 0.1 : 0.05))
       assert.ok(lift.bend > 80 && lift.bend < 120)
       assert.ok(release.bend > 14 && release.bend < 48)
       // Extend through the ball. On a high release the elbow used
