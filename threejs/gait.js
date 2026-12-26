@@ -1264,7 +1264,7 @@ export function gait(
     if (extent < 0.39) {
       const toward = bagOffset(print.ankle, base)
       const rise = cleatRise({ ...print, heel: 0, bank: 0 }, toward)
-      if (rise > 0 && rise < 0.064) print.ankle.addScaledVector(toward.normalize(), -0.026)
+      if (rise > 0 && rise < 0.072) print.ankle.addScaledVector(toward.normalize(), -0.026)
     }
     return print
   }

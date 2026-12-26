@@ -49,7 +49,17 @@ export function coveringStance(play, track, base) {
     }
     while (by < play.ball?.at(-1)[0] && !past(by)) by += 0.05
     if (!(by < play.ball?.at(-1)[0])) by = Infinity
-    const end = turn(course(track, at - 0.49, 0.486)?.heading ?? watch, watch, 1)
+    const last = course(track, at - 0.49, 0.486)?.heading ?? watch
+    let end = turn(last, watch, 1)
+    if (watch === other && Math.abs(end - last) > 2.3) {
+      // To turn his back on the infield he goes round either way. He turns back
+      // the way he came, not on round in a full circle.
+      const ways = []
+      for (let t = track[0][0]; t < at - 0.49; t += 0.1) ways.push(course(track, t, 0.486).heading)
+      const spread = (to) => Math.max(to, last, ...ways) - Math.min(to, last, ...ways)
+      const back = end - 2 * Math.PI * Math.sign(end - last)
+      if (spread(back) < spread(end)) end = back
+    }
     // Once no runner needs the lane past the bag any more, he turns with the
     // ball as any man standing still does. The catcher has the plate in front of
     // him and the throw to wait for, so he watches the ball all the time.
