@@ -52,10 +52,24 @@ A strong arm now holds more runners, as in MLB. With average arms, runners go a 
 
 ## 4. Games
 
-STDTABLE
+The standard run, 300 games each, seeds 0 [1000], against main `5e07f2be`. The change does not move the game totals; the differences are chance.
+
+| | Before | After | MLB |
+| --- | --- | --- | --- |
+| Runs per team-game | 4.44 [4.53] | 4.42 [4.51] | about 4.4 |
+| K% | 19.7 [19.4] | 19.7 [19.4] | |
+| BB% | 11.8 [12.0] | 11.8 [12.0] | |
+| HR/PA | 2.28% [2.41%] | 2.27% [2.42%] | |
+| Reached on a ball in play | 31.0% [30.6%] | 31.1% [30.7%] | |
+| Hits on ground balls | .239 [.234] | .241 [.236] | .242 |
+| Hits on line drives | .689 [.676] | .689 [.675] | about .68 |
+| Hits on fly balls | .109 [.103] | .108 [.101] | .129 |
+| Hits on pop-ups | .004 [.004] | .004 [.004] | about .02 |
+
+Plate appearances per team-game 39.4 [38.9] before and 39.5 [38.9] after; pitches per game 291 [287] and 292 [287]. There are no rules warnings. All players in these games are average. In a league, the arms differ, and there the change shows.
 
 ## 5. Not solved
 
 - With average arms, runners on third still go too often at 250–300 ft (87% and 100%; MLB about half and 90%).
 - The rule uses the throw home for every base. A relay toward third uses the same depth.
-- The rule for a strong arm is the same in wind. The outfielder's own choice of throw does use the wind.
+- The distance does not change with the wind. The outfielder's own choice of throw does use the wind.
