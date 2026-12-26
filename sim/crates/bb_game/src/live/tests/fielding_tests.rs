@@ -121,7 +121,11 @@ fn saved_first_base_plays() {
 #[test]
 fn pitcher_takes_the_feed_moving_then_touches_first() {
     let mut checked = 0;
-    for seed in 0..12 {
+    // The play is rare: look until a few are found.
+    for seed in 0..60 {
+        if checked == 3 {
+            break;
+        }
         let mut game = crate::game::Game::new(seed, true);
         while let Some(step) = game.step_pitch() {
             let [(pickup, first), (catch, pitcher)] = step.viz.secured[..] else {

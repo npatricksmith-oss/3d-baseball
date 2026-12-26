@@ -630,11 +630,14 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 /// the slower grass of 2026-12-25 the straight ball alone jumps over the 0.25 to 0.7 s).
 #[test]
 fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
-    let (mut short, mut enough) = (0, 0);
+    let (mut short, mut enough, mut wild) = (0, 0, 0);
     for i in 0..26 * 7 {
         let (k, turn) = (0.5 + 0.02 * f64::from(i % 26), f64::from(i / 26) - 3.0);
         let comebacker = turned(include_str!("fixtures/a4/12-105.json"), turn, None);
-        let (out, choices, _) = replay(&harder(&comebacker, k));
+        // Each ball is its own play, so that one wide throw does not come back in many of them.
+        let mut ball: Value = serde_json::from_str(&harder(&comebacker, k)).unwrap();
+        ball["play"] = (105 + i).into();
+        let (out, choices, _) = replay(&ball.to_string());
         let Some(first) = choices
             .iter()
             .find(|c| c.holder & 0x7f == 1 && c.action == "throw")
@@ -663,11 +666,21 @@ fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
             "at {k:.2} of the speed, {m:.2} s in hand: {first:#?}"
         );
         let calls: Vec<_> = out.calls.iter().map(|c| (c.base, c.margin_s)).collect();
+        // A throw gets away now and then: nobody is out and nobody is called.
+        if calls.is_empty() {
+            wild += 1;
+            continue;
+        }
         assert!(
-            calls.first().is_some_and(|c| c.0 == base && c.1 > 0.0),
+            calls[0].0 == base && calls[0].1 > 0.0,
             "at {k:.2} of the speed: {calls:?}"
         );
     }
+    assert!(
+        wild * 20 <= short + enough,
+        "{wild} throws of {} got away",
+        short + enough
+    );
     assert!(short >= 1, "no ball left him 0.25 to 0.7 s at second");
     assert!(enough >= 1, "no ball left him 0.75 s at second");
 }

@@ -7,6 +7,7 @@ import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
 import { stagedPlay } from './moment.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -1183,11 +1184,12 @@ test('Broadcast holds both outfielders on a rolling ball, closes on the pickup a
   ctx.diagnostic(`${chases} chases (${tight} with the bases empty), ${throws} returns, ${frames} frames at 60 Hz`)
 })
 
-test('moving cameras hold the recorded end of a home run, then follow the batter home', (ctx) => {
-  const { plays, park } = wholeGame(1)
+test('moving cameras hold the recorded end of a home run, then follow the batter home', async (ctx) => {
+  const overTheWall = (play) => /\bhome run\b/i.test(play.summary) && !/inside-the-park/i.test(play.summary)
+  const { plays, park } = (await gamesUntil([1], [(game) => game.plays.some(overTheWall)])).find((game) => game.plays.some(overTheWall))
   let homers = 0, frames = 0
   for (const play of plays) {
-    if (!/\bhome run\b/i.test(play.summary) || /inside-the-park/i.test(play.summary)) continue
+    if (!overTheWall(play)) continue
     const hitter = play.actors.find((a) => a.id === play.batter)
     // Also exercise the old recording shape which ends in the air at the wall.
     const wall = play.ball.findLastIndex(([, p]) => p[2] > 3)

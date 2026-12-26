@@ -149,6 +149,8 @@ test('on a throw over he takes the ball and tags with both shoes where they were
 test('he moves smoothly, his limbs keep their length, and he keeps clear of the runner', (ctx) => {
   const step = 1 / 60
   const LIMIT = { belt: 4.5, neck: 4.5, mitt: 8, hand: 8, shoe: 9 } // m/s, our choice
+  // He goes down quicker for a throw at the runner's hands, half a metre up.
+  const LOW = { ...LIMIT, neck: 5 }
   let nearest = Infinity, where
   for (const p of some(held, 'a held runner')) {
     const event = p.info.events.find((e) => e.actor === p.actor)
@@ -168,7 +170,7 @@ test('he moves smoothly, his limbs keep their length, and he keeps clear of the 
       assert.ok(back > 0.42 && back < 0.6, at + `his back is ${back.toFixed(2)} long`)
       if (before) for (const key in points) {
         const speed = points[key].distanceTo(before.points[key]) / (t - before.t)
-        assert.ok(speed < LIMIT[key.split(' ')[0]], at + `${key} goes ${speed.toFixed(1)} m/s`)
+        assert.ok(speed < (p.throwOver ? LOW : LIMIT)[key.split(' ')[0]], at + `${key} goes ${speed.toFixed(1)} m/s`)
       }
       before = { points, t }
       const [mine, his] = [pose, p.pose(t, p.runner)].map(bodyCapsules)

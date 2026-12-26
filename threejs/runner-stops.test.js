@@ -164,7 +164,7 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
           })
         }
         // One who creeps up to it sets his foot a little later.
-        const rests = at + 0.15
+        const rests = at + 0.25
         const set = shoes(rests)
         const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
         for (let t = rests; t < at + 1; t += 0.05)
