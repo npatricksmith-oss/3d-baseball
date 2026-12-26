@@ -706,8 +706,9 @@ not from separate corrections:
   motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
   footprints and the time of each step, and these tables fill in the rest.
 - [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
-  down to the ball, up over the back leg and through the throw. On the run he
-  bends from the waist. Set in front of the ball he sits down to it.
+  down to the ball, up over the back leg and through the throw. He
+  bends from the waist over long legs, and his face stays up. In a hurry he
+  throws while he is still bent.
 - `gait.js` also leans a man into a curve from the shoe up: his legs, belt and
   chest tip together. His hip joints are as far apart as a real man's
   (`HIP_HALF` in `legs.js`) and his shoes land near one line. See

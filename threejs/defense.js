@@ -996,6 +996,10 @@ function released(actor, event, base, body) {
   return pose
 }
 
+// How far the head goes down to look at something `down` radians below level.
+const LOWEST_FACE = 0.24
+const headDip = (up) => (up < 0 ? LOWEST_FACE * Math.tanh(up / LOWEST_FACE) : up)
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -1619,7 +1623,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // On an ordinary play one smooth line takes his body down to the ball, up with
   // it and through the throw. A toss keeps its own way to bend.
-  const freely = role > 2 && fieldsFreely(event)
+  const freely = role !== 2 && fieldsFreely(event)
   const lowBall = event ? 1 - ease(event.height ?? 1, 0.35, 1.04) : 0
   if (freely && !weightShift?.raw) {
     const body = fieldingBody(event, t, {
@@ -1719,8 +1723,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const trackBall = clamp(Math.atan2(sight.z - 0.18, Math.hypot(distance, 1.45)), -0.57, 0.8)
   const watchPocket = clamp(((event?.height ?? 1.5) - 1.54) * 0.52, -0.57, 0.66)
   const ballLook = lerp(
+    // His eyes go down to a low ball more than his head does: the face stays up
+    // against the flat back and dips only a little at the pickup.
     // Under a fly his face stays up until the ball is nearly in the glove.
-    lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054)),
+    headDip(lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054))),
     -0.08,
     Math.max(faceThrow, catcher, ease(dt, 0.018, 0.328)),
   )
@@ -2006,8 +2012,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
     const then = released(actor, event, base, weightShift?.atRelease ?? (() => ({ pelvis, neck, chest, shoulder: shoulderAt(throwingSide) })))
     const length = 0.343 * style.stature
+    const short = (actor.id & 127) <= 6 ? 1 : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
@@ -2071,8 +2078,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // Unfold the glove in front of the near knee before the last
     // running arm stroke can lift it above the incoming grounder.
     if (scoop.approach) {
-      const ready = facing(neck, side * 0.25, glove ? 0.23 : 0.15, glove ? -0.54 : -0.4)
-      hand.lerp(ready, scoop.approach * (glove ? 0.89 : 0.57))
+      // Both hands go out in front of him early, low and close together.
+      const out = ease(dt, -0.78, -0.42) * low
+      const ready = facing(neck, side * lerp(0.25, glove ? 0.1 : 0.17, out), lerp(glove ? 0.23 : 0.15, glove ? 0.4 : 0.3, out), glove ? -0.54 : -0.4)
+      hand.lerp(ready, scoop.approach * (glove ? 0.89 : lerp(0.57, 0.8, out)))
     }
     // Bring the empty hand through before he bends, so it does not
     // have to cross the thigh on the way to a low ball.

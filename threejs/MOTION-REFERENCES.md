@@ -1220,3 +1220,21 @@ Public films used only to compare body positions. Do not put films or pictures f
 | [Rollins on the slow roller](https://www.youtube.com/watch?v=Q97Pr6yxjno) | A scoop and a throw on the run |
 | [Dickerson on double plays](https://www.youtube.com/watch?v=3N-aeO5n1ro), [Ripken's pivot](https://www.youtube.com/watch?v=hvcNIPyAB78) | The turn at second |
 | [Peña on first base](https://www.youtube.com/watch?v=-yvJBXEcDes) | The first baseman's stretch |
+
+**What they show, and what the viewer does now**
+
+| In the films | Before | Now |
+| --- | --- | --- |
+| Both feet are down and wide at the pickup. The hips stay well above the knees and the back is level | A squat: hips 67 cm up, knees at 65 to 104 degrees, often with one foot in the air | Hips 74 cm up, trunk 87 to 88 degrees from upright, knees at 107 to 135 degrees |
+| The face stays in view as the ball comes in. He looks down with his eyes | The cap hid the face | The head tips 14 degrees down at most from the level |
+| He stays bent until the ball is at his throwing shoulder | He stood up with the glove at his chest | Bent until the last step |
+| The elbow is level with the shoulders, and the hand passes beside the cap | The arm went up nearly straight | `SHORT` in `throw-arm.js` |
+| In a hurry he throws from a trunk that leans at the target | He stood up first | `RUSHED` in `fielding-body.js` |
+| The back leg swings through behind him | The foot stayed near the ground | The foot comes up about 27 cm |
+| A pitcher bends over long legs too | A deep squat, hips about 50 cm up | The same motion as the infielders, hips about 75 cm up |
+
+These numbers come from five plays, for a man of 1.85 m. **By eye:** all the settings. The films give positions, not
+measurements.
+
+**Still different:** the game lets the ball go 1.80 m above the ground, which is high for an infielder. The hand must
+be on the ball, so his arm goes a little higher than in the films.
