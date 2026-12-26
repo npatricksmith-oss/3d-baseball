@@ -248,11 +248,8 @@ test('jersey folds follow the shoulders on reverse seeks without shifting the he
   const mover = { actor, gloveArm: 0, from: new Vector3(), to: new Vector3(-14, 0, 0),
     speed: 4.5, depart: 0, arrive: 4, finalFacing: 1.7 }
   const move = playerRig(world, source, actor, 1, 0)
-  let jersey
-  world.traverse(part => {
-    if (part.skeleton?.bones.length === 4 && part.morphTargetInfluences?.length) jersey = part
-  })
-  assert.ok(jersey)
+  const jersey = world.getObjectByName('jersey')
+  assert.ok(jersey.morphTargetInfluences.length)
   const { attributes, morphAttributes } = jersey.geometry
   assert.equal(morphAttributes.position.length, 2)
   for (const [i, shape] of morphAttributes.position.entries()) {

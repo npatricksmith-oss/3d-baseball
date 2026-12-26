@@ -1525,3 +1525,24 @@ length. An infielder who takes a
 ball at his throwing-side foot stays bent over it until the ball leaves the glove (`late` in
 `fielding-body.js`). The bodies were compared from the same camera angle as the replays. All
 distances, angles and times are **by eye**.
+
+## The back and the build
+
+Checkers who saw all the moves next to film kept naming the same three things: a back that folds in one sharp bend at the
+belt and is stiff above it, a thin body, and a long neck. `spine.js`, `rig.js` and `fittedBody` in `profiles.js` hold the
+corrections. The poses did not change: the belt, the neck, the hands and the feet are where they were.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Esola and others, 1996](https://pubmed.ncbi.nlm.nih.gov/9122766/): a man who bends forward to 111 degrees has 41.6 degrees of it in the loin and 69.4 at the hips | The hips have the larger part of a deep bend, and the loin the most of the rest | `PELVIS`: the pelvis takes 0.54 of the lean, less in the deepest bends. The knees of a man who fields a ball are bent, so the part is **an estimate** between this source and the next |
+| [Sharif University of Technology, sensors on the back](https://repository.sharif.edu/resource/428551/) (read from the summary only): a full bend of 118 degrees has about 48 at the pelvis, 50 in the loin and 20 in the ribs, where the lower ribs have 15 of the 20 | The ribs bend little and the shoulder blades least | `LOIN` and `RIBS` shape one curve from the belt to the neck, **by eye**; `rig.js` hangs the shirt on three places along it |
+| [ANSUR II, the US Army's survey of 2012](https://www.openlab.psu.edu/ansur2/), public file for men. Middle of the 218 men from 1.83 to 1.93 m and 86 to 102 kg (1.86 m, 93.8 kg): neck 400 mm round, chest 1084, waist 962, seat 1052, thigh 645, calf 402; the waist is 336 wide and 240 deep | The girths of a man of a ballplayer's size | The ratios in `fittedBody` and the rows of the shirt and trousers in `uniform.js`. A tape round the drawn usual man gives about 400 for the neck, 940 to 960 for the waist and 1140 for the chest with the shirt on |
+
+Ballplayers are not soldiers: the same height and weight can sit in other places. A heavier or lighter player is still drawn
+heavier or lighter, from his own height and weight in the recording. The shoulders keep their width and the legs their
+length, because the gloves, the bat and the shoes are fitted to them.
+
+After the ball is gone and there is nothing to field, a pitcher now comes up slowly, still turned to his glove side, and his
+back leg swings on and lands turned (`until`, `easyHips`, `easyArm` in `delivery.js`), as in six MLB clips from center field.
+
+**Still different:** real clothes hang and fold, and ours are smooth. Many real pitchers step off the mound to the side after a pitch.
