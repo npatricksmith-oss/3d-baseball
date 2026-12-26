@@ -1,6 +1,6 @@
 # How far hitters are apart (2026-12-26, #909)
 
-**In short.** In MLB the men who swing hardest miss more. In our leagues they did not, so one man could have power and contact together, and 36 men hit 40 home runs in a season (MLB 4 to 7). Now a hard swing costs contact, and ten points of a contact skill count for 0.7 of what they did. Both numbers are fitted to MLB's hitters. The league's average man is the same man as before.
+**In short.** In MLB the men who swing hardest miss more. In our leagues they did not, so one man could have power and contact together, and 36 men hit 40 home runs in a season (MLB 4 to 7). Now a hard swing costs contact, and ten points of a contact skill count for 0.7 of what they did. Both numbers are fitted to MLB's hitters. In a full season with this change 11 men hit 40 home runs and the best hit 58. An average hitter's settings do not change, but the league strikes out about 1.5 points more.
 
 ## 1. The question
 
@@ -43,9 +43,36 @@ The stored skills and the grades do not change, so a saved league keeps its play
 
 **What this number is.** It is a link between men, taken from the men who play. Part of it is the swing itself: a harder swing is harder to aim. Part of it is who gets to the majors: a man with neither power nor contact does not. The numbers cannot tell the two apart.
 
-## 5. What it does to a season
+## 5. A full season
 
-This is an **estimate, not a season that was played**. Three leagues (11, 12 and 7) played 47 days each, 1,874 games. Every regular's home runs were then carried on to 162 games, with his rate pulled toward the average as far as the luck in 47 days asks for.
+One season of 30 clubs was played with this change: league seed 2026, 2,430 games, the same seed as the season before it. The build is `27507d0d`, with PR #884 and PR #887. It does not hold the other work that went into main with this change (PRs #926 and #972: fewer errors, steals, throws and wider turns).
+
+| | Before | Now | MLB 2023–2025 |
+| --- | ---: | ---: | ---: |
+| Men with 40 home runs | 36 | 11 | 4–7 |
+| Most home runs | 78 | 58 | 54–60 |
+| Best OPS | 1.167 | 1.017 | 1.066–1.159 |
+| Lowest OPS of a qualified hitter | .523 | .438 | .582–.613 |
+| Spread of OPS | .116 | .084 | .079–.086 |
+| Best batting average | .353 | .332 | .331–.354 |
+| Men who hit .300 | 18 | 2 | 7–9 |
+| Spread of batting average | .034 | .026 | .022–.025 |
+| Qualified hitters | 254 | 254 | 129–145 |
+| Runs a club and game | 4.98 | 4.37 | 4.39–4.62 |
+| Home runs a club and game | 1.41 | 1.18 | 1.12–1.21 |
+| Strikeouts, % | 21.8 | 24.3 | 22.5 (recent) |
+| Walks, % | 8.4 | 8.8 | 8.3 (recent) |
+| Batting average | .249 | .234 | .243 (recent) |
+| Spread of winning percentage | .075 | .054 | .071–.080 |
+
+- **The stars are near MLB's now.** All 11 men with 40 home runs had 707 to 774 plate appearances. With 600 each, 2 of them would have reached 40. So most of what is left comes from clubs that seldom rest a man.
+- **Strikeouts are too many.** Part of it is this change: on one build, with and without it, the regulars' strikeouts go from 24.2 to 25.8% and from 24.9 to 26.2% (the two leagues of section 3; a test without fielders, so the level is not a season's). The rest is not traced. PR #884 also raised them, by about 0.9 points in games between average players.
+- **The clubs are now too close together** (best 95 wins, worst 57). Luck alone gives .039. It is one season, so part of the gap can be chance. A possible cause is that stars now add less, but this is not measured.
+- The before season lacks PR #884 and PR #887, so the table does not show this change alone.
+
+### The estimate made before it
+
+Three leagues (11, 12 and 7) played 47 days each, 1,874 games. Every regular's home runs were then carried on to 162 games, with his rate pulled toward the average as far as the luck in 47 days asks for.
 
 | | Season 2026, before | League 11 | League 12 | League 7 | MLB 2023–2025 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -62,8 +89,9 @@ A hitter's skills are now worth less, so the weights in `Value` were measured ag
 
 - Exit speed and hard-hit balls still spread about 25% too wide, and a hard swing still gains about a third too much there.
 - Walks spread less than half as much as MLB's (1.0 against 2.5 points).
-- The mean strikeout rate rises a little.
-- Clubs seldom rest a man, so about 250 hitters qualify.
+- Strikeouts are 24.3% (MLB 22.5%), and few men hit .300 (#965).
+- The clubs are too close together: a spread of .054 (MLB .071 to .080) (#966).
+- Clubs seldom rest a man, so about 250 hitters qualify (#964).
 
 ## 7. How to repeat
 
@@ -71,6 +99,9 @@ A hitter's skills are now worth less, so the weights in `Value` were measured ag
 cd sim
 cargo run --release -p bb_league --example hitter_spread -- 2026 200 spread.csv
 cargo run --release -p bb_league --example results_weight -- 11 1 1 47 league11.csv
+cargo run --release -p bb_cli --bin sim-cli -- league new --seed 2026 --file season.bbl
+cargo run --release -p bb_cli --bin sim-cli -- league advance --seasons 1 --file season.bbl
+cargo run --release -p bb_cli --bin sim-cli -- stats leaders --file season.bbl --stat hr,ops,avg --top 600
 ```
 
 `analysis/league/hitter_spread.py` compares the first file with MLB's hitters, and `analysis/league/value_weights.py` fits the weights to files of the second kind. What they need is written at the top of each script.
