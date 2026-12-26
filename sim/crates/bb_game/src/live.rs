@@ -22,6 +22,7 @@ pub mod choice_trace;
 pub mod runner_trace;
 mod come_in;
 mod dive_reach;
+mod easy_fly;
 mod expected_throw;
 mod fly_dive;
 mod give_way;
@@ -3030,6 +3031,9 @@ struct Fielder {
     /// The set-up behind a fly (agent-models §5.5): 0 none, 1 going to (or waiting on) his
     /// spot behind the catch point, 2 coming through it toward his throw.
     setup: u8,
+    /// When he means to be on his spot under a ball in the air (agent-models §5.2, no faster
+    /// than he needs). `None`: as soon as he can.
+    be_there_by: Option<f64>,
     a: FielderAttrs,
     pos: Vec3,
     /// Velocity on the ground, m/s.
@@ -3935,6 +3939,12 @@ fn setup_depth(a: &FielderAttrs) -> f64 {
         if through(mid) < SETUP_THROUGH_MPS { lo = mid } else { hi = mid }
     }
     hi
+}
+
+/// How long before the ball comes down a man leaves his set-up spot, s (agent-models §5.5): his
+/// run from there at rest, and the slack a sure call keeps.
+fn come_back_s(a: &FielderAttrs) -> f64 {
+    run_time(setup_depth(a), a.speed - a.in_slow, a.tau_a) + CALL_SLACK_S
 }
 
 /// Time for a fielder to get to `spot` and be settled on it, s (the set-up behind a fly,
@@ -5635,7 +5645,17 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
     if let Some(step) = plant_step(fd.pos, fd.vel, fd.target, fd.turn_back_mps2) {
         return step;
     }
-    step_toward(fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive)
+    // Under a ball in the air he runs only as fast as gets him there in time, allowing for his
+    // doubt (agent-models §5.2, no faster than he needs).
+    let pace = match fd.be_there_by {
+        Some(by) if early && fd.role == Role::Chase => {
+            paced_speed(d + margin, along, by - t, top, fd.a.tau_a)
+        }
+        _ => f64::INFINITY,
+    };
+    step_within(
+        fd.pos, fd.vel, fd.target, &fd.a, early, margin, arrive, pace,
+    )
 }
 
 /// Rounding a ball (agent-models §5.2), on his way to the point behind the take point (`u`
@@ -6362,14 +6382,14 @@ impl<'a> Sim<'a> {
                     let gg = Mat3::outer(hv[0], hv[0]) + Mat3::outer(hv[1], hv[1]);
                     let rv = rv + gg;
                     let mut p = [[Mat3::ZERO; 3]; 3];
-                    // Velocity as seen; position where a ball going that fast must be, having
-                    // left the plate `since` ago; the extra spin Δω and extra drag ΔC_D unknown,
-                    // and what they have done since contact folded into both.
-                    p[1][1] = rv + pa * s2;
-                    p[0][1] = rv * since + pa * (0.5 * s2 * since);
+                    // Velocity as seen, so what the extra spin Δω and the extra drag ΔC_D have
+                    // done to it since contact is in it already. Position where a ball going
+                    // that fast must be, having left the plate `since` ago: flown back, an
+                    // extra acceleration a puts it a·since²/2 behind (`position_from_plate`).
+                    p[1][1] = rv;
+                    p[0][1] = rv * since;
                     p[0][0] = rv * s2 + Mat3::scale(c) + pa * (0.25 * s2 * s2);
-                    p[0][2] = g * (0.5 * s2 * sw2);
-                    p[1][2] = g * (since * sw2);
+                    p[0][2] = g * (-0.5 * s2 * sw2);
                     p[2][2] = Mat3::scale(sw2);
                     for i in 0..3 {
                         for j in 0..i {
@@ -6380,12 +6400,9 @@ impl<'a> Sim<'a> {
                     tr.p[TD][TD] = sc2;
                     let gdc = comps(gd);
                     for ax in 0..3 {
-                        let pr = gdc[ax] * (0.5 * s2 * sc2);
-                        let pv = gdc[ax] * (since * sc2);
+                        let pr = gdc[ax] * (-0.5 * s2 * sc2);
                         tr.p[ax][TD] = pr;
                         tr.p[TD][ax] = pr;
-                        tr.p[3 + ax][TD] = pv;
-                        tr.p[TD][3 + ax] = pv;
                     }
                     // Both carry his persistent velocity error (his estimate of it is 0, its
                     // error −b): the velocity by `hv`, the position by `hv` × `since`.
@@ -7431,6 +7448,7 @@ impl<'a> Sim<'a> {
             // Keeping after a ball he might get (agent-models §5.3): flat out at where it passes.
             let fd = &mut self.f[i];
             (fd.approach, fd.setup, fd.target) = (None, 0, pass.at);
+            fd.be_there_by = None;
             return;
         }
         let mut ap = self.plan_approach(i);
@@ -7446,6 +7464,7 @@ impl<'a> Sim<'a> {
         if let Some((spot, _)) = setup {
             fd.target = spot;
         }
+        fd.be_there_by = easy_fly::be_there_by(fd);
     }
 
     /// The set-up behind a fly (agent-models §5.5): an outfielder under a fly he has called
@@ -7493,7 +7512,7 @@ impl<'a> Sim<'a> {
         let field = self.inp.field;
         // His come-through from where he is, and from the spot at rest.
         let come = run_time_to(field, fd, pt, 0.0) + CALL_SLACK_S;
-        let come_back = run_time(depth, fd.a.speed - fd.a.in_slow, fd.a.tau_a) + CALL_SLACK_S;
+        let come_back = come_back_s(&fd.a);
         // Settled on the spot: what is left of his reaction, then his run there to a stop.
         let settle = (self.inp.t_contact + fd.a.reaction - self.t).max(0.0)
             + settle_time(fd, back)
@@ -15361,6 +15380,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 gather_away: None,
                 glare: Default::default(),
                 setup: 0,
+                be_there_by: None,
                 catch_received_throw: false,
                 catch_shown_relay: false,
                 backs: None,
@@ -15962,8 +15982,10 @@ mod tests {
     mod bounce_read_tests;
     mod come_in_tests;
     mod doubled_off_tests;
+    mod easy_fly_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_look_tests;
     mod fly_dive_tests;
     mod give_way_tests;
     mod ground_cue_tests;
