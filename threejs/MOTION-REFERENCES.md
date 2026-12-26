@@ -1384,7 +1384,7 @@ All angles and times are **by eye**. How soon he stops after the catch and gets 
 | [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
 | Two third basemen take a grounder backhand on the run (the owner's reference films, not in the repository) | The legs stay long and the chest goes lower than the belt. The glove goes out beyond the throwing-side foot, fingers down. The bare arm stays back behind him until he has the ball. | `backhand` in `catch-form.js`, `HEAD_DOWN` in `fielding-body.js` |
 | A shortstop turns a double play (the same films) | He bends at the hips over the ball and stays bent until he throws. | `turnTwo` in `defense.js` |
-| Rollins takes a slow roller (the same films) | He stays bent as his arm goes back. He takes the ball with his bare hand and throws on the run, which the viewer does not draw: in the recording the man slows down first. | `fieldingBody` in `fielding-body.js` |
+| Rollins takes a slow roller (the same films) | He takes the ball with his bare hand outside that foot, with the arm straight down and that shoulder low. The glove is out on the other side for balance. The arm goes back low and he stays bent. He throws on the run, which the viewer does not draw: in the recording the man slows down first. | `bare-hand.js` when the recording marks the catch, `fieldingBody` in `fielding-body.js` |
 
 He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
 from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the

@@ -1045,6 +1045,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
 | Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. That arm hangs to the ball and the glove stays out on the other side (`bare-hand.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -1527,6 +1528,10 @@ A new `*.test.js` file is included without a change to the workflow.
   catch. He has one foot on the base and the other down toward the next one, he
   is low and looks at the ball, and the foot on the base goes first. A man who stays
   comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
+- `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
+  his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
+  game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
+  side, the ball stays in that hand, and nothing jumps.
 - `low-tag.test.js` follows three saved tags on runners who slide after a throw
   (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
   way, the glove stays low from the catch to the tag with both hands at it, it stays on the
