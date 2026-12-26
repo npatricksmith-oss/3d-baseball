@@ -2,6 +2,12 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #921 · The record of game numbers now has the results of the change to who goes out as relay man.
+- 2026-12-26 · #891 · Hear the game from the stands, with nearby fans, the crack of a wooden bat, calls across the field and a crowd that rises with a long drive.
+- 2026-12-26 · #901 · Infielders now line up for an outfielder's throw home by how strong his arm is, and the cutoff man is at his spot when the throw comes.
+- 2026-12-26 · #898 · Clubs can now let their managers go in the winter, most often after a bad season; every manager has a name, an age and a record, and you can hire one who has no club.
+- 2026-12-26 · #896 · Players in the 3D viewer now run, walk, field ground balls, catch and throw with motion modelled on real people.
+- 2026-12-26 · #914 · The league spec no longer limits how much a park may help or hurt scoring, or how much the test trader may win.
 - 2026-12-26 · #900 · The league's adjusted statistics now allow for each club's ballpark, and the Stats screen counts extra bases taken and outs made on the bases.
 - 2026-12-26 · #903 · The line that tells the last play now names the men in it: who made an error, who was out on the bases, who threw to whom, and whom a runner passed.
 - 2026-12-26 · #911 · The record of game numbers now has the results of the change to how fielders slow down.

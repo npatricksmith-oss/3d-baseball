@@ -239,25 +239,31 @@ smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
 
 Two lines under the box name the men at work, each on his club's color:
 
-- **The batter:** last name, batting average and his day so far, such as “1-3, HR, 2 RBI”. His day
-  changes when the play ends. The average is his regular season before this game, the same figure as on the
+- **The batter:** last name, number and position, batting average and his day so far, such as
+  “1-3, HR, 2 RBI”. His day changes when the play ends. The average is his regular season before this game, the same figure as on the
   change-of-sides banner. It shows only in league games and once he has an at-bat this season.
   Exhibition players have no season.
-- **The pitcher:** last name, pitches thrown and the speed of his last pitch. The speed changes when
-  the ball reaches the plate or the bat, and stays until his next pitch gets there.
+- **The pitcher:** last name, number, pitches thrown and the speed and type of his last pitch, such as
+  “81 mph Slider”. They change when the ball reaches the plate or the bat, and stay until his next pitch
+  gets there. A long name or pitch type cuts off the count, which the box above also has.
+
+A pinch hitter's position is PH until he takes the field. A gold **Replay** tag at the top left of the
+box marks a moment that has been on before: a close play shown again, a highlight, or an earlier moment of
+a live game. Stepping back through a recording shows no tag.
 
 A recording that starts partway through a game leaves out the batter's day and the pitch count.
 
-The matchup, the last
-play and the weather are in the line under the picture. Over-the-fence home runs
-show the hitter's full name, distance and exit speed once the ball lands (during
+The matchup, the next three hitters of the club at bat, the last
+play and the weather are in the line under the picture. On a phone that line is under **More**. The
+simulator names the hitters with every play (`onDeck`), so a live game has them too.
+Over-the-fence home runs show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
 call (within 0.15 s). The line names the men: who made an error, what kind and which
 bases it gave; who was out on a fielder's choice or on the bases, and who threw to
 whom; and whom a runner passed. The game writes it from the scorer's rulings
 (`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
-gets his first initial. The pitch speed is beside the named moments, or in that
-line on a narrow screen.
+gets his first initial. The pitch's speed and type, and the ball's
+speed and angle off the bat, are beside the named moments, or in that line on a narrow screen.
 
 ## Weather
 
@@ -692,6 +698,29 @@ folds up behind the runner, the knee drives forward, then the shin
 unfolds and the toes come up. The extra lift fades on short steps,
 side shuffles and steps over the bag.
 
+The body motion of a man who runs or fields a ball comes from three tables,
+not from separate corrections:
+
+- [stride.js](./stride.js): the angles of the legs, trunk and arms through one
+  step, for a walk, a jog and a sprint. The walk and the jog are averages of
+  motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
+  footprints and the time of each step, and these tables fill in the rest.
+- [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
+  down to the ball, up over the back leg and through the throw. On the run he
+  bends from the waist. Set in front of the ball he sits down to it.
+- [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
+  to the follow-through. The hand is on the recorded ball at the release.
+
+Poses are worked out on level ground. A pitcher who fields a ball on the mound
+sees it lower by the height of the mound under him (`on-the-mound.js`), so that
+his glove is on the ball once the picture lifts him. A man who throws with his
+back to the outfield wall uses a short arm (`wall-room.js`).
+
+`steady-motion.test.js` counts the jerks in every ball in play of two games: a
+joint that changes its speed too much from one picture to the next. Run it after
+each change to these files. A frame-by-frame row of pictures shows what the count
+does not. Sources are in [MOTION-REFERENCES.md](./MOTION-REFERENCES.md).
+
 ## Swing and first steps
 
 Every hitter picks up his front foot before the pitcher lets go and has it
@@ -1031,6 +1060,13 @@ down in front of his chest and waits for the ball (`relay-ready.js`). If he is
 still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
+With the ball he turns to his glove side, comes side-on and throws, all in one
+direction. His body goes back from the target and not round the ball.
+
+A man who tags a runner leans out in time for the tag and comes back after it
+(`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
+(`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose
+body jumps from one picture to the next.
 
 An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
 toward home the catcher holds both hands up, calls for the cut and points to the
@@ -1596,11 +1632,15 @@ full dirt circle. These visual changes leave the simulator’s surface calculati
 
 ### Stadium sound
 
-Press Play to hear the crowd. Use Mute or the volume slider to adjust
-sound. The stands and crowd volume respond together to play on the field.
+Press Play to listen from a seat behind home plate. You can hear the fans
+near you, the crowd across the diamond, the fielders and umpires, and an
+occasional vendor in the aisle. Wind and rain follow the weather in the
+replay. On a foul ball you hear the bat and see the umpire signal.
+A caught foul tip still gets a strike call. Use Mute or the volume
+slider to adjust sound.
 
-Bat, mitt, glove, bounce, wall and slide sounds work without downloads.
-For recordings, choose **Sound kit**, then select the local `sfx` folder
+The [original sounds](audio/README.md) ship with the viewer. To replace
+any of them, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

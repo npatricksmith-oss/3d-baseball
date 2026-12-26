@@ -204,7 +204,7 @@ export function returnAt(play, t, base, park) {
   delete taker.heldBall
 
   // From the mitt to the bare hand as they come together at his chest.
-  const handoff = from + CATCHER.transfer
+  const handoff = from + CATCHER.transfer - 0.115
   const lift = moundHeight(taker.pelvis.x, taker.pelvis.y, park)
   let ball
   if (t < throwAt) {
