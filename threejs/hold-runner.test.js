@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { shoulderCap, segmentDistance, solveArm } from './arms.js'
+import { bodyAngles } from './body-angles.js'
 import { bodyCapsules } from './body-tag.js'
 import { soleHeight, studShift } from './legs.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -91,6 +92,20 @@ test('once the pitcher is set he is down and shows him the open mitt', () => {
     const palm = new V(-1, 0, 0).transformDirection(glove.frame)
     assert.ok(palm.dot(way) > 0.9, `${p.label}: the pocket is turned away (${palm.dot(way).toFixed(2)})`)
     assert.ok(glove.close < 0.05, p.label + ': the mitt is closed')
+  }
+})
+
+// The limits are those of upper-body.test.js. A throw over takes the mitt where the ball is.
+test('his mitt hand stays within the reach of a wrist, from the target to his fielding spot', () => {
+  for (const p of some(pitches, 'a pitch with a held runner')) {
+    for (let t = playStart(p.play); t < p.play.deliveryCommit + 0.7; t += 1 / 20) {
+      const pose = p.pose(t)
+      const m = bodyAngles(pose, p.actor).arms[p.glove].m
+      const say = `${p.label} at ${t.toFixed(2)} s`
+      assert.ok(m['wrist toward thumb'] > -47 && m['wrist toward thumb'] < 43, `${say}: sideways ${m['wrist toward thumb'].toFixed(0)}`)
+      assert.ok(m['wrist toward palm'] > -70 && m['wrist toward palm'] < 75, `${say}: bent ${m['wrist toward palm'].toFixed(0)}`)
+      assert.ok(m['palm up'] > -95 && m['palm up'] < 100, `${say}: forearm turned ${m['palm up'].toFixed(0)}`)
+    }
   }
 })
 

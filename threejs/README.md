@@ -252,7 +252,11 @@ The matchup, the last
 play and the weather are in the line under the picture. Over-the-fence home runs
 show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
-call (within 0.15 s). The pitch speed is beside the named moments, or in that
+call (within 0.15 s). The line names the men: who made an error, what kind and which
+bases it gave; who was out on a fielder's choice or on the bases, and who threw to
+whom; and whom a runner passed. The game writes it from the scorer's rulings
+(`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
+gets his first initial. The pitch speed is beside the named moments, or in that
 line on a narrow screen.
 
 ## Weather
@@ -688,6 +692,29 @@ folds up behind the runner, the knee drives forward, then the shin
 unfolds and the toes come up. The extra lift fades on short steps,
 side shuffles and steps over the bag.
 
+The body motion of a man who runs or fields a ball comes from three tables,
+not from separate corrections:
+
+- [stride.js](./stride.js): the angles of the legs, trunk and arms through one
+  step, for a walk, a jog and a sprint. The walk and the jog are averages of
+  motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
+  footprints and the time of each step, and these tables fill in the rest.
+- [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
+  down to the ball, up over the back leg and through the throw. On the run he
+  bends from the waist. Set in front of the ball he sits down to it.
+- [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
+  to the follow-through. The hand is on the recorded ball at the release.
+
+Poses are worked out on level ground. A pitcher who fields a ball on the mound
+sees it lower by the height of the mound under him (`on-the-mound.js`), so that
+his glove is on the ball once the picture lifts him. A man who throws with his
+back to the outfield wall uses a short arm (`wall-room.js`).
+
+`steady-motion.test.js` counts the jerks in every ball in play of two games: a
+joint that changes its speed too much from one picture to the next. Run it after
+each change to these files. A frame-by-frame row of pictures shows what the count
+does not. Sources are in [MOTION-REFERENCES.md](./MOTION-REFERENCES.md).
+
 ## Swing and first steps
 
 Every hitter picks up his front foot before the pitcher lets go and has it
@@ -1027,6 +1054,13 @@ down in front of his chest and waits for the ball (`relay-ready.js`). If he is
 still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
+With the ball he turns to his glove side, comes side-on and throws, all in one
+direction. His body goes back from the target and not round the ball.
+
+A man who tags a runner leans out in time for the tag and comes back after it
+(`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
+(`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose
+body jumps from one picture to the next.
 
 An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
 toward home the catcher holds both hands up, calls for the cut and points to the

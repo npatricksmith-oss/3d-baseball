@@ -324,7 +324,7 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
 }
 
 /// BBTL without a pitch. Zero is the step toward the bag, not pitch release.
-pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
+pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Rosters) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::with_capacity(8192);
     let c = &p.contest;
     let mut tracks: Vec<Track> = p
@@ -415,16 +415,17 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState) -> Vec<u8> {
     let segments = Some(fbb.create_vector(&[seg]));
     let ball = Some(tl::BallTrack::create(&mut fbb, &tl::BallTrackArgs { segments }));
     let view_after = Some(view_state(&mut fbb, st));
-    let summary = Some(fbb.create_string(if p.out {
-        "Picked off"
+    let by = crate::credits::by(c.thrower, rosters);
+    let summary = Some(fbb.create_string(&if p.out {
+        "Picked off".to_string()
     } else if p.awards.iter().any(|a| a.2 == 4) {
-        "Throwing error on pickoff — run scores"
+        format!("Throwing error{by} on pickoff — run scores")
     } else if !p.awards.is_empty() {
-        "Throwing error on pickoff — one base awarded"
+        format!("Throwing error{by} on pickoff — one base awarded")
     } else if c.throwing_error() {
-        "Safe on pickoff — throwing error"
+        format!("Safe on pickoff — throwing error{by}")
     } else {
-        "Safe on throw over"
+        "Safe on throw over".to_string()
     }));
     let root = tl::PlayTimeline::create(
         &mut fbb,

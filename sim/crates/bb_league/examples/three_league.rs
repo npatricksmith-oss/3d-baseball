@@ -18,6 +18,7 @@ use bb_league::{
     live_game::LiveGame,
     moves::Move,
     offseason::OffConfig,
+    parks::Yardstick,
     picks::Pick,
     player::TeamId,
     role::Role,
@@ -124,6 +125,10 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
     let Some(book) = league.stat_book(league.season, level) else {
         return Value::Null;
     };
+    let Some(yard) = league.yardstick(league.season, level) else {
+        return Value::Null;
+    };
+    let constants = yard.player(book, id);
     // His line follows him from club to club.
     if league.people[&id].player.role.is_pitcher() {
         let mut line = PitLine::default();
@@ -133,7 +138,7 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
         if line.g == 0 {
             return Value::Null;
         }
-        let row = pitch_row(&line, &book.constants());
+        let row = pitch_row(&line, &constants);
         json!({
             "g": row["g"], "gs": row["gs"], "w": row["w"], "l": row["l"], "sv": row["sv"],
             "outs": row["outs"], "k": row["k"], "bb": row["bb"], "era": row["era"]
@@ -146,7 +151,7 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
         if line.g == 0 {
             return Value::Null;
         }
-        let row = bat_row(&line, &[], &book.constants());
+        let row = bat_row(&line, &[], &constants);
         json!({
             "g": row["g"], "ab": row["ab"], "h": row["h"], "hr": row["hr"],
             "rbi": row["rbi"], "avg": row["avg"], "ops": row["ops"]
@@ -1147,13 +1152,19 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
     let Some(book) = league.stat_book(league.season, Level::Big) else {
         return Value::Null;
     };
+    let Some(mut yard) = league.yardstick(league.season, Level::Big) else {
+        return Value::Null;
+    };
     let before = counted.map(|g| book.without_game(g, clubs));
+    if let Some(before) = &before {
+        yard = Yardstick::new(before, yard.parks);
+    }
     let book = before.as_ref().unwrap_or(book);
-    let constants = book.constants();
     let teams: Vec<_> = clubs
         .into_iter()
         .enumerate()
         .map(|(side, club)| {
+            let constants = yard.club(club);
             let mut record = league.records[club as usize];
             if let Some(g) = counted {
                 let (scored, allowed) = (g.sides[side].runs, g.sides[1 - side].runs);

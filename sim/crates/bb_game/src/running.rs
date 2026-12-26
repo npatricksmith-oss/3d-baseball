@@ -896,7 +896,7 @@ mod tests {
         plan.lean[1] = LEAD_PACE;
         let pick = g.check_runner(&plan).unwrap();
         assert!(pick.contest.out_of_play);
-        let bytes = crate::timeline::encode_pickoff(&pick, &g.st);
+        let bytes = crate::timeline::encode_pickoff(&pick, &g.st, &g.rosters);
         let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
         assert!(clip.summary().unwrap().contains("Throwing error"));
         assert_finishes_at(&clip, 2, 2);
@@ -945,7 +945,7 @@ mod tests {
         let pick = g.check_runner(&p).unwrap();
         assert!(pick.out && pick.contest.t_tag < pick.contest.t_touch);
         assert_eq!(g.play, 0);
-        let bytes = crate::timeline::encode_pickoff(&pick, &g.st);
+        let bytes = crate::timeline::encode_pickoff(&pick, &g.st, &g.rosters);
         let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
         let marks = clip.markers().unwrap();
         for k in [
@@ -990,7 +990,7 @@ mod tests {
                 let receive = c.ball.last().unwrap().0;
                 assert!(c.t_release < receive && receive < c.t_tag && c.t_tag.is_finite());
                 assert_eq!(pick.out, c.t_tag < c.t_touch);
-                let bytes = crate::timeline::encode_pickoff(&pick, &g.st);
+                let bytes = crate::timeline::encode_pickoff(&pick, &g.st, &g.rosters);
                 let tl = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
                 assert!(tl.telemetry().is_none());
                 for k in [MarkerKind::ThrowRelease, MarkerKind::Catch, MarkerKind::Tag] {

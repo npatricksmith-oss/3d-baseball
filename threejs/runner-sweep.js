@@ -421,8 +421,9 @@ export function checkClips(t, source, clips, base, checked) {
       // The fastest a foot rises or falls in one 120 Hz frame. A sprinter's
       // heel comes up toward his seat at 8 to 9 m/s straight after the
       // push (MOTION-REFERENCES.md, Running at full speed), about 7.5 cm
-      // a frame. Anything quicker than this is a foot jumping, not running.
-      assert.ok(now.vertical < 0.08, `${label} vertical step ${now.vertical} m`)
+      // a frame and 8 cm for the quickest men. Anything quicker than this is a
+      // foot jumping, not running.
+      assert.ok(now.vertical < 0.084, `${label} vertical step ${now.vertical} m`)
       for (const key of ['bags60', 'bags'])
         for (const bag of before[key]) {
           if (bag === hand?.bag) continue

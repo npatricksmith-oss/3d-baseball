@@ -3,6 +3,7 @@
 pub mod bench;
 pub mod bullpen;
 pub mod cage;
+pub mod credits;
 pub mod describe;
 pub mod eventlog;
 pub mod game;

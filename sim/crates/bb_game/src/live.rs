@@ -32,6 +32,7 @@ mod infield_fly;
 mod keep_after;
 mod leave_to_second;
 mod misplay;
+mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod overthrow;
 mod pivot_slide;
@@ -3170,6 +3171,9 @@ struct Fielder {
     carry_to: Option<u8>,
     /// He runs across that bag rather than slowing onto it (`holder::carry_step`).
     carry_across: bool,
+    /// How long he has before the play can need him at his spot, s (`Sim::time_in_hand`),
+    /// worked out as he moves; `None`: it may need him now.
+    in_hand: Option<f64>,
     /// The carrier's force-bag touch (`(t, vel, face)`), so his throw on to the next base
     /// owes the plant and turn from his motion at the bag without a fresh transfer (dp-cover
     /// review P2-2).
@@ -4321,7 +4325,12 @@ fn go_idle(fd: &mut Fielder) {
     fd.setup = 0;
     (fd.after, fd.laying_out) = (None, false);
     fd.backs = None;
-    fd.target = stop_point(fd);
+    // With time in hand he slows down easily (§5.7, "No hurry").
+    fd.target = if fd.in_hand.is_some() {
+        no_hurry::easy_stop(fd)
+    } else {
+        stop_point(fd)
+    };
 }
 
 /// The typical spin of a batted ball, an observer's belief about the contact model (agent-
@@ -5653,6 +5662,9 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         if fd.target == base_pos(b) {
             return cover_step(fd.pos, fd.vel, fd.target, &fd.a, t, fd.feed_at);
         }
+    }
+    if let Some(step) = no_hurry::easy_step(fd) {
+        return step;
     }
     // (Keeping after a ball he might get he never eases up: `Sim::long_shot`.)
     let early = fd.role != Role::Chase
@@ -10352,6 +10364,9 @@ impl<'a> Sim<'a> {
             for fd in &mut self.f {
                 fd.a = fd.a.ball_down();
             }
+        }
+        for i in 0..9 {
+            self.f[i].in_hand = self.time_in_hand(i);
         }
         let (t, t_contact) = (self.t, self.inp.t_contact);
         let field = self.inp.field;
@@ -15441,6 +15456,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 gave_way: None,
                 carry_to: None,
                 carry_across: false,
+                in_hand: None,
                 carry_touch: None,
                 asks: None,
                 pivot: false,
@@ -16059,6 +16075,7 @@ mod tests {
     mod leave_to_second_tests;
     mod left_fly_tests;
     mod liner_freeze_tests;
+    mod no_hurry_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
     mod retouch_tests;
@@ -22425,7 +22442,7 @@ mod tests {
             (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, (f.asks, f.gave_way), f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
-            f.carry_across,
+            (f.carry_across, f.in_hand),
         )
     }
 
@@ -22572,6 +22589,12 @@ mod tests {
         v.push((
             "carry_across".into(),
             Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across),
+        ));
+        v.push((
+            "in_hand".into(),
+            Box::new(|f: &mut Fielder| {
+                f.in_hand = if f.in_hand.is_some() { None } else { Some(2.0) }
+            }),
         ));
         v.push(("carry_touch".into(), Box::new(|f: &mut Fielder| f.carry_touch = if f.carry_touch.is_some() { None } else { Some((10.0, Vec3::new(-4.0, 0.0, 0.0), None)) })));
         v.push(("set_base".into(), Box::new(|f: &mut Fielder| f.set_base += 1.0)));
