@@ -86,4 +86,5 @@ spec's [E] values.
 - **Careful and bold** differ little on average. Most balls leave no close race. The first-to-third
   note shows the same step on that one race: 28% go at normal and 31% one step bolder.
 - Not built: bunts, pickoff steps without a throw, sitting on a pitch, custom positions. The
-  computer manager gives none of these instructions yet.
+  computer manager gives some of these instructions since 2026-12-26
+  ([note](2026-12-26-manager-signs.md)).

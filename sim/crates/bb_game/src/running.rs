@@ -64,6 +64,17 @@ pub(crate) fn noise(seed: u64, play: u32, id: u16, purpose: Purpose, sub: u32) -
     })
     .truncated_normal(bb_agents::motor::TRUNC_SIGMA)
 }
+/// A draw from 0 to 1 for a choice a person of the game makes.
+pub(crate) fn choice(seed: u64, play: u32, id: u16, sub: u32) -> f64 {
+    KeyedRng::new(RngKey {
+        game_seed: seed,
+        play_index: play,
+        agent_id: id,
+        purpose: Purpose::AgentPolicy,
+        sub_index: sub,
+    })
+    .uniform()
+}
 pub(crate) fn fid(side: usize, pos: usize) -> u16 {
     ((side as u16) << 8) | 0x80 | (pos as u16 + 1)
 }
