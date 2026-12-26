@@ -1439,10 +1439,11 @@ All angles are **by eye**.
 | The glove stays in front of the chin and the front shoulder, and goes up to the height of his face after the ball | `GLOVE` |
 | He is side-on as he leaves the ground, and turns to the target in the air | `HIPS`, `CHEST` |
 
-His hips fly as any thrown body does: `flight` puts the top near the release, higher for a higher ball. Three rounds of
-checkers against Lindor and both Peña plays: 4 to 6 large differences at first, 2 to 4 at the end, and 5 between Lindor and
-Peña. **Still different:** the hand is over the cap at the release, where two of the three men still have it a little
-behind, he looks at the target from the start, and he is less low as he plants. How he lands and runs on is not on the
+His hips fly as any thrown body does: `flight` puts the top near the release, higher for a higher ball. Five rounds of
+checkers against Lindor and both Peña plays: 4 to 6 large differences at first, 3 or 4 at the end, and 5 between Lindor and
+Peña. **Still different:** the other leg comes through a little late with the thigh too level, he stands too upright as he
+plants, and the elbow is straighter at the release. A ball that leaves above about 2.5 m needs the whole length of the arm,
+and no man on the films reaches so far. How he lands and runs on is not on the
 films, so that part is **by eye**, as all angles are.
 
 ## Outfielders taking a fly
