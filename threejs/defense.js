@@ -1645,7 +1645,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const offArm = pocket.clone().sub(neck)
       shoulderFront = 0.15 * ease(offArm.dot(across(chest)) * throwingSide, 0.25, 0.45) * ease(offArm.z, -0.25, 0) * field * (1 - leave)
       hipsFollow(pelvis, neck, style.stature)
-      neckFollows(pelvis, neck, style.stature, 0.566)
+      neckFollows(pelvis, neck, style.stature, 0.56)
     }
   }
   // Let the chest start forward as the lead foot braces. Keep the
@@ -2225,7 +2225,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     legs = stand()
   }
-  neckFollows(pelvis, neck, style.stature, 0.566)
+  neckFollows(pelvis, neck, style.stature, 0.56)
   if (longStretch && split?.stepThrough) {
     // His chest goes out until his arm reaches the ball.
     const out = event.point.clone().sub(shoulderAt(-throwingSide))
