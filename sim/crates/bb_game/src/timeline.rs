@@ -509,17 +509,38 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     }
     let summary = fbb.create_string(&text);
     // The sign is available at the decision tick. Both codes use 1 stop,
-    // 2 go, leaving zero for absent information in older timelines.
-    let beliefs = if step.viz.home_decisions.is_empty() {
+    // 2 go, leaving zero for absent information in older timelines. The first-base coach's
+    // sign has a row of its own: 3 round the bag, 4 go for second, no choice yet. The
+    // batter-runner's choice at the bag is the next row, with no sign.
+    let beliefs = if step.viz.home_decisions.is_empty() && step.viz.first_sign.is_none() {
         None
     } else {
-        let decisions: Vec<_> = step.viz.home_decisions.iter().map(|d| {
+        let mut decisions: Vec<_> = step.viz.home_decisions.iter().map(|d| {
             tl::RunnerDecision::create(&mut fbb, &tl::RunnerDecisionArgs {
                 agent: d.runner, t: d.advice.available_at as f32, option: 1 + u8::from(d.go),
                 margin_s: d.margin_s as f32,
                 coach_signal: 1 + u8::from(d.advice.go),
             })
         }).collect();
+        if let Some(s) = step.viz.first_sign {
+            let sign = tl::RunnerDecisionArgs {
+                agent: s.runner,
+                t: s.at as f32,
+                coach_signal: 3 + u8::from(s.go),
+                ..Default::default()
+            };
+            decisions.push(tl::RunnerDecision::create(&mut fbb, &sign));
+            if let Some((t, go, margin_s)) = s.choice {
+                let choice = tl::RunnerDecisionArgs {
+                    agent: s.runner,
+                    t: t as f32,
+                    option: 1 + u8::from(go),
+                    margin_s: margin_s as f32,
+                    ..Default::default()
+                };
+                decisions.push(tl::RunnerDecision::create(&mut fbb, &choice));
+            }
+        }
         let runners = Some(fbb.create_vector(&decisions));
         Some(tl::Beliefs::create(&mut fbb, &tl::BeliefsArgs { runners, ..Default::default() }))
     };
