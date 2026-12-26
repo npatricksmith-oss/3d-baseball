@@ -35,3 +35,4 @@ Attack direction's CSV sign is taken as negative = pulled (inside pitches and ou
 - `count_swing.py`: how the same hitter's bat speed, contact depth, attack angle and whiffs change with the count, at the same kind of pitch in the same place; beside the sim's `count_swing_probe` example (`docs/calibration/2026-12-26-count-swing.md`).
 - `of_depth_by_park.py`: how much deeper or shallower than usual outfielders stand in each MLB park, 2023-2025, from the spots at each plate appearance (`docs/calibration/2026-12-26-outfield-depth-by-park.md`).
 - `coors_batted_balls.py`: what balls in play become at Coors Field and in the Rockies' road games, by launch angle, beside the sim's Denver (same note).
+- `situation_swing.py`: the same for the runners and the outs, against the bases empty, with the direction of the bat and of the ball; beside the sim's `runners_swing_probe` example (`docs/calibration/2026-12-26-hitting-for-the-runners.md`).
