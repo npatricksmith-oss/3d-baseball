@@ -2231,7 +2231,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       slide || 0,
       leap || 0,
       low,
-      throwMove,
+      // On the run the foot he throws from is not braced until it is under him.
+      throwMove * (glove ? 1 : 1 - runs),
     )
     // The back foot has done its work as the ball leaves his hand, and as
     // he steps off first after a stretch. Let the front leg have his weight.
