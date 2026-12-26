@@ -1784,7 +1784,7 @@ const LEAD_ELBOW_MOVING = 0.42
 // The arms of a man walking or running, from motion capture (stride.js). The
 // elbow is bent about a right angle at a run. It closes as the hand comes up in
 // front and opens a little as the hand passes the hip on the way back.
-function strideArm(shoulder, heading, side, run, style) {
+export function strideArm(shoulder, heading, side, run, style) {
   const { arm, out, elbow, fore } = side < 0 ? run.body : run.right
   // Standing, both arms hang.
   const going = ease(run.armSpeed, 0.15, 1.3)
@@ -1809,8 +1809,12 @@ function strideArm(shoulder, heading, side, run, style) {
   }
   const joint = segment(shoulder, upper, wide)
   const quick = run.weights.jog + run.weights.sprint
+  const hand = segment(joint, upper + bend, inward)
+  // The drawn arm starts lower than this shoulder (arms.js). Loose, it hangs
+  // its whole length down from there.
+  hand.z -= 0.04 * (1 - quick)
   return {
-    shoulder, elbow: joint, hand: segment(joint, upper + bend, inward),
+    shoulder, elbow: joint, hand,
     open: lerp(0.57, 0.34, quick), roll: 0.12 * quick * going, hinge: 0,
   }
 }

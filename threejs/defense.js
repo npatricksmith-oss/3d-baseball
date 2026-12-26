@@ -996,6 +996,9 @@ function released(actor, event, base, body) {
   return pose
 }
 
+// How far a loose shoulder hangs below one held ready, in metres.
+export const LOOSE_SHOULDER = 0.05
+
 // How far the head goes down to look at something `down` radians below level.
 const LOWEST_FACE = 0.28
 const headDip = (up) => (up < 0 ? LOWEST_FACE * Math.tanh(up / LOWEST_FACE) : up)
@@ -1247,6 +1250,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // bring the bare hand forward. Fade before any live contact.
   const loose = waiting * (1 - ready)
   const settleGlove = loose * (0.79 + 0.21 * rest.shift)
+  // The shoulders of a man who walks, or stands with nothing to do, drop.
+  const loosely = Math.max(run.weights.walk * (1 - shuffle), 0.6 * loose) *
+    (1 - ready) * (1 - set) * (1 - field) * (1 - throwMove)
   const pelvis = facing(
     root,
     0.038 * rock + 0.039 * sway + 0.064 * returning * balance,
@@ -1472,7 +1478,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       side === throwingSide ? 0 : shoulderFront,
       (side === throwingSide ? -shoulderLift : shoulderLift) -
         side * 0.203 * Math.sin(run.body.droop) * rotation -
-        (side === throwingSide ? 0.006 : 0.032) * settleGlove,
+        (side === throwingSide ? 0.006 : 0.032) * settleGlove -
+        LOOSE_SHOULDER * loosely,
     )
   let pocket
   let receiveBack = 0
