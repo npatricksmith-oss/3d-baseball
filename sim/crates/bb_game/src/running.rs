@@ -46,6 +46,10 @@ pub(crate) struct Plan {
     pub delivery: Delivery,
     pub covers: [Option<steal::CoverRun>; 2],
     pub leads: [LeadSize; 4],
+    /// Ground past those leads, taken because the pitcher has used throws, m.
+    pub extra_lead_m: [f64; 4],
+    /// The pitcher throws to first on this look only to hold the runner.
+    pub hold_throw: bool,
     pub going: [OnThePitch; 4],
     pub starts: [f64; 4],
     pub shuffle: ShuffleParams,
@@ -79,7 +83,40 @@ pub(crate) fn fid(side: usize, pos: usize) -> u16 {
     ((side as u16) << 8) | 0x80 | (pos as u16 + 1)
 }
 
+impl Plan {
+    /// How far off his base a runner stands, m.
+    pub fn lead_m(&self, base: u8) -> f64 {
+        run::primary_lead_m(base, self.leads[base as usize]) + self.extra_lead_m[base as usize]
+    }
+}
+
+/// What the runner on a base has seen of this pitcher from there.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Watch {
+    runner: Option<u16>,
+    /// Which man is on the mound, in his staff's order.
+    pitcher: usize,
+    /// Pitches, a throw over to his base counted as `StealParams::throw_looks`.
+    looks: f64,
+}
+
+/// Sub-index of the pitcher's draw for a throw to hold the runner (`Purpose::AgentPolicy`),
+/// plus the looks before this one.
+const HOLD_THROW_SUB: u32 = 500;
+
 impl Game {
+    /// The runner on `base` has seen `looks` more from there.
+    pub(crate) fn watched(&mut self, base: usize, looks: f64) {
+        let before = self.looks(base);
+        self.watch[base - 1] = Watch { runner: self.st.bases[base - 1], pitcher: self.staffs[1 - self.st.half.batting()].arm.member, looks: before + looks };
+    }
+
+    fn looks(&self, base: usize) -> f64 {
+        let w = self.watch[base - 1];
+        let same = w.runner == self.st.bases[base - 1] && w.pitcher == self.staffs[1 - self.st.half.batting()].arm.member;
+        if same { w.looks } else { 0.0 }
+    }
+
     fn jump_read_s(&self, id: u16) -> f64 {
         let staff = &self.staffs[self.st.half.batting()];
         self.rosters.player(id)
@@ -129,6 +166,8 @@ impl Game {
             hold_first: mask & 3 == 1 && !indifferent,
         };
         let mut leads = [LeadSize::Normal; 4];
+        let mut extra_lead_m = [0.0; 4];
+        let mut hold_throw = false;
         let mut going = [OnThePitch::Shuffle; 4];
         let mut lean = [0.0; 4];
         let mut margins = [f64::NEG_INFINITY; 4];
@@ -151,7 +190,7 @@ impl Game {
             let jump = self.jump_read_s(id);
             let read_scale = jump / AVERAGE_READ_S;
             let aggression = noise(self.seed, 0, id, Purpose::RosterAbilities, 21);
-            let belief = (STRETCH_S - stretch) / 0.08 + self.checks as f64 * 2.5;
+            let belief = (STRETCH_S - stretch) / 0.08;
             let situation = run::LeadSituation {
                 base,
                 outs: st.outs,
@@ -166,11 +205,22 @@ impl Game {
                 .runner_start
                 .sizes
                 .map_or_else(|| run::lead_with_intent(&situation, aggression), |s| s[k]);
+            let used = self.disengagements.min(FREE_DISENGAGEMENTS);
+            if situation.held {
+                extra_lead_m[k] = run::LEAD_AFTER_THROWS_M[used as usize];
+            }
+            let lead = run::primary_lead_m(base, leads[k]) + extra_lead_m[k];
+            if situation.held {
+                let chance = run::HoldThrowParams::default().chance(speed, lead, used, st.balls);
+                hold_throw = choice(self.seed, self.play, pitcher, HOLD_THROW_SUB + self.checks) < chance;
+            }
             // Final step's residual outward velocity [E]. A runner leaning
             // toward the next bag must brake it away on a throw behind him.
             lean[k] =
                 (0.12 * aggression + 0.24 * noise(self.seed, self.play, id, Purpose::RunnerPerception, 100 + self.checks)).max(0.0);
-            starts[k] = commit + (sp.read_delay_s(jump) + (starts[k] - starts[0]) * read_scale).max(0.0);
+            // His timing of this pitcher's first move, late or early of his usual (s).
+            let late = (starts[k] - starts[0]) * read_scale;
+            starts[k] = commit + (sp.read_delay_s(jump) + late).max(0.0);
             if run::on_the_pitch(st.outs, st.balls, st.strikes, st.bases[..k].iter().all(Option::is_some)) == OnThePitch::Go {
                 going[k] = OnThePitch::Go;
                 continue;
@@ -178,21 +228,26 @@ impl Game {
             if k == 3 || mask & 4 != 0 || (k == 2 && st.outs == 2) {
                 continue;
             }
-            let lead = run::primary_lead_m(base, leads[k]);
-            // Scout the usual delivery. The read of this rhythm is independent
-            // of the actual lift, jump, pitch location and throw.
-            let timing = sp.jump_sigma_s * read_scale * noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
+            // How sure of his start he feels on this pitch. Little of it is true: he cannot
+            // know the pitch's location or the throw at all.
+            let feel = noise(self.seed, self.play, id, Purpose::RunnerPerception, 401);
+            let felt = -sp.feel_truth * late * sp.feel_sigma_s / (sp.jump_sigma_s * read_scale)
+                + sp.feel_sigma_s * (1.0 - sp.feel_truth * sp.feel_truth).sqrt() * feel;
+            let looks = self.looks(k);
             // A runner anticipates half of the slide step [E], but
             // hedges toward the usual lift. He cannot see this pitch's draw.
             let read = bb_observe::BatteryRead {
-                delivery_s: arm.delivery_s - 0.5 * quick + timing,
+                delivery_s: arm.delivery_s - 0.5 * quick,
                 exchange_s: sp.exchange_s * catcher.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S,
                 arm_mph: bb_math::units::mps_to_mph(catcher.arm) + live::steal_arm_misread(st, self.seed, id),
             };
             let expected = sp.window_s(read, base, jump) - sp.run_s(lead, speed, tau);
-            let adv = sp.caution(self.bold_or_careful(), aggression);
+            let mut adv = sp.caution(self.bold_or_careful(), aggression);
+            if situation.held {
+                adv.caution_z -= sp.throw_used_z * used as f64;
+            }
             let full = st.balls == 3 && st.strikes == 2;
-            let cost = sp.count_cost_s(bb_observe::Count { balls: st.balls, strikes: st.strikes }, mask == 1);
+            let count = bb_observe::Count { balls: st.balls, strikes: st.strikes };
             let hold = run::run_expectancy(mask, st.outs);
             let double = mask == 3 && k == 2 && margins[1] > 0.0;
             let safe = run::run_expectancy(if double { 6 } else { (mask & !(1 << i)) | (1 << k) }, st.outs);
@@ -202,7 +257,13 @@ impl Game {
             if k == 1 && mask == 3 {
                 continue;
             }
-            if adv.goes(expected - cost, &values) {
+            // With the count full he runs for the ball in play as well, and does not wait.
+            let goes = if full && mask == 1 {
+                adv.goes(expected + felt + sp.full_count_credit_s, &values)
+            } else {
+                sp.picks_this_pitch(&adv, expected, felt, looks, &values, st.outs, count)
+            };
+            if goes {
                 going[k] = OnThePitch::Go;
             }
             if k == 1 && mask == 1 && !full {
@@ -241,6 +302,8 @@ impl Game {
             covers,
             delivery,
             leads,
+            extra_lead_m,
+            hold_throw: hold_throw && !indifferent,
             going,
             starts,
             shuffle: sh,
@@ -346,7 +409,7 @@ impl Game {
             if base == 1 && !plan.delivery.hold_first {
                 continue;
             }
-            let lead = run::primary_lead_m(base, plan.leads[i + 1]);
+            let lead = plan.lead_m(base);
             let early = plan.lead_start[i + 1] < set;
             // An early departure draws attention even if he has already
             // settled. Only his remaining outward speed costs braking time.
@@ -365,8 +428,10 @@ impl Game {
             let move_s = step_s + bb_agents::throwing::TURN_S
                 + bb_agents::throwing::turn_extra_s(-mound, target_dir, pa.throws);
             let risk = exposure(base, seen, lean, early) + (1.11 - move_s - flight) * 4.0;
-            if told.is_some_and(|b| b == base) || (told.is_none() && risk > best) {
-                best = risk;
+            // He sees a chance for an out, or, seeing none, throws to first to hold the runner.
+            let hold = plan.hold_throw && base == 1 && target.is_none();
+            if told.is_some_and(|b| b == base) || (told.is_none() && (risk > best || hold)) {
+                best = risk.max(0.0);
                 target = Some((base, id, lead, lean, move_s));
             }
         }
@@ -463,6 +528,7 @@ impl Game {
             t += live::DT;
             track.push((t, path(rem)));
         }
+        self.watched(base as usize, StealParams::default().throw_looks);
         let batter = self.st.batter;
         let tag = tr.t_tag.max(t - ca.throw_choice.tag_reach_m / glide.unwrap_or(speed));
         let mut ev = bb_rules::pickoff(&mut self.st, id, base, t, tag.is_finite().then_some(tag));
@@ -501,7 +567,7 @@ impl Game {
                 if let Some(a) = r {
                     viz.standing.push((
                         *a,
-                        live::runner_path_pos((i + 1) as u8, live::primary_s((i + 1) as u8, plan.leads[i + 1])),
+                        live::runner_path_pos((i + 1) as u8, live::primary_s((i + 1) as u8, plan.leads[i + 1]) + plan.extra_lead_m[i + 1]),
                     ));
                 }
             }
@@ -915,6 +981,7 @@ mod tests {
         assert!(p.delivery.commit > -WINDUP_S);
         p.leads[1] = LeadSize::Normal;
         p.lean[1] = 0.0;
+        p.hold_throw = false;
         assert!(g.check_runner(&p).is_none());
         g.st.bases = [None; 3];
         assert_eq!(g.plan().delivery.set, None);
@@ -1096,6 +1163,45 @@ mod tests {
     }
 
     #[test]
+    fn a_throw_to_hold_him_shows_him_the_move_and_gives_him_ground() {
+        let mut g = on_first();
+        let mut p = g.plan();
+        p.leads[1] = LeadSize::Normal;
+        p.lean[1] = 0.0;
+        p.hold_throw = true;
+        let before = g.plan();
+        let pick = g.check_runner(&p).expect("a throw to hold him");
+        assert_eq!((pick.contest.base, g.disengagements, g.play), (1, 1, 0));
+        assert!(!pick.out, "a settled runner gets back");
+        assert_eq!(g.looks(1), StealParams::default().throw_looks);
+        let after = g.plan();
+        assert_eq!(after.leads, before.leads);
+        assert!((after.lead_m(1) - before.lead_m(1) - run::LEAD_AFTER_THROWS_M[1]).abs() < 1e-12);
+        // Two throws used: no more only to hold him, and he is farther off.
+        g.disengagements = FREE_DISENGAGEMENTS;
+        let last = g.plan();
+        assert!(!last.hold_throw && last.lead_m(1) > after.lead_m(1));
+        // Another runner, or another pitcher, starts again from nothing.
+        g.st.bases[0] = Some(g.st.lineup[0][2]);
+        assert_eq!(g.looks(1), 0.0);
+    }
+
+    // #886: with a race that is good but not sure he goes sooner or later, seldom at once.
+    #[test]
+    fn he_does_not_run_on_the_first_pitch_he_sees() {
+        let mut first = 0;
+        let mut later = 0;
+        for play in 0..400 {
+            let mut g = on_first().with_runner_speed(|_| run::LEAGUE_TOP_SPEED_MPS + 0.4);
+            g.play = play;
+            first += (g.plan().going[1] == OnThePitch::Go) as u32;
+            g.watched(1, 6.0);
+            later += (g.plan().going[1] == OnThePitch::Go) as u32;
+        }
+        assert!(first < later && later > 0 && later < 200, "at once {first}, after six pitches {later} of 400");
+    }
+
+    #[test]
     fn delayed_steal_when_the_middle_infield_cannot_cover() {
         let mut g = on_first().with_runner_speed(|_| 7.5);
         assert_eq!(g.plan().going[1], OnThePitch::Shuffle);
@@ -1164,8 +1270,10 @@ mod tests {
         let threshold = |speed: fn(u16) -> f64| {
             let mut g = on_first().with_runner_speed(speed);
             g.runner_start.sizes = Some([LeadSize::Normal; 4]);
+            // He has seen enough of the pitcher.
+            g.watched(1, 100.0);
             let i = g.staffs[1].arm.member;
-            for cs in 70..=160 {
+            for cs in 70..=200 {
                 let delivery = cs as f64 / 100.0;
                 g.staffs[1].members[i].spec.delivery_s = delivery;
                 if g.plan().going[1] == OnThePitch::Go {

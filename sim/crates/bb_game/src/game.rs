@@ -356,6 +356,8 @@ pub struct Game {
     pub(crate) checks: u32,
     /// Throws over since the last advance or start of this plate appearance.
     pub(crate) disengagements: u8,
+    /// What the runner on each base has seen of the pitcher from there.
+    pub(crate) watch: [crate::running::Watch; 3],
     pub(crate) play: u32,
     pub(crate) prev: Option<PitchType>,
     pub(crate) last_v: Option<f64>,
@@ -486,6 +488,7 @@ impl Game {
             advance: Default::default(),
             checks: 0,
             disengagements: 0,
+            watch: Default::default(),
             play: 0,
             prev: None,
             last_v: None,
@@ -612,6 +615,9 @@ impl Game {
             return Some(crate::running::Action::ThrowOver(p));
         }
         self.checks = 0;
+        for base in 1..=3 {
+            self.watched(base, 1.0);
+        }
         let tired = self.staffs[1 - self.st.half.batting()].arm.tired();
         let (call, field_call) = (self.pitch_call(), self.field_call());
         let advance = self.board.sides[self.st.half.batting()]
@@ -658,7 +664,7 @@ impl Game {
         // on the ball. His speed comes from `runner_speed`, the same source `RunnerIn` uses.
         let bases_before = st.bases;
         let (shuffle, leads, going, steal_go) = (plan.shuffle, plan.leads, plan.going, plan.starts);
-        let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]);
+        let primary = |base: u8| crate::live::primary_s(base, leads[base as usize]) + plan.extra_lead_m[base as usize];
         let shuffle_of = |base: u8| bb_agents::running::ShuffleParams { steal_go_s: steal_go[base as usize], ..shuffle.off(base) };
         if record {
             let fside = 1 - side as u16;
@@ -969,6 +975,7 @@ impl Game {
                     covers: plan.covers,
                     hold_first: Some(plan.delivery.hold_first),
                     sizes: Some(leads),
+                    extra_lead_m: plan.extra_lead_m,
                     shuffle,
                     going: Some(going),
                     steal_go: Some(steal_go),
