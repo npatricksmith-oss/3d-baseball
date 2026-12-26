@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { playerPose } from './defense.js'
+import { momentAt, stagedPlay } from './moment.js'
 import { angle, forward } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
@@ -12,9 +12,11 @@ const cache = new WeakMap()
 function comebackers(game) {
   if (cache.has(game)) return cache.get(game)
   const found = []
-  for (const play of game.plays) {
-    if (!play.catches?.length) continue
-    const { timing, events } = review(play)
+  for (const recorded of game.plays) {
+    if (!recorded.catches?.some((c) => (c.id & 127) === 1)) continue
+    const play = stagedPlay(recorded, game.park)
+    const info = review(play)
+    const { timing, events } = info
     const e = timing && events[0]
     if (!e || (e.actor.id & 127) !== 1 || e.throwAt == null || !e.target || e.diving || e.throwAt - e.at < 1.4) continue
     const at = (t) => poseAt(e.actor.track, t).position
@@ -25,8 +27,9 @@ function comebackers(game) {
     found.push({
       e, toward,
       toss: ballAt(play.ball, e.throwAt).z < 1.25,
-      pose: (t) => playerPose(play, e.actor, t, timing.contact, events, game.park.base),
-      label: `play ${play.index}`,
+      // As it is drawn: he can still be on the mound when he takes the ball.
+      pose: (t) => momentAt(play, t, info, game.park).poseOf(e.actor),
+      label: `play ${recorded.index}`,
     })
   }
   cache.set(game, found)

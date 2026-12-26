@@ -135,10 +135,10 @@ const tagAfter = (event) =>
 const RUN_AT_IT = { ground: [2, 3.5], pace: [3, 3.4], turn: [0.08, 0.62] }
 const runsAtIt = new WeakMap()
 function runsAtTarget(event) {
-  if (event?.throwAt == null || !event.target || event.bag || event.pickoff || event.diving || event.riseAt) return 0
+  if (event?.throwAt == null || !event.target || event.bag || event.pickoff || event.diving) return 0
   if (!runsAtIt.has(event)) {
     const at = (t) => poseAt(event.actor.track, t).position
-    const time = event.throwAt - event.at
+    const time = event.throwAt - (event.riseAt ?? event.at)
     // Toward his target. He can start by moving away from it, so his pace is the one he comes to.
     const along = (from, to) => at(to).sub(at(from)).dot(forward(angle(event.target)))
     const pace = along(event.throwAt - 0.7, event.throwAt - 0.2) / 0.5
@@ -191,7 +191,7 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     if (event.throwAt != null) {
       const late = ease(t - end, Math.max(-0.73, event.at - end + 0.05), -0.08)
       const runs = runsAtTarget(event)
-      const soon = runs && ease(t - event.at, ...RUN_AT_IT.turn)
+      const soon = runs && ease(t - (event.riseAt ?? event.at), ...RUN_AT_IT.turn)
       heading = lerp(heading, aim, lerp(late, Math.max(late, soon), runs))
     }
     // Watch a stationary throw all the way in before turning away. Count the
