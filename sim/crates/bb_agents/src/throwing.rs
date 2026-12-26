@@ -34,6 +34,30 @@ pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
 }
 
+/// How high a fielder lets a throw go, as a share of his standing height (agent-models §5.5;
+/// docs/calibration/2026-12-26-throw-release-height.md). A pitcher or an infielder after a ground
+/// ball [S]: 0.838 ± 0.035, 16 college infielders throwing to first (Miyanishi & Endo 2015).
+pub const RELEASE_GROUNDER: f64 = 0.84;
+/// A catcher [S]: 0.949 ± 0.049, 13 college catchers (Miyanishi & Endo 2015).
+pub const RELEASE_CATCHER: f64 = 0.95;
+/// An outfielder [S]: 1.79 ± 0.09 m by 8 college outfielders 1.733 m tall, who fielded a ground
+/// ball and threw 60 m home (Umeno et al. 2024).
+pub const RELEASE_OUTFIELD: f64 = 1.03;
+/// An infielder who took a throw or a ball in the air, so did not bend for it: a relay, a pivot
+/// [E, not measured]: 1.80 m for a man of 1.85 m, the height every throw had until 2026-12-26.
+pub const RELEASE_UPRIGHT: f64 = 0.973;
+
+/// The release share for the fielder at `pos` (zero-based: P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8),
+/// who has fielded a ground ball (`grounder`) or taken the ball in the air.
+pub fn release_share(pos: usize, grounder: bool) -> f64 {
+    match pos {
+        1 => RELEASE_CATCHER,
+        6.. => RELEASE_OUTFIELD,
+        _ if grounder => RELEASE_GROUNDER,
+        _ => RELEASE_UPRIGHT,
+    }
+}
+
 /// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
 /// usual footwork for that throw (`transfer_quick` and turn; `SetUp::routine`) [E, inferred]: he skips his hop and keeps his stride (owner,
 /// 2026-12-07). Kita, Yamamoto & Maeda 2014 (*Int. J. Sport Health Sci.* 12:17–23, Table 1):

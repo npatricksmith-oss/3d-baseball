@@ -199,7 +199,7 @@ pub(crate) fn race_on_pitch(inp: &StealInput, recovery: f64, field: &bb_physics:
     let scale = inp.catcher_attrs.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
     let exchange_s = recovery + (CATCHER_EXCHANGE_50_S * scale + CATCHER_EXCHANGE_SIGMA_S * r.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.3);
     let t_release = inp.t_catch + exchange_s;
-    let flight = tag_throw(inp.env, field, inp.catcher_pos, inp.catcher_attrs, bag, base_pos(inp.from),
+    let flight = tag_throw(inp.env, field, inp.catcher_pos, inp.catcher_attrs, inp.catcher_attrs.release_z(1, false), bag, base_pos(inp.from),
         inp.cover_pos, inp.cover_attrs, inp.t_cover_go, t_release, &mut r);
     let TagThrow { t_receive, t_tag, at_bag, off_m, t_cover_bag, ball, cover_track, speed, .. } = flight;
     // Even with the glove down early the runner must enter reach.
@@ -285,6 +285,7 @@ pub(crate) fn tag_throw(
     field: &bb_physics::ground::Field,
     origin: Vec3,
     thrower: FielderAttrs,
+    release_z: f64,
     bag: Vec3,
     approach: Vec3,
     spot: Vec3,
@@ -298,6 +299,7 @@ pub(crate) fn tag_throw(
         field,
         origin,
         thrower,
+        release_z,
         bag,
         approach,
         spot,
@@ -316,6 +318,7 @@ fn base_throw(
     field: &bb_physics::ground::Field,
     origin: Vec3,
     thrower: FielderAttrs,
+    release_z: f64,
     bag: Vec3,
     approach: Vec3,
     spot: Vec3,
@@ -327,7 +330,7 @@ fn base_throw(
     r: &mut KeyedRng,
 ) -> TagThrow {
     let tgt = Vec3::new(bag.x, bag.y, aim_z);
-    let r0 = crate::live::throw_release_point(origin, tgt, thrower.throws);
+    let r0 = crate::live::throw_release_point(origin, tgt, thrower.throws, release_z);
     let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
     let v_aim = thrower.arm;
     let elev = solve_throw(&throw_frame(env, tgt - r0), r0.z, aim_z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
@@ -520,6 +523,7 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         inp.field,
         inp.catcher_pos,
         inp.catcher_attrs,
+        inp.catcher_attrs.release_z(1, false),
         bag,
         inp.batter_box,
         inp.first_pos,

@@ -17,6 +17,8 @@ pub fn base_pos(b: u8) -> Vec3 {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FielderAttrs {
+    /// Standing height, m: how high he lets a throw go ([`FielderAttrs::release_z`]).
+    pub height: f64,
     pub speed: f64,
     pub tau_a: f64,
     /// Lateral acceleration when changing direction, m/s² (`Agility`, agent-models §10).
@@ -172,11 +174,22 @@ pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 /// docs/calibration/2026-12-23-ground-ball-hits.md.
 pub const FIELDER_TAU_S: f64 = 1.0;
 
+/// An average player's standing height by position, m (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8): the
+/// means the league makes its players with (`bb_league::generate::GenConfig::height_mean`).
+pub const HEIGHT_MEAN_M: [f64; 9] = [1.91, 1.84, 1.91, 1.80, 1.86, 1.84, 1.86, 1.85, 1.88];
+
 impl FielderAttrs {
+    /// How high above the ground he lets a throw go from position `pos`, m, after a ground ball
+    /// (`grounder`) or a ball taken in the air ([`bb_agents::throwing::release_share`]).
+    pub fn release_z(&self, pos: usize, grounder: bool) -> f64 {
+        bb_agents::throwing::release_share(pos, grounder) * self.height
+    }
+
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
         let outfield = pos >= 6;
         Self {
+            height: HEIGHT_MEAN_M[pos],
             // Outfielders chase a fly while tracking it, a little under sprint speed [E].
             speed: if outfield { 8.2 } else { 7.9 },
             tau_a: FIELDER_TAU_S,
@@ -539,10 +552,10 @@ mod attr_tests {
     // outfielders share the outfield values and no infielder has them.
     #[test]
     fn all_three_outfielders_get_outfield_values() {
-        // (They differ in arm: each position has its own measured mean.)
+        // (They differ in arm and height: each position has its own mean.)
         let cf = FielderAttrs::average(7);
         for i in [6, 8] {
-            assert_eq!(FielderAttrs { arm: cf.arm, ..FielderAttrs::average(i) }, cf);
+            assert_eq!(FielderAttrs { arm: cf.arm, height: cf.height, ..FielderAttrs::average(i) }, cf);
         }
         for i in 0..6 {
             assert_ne!(FielderAttrs::average(i).read_sigma0, cf.read_sigma0, "position index {i}");

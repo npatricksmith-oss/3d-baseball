@@ -1000,7 +1000,7 @@ impl Game {
                 if pos >= 9 { return None; }
                 let avg = FielderAttrs::average(pos);
                 let target = crate::play::base_pos(1);
-                let origin = crate::live::throw_release_point(at, target, self.fattrs[fside as usize][pos].throws);
+                let origin = crate::live::throw_release_point(at, target, self.fattrs[fside as usize][pos].throws, avg.release_z(pos, true));
                 let flight = reference_throw_time(&mu.env, &self.field, origin, target, avg.arm);
                 // The reference fielder is set as the actual one was at the catch (the get-up
                 // after a dive, transfer, turn, footwork) with a grade-50 transfer.
