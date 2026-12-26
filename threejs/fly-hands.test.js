@@ -132,10 +132,11 @@ test('he breaks the short way from his ready stance, whatever his first centimet
     const at = (u) => pose(contact + u - event.at).hips
     const before = at(0)
     let far = 0
-    for (let u = 0.1; u < 0.85; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
+    // He has turned by 0.6 s. After that his route can bend, which is not part of this turn.
+    for (let u = 0.1; u < 0.65; u += 0.1) far = Math.max(far, Math.abs(at(u) - before))
     if (far > 1) turned++
-    // Straight back is half round, and he can go up to an eighth of that past it.
-    assert.ok(far < 1.125 * Math.PI, `${name} goes ${far.toFixed(1)} rad round`)
+    // Straight back is half round, and he can go a little past it.
+    assert.ok(far < 3.5, `${name} goes ${far.toFixed(1)} rad round`)
   }
   assert.ok(turned, 'nobody turned to run')
   t.diagnostic(turned + ' turned')
