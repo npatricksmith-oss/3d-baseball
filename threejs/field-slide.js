@@ -9,8 +9,9 @@ const BAG_TOP = 0.09
 // Every runner's dive back to his base: to beat a pickoff (play.dive), or on
 // a ball in play, mostly after a catch (play.divesBack). One who was a step
 // from the bag when he left his feet has no room for the motion and is drawn
-// on them.
-const DIVE_ROOM = 0.5
+// on them. From 0.57 m he has 0.13 s to get down, and his head would drop at
+// more than 14 m/s.
+const DIVE_ROOM = 0.6
 // A tag in the air ends the recorded dive there. He still takes this long to
 // get down to the ground, in seconds.
 const DIVE_DOWN_S = 0.3
