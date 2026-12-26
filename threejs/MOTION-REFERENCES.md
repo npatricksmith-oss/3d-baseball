@@ -553,12 +553,12 @@ The first is a lab study of 19 American professionals:
 | Measure | Study | Viewer before | Viewer now |
 | --- | --- | --- | --- |
 | Stride, share of his height | 82 ± 6% | 88% | 84% |
-| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 19 cm |
-| Front knee bend as the foot lands | 45 ± 10° | 30° | 48° |
-| Front knee bend at release | 38 ± 13° | 10° | 38° |
-| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 28° |
-| Trunk forward at release | 31 ± 6° | 42° | 37° |
-| Trunk forward just after | 41 ± 8° | 52° | 51° |
+| Front foot lands on the closed side | 26 ± 11 cm (Japanese group 8 ± 11) | 2 cm open | 17 cm |
+| Front knee bend as the foot lands | 45 ± 10° | 30° | 43° |
+| Front knee bend at release | 38 ± 13° | 10° | 33° |
+| Front knee bend just after (arm fully turned in) | 28 ± 14° | 12° | 26° |
+| Trunk forward at release | 31 ± 6° | 42° | 36° |
+| Trunk forward just after | 41 ± 8° | 52° | 50° |
 
 The front leg used to land nearly straight and then bend after the pitch, up
 to 35°. A real one does the opposite. The slope was the reason: the front foot
@@ -601,7 +601,7 @@ pairs, at the same moment and from the same side: six pitches from the center
 field camera of MLB clips (three right-handed, three left-handed, two with a low
 arm), and photographs from the front, from the side and of the hand. A checker
 who knew only which row was real listed the differences. They were corrected and
-a new checker looked at the new pictures, eleven times. The frames are not in this
+a new checker looked at the new pictures, twelve times. The frames are not in this
 repository. What changed:
 
 - **Grip.** The ball sits at the fingertips with about 1 cm of air to the palm.
@@ -620,8 +620,8 @@ repository. What changed:
 - **Legs.** The back leg is long as the front foot lands and bends at the release.
   In the finish its knee is bent and lower than the hip, and the shin kicks up
   from it. The front knee gives about 2 degrees after the landing and then firms
-  up all the way. It bent 13 degrees more first, and the hips jumped up at the
-  release.
+  up all the way. It bent 13 degrees more first, and the hips dropped as the foot
+  landed and jumped up at the release.
 - **Head.** It goes part of the way over with the trunk (`tip`).
 
 The shapes of the body limit the rest: the hips and thighs are thin, the neck is
