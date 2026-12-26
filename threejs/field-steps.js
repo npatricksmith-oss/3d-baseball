@@ -180,7 +180,7 @@ const TOSS_STEP = 0.09
 
 // The shortest stride of a set throw at the target, in shares of his stature scale.
 const LEAST_STRIDE = 0.96
-const SET_STRIDE = [0.79, 0.89] // an infielder's, on a soft and on a hard throw
+const SET_STRIDE = [0.74, 0.96] // an infielder's, on a soft and on a hard throw
 const MOST_STRIDE = 1.3
 
 // How far one leg's stride is a plain step of a run or a walk, and where his hip
