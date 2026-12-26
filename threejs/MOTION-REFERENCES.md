@@ -1287,3 +1287,22 @@ checker who was told only which row was real listed what was different. Clips ar
 He dives off one foot with both arms out, and his legs swing up behind him as his chest stops (`fielder-dive.js`).
 Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
 All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.
+
+## Tags on a man who slides, and the last changes from the checkers (December 26)
+
+| Source | What it shows | In the viewer |
+| --- | --- | --- |
+| Rafaela's throw home, Jung is out (MLB 2024, slow replay from center field) | The catcher is down on his left knee before the ball comes and sits back over that heel. The right foot is flat, out to the side. Both arms reach out, the glove goes down to the shin and stays on the runner, who takes him round with him. | `low-tag.js`, `onLeg` in `body-tag.js` |
+| [Kiner-Falefa at second](https://bdata-producedclips.mlb.com/e218c2ea-6d6c-43e8-a5cc-d207d2cc6317.mp4), slow replay 0:18–0:21 | The throwing-side leg goes far out and that knee sinks to the dirt. He leans to the runner over the other knee, with the bare hand on his thigh. The glove stays on the runner. | `KNEEL` in `steal-cover.js` |
+| [A tag at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/07/0c81f5c0-16052a65-0c54add3-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:06–0:09 | The same on the other knee. The glove waits low in front of the bag. | `KNEEL` in `steal-cover.js` |
+
+He goes down before the catch only for a low ball in front of him. For any other he needs 0.42 s
+from the catch to the tag (`TIME`). With less he tags on his feet. He goes to a place beside the
+runner's way, because the recording can have him in it.
+
+On a long stretch at first the glove waits in front of his face and goes out last, the other arm is
+out low to the side, and the front foot is far out and a little to the glove side (`footwork.js`).
+When the ball is farther than his arm reaches, his chest and hips go to it. An infielder who takes a
+ball at his throwing-side foot stays bent over it until the ball leaves the glove (`late` in
+`fielding-body.js`). The bodies were compared from the same camera angle as the replays. All
+distances, angles and times are **by eye**.

@@ -637,6 +637,8 @@ He and the runner keep moving for this after a short recording ends, except
 at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
 tag.
+If the runner slides and the throw is low, or there is time, the fielder goes down on his
+glove-side knee for it (`low-tag.js`). On a steal he goes down on the other one.
 
 The game lets the two men run through each other, because it only knows how near
 they are. In the viewer's copy the fielder steps out of the runner's lane as he
@@ -1524,6 +1526,11 @@ A new `*.test.js` file is included without a change to the workflow.
   catch. He has one foot on the base and the other down toward the next one, he
   is low and looks at the ball, and the foot on the base goes first. A man who stays
   comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
+- `low-tag.test.js` follows three saved tags on runners who slide after a throw
+  (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
+  way, the glove stays low from the catch to the tag with both hands at it, it stays on the
+  runner as he slides on, and nobody jumps. Few games have such a play, so these are kept:
+  play 92 of whole game 14, play 50 of game 113 and play 162 of game 9.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
