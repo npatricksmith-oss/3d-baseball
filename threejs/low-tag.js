@@ -1,5 +1,7 @@
 import { Vector3 as V } from 'three'
 import { across, angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { segmentDistance } from './arms.js'
+import { bodyCapsules } from './body-tag.js'
 import { HIP_HALF, legTarget, withinReach } from './legs.js'
 import { poseAt } from './tracks.js'
 
@@ -67,7 +69,7 @@ function layOut(event, runner, runnerAt) {
   const early = event.height < LOW && ball.length() < 0.95 && Math.abs(to) < 1.9
   if (!early && tag - at < TIME) return null
   return {
-    at, tag, from, shoe, lane, facing, point: event.point, height: event.height, ball,
+    at, tag, from, shoe, lane, facing, runnerAt, point: event.point, height: event.height, ball,
     // At the catch he is turned part of the way to the throw.
     open: early ? clamp(0.7 * to, -1.2, 1.2) : 0,
     go: Math.max(0, way.length() - ARM),
@@ -80,8 +82,32 @@ function layOut(event, runner, runnerAt) {
   }
 }
 
+// How much more room the runner needs after the tag, in metres: his slide ends in
+// many ways, and the man on his knee stays clear of his trunk and legs.
+const MOST_ROOM = 0.35
+function roomFor(pose, plan, style) {
+  const solid = (p) => bodyCapsules(p).filter((_, i) => i < 2 || i > 5)
+  let room = 0
+  for (let t = plan.tag; t < plan.tag + 1.5; t += 0.1) {
+    const him = solid(plan.runnerAt(t))
+    for (let tries = 0; tries < 3; tries++) {
+      const man = solid(kneeling(pose, plan, t, style, room))
+      const gap = Math.min(...man.flatMap(([p, q, r]) => him.map(([s, u, v]) => segmentDistance(p, q, s, u) - r - v)))
+      const share = ease(t, plan.tag + 0.03, plan.tag + 0.42)
+      if (gap > 0 || share < 0.1) break
+      room = Math.min(MOST_ROOM, room + (0.01 - gap) / share)
+    }
+  }
+  return room
+}
+
 // The man on his knee. `pose` is his ordinary one, which gives his frame.
 export function kneelToTag(pose, plan, t, style) {
+  plan.room ??= roomFor(pose, plan, style)
+  return kneeling(pose, plan, t, style, plan.room)
+}
+
+function kneeling(pose, plan, t, style, room) {
   const { at, tag, from, shoe, point: caught, glove } = plan
   const scale = style.stature
   const turned = ease(t, at - 0.02, Math.min(tag - 0.12, at + 0.32))
@@ -89,7 +115,7 @@ export function kneelToTag(pose, plan, t, style) {
   const after = ease(t, tag + 0.03, tag + 0.42)
   const hips = plan.facing + plan.open * (1 - turned) + plan.after * FOLLOWS.hips * after
   const pelvis = point(from, plan.facing, 0, -0.1 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
-    .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -FOLLOWS.back * after)
+    .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -(FOLLOWS.back + room) * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
   const lean = lerp(lerp(lerp(0.4, 0.98, low), 0.9, turned), 1.12, out) - 0.3 * shown
