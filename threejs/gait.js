@@ -1162,11 +1162,15 @@ export function gait(
   // A shoe that comes down turned, as he stops and goes back, can have its toe
   // on the shoe already planted. It lands just beside it.
   function offPlanted(print, j, side) {
-    if (j < 1 || print.lead || print.stays || bagDistance(print.ankle, base) < 0.78) return print
+    if (j < 1 || print.lead || print.stays) return print
     const planted = spacedPrint(j - 1, -side)
     const [way, gap] = betweenShoes(print, planted)
     if (gap >= SHOE_WIDTH) return print
-    return { ...print, ankle: print.ankle.clone().addScaledVector(way, SHOE_WIDTH - gap) }
+    const ankle = print.ankle.clone().addScaledVector(way, SHOE_WIDTH - gap)
+    // On a base or at the side of it, only if it then stands as high as before.
+    const height = (at) => cleatRise({ ankle: at, toe: print.toe, heel: 0, bank: 0 }, bagOffset(at, base))
+    if (bagDistance(print.ankle, base) < 0.78 && Math.abs(height(ankle) - height(print.ankle)) > 0.005) return print
+    return { ...print, ankle }
   }
 
   // The two shoes he goes from stay down until they push off.

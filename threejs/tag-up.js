@@ -121,7 +121,10 @@ export const tagFacing = (plan, course) => (t) => course(t) + opened(plan, t)
 // gives that pose at another moment.
 export function getSet(run, plan, t, stature, gaitAt) {
   const { from, leave, down, line, foot, bag, quick } = plan
-  if (t < from - 0.3 || t > leave + 1.5) return
+  // He is out of it when both shoes have joined the steps of his run. From a slow
+  // start the second one comes down late.
+  const gone = plan.exit?.get(stature)
+  if (t < from - 0.3 || t > Math.max(leave + 1.5, gone?.front.land ?? 0, gone?.back.next ?? 0)) return
   const body = inStance(plan, t)
   // On a long wait he gets down just before the catch. If he does not go then,
   // he comes up again.
