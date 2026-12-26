@@ -4,7 +4,7 @@ import { legTarget } from './legs.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
 import { ballAt, poseAt } from './tracks.js'
-import { gazeAt, partTurn } from './crew-look.js'
+import { between, gazeAt, partTurn } from './crew-look.js'
 import { umpireBreakAt } from './umpire-break.js'
 import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 
@@ -1019,7 +1019,10 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const watchWeight = ease(t, live + 0.04, live + 0.32)
   const defaultHeading = angle(defaultLook.clone().sub(spot))
   // A ball hit over his head must not spin him round in one frame.
-  const ballHeading = isPlate || !ballExists ? angle(ballPos.clone().sub(spot)) : gazeAt(play, t, spot, readyLook).heading
+  const headingAt = (at) => isPlate || !ballExists
+    ? angle((at === t || !ballExists ? ballPos : ballAt(play.ball, Math.min(at, play.ball.at(-1)[0]))).clone().sub(spot))
+    : gazeAt(play, at, spot, readyLook).heading
+  const ballHeading = headingAt(t)
   let targetHeading = watched?.settled > 0 ? watched.heading : turn(defaultHeading, ballHeading, watchWeight)
 
   // He comes back to the ball as his arms come down, not in one instant.
@@ -1031,8 +1034,15 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       continue
     }
     const toCall = spotCalled.clone().sub(spot).setZ(0)
-    if (toCall.lengthSq() > 0.01)
-      targetHeading = turn(targetHeading, angle(toCall), ease(elapsed, 0, 0.16) * release)
+    if (toCall.lengthSq() > 0.01) {
+      const called = angle(toCall)
+      // He turns back to where the ball will be once his arms are down. A ball
+      // that passes behind him on the way must not spin him round.
+      const next = elapsed < duration / 2 ? t - elapsed : t - elapsed + duration
+      const way = watched?.settled > 0 ? 0 : between(called, headingAt(next))
+      const off = way + between(called + way, targetHeading)
+      targetHeading = called + off * (1 - ease(elapsed, 0, 0.16) * release)
+    }
   }
 
   // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.

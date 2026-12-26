@@ -135,6 +135,8 @@ export function readPitch(play, event, contact) {
   // The sim stops a pitch where it lands. Hits on a batter fly on.
   const landed = !hit && !struck && !event && pitch && ball.at(-1)[1][2] < 0.05
   const mitt = held != null ? { at: event.at, point: event.point.clone() } : crossing(ball, CATCHER.gloveDepth, until)
+  // A ball hit over the plate never gets as far as his mitt.
+  if (!mitt) return read
   read.plate = plate.point
   read.at = mitt.at
   read.point = mitt.point
@@ -322,7 +324,9 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
   const back = knee ? -0.1 : ready ? -0.17 : -0.15
   const seat = knee ? 0.452 : ready ? 0.497 - 0.021 * squat : 0.405 - 0.012 * squat
   const lean = knee ? 0.42 : ready ? 0.45 : 0.4
-  const pelvis = at(0.034 * rock + sway, back + 0.2 * pop, (seat + 0.08 * pop) * stature)
+  // For a pitch over his head he comes up over his knees.
+  const tall = read.point ? sees * ease(read.point.z, 1.2, 1.5) : 0
+  const pelvis = at(0.034 * rock + sway * (1 - 0.6 * tall), back + 0.2 * pop + 0.17 * tall, (seat + 0.08 * pop + 0.08 * tall) * stature)
   const spine = 0.512 * stature
   const neck = point(pelvis, heading, 0.012 * rock, Math.sin(lean) * spine, Math.cos(lean) * spine)
   // The target stays below his chin.

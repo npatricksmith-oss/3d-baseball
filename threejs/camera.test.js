@@ -848,7 +848,7 @@ test('Action cam stays smooth across overlapping coach signs, solo fly/pop outs,
   let worstPos = 0
   let worstAng = 0
   let worstFov = 0
-  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  const pool = [...sample, wholeGame(1), wholeGame(2), wholeGame(3), wholeGame(4)]
   for (const { plays, park } of pool) {
     for (const play of plays) {
       const { timing, events } = review(play)
