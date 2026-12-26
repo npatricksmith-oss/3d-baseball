@@ -8,7 +8,7 @@ import { review } from './review.js'
 // second) is seen as a jerk, unless the ball or the ground stops it.
 const JERK = { pelvis: 0.9, neck: 1.2, elbow: 2.6, hand: 4.5 }
 // Jerks in a thousand pictures, over every ball in play. Before the motion was drawn
-// as whole curves (PR #896) these were 16, 14, 22 and 28. Now they are 1.5, 2, 2 and 3.
+// as whole curves (PR #896) these were 16, 14, 22 and 26. Now they are 1.5, 1.4, 3.3 and 5.1.
 const MOST = { pelvis: 4, neck: 4, elbow: 5, hand: 7 }
 const STEP = 1 / 60
 

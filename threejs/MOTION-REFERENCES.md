@@ -1137,14 +1137,14 @@ puts the hand on the ball at the recorded release, and he stands where that corr
 a fielder goes down, how a soft throw differs from a hard one, and the finish of a toss at shoulder height.
 
 **How to check it.** Look for sudden changes in the speed of a joint from one frame to the next, at 60 frames a second.
-In a thousand pictures of 24 balls in play (`steady-motion.test.js`):
+In a thousand pictures of every ball in play of one game (`steady-motion.test.js`):
 
 | Joint | Before | After |
 | --- | ---: | ---: |
-| Hips | 15.8 | 1.4 |
-| Neck | 14.0 | 1.6 |
-| Elbows | 21.9 | 3.2 |
-| Hands | 27.8 | 5.3 |
+| Hips | 16.1 | 1.5 |
+| Neck | 14.2 | 1.4 |
+| Elbows | 21.7 | 3.3 |
+| Hands | 26.1 | 5.1 |
 
 **Also seen by eye.** A ball scooped on the run is taken with the hips up, at about 0.74 of his stature scale, and
 the trunk nearly level. With the hips as low as for a set pickup the leg that steps through goes into his chest.
