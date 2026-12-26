@@ -717,8 +717,8 @@ export function delivery(play, actor, now, style, pose, weight,
       const drag = leg.ankle.clone().sub(leg.hip)
       const span = Math.sqrt(Math.max(0, (2.015 * length) ** 2 - drag.z ** 2))
       const over = drag.setZ(0).length() - span
-      // It comes up off its studs as it slides.
-      const slid = Math.max(0, over) * (1 - grip)
+      // It holds until the leg is at its full length, then comes up off its studs as it slides.
+      const slid = Math.max(0, over - 0.03) * (1 - grip)
       leg.ankle.addScaledVector(drag.normalize(), -slid)
       leg.ankle.z += Math.min(slid, 0.03)
     }
