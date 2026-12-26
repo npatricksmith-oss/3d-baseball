@@ -199,8 +199,20 @@ pub(crate) fn race_on_pitch(inp: &StealInput, recovery: f64, field: &bb_physics:
     let scale = inp.catcher_attrs.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
     let exchange_s = recovery + (CATCHER_EXCHANGE_50_S * scale + CATCHER_EXCHANGE_SIGMA_S * r.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.3);
     let t_release = inp.t_catch + exchange_s;
-    let flight = tag_throw(inp.env, field, inp.catcher_pos, inp.catcher_attrs, inp.catcher_attrs.release_z(1, false), bag, base_pos(inp.from),
-        inp.cover_pos, inp.cover_attrs, inp.t_cover_go, t_release, &mut r);
+    let flight = tag_throw(
+        inp.env,
+        field,
+        inp.catcher_pos,
+        inp.catcher_attrs,
+        inp.catcher_attrs.release_z(1, false),
+        bag,
+        base_pos(inp.from),
+        inp.cover_pos,
+        inp.cover_attrs,
+        inp.t_cover_go,
+        t_release,
+        &mut r,
+    );
     let TagThrow { t_receive, t_tag, at_bag, off_m, t_cover_bag, ball, cover_track, speed, .. } = flight;
     // Even with the glove down early the runner must enter reach.
     let t_tag = t_tag.max(t_touch - inp.cover_attrs.throw_choice.tag_reach_m / inp.v_max);

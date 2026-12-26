@@ -282,7 +282,12 @@ impl Scorekeeper<'_> {
     /// How long a throw of an average arm at `pos` takes from `from` to `base`, s.
     fn flight(&self, pos: usize, from: Vec3, base: u8) -> f64 {
         let (target, average) = (base_pos(base), FielderAttrs::average(pos));
-        let origin = crate::live::throw_release_point(from, target, self.fielders[pos].throws, average.release_z(pos, true));
+        let origin = crate::live::throw_release_point(
+            from,
+            target,
+            self.fielders[pos].throws,
+            average.release_z(pos, true),
+        );
         crate::game::reference_throw_time(self.env, self.field, origin, target, average.arm)
     }
 

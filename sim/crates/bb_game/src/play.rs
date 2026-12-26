@@ -555,7 +555,14 @@ mod attr_tests {
         // (They differ in arm and height: each position has its own mean.)
         let cf = FielderAttrs::average(7);
         for i in [6, 8] {
-            assert_eq!(FielderAttrs { arm: cf.arm, height: cf.height, ..FielderAttrs::average(i) }, cf);
+            assert_eq!(
+                FielderAttrs {
+                    arm: cf.arm,
+                    height: cf.height,
+                    ..FielderAttrs::average(i)
+                },
+                cf
+            );
         }
         for i in 0..6 {
             assert_ne!(FielderAttrs::average(i).read_sigma0, cf.read_sigma0, "position index {i}");
