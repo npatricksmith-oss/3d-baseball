@@ -24782,6 +24782,8 @@ mod tests {
     // of 144, so it goes from 41.04 to 41.3 m/s and lands 0.8 m nearer him (112 of 144).
     // Slower straight in and straight back under a ball in the air (#141, same day), he gets to
     // neither often enough: 41.9 and 46.6 m/s land 1.7 and 3 m nearer him (113 and 111 of 144).
+    // 2026-12-26, a typical ball spins a little differently (#166): the deep one goes from 46.6
+    // to 46.4 m/s.
     #[test]
     fn a_runner_is_not_doubled_off_on_liners_the_left_fielder_reaches() {
         const R: AgentId = 0x0007;
@@ -24789,7 +24791,7 @@ mod tests {
         fx.st.outs = 1;
         let lf = home_positions_for(bb_observe::Hand::Right, true, false, 1)[6];
         let h = Vec3::new(lf.x, lf.y, 0.0).normalized();
-        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.6, 18.0, 13.4)] {
+        for (speed, la_deg, beyond) in [(41.9, 16.0, -9.8), (46.4, 18.0, 13.0)] {
             let la = f64::to_radians(la_deg);
             let ball = typical_ball(&fx.env, Vec3::new(0.0, 0.5, 1.0), h * (speed * m::cos(la)) + Vec3::new(0.0, 0.0, speed * m::sin(la)));
             let (_, x, y) = batted_path(&fx.env, &fx.field, ball, 0.4, |_, _| (0.0, 0.0)).first_bounce().unwrap();
