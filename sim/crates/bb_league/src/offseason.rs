@@ -1372,6 +1372,7 @@ impl League {
             office.priority.clear();
             office.winter = WinterPlan::default();
         }
+        self.change_managers();
         self.season += 1;
         let n = self.teams.len() as u16;
         self.schedule = if n == 30 && self.games_each == 162 { full_season(&self.teams, &self.seeds, self.season)? } else { small_season(n, self.games_each, &self.seeds, self.season)? };

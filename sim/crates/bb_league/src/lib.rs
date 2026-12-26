@@ -29,6 +29,7 @@ pub mod schedule;
 pub mod scout;
 pub mod season;
 pub mod signing;
+pub mod skipper;
 pub mod statbook;
 pub mod statstore;
 pub mod stream;
