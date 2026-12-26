@@ -703,10 +703,9 @@ fn cut_table(cut: Cut) -> &'static ThrowTable {
 const THIRD_TABLE_FROM: Vec3 = Vec3 { x: -27.1, y: 74.5, z: 0.0 };
 
 /// Believed time for a throw at release speed `v` to go `d` metres to a base: the cuttable
-/// throw when a man stands in it (`cut`), else the plain one, which comes in on one hop when
-/// it is long.
+/// throw when a man stands in it (`cut`), else the plain one.
 fn direct_time(v: f64, d: f64, cut: Cut) -> f64 {
-    if cut == Cut::No { throw_time(v, d) + tag_throw::long_hop_cost_s(d) } else { cut_table(cut).time(v, d) }
+    if cut == Cut::No { throw_time(v, d) } else { cut_table(cut).time(v, d) }
 }
 
 /// The expected time a receiver loses to a throw `len` metres long off its line by direction
@@ -737,7 +736,7 @@ fn miss_cost_s(len: f64, sigma: f64) -> f64 {
 /// (agent-models §5.5, §6.4).
 fn read_throw_time(arm: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * arm;
-    direct_time(v, d, cut).min(
+    (direct_time(v, d, cut) + tag_throw::long_hop_cost_s(d, cut)).min(
         throw_time(v, 0.5 * d)
             + throwing::RELAY_S_50
             + throw_time(THROW_EFFORT * TYPICAL_RELAY_ARM, 0.5 * d),
@@ -773,7 +772,7 @@ fn typical_throw_time(d: f64, cut: Cut) -> f64 {
 /// (`throwing::momentum_gain_mps`).
 fn typical_throw_time_with(gain: f64, d: f64, cut: Cut) -> f64 {
     let v = THROW_EFFORT * TYPICAL_ARM;
-    direct_time(v + gain, d, cut).min(throw_time(v + gain, 0.5 * d) + throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
+    (direct_time(v + gain, d, cut) + tag_throw::long_hop_cost_s(d, cut)).min(throw_time(v + gain, 0.5 * d) + throw_time(v, 0.5 * d) + throwing::RELAY_S_50)
 }
 
 /// A runner's look at a loose ball (his first look and every relook): noisy motion,
@@ -14577,12 +14576,15 @@ impl<'a> Sim<'a> {
         let line = to - from;
         let d = m::hypot(line.x, line.y);
         let env = self.inp.env;
+        // (A throw to a man, not to a base, is meant to reach him on the fly.)
+        let to_base = (1..=4).any(|b| m::hypot(base_pos(b).x - to.x, base_pos(b).y - to.y) < BAG_TOUCH_M);
+        let hop = if to_base { tag_throw::long_hop_cost_s(d, cut) } else { 0.0 };
         if d == 0.0 || (env.wind == Vec3::ZERO && (cut == Cut::No || !self.inp.field.wet)) {
-            return direct_time(speed, d, cut);
+            return direct_time(speed, d, cut) + hop;
         }
         let short = match cut {
             Cut::No => return solve_throw(&throw_frame(env, line), THROW_RELEASE_Z, THROW_CATCH_Z, d, speed)
-                .map_or(f64::INFINITY, |s| s.t_flight),
+                .map_or(f64::INFINITY, |s| s.t_flight + hop),
             Cut::Relay => cut_spot(d),
             Cut::Through | Cut::ThroughThird => through_spot(d),
         };

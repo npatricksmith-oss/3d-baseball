@@ -26,9 +26,10 @@ const TAG_POINT_OUT_M: f64 = 0.2;
 const TAG_POINT_Z: f64 = 0.1;
 
 /// How much longer a throw of `d` m to a base takes because it comes in on one long hop, as
-/// anyone on the field believes it, s.
-pub(super) fn long_hop_cost_s(d: f64) -> f64 {
-    if d < LONG_HOP_FROM_M {
+/// anyone on the field believes it, s. (The time of a throw through a cutoff man has its hop in
+/// it already.)
+pub(super) fn long_hop_cost_s(d: f64, cut: Cut) -> f64 {
+    if cut != Cut::No || d < LONG_HOP_FROM_M {
         0.0
     } else {
         LONG_HOP_COST_S_PER_M * d
