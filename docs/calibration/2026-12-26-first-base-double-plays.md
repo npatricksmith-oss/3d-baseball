@@ -1,13 +1,13 @@
 # Double plays the first baseman starts (2026-12-26, #159)
 
-**Result.** When the first baseman throws to second, 34% of the plays now become double plays. It was 55%; MLB has 35%. He goes back to first and takes most of the return throws, as in MLB. Before, the pitcher took 109 of 110. Double plays per opportunity do not move: 10.1% → 9.9% (MLB 9.8%).
+**Result.** When the first baseman throws to second, 30% of the plays now become double plays. It was 47%; MLB has 35%. He goes back to first and takes most of the return throws, as in MLB. Before, the pitcher took 104 of 106. Double plays per opportunity do not move: 10.1% → 9.9% (MLB 9.8%).
 
 ## 1. What was wrong
 
 Issue #159 had two parts left after `work/dp-cover`.
 
 - **The man covering first timed the pivot from the catch.** A pivot man who takes the feed off the bag must first touch second. The world starts his clock there. The covering man's belief (`Sim::feed_seen`) started it at the catch, so he expected the throw too soon.
-- **First basemen started too many double plays.** 600 games, seeds 0–599, main `615e7ef`: 28.7% of their chances, MLB 2024 22.8%. After a throw to second, 87 of 157 were turned.
+- **First basemen started too many double plays.** 600 games, seeds 0–599: 25.8% of their chances, MLB 2024 22.8%. After a throw to second, 72 of 154 were turned.
 
 The slide of the runner into second, which the issue names as missing, was built since (A6).
 
@@ -44,26 +44,32 @@ Highlights are mostly plays that worked, so they are not a fair sample of all pi
 
 ## 4. In games
 
+Both sides include PRs 884 (direction of batted balls) and 887 (fast fielders), which change every game: before = `b020d42`, now = `fdbd597`.
+
 `examples/dp_probe.rs`, 600 games, seeds 0–599.
 
 | | Before | Now | MLB |
 | --- | --- | --- | --- |
-| First baseman's throws to second, turned | 87 of 157, 55% | 52 of 155, 34% | 35% |
-| Return throw taken by the first baseman, all throws | 1 of 110 | 61 of 95 | – |
-| the same, completed double plays only | 1 of 86 | 37 of 51, 73% | 57% |
-| Double plays per chance, first fielder 1B | 28.7% | 18.2% | 22.8% |
-| P | 28.6% | 27.5% | 26.4% |
-| 2B | 38.4% | 37.1% | 43.9% |
-| 3B | 25.4% | 26.5% | 39.7% |
-| SS | 47.5% | 49.5% | 53.8% |
+| First baseman's throws to second, turned | 72 of 154, 47% | 46 of 155, 30% | 35% |
+| Return throw taken by the first baseman, all throws | 1 of 106 | 65 of 96 | – |
+| the same, completed double plays only | 0 of 71 | 33 of 45, 73% | 57% |
+| Double plays per chance, first fielder 1B | 25.8% | 17.3% | 22.8% |
+| P | 26.0% | 25.4% | 26.4% |
+| 2B | 41.8% | 39.9% | 43.9% |
+| 3B | 29.3% | 30.7% | 39.7% |
+| SS | 49.6% | 51.6% | 53.8% |
 | Double plays per opportunity | 10.1% | 9.9% | 9.8% |
 
-STANDARD_RUN
+With 155 throws the chance error of 30% is about ±4 points, so 30% and MLB's 35% agree. The 17.3% is below MLB's 22.8% for a known reason (section 5).
+
+Without those two PRs (main `615e7ef`, an earlier state of this change), the turned share went from 87 of 157 (55%) to 52 of 155 (34%).
+
+Standard run (300 games each, seeds 0 and 1000): runs per team-game 4.71 → 4.75 [4.66 → 4.63], ground balls that are hits .257 → .257 [.249 → .252], ground balls with two outs or more 6.3 → 6.1% [6.0 → 6.0%]. These do not move.
 
 **What we tried and did not keep.** With the whole 0.74 s of video in place of 0.45 + 0.12 s, only 8 of 78 throws were turned (300 games). We then chose to use only the difference between the two groups of clips. The reason is in the next section.
 
 ## 5. Open
 
 - **All our pivots are quicker than on video, and our feeds get to second later.** After a shortstop's throw, MLB's pivot man has the ball 2.48 s after contact and lets it go at 3.02 s (5 clips). Ours has it at 2.63 s and lets it go at 3.01 s (252 double plays). The two errors cancel. `PIVOT_S_50` = 0.45 s must not be corrected without the feeds.
-- **The double play "first base, then second" does not exist in the game.** The first baseman steps on first and throws to second for the tag. MLB: 299 for each 2,082 throws to second, 5% of the first baseman's chances in 2024. Our first baseman holds the ball after he steps on first. This is most of the gap between 18.2% and 22.8%.
-- Third basemen start far fewer double plays than MLB's (26.5% against 39.7%).
+- **The double play "first base, then second" does not exist in the game.** The first baseman steps on first and throws to second for the tag. MLB: 299 for each 2,082 throws to second, 5% of the first baseman's chances in 2024. Our first baseman holds the ball after he steps on first. This is most of the gap between 17.3% and 22.8%.
+- Third basemen start far fewer double plays than MLB's (30.7% against 39.7%).
