@@ -37,7 +37,16 @@ When somebody has the ball, he pulls up without hurry. The 5 m behind a man is t
 
 ## 4. Checks
 
-STANDARD_RUNS
+Both standard runs, 300 games each, before and after:
+
+| | Seeds 0–299 | Seeds 1000–1299 |
+| --- | --- | --- |
+| Runs a team-game | 4.73 → 4.65 | 4.65 → 4.63 |
+| Hits on ground balls | .257 → .251 | .249 → .244 |
+| Hits on line drives | .680 → .683 | .671 → .672 |
+| Hits on fly balls | .109 → .107 | .112 → .110 |
+
+Hits on ground balls go down a little in both sets. A man behind the ball can do that, but the change is small and can also be chance. MLB is near .24.
 
 - Second base with nobody on his way to it when somebody gets the ball: 9 balls before, 11 after, in 60 games. That is about the same.
 - Paths, 40 games: on ground balls to first, he runs 3 to 13 m and is 4 to 18 m behind the first baseman's spot. He turned back on 13 of 145.
