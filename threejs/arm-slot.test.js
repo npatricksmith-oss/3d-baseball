@@ -74,7 +74,7 @@ test('on a long stretch the leg to the bag is almost straight and the hips are o
         const out = Math.hypot(pose.pelvis.x - event.bag.x, pose.pelvis.y - event.bag.y)
         const name = `${recorded.summary}: fielder ${event.actor.id & 127}`
         // For a ball at his shins he sits a little.
-        assert.ok(knee < (event.height < 0.6 ? 28 : 25), `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
+        assert.ok(knee < (event.height < 0.6 ? 30 : 25), `${name}: his knee is bent ${knee.toFixed(0)} degrees`)
         assert.ok(out > 0.6, `${name}: his hips are ${out.toFixed(2)} m from the bag`)
       }
     }

@@ -62,8 +62,8 @@ function hittingForm(id) {
 // the front foot leaves the dirt, and the knee is at its highest.
 const legLifts = [
   // The knee comes up to the belt, to the chest, or the shin swings out too.
-  { share: 0.4, knee: [1.02, 1.2], kick: [0, 0.05] },
-  { share: 0.34, knee: [1.3, 1.58], kick: [0, 0.07] },
+  { share: 0.4, knee: [1.06, 1.24], kick: [0.02, 0.14] },
+  { share: 0.34, knee: [1.3, 1.58], kick: [0.03, 0.17] },
   { share: 0.26, knee: [1.22, 1.52], kick: [0.2, 0.34] },
 ]
 const ROCKER = 0.3 // steps back first; the others lift from a side-on set
@@ -71,7 +71,7 @@ const TO_FACE = 0.36 // hands go up in front of the face
 const SPINS_OFF = 0.12 // back leg swings right across in front of him
 const workings = {
   top: [-0.88, -0.68],
-  climb: [0.3, 0.44], // from foot off the dirt to the top
+  climb: [0.37, 0.54], // from foot off the dirt to the top
   pace: [1, 1.25], // of the steps before the lift
   // The rest are estimates, in statures and degrees.
   width: [0.32, 0.42], // front foot in the set
@@ -79,11 +79,15 @@ const workings = {
   coil: [-9, 8],
   stride: [0.965, 1.035],
   closed: [-0.035, 0.05],
-  bent: [42, 50], // front knee as that foot lands
-  side: [-4, 4], // trunk over to the glove side, beside what his arm slot needs
-  lead: [-7, 7], // glove arm
-  kickUp: [1.02, 1.14], // back foot after the pitch
-  lands: [0.65, 0.82], // and when it is down
+  bent: [42, 53], // front knee as that foot lands
+  side: [-7, 6], // trunk over to the glove side, beside what his arm slot needs
+  lead: [-26, 34], // glove arm: how high he reaches with it
+  kickUp: [0.92, 1.28], // back foot after the pitch
+  lands: [0.71, 0.82], // and when it is down
+  show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
+  flies: [0, 1], // glove stays on the chest after the pitch, or swings out
+  trail: [-0.03, 0.22], // back toe drags to his glove side or throwing side
+  falls: [0, 0.14], // off to his glove side at the end, in metres
 }
 const motions = new Map()
 export function pitchingForm(id) {
