@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, SRGBColorSpace, Vector3 } from 'three'
+import { BufferGeometry, Color, PlaneGeometry, SRGBColorSpace, Vector3 } from 'three'
 import { layout, onCloth, pinstripes, ribbon, sew } from './lettering.js'
 import { ease } from './motion.js'
 import { garment, part } from './shapes.js'
@@ -250,7 +250,9 @@ function clubName(add, word, mirror, kit, shirt) {
 export const cuts = ['pins', 'bands', 'raglan', 'yoke', 'piping']
 const YOKE_Z = 0.452
 // The collar opens in a V at the front.
-const inCollar = (y, z) => z - 1.12 * Math.abs(y) > 0.452
+const TOP_BUTTON = 0.449
+const placket = z => 0.014 + 0.073 * ease(z, 0.424, 0.567)
+const inCollar = (y, z) => z > TOP_BUTTON && Math.abs(y) < placket(z)
 export function pinColor(kit) {
   return new Color(kit.primary).lerp(new Color(kit.numeral), 0.42)
 }
@@ -286,10 +288,35 @@ function shirtCut(add, kit, shirt) {
   }
   if (kit.cut === 'bands') {
     // Across the chest only, to leave the back number clear.
-    round(0.454, 0.006, kit.trim, front)
+    round(0.454, 0.006, kit.trim, theta => front(theta) && !inCollar(width(theta), 0.454))
     round(0.353, 0.006, kit.trim, front)
   }
   if (kit.cut === 'yoke') round(YOKE_Z, 0.004, kit.numeral, (theta) => !front(theta) || !inCollar(width(theta), YOKE_Z))
+}
+
+// Cut the undershirt to the piping curve, tapering to a point beneath
+// the top button. Sample the arc evenly so the fabric follows the bend
+// at the neck. The inset is part of the same skinned mesh as the jersey.
+function collarInset(add, shirt, front, insert) {
+  // Turn the top edge under the neckband so no shirt shows through
+  // the join when the camera looks down over a shoulder.
+  const rows = [[0.556, 0.072, 0.072], ...shirt.filter(([z]) => z >= TOP_BUTTON).reverse()]
+  const steps = 24
+  const inset = new PlaneGeometry(2, 1, steps, rows.length - 1)
+  const { position, uv } = inset.attributes
+  for (let i = 0; i < position.count; i++) {
+    const row = rows[Math.floor(i / (steps + 1))]
+    const [z, , width] = row
+    const half = z === TOP_BUTTON ? 0.002 : Math.min(width, placket(z) + 0.002)
+    const angle = -position.getX(i) * Math.asin(half / width)
+    const [x, y] = front(row, width * Math.sin(angle), 0.0016)
+    position.setXYZ(i, x, y, z + 0.001 * ease(z, 0.49, 0.556))
+    uv.setXY(i, -y / 0.24, (z + x) / 0.24)
+  }
+  add(inset, ({ y, z }) => {
+    const shadow = 0.18 * ease(Math.abs(y) - placket(z), -0.01, 0)
+    return insert.clone().multiplyScalar(1 - shadow - 0.35 * ease(z, 0.487, 0.558))
+  })
 }
 
 export function uniform(parent, style, kit, catcher, mirror) {
@@ -357,7 +384,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.382, 0.157, 0.224, -0.014],
       [0.405, 0.157, 0.225, -0.014],
       [0.427, 0.154, 0.229, -0.013],
-      [0.449, 0.149, 0.233, -0.01],
+      [TOP_BUTTON, 0.149, 0.233, -0.01],
       [0.468, 0.143, 0.236, -0.007],
       [0.481, 0.138, 0.231, -0.004],
       [0.5, 0.131, 0.229],
@@ -367,8 +394,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.553, 0.095, 0.109],
       [0.56, 0.082, 0.08],
     ]
-    // The collar follows the traps, dipping at the throat. Darken the
-    // inset and the lower half of each fold under the breast and belt.
+    // Darken the collar and the folds under the breast and belt.
     const jerseyTint = cloth(kit.primary, 0.081, 0.37)
     const insert = new Color(undershirtColor(kit, style.pitcher))
     const yokeTint = kit.cut === 'yoke' ? cloth(kit.trim, 0.081, 0.37) : null
@@ -377,9 +403,12 @@ export function uniform(parent, style, kit, catcher, mirror) {
       const gather = Math.exp(-(((z - 0.15) / 0.061) ** 2))
       const tension = Math.sin(108 * z + 13 * y + 1.7 * Math.sin(24 * x))
       const shade = 1 - 0.23 * gather * (0.5 + 0.5 * tension) - 0.35 * ease(z, 0.487, 0.558)
-      if (!kit.umpire && x < 0) dye.lerp(insert, ease(z - 1.12 * Math.abs(y), 0.461, 0.496))
       return dye.multiplyScalar(shade)
-    }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, drape)
+    }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, (v, angle) => {
+      drape(v, angle)
+      // Tuck the top of the chest beneath the crew neck.
+      if (!kit.umpire) v.z -= 0.007 * ease(v.z, 0.526, 0.56) * ease(-v.x, 0, 0.04)
+    })
     if (kit.umpire) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
       loft(kit.dark, [
@@ -427,7 +456,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.552, 0.088, 0.083],
       [0.562, 0.082, 0.079],
       [0.566, 0.078, 0.076],
-    ], 36, (v, a) => { v.z += 0.012 * Math.cos(a) })
+    ], 36, (v, a) => { v.z += 0.009 * Math.cos(a) })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
       const v = new Vector3(x + depth * Math.cos(theta), y, z)
@@ -436,19 +465,21 @@ export function uniform(parent, style, kit, catcher, mirror) {
       return v.toArray()
     }
     shirtCut(add, kit, shirt)
+    collarInset(add, shirt, front, insert)
     // Two stitched sides to the placket, opening into a short V.
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
-      const panel = shirt.slice(1, -2).map(row => {
-        const y = 0.014 + 0.073 * ease(row[0], 0.424, 0.567)
-        return front(row, side * y, 0.002)
-      })
-      panel.push([-0.058, side * 0.088, 0.554], [0, side * 0.082, 0.561],
+      const panel = shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002))
+      panel.push([0, side * 0.082, 0.561],
         [0.058, side * 0.063, 0.568], [0.084, 0, 0.57])
       seam(piping, 0.0033, panel)
-      seam(kit.cut === 'piping' ? kit.trim : ivory, kit.cut === 'piping' ? 0.0042 : 0.0022, panel.map(([x, y, z]) => [x - 0.001, y + side * 0.002, z + 0.002]))
+      // Raise the braid over its dark backing where it turns into the V.
+      const braid = panel.map(([x, y, z]) => [
+        x - 0.001 - 0.0018 * ease(z, 0.41, 0.446), y + side * 0.002, z + 0.002,
+      ])
+      seam(kit.cut === 'piping' ? kit.trim : ivory, kit.cut === 'piping' ? 0.0042 : 0.0022, braid)
     }
-    for (const row of shirt.filter(([z]) => [0.118, 0.18, 0.25, 0.317, 0.382, 0.449].includes(z))) {
+    for (const row of shirt.filter(([z]) => [0.118, 0.18, 0.25, 0.317, 0.382, TOP_BUTTON].includes(z))) {
       // The club name covers the button behind it.
       if (kit.word && row[0] === 0.382) continue
       const [x, y, z] = front(row, 0, 0.003)

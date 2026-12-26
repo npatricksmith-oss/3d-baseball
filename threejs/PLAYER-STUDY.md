@@ -227,6 +227,12 @@ distance and speed, so the wrist and shoulders return to the same pose.
 Check the pitcher's collar in Broadcast and follow the sleeve through
 release. The helmet and mask keep their original clearance.
 
+In **Fielder**, choose **First baseman** and zoom in on his collar.
+The dark undershirt should meet the piping on both sides and come to a
+point at the top button. Turn the camera to check the edge under the
+neckband. The opening and its trim follow the same curve. The inset is
+part of the jersey mesh, so it follows the shoulders through a throw.
+
 The close jersey blends two sets of positions and normals on the GPU.
 The hem and numbers stay fixed relative to the underlying garment.
 The catcher and umpires keep their separate uniforms. Distant players
@@ -234,7 +240,7 @@ keep the lighter field mesh. The folds are a small set of shapes, so the
 cloth cannot bunch freely at the elbow or react to contact with a glove.
 The face still uses the existing expressions and skin maps.
 
-After exporting a replay, run `node --test athlete.test.js locomotion.test.js field-carry.test.js field-walk.test.js gait.test.js ground-motion.test.js rig.test.js`
+After exporting a replay, run `node --test athlete.test.js lettering.test.js locomotion.test.js field-carry.test.js field-walk.test.js gait.test.js ground-motion.test.js rig.test.js`
 from this directory. The checks cover both glove hands, catches, throws, the walk back, reverse
 seeks, shoe placement on steps, and pose agreement at 30, 60 and 120 Hz.
 These rates sample the same movement and do not measure GPU throughput.
