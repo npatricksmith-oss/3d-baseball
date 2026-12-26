@@ -420,6 +420,8 @@ impl Game {
             &self.field,
             plant,
             pa,
+            // On his feet, not up from a ground ball.
+            pa.release_z(0, false),
             bag,
             base_pos(base + 1),
             home[pos],

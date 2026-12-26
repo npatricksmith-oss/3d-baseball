@@ -726,8 +726,10 @@ mod tests {
                     }
                     turns += 1;
                     if pair[1]["batter"] != pair[0]["onDeck"][0] {
-                        assert_eq!(pair[1]["batterPosition"], "PH");
-                        pinch_hitters += 1;
+                        // Or a new pitcher has his place, in a side that gave up its DH.
+                        let position = &pair[1]["batterPosition"];
+                        assert!(position == "PH" || position == "P", "{position}");
+                        pinch_hitters += usize::from(position == "PH");
                     }
                 }
             }

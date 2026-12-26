@@ -137,6 +137,7 @@ pub fn fielder(p: &Person, pos: usize) -> FielderAttrs {
     let base = FielderAttrs::average(pos);
     let speed = on_base(a, Attr::Speed, role, base.speed);
     let f = FielderAttrs {
+        height: a.get(Attr::Height),
         speed,
         tau_a: start_tau(a, role, base.tau_a, FIELDER_START_BY_SPEED),
         a_lat: on_base(a, Attr::Agility, role, base.a_lat),

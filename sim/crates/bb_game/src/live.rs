@@ -566,7 +566,9 @@ const FACE_MIN_MPS: f64 = 3.0;
 /// late for it crosses it at about 4.7 m/s (`COVER_CROSS_MPS`, agent-models §5.3); either still
 /// faces the way he is moving (agent-models §5.5, Gemini pivot review P2-3): a walk's pace, m/s [E].
 const PIVOT_FACE_MIN_MPS: f64 = 1.0;
-/// Release and catch heights of a throw, m.
+/// Release and catch heights of a throw, m, as everyone on the field pictures one. The ball itself
+/// leaves at the thrower's own height (`Sim::release_z`); between the lowest and the highest the
+/// flight differs by a few thousandths of a second, so nobody times a throw by it.
 const THROW_RELEASE_Z: f64 = 1.8;
 const THROW_CATCH_Z: f64 = 1.3;
 /// How high an infielder's throw to first is meant to reach the bag, m: 2.4 m before it the
@@ -576,16 +578,17 @@ const FIRST_AIM_Z: f64 = 1.05;
 /// (a three-quarter arm: the hand is about a forearm outside the shoulder).
 pub const THROW_ARM_OFFSET_M: f64 = 0.35;
 
-/// Where a fielder standing at `pos` releases a throw toward `tgt`: at release height, off
+/// Where a fielder standing at `pos` releases a throw toward `tgt`: `release_z` above the
+/// ground, off
 /// to his throwing-arm side. He faces his target, so a right-hander's hand is to the right
 /// of the line to it and a left-hander's to the left.
-pub fn throw_release_point(pos: Vec3, tgt: Vec3, throws: bb_observe::Hand) -> Vec3 {
+pub fn throw_release_point(pos: Vec3, tgt: Vec3, throws: bb_observe::Hand, release_z: f64) -> Vec3 {
     let h = Vec3::new(tgt.x - pos.x, tgt.y - pos.y, 0.0);
     let n = h.norm();
     // The right of a man facing along h (unit): h × Z.
     let right = if n > 1e-9 { Vec3::new(h.y / n, -h.x / n, 0.0) } else { Vec3::ZERO };
     let side = if throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
-    Vec3::new(pos.x, pos.y, pos.z + THROW_RELEASE_Z) + right * (side * THROW_ARM_OFFSET_M)
+    Vec3::new(pos.x, pos.y, pos.z + release_z) + right * (side * THROW_ARM_OFFSET_M)
 }
 /// How often a receiver re-reads a throw coming to him, s [E].
 const RECEIVE_REPLAN_S: f64 = 0.25;
@@ -14624,11 +14627,12 @@ impl<'a> Sim<'a> {
         );
         // The overhand table starts at 20 m/s and assumes a high release. Solve both
         // flights from the throwing hand so even a close comparison uses the actual speeds.
-        let line = aim - throw_release_point(fd.pos, aim, fd.a.throws);
+        let release_z = self.release_z(by);
+        let line = aim - throw_release_point(fd.pos, aim, fd.a.throws, release_z);
         let env = throw_frame(self.inp.env, line);
         let distance = m::hypot(line.x, line.y);
         let flip_flight = solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, FLIP_MPS)?.t_flight;
-        let snap_flight = solve_throw(&env, THROW_RELEASE_Z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
+        let snap_flight = solve_throw(&env, release_z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
         let flip = SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange);
         (flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
@@ -14636,10 +14640,12 @@ impl<'a> Sim<'a> {
 
     /// A throw to ground point `to` with no out to try for (agent-models §5.5). An outfielder lobs
     /// it in (`throwing::LOB_EFFORT`), harder only as far as he must to reach on the fly or to hold
-    /// a runner he sees moving: for each, the next base his hardest throw would still keep him from (the ball in,
-    /// a relay man's turn and a typical throw on) is one the throw he makes must keep him from
-    /// too. An infielder with the ball and a runner moving throws it as hard as he can; with
-    /// every runner standing, the floor.
+    /// a runner he sees moving: for each, the next base he does not give up is one the throw he
+    /// makes must keep him from too. He judges it by the ball in from his hardest throw, a relay
+    /// man's turn and a typical throw on. He gives up a base only when a runner whom he sees go
+    /// forward would beat that ball by more than `HOLD_MARGIN_S`: a closer one can still be held
+    /// or slip, so he throws hard. An infielder with the ball and a runner moving throws it as
+    /// hard as he can; with every runner standing, the floor.
     fn no_play_effort(&self, by: usize, to: Vec3) -> f64 {
         let moving = |r: &Runner| {
             !r.out && !r.scored && (r.overrun != OverrunPhase::None || r.v > SEEN_MOVING_MPS)
@@ -14669,11 +14675,20 @@ impl<'a> Sim<'a> {
             throwing::LOB_EFFORT + (1.0 - throwing::LOB_EFFORT) * i as f64 / steps as f64
         };
         let least = |r: &Runner| {
-            let ahead = (r.s / BASE_L).floor() as u8 + 1;
+            // Nobody holds a batter from first with a throw in to another man.
+            let ahead = ((r.s / BASE_L).floor() as u8 + 1).max(2);
             let v = (r.direction * r.v).max(0.0);
-            let (n, eta) = (ahead..=4)
-                .map(|n| (n, runner_eta_to(r.s, n, v)))
-                .find(|&(n, eta)| ball_at(1.0, n) + SAFE_MARGIN_S <= eta)?;
+            let (n, eta) =
+                (ahead..=4)
+                    .map(|n| (n, runner_eta_to(r.s, n, v)))
+                    .find(|&(n, eta)| {
+                        let margin = if v > SEEN_MOVING_MPS {
+                            -HOLD_MARGIN_S
+                        } else {
+                            SAFE_MARGIN_S
+                        };
+                        ball_at(1.0, n) + margin <= eta
+                    })?;
             Some(
                 (0..=steps)
                     .find(|&i| ball_at(effort(i), n) + HOLD_MARGIN_S <= eta)
@@ -15005,6 +15020,14 @@ impl<'a> Sim<'a> {
         })
     }
 
+    /// How high the holder `by` lets an overhand throw go, m: lower when he bent for the ball
+    /// on the ground than when he took it in the air (agent-models §5.5).
+    fn release_z(&self, by: usize) -> f64 {
+        let fd = &self.f[by];
+        let grounder = !fd.catch_received_throw && self.caught_at.is_none();
+        fd.a.release_z(by, grounder)
+    }
+
     /// Fielder `by` throws to ground point `tgt` for `receiver` (the ball is headed for base
     /// `b`, through a relay man when `relay`). Let go before he is set, the throw is slower
     /// and wilder (agent-models §5.5).
@@ -15035,7 +15058,7 @@ impl<'a> Sim<'a> {
         } else {
             tgt
         };
-        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws);
+        let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws, self.release_z(by));
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };
         if flip {
@@ -15065,7 +15088,7 @@ impl<'a> Sim<'a> {
             (false, None) => (d, self.bag_aim_z(b)),
         };
         let elev = match cut {
-            Some(out) => cut_elev(&aim_env, THROW_RELEASE_Z, z, CUT_HEIGHT_M, reach, out, v_aim),
+            Some(out) => cut_elev(&aim_env, release_z, z, CUT_HEIGHT_M, reach, out, v_aim),
             None => solve_throw(&aim_env, release_z, z, reach, v_aim).map(|s| s.elev),
         }
         .unwrap_or(THROW_MAX_ELEV);
@@ -19731,7 +19754,7 @@ mod tests {
         let inp = double_cut_input(&fx);
         let at = Vec3::new(0.0, 112.0, 0.0);
         let throw_at = |sim: &Sim, to: Vec3| {
-            let r0 = throw_release_point(sim.f[CF].pos, to, sim.f[CF].a.throws);
+            let r0 = throw_release_point(sim.f[CF].pos, to, sim.f[CF].a.throws, THROW_RELEASE_Z);
             let d = m::hypot(to.x - r0.x, to.y - r0.y);
             let v = 32.0;
             let elev = solve_throw(&fx.env, THROW_RELEASE_Z, THROW_CATCH_Z, d, v).expect("within reach").elev;
@@ -26519,7 +26542,7 @@ mod tests {
         let runner_s = run_time_from(BASE_L, 8.1, 8.2, bb_agents::running::LEAGUE_TAU_S);
         let ball_s = |d: f64| {
             let (at, home) = (dir * d, base_pos(4));
-            let origin = throw_release_point(at, home, lf.throws);
+            let origin = throw_release_point(at, home, lf.throws, THROW_RELEASE_Z);
             let flight = solve_throw(&fx0.env, origin.z, THROW_CATCH_Z, m::hypot(home.x - origin.x, home.y - origin.y), lf.arm).expect("in reach").t_flight;
             lf.transfer + flight
         };
@@ -26581,7 +26604,7 @@ mod tests {
         let tag_s = bb_agents::running::TagUpParams::default().typical_tag_s + tag_extra_at(3);
         let ball_s = |d: f64| {
             let (at, third) = (dir * d, base_pos(3));
-            let origin = throw_release_point(at, third, rf.throws);
+            let origin = throw_release_point(at, third, rf.throws, THROW_RELEASE_Z);
             rf.transfer
                 + solve_throw(
                     &fx0.env,
@@ -28433,7 +28456,7 @@ mod tests {
             assert!(was_off == off && after < if off { 0.88 * 0.65 } else { 0.65 } + DT + 1e-9, "after {after:.3}");
             let (_, v) = sim.ball_at(sim.t);
             // Signed angle off the line from his hand to the bag.
-            let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right);
+            let line = base_pos(1) - throw_release_point(from, base_pos(1), bb_observe::Hand::Right, THROW_RELEASE_Z);
             let yaw = m::atan2(line.x * v.y - line.y * v.x, line.x * v.x + line.y * v.y);
             (hurry, v.norm(), yaw)
         };
@@ -28471,15 +28494,15 @@ mod tests {
         use bb_observe::Hand;
         let at = Vec3::new(5.0, 30.0, 0.0);
         // Toward center field (+Y): his right is first-base side (+X).
-        let r = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(5.35, 30.0, 1.8)).norm() < 1e-12, "{r:?}");
-        let l = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Left);
+        let l = throw_release_point(at, Vec3::new(5.0, 60.0, 0.0), Hand::Left, THROW_RELEASE_Z);
         assert!((l - Vec3::new(4.65, 30.0, 1.8)).norm() < 1e-12, "{l:?}");
         // Across the diamond toward first (+X), as from third: his right is toward the plate (−Y).
-        let r = throw_release_point(at, Vec3::new(25.0, 30.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(25.0, 30.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(5.0, 29.65, 1.8)).norm() < 1e-12, "{r:?}");
         // Home (toward −Y from the outfield): his right is third-base side (−X).
-        let r = throw_release_point(at, Vec3::new(5.0, 0.0, 0.0), Hand::Right);
+        let r = throw_release_point(at, Vec3::new(5.0, 0.0, 0.0), Hand::Right, THROW_RELEASE_Z);
         assert!((r - Vec3::new(4.65, 30.0, 1.8)).norm() < 1e-12, "{r:?}");
     }
 
@@ -28601,7 +28624,7 @@ mod tests {
     // 33.115 m, unit (0.82734, -0.56174). A man facing along (hx, hy) has his right at
     // (hy, -hx), here (-0.56174, -0.82734). Right-hander: (-8, 38) + 0.35·that =
     // (-8.19661, 37.71043); left-hander, the mirror about the body's centre:
-    // (-7.80339, 38.28957). Release height 1.8 m (`THROW_RELEASE_Z`).
+    // (-7.80339, 38.28957). Release height after a ground ball: 0.84 of his 1.84 m, 1.5456 m.
     #[test]
     fn a_left_handed_fielder_releases_from_his_left_and_a_right_handed_one_from_his_right() {
         use bb_observe::Hand;
@@ -28612,10 +28635,10 @@ mod tests {
             path.at(sim.t).0
         };
         let (r, l) = (release(Hand::Right), release(Hand::Left));
-        assert!((r - Vec3::new(-8.19661, 37.71043, 1.8)).norm() < 2e-5, "right-hander {r:?}");
-        assert!((l - Vec3::new(-7.80339, 38.28957, 1.8)).norm() < 2e-5, "left-hander {l:?}");
+        assert!((r - Vec3::new(-8.19661, 37.71043, 1.5456)).norm() < 2e-5, "right-hander {r:?}");
+        assert!((l - Vec3::new(-7.80339, 38.28957, 1.5456)).norm() < 2e-5, "left-hander {l:?}");
         // Mirrored about his centre, each 0.35 m out.
-        assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 1.8)).norm() < 1e-9);
+        assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 1.5456)).norm() < 1e-9);
         assert!((m::hypot(r.x - ss.x, r.y - ss.y) - 0.35).abs() < 1e-9);
     }
 
