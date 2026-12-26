@@ -74,7 +74,7 @@ def read_history(page, capture, click, screenshot, league):
 def read_news(page, capture, click, screenshot, result):
     """The day that was played has a front page. A player's name in it opens his card."""
     content = page.locator("#hub-content")
-    page.locator("#hub-tabs").get_by_text("News", exact=True).click()
+    page.locator("#hub-tabs button", has_text="News").click()  # It can count the new items too.
     with capture("past") as opened:
         click("Read the newspapers")
     month = opened.value.json()
@@ -207,8 +207,9 @@ def scouting(page, capture, click, screenshot, before):
         click("Hitters")
     width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
     assert width(answer.value.json()) > 1.3 * width(reports)
-    kept = {"revision", "office", "roster"}
-    assert {k: v for k, v in view.items() if k not in kept} == {k: v for k, v in before.items() if k not in kept}
+    changed = {key for key in view.keys() | before.keys() if view.get(key) != before.get(key)}
+    # An assistant who makes the call-ups tells of this week's.
+    assert changed <= {"revision", "office", "roster", "alerts"}, changed
     print("Read the scouts' reports, ordered the draft board and changed the scouting difficulty.")
     return view
 
