@@ -132,6 +132,81 @@ fn after_the_touch_he_throws_to_second() {
     assert!(at >= touch + CARRY_THROW_S - 1e-9);
 }
 
+/// The step and throw he owes from the touch are his body's: a moment with no play to see does not
+/// pay for them (balls down the line left his hand 0.02 s after his foot was on the bag).
+#[test]
+fn a_moment_with_no_play_does_not_hurry_the_throw_off_the_bag() {
+    let mut sim = with_the_ball(1.2, 21.0, true);
+    let touch = to_first(&sim).ball_at;
+    (sim.f[FIRST].pos, sim.f[FIRST].carry_to) = (base_pos(1), Some(1));
+    let running = (2.0 * BASE_L - 18.5, 6.0, 2);
+    (sim.t, sim.r[1].s, sim.r[1].v) = (touch, running.0, running.1);
+    sim.holder_act();
+    assert!(sim.r[0].out, "the batter is out at the touch");
+    // The runner stands on first for a moment: nobody to throw at.
+    sim.t += DT;
+    (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = (BASE_L, 0.0, 1);
+    sim.holder_act();
+    assert!(matches!(sim.ball, Ball::Held { by: FIRST }));
+    (sim.r[1].s, sim.r[1].v, sim.r[1].goal) = running;
+    while matches!(sim.ball, Ball::Held { .. }) && sim.t < touch + 1.0 {
+        sim.t += DT;
+        sim.holder_act();
+    }
+    assert!(matches!(sim.ball, Ball::Thrown { to_base: 2, .. }));
+    assert!(
+        sim.t >= touch + CARRY_THROW_S - 1e-9,
+        "{:.3} s",
+        sim.t - touch
+    );
+}
+
+/// Where the first baseman, holding a runner on first, plans to take a ground ball at `pace` m/s
+/// hit `deg` degrees to the right of centre field, by a sure read: how far from his bag, m. The
+/// batter already has `batter` m behind him and runs.
+fn planned_from_bag(pace: f64, deg: f64, outs: u8, batter: f64) -> f64 {
+    let fx = fixture(&[(6, 1)]);
+    let runner = |id, base| RunnerIn {
+        id,
+        base,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    };
+    let mut inp = input(&fx, vec![runner(fx.st.batter, 0), runner(6, 1)]);
+    let a = deg.to_radians();
+    inp.ball = BallState {
+        r: Vec3::new(0.0, 0.5, 0.6),
+        v: Vec3::new(m::sin(a), m::cos(a), -0.06) * pace,
+        w: Vec3::ZERO,
+    };
+    let mut st = fx.st.clone();
+    st.outs = outs;
+    let mut sim = new_sim(&inp, &mut st);
+    sim.f[FIRST].err = [0.0; 4];
+    sim.t = inp.t_contact + 0.3;
+    (sim.r[0].s, sim.r[0].v) = (batter, 5.0);
+    sim.first_read_alone(FIRST);
+    sim.f[FIRST].role = Role::Chase;
+    let at = sim
+        .plan_approach(FIRST)
+        .map_or(sim.f[FIRST].int_pt, |a| a.at);
+    m::hypot(at.x - base_pos(1).x, at.y - base_pos(1).y)
+}
+
+/// A ball down the line comes to his bag. With the batter too far on his way for a throw back from
+/// second, only first base first is a double play: he takes the ball at the bag, nearer it than
+/// with two out, when one out is enough (agent-models §5.2).
+#[test]
+fn a_ball_down_the_line_he_lets_come_to_his_bag() {
+    // Slow enough for him to get there with the ball.
+    for pace in [27.0, 28.0, 29.0, 30.0] {
+        let line = planned_from_bag(pace, 44.3, 1, 5.0);
+        assert!(line < 1.2, "{pace} m/s: {line:.1} m from the bag");
+        let two_out = planned_from_bag(pace, 44.3, 2, 5.0);
+        assert!(two_out > line + 0.4, "{pace} m/s: {two_out:.1} v {line:.1}");
+    }
+}
+
 /// With a force to make he plants to go back; with none he slows as on any other run.
 #[test]
 fn he_plants_to_go_back_to_his_bag_for_a_force() {

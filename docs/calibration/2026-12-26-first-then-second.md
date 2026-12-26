@@ -51,7 +51,7 @@ After the touch nothing new was necessary: the low throw for a tag and the rundo
 
 - Our runner needs 3.2 to 3.3 s to second, as on video.
 - Our throw leaves about 0.25 s later than on video. He takes the ball at a run of 2 to 3 m/s and needs about 0.7 s to touch the base from 1.5 m. On video that is about 0.3 s.
-- Few balls come to him close to the base: 2% of them less than 2 m away, against 11% in MLB (Savant's spot is rough).
+- Few balls come to him close to the base: 2% of them less than 2 m away, against 11% in MLB (Savant's spot is rough). (Later the same day: Savant's published spot is also wrong on the right side, see [the next note](2026-12-26-on-his-way-to-first.md), section 2.)
 - We gave him 0.4 s more as a trial. Then he tried it on 3 of 88 balls and got two outs on 1.
 
 So his choice is not what holds the play back.
