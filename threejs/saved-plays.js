@@ -12,18 +12,21 @@ const failed = (...errors) => ({ ok: false, data: null, errors, warnings: [] })
 function savedAs(recording, saved) {
   const copy = { ...recording, saved }
   for (const key of CHECKSUM_KEYS) delete copy[key]
-  // Only the club codes: a practice game adds other words after them.
   const teams = recording.matchup?.split(' @ ')
-  if (teams?.length === 2) copy.codes = [teams[0], teams[1].split(' ')[0]]
+  if (teams?.length === 2) {
+    // Reports from before #734 have the word practice after the clubs, and the league's next day.
+    copy.codes = [teams[0], teams[1].split(' ')[0]]
+    if (/ practice\b/.test(teams[1])) copy.practice = true
+  }
   return copy
 }
 
 // The launcher keeps a flagged play as a recording of that play and the next one, which is there only
 // for the way the first one ends. A longer recording is a game, and all of its plays are to be watched.
 function asSavedPlay(recording) {
-  const { plays, saved, seed, matchup, day } = recording
+  const { plays, saved, seed, matchup, day, practice } = recording
   if (saved || plays.length > 2) return recording
-  const game = matchup ? [day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
+  const game = matchup ? [practice && 'Practice game', day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
   const about = [game, `Play ${plays[0].index}`].filter(Boolean).join(' · ')
   return savedAs(recording, { about, note: '', when: '', commit: recording.game_commit ?? '' })
 }
