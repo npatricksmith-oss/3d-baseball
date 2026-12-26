@@ -9,8 +9,8 @@
 //!   further than the hit carries him: third, home and home.
 //! - **An out on the bases**: a runner put out on a ball in play by neither a force nor the
 //!   out the batter himself makes. Thrown out on a hit, trying to go on after a caught fly,
-//!   doubled off, tagged on a ground ball that did not force him, and the batter out beyond
-//!   first. Pickoffs and caught stealing are counted elsewhere. (Counted this way from
+//!   doubled off, tagged on a ground ball that did not force him, and the batter out
+//!   after he was safe at first. Pickoffs and caught stealing are counted elsewhere. (Counted this way from
 //!   Retrosheet's 2024 plays: 1,280 and 58 more on balls in the dirt, which the game does not
 //!   have yet. Baseball-Reference has 1,302.)
 
@@ -62,7 +62,7 @@ pub fn read(
         _ => 0,
     };
     let mut ends: BTreeMap<u16, End> = on.iter().map(|(id, base)| (*id, End::On(*base))).collect();
-    let mut put_out: Vec<(u16, OutKind, u8)> = Vec::new();
+    let mut put_out: Vec<(u16, OutKind)> = Vec::new();
     let mut walk_off = false;
     for e in events.iter() {
         if let Some(a) = e.body_as_runner_advanced() {
@@ -73,7 +73,7 @@ pub fn read(
             ends.insert(s.runner(), End::Home);
         } else if let Some(o) = e.body_as_runner_out() {
             ends.insert(o.runner(), End::Out);
-            put_out.push((o.runner(), o.kind(), o.base()));
+            put_out.push((o.runner(), o.kind()));
         } else if let Some(g) = e.body_as_game_ended() {
             walk_off = g.reason() == ev::GameEndReason::WalkOff;
         }
@@ -88,9 +88,10 @@ pub fn read(
                 _ => bases,
             })
     };
-    let risked = |(id, kind, base): (u16, OutKind, u8)| {
+    let risked = |(id, kind): (u16, OutKind)| {
         if id == ruling.batter {
-            hit > 0 && base > 1
+            // He was safe at first by a hit, an error or a fielder's choice, and went on.
+            ruling.outcome.reached_first()
         } else {
             // The second leg of a double play on the ground can be a tag on a man who was
             // forced when the ball was hit.
@@ -100,8 +101,8 @@ pub fn read(
     let mut ran = Vec::new();
     for (&id, &end) in &ends {
         let start = on.get(&id).copied().unwrap_or(0);
-        // The last base that is his without a risk.
-        let stop = start + hit;
+        // The last base that is his without a risk. The batter who reached without a hit has first.
+        let stop = if start + hit == 0 { 1 } else { start + hit };
         let chance = matches!((start, hit), (1, 1) | (2, 1) | (1, 2))
             // When the winning run scores, the men behind it have nothing to run for.
             && (!walk_off || end == End::Home);

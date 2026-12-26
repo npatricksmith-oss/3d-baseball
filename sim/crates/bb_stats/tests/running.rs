@@ -205,6 +205,14 @@ fn an_out_on_the_bases_is_one_that_he_risked() {
         false,
     );
     assert_eq!(counts(&stretch), [(BATTER, false, false, true)]);
+    // The same on an error or a fielder's choice: against stopping at first.
+    for reached in [Outcome::ReachedOnError, Outcome::FieldersChoice] {
+        let gone = [(BATTER, OutKind::Tag, 2)];
+        let on = ran(reached, 0, &[], &[(BATTER, 1)], &gone, false);
+        assert_eq!(counts(&on), [(BATTER, false, false, true)]);
+        let step = (EV_OOB, state(0, 0b001), Some(state(1, 0)), 0);
+        assert_eq!(on[0].step, Some(step));
+    }
     // After a caught fly the batter's own out comes first: against his base with one out.
     let fly = ran(
         Outcome::Out,

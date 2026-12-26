@@ -82,7 +82,7 @@ fn main() {
     println!("\n| Outs on the bases a team a game | |\n| --- | ---: |");
     let kinds: [(&str, Pick); 6] = [
         ("All (MLB 0.27)", |r| r.out),
-        ("The batter, beyond first, on a hit", |r| {
+        ("The batter, after he was safe at first", |r| {
             r.out && r.start == 0
         }),
         ("Another runner, on a hit", |r| {
