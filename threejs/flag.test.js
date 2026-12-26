@@ -100,6 +100,18 @@ test('a flagged league play keeps the club names and the season figures (#210)',
   const league = { seed: 77, day: 3, park: {}, kits: [{}, {}], batting: { 8: { avg: [3, 9] } }, inSeason: true, plays: [play] }
   const sent = playRecording(league, 0, ['BOS', 'NYE'], ['Harbors', 'Empires'])
   assert.deepEqual([sent.names, sent.batting, sent.inSeason], [['Harbors', 'Empires'], league.batting, true])
+  // A practice game is on no day of the league (#734).
+  assert.equal(playRecording({ ...league, practice: true }, 0, ['BOS', 'NYE']).day, undefined)
   // The walk back after the play belongs to the play that has just ended.
   assert.equal(flagPayload({ play: 0, t: 5, ...sent }, 'On the way back').walkBack, true)
+})
+
+test('a flagged play keeps how many pitches the pitcher had thrown (#735)', () => {
+  const before = { inning: 1, top: true, outs: 0, balls: 0, strikes: 0, score: [0, 0], bases: [null, null, null] }
+  const plays = [0, 1, 2].map((index) => ({ index, duration: 4, pitch: { before, pitcher: 'Reed', call: 'Ball' } }))
+  const thrown = (data, index) => playRecording(data, index, ['BOS', 'NYE']).thrown
+  assert.deepEqual([thrown({ plays }, 1), thrown({ plays }, 2)], [[1, 2], [2]])
+  // A game from its middle cannot say. A saved play still holds what its whole game said.
+  assert.equal(thrown({ plays: plays.slice(1).map((p) => ({ ...p, pitch: { ...p.pitch, before: { ...before, inning: 4 } } })) }, 0), undefined)
+  assert.deepEqual(thrown({ plays: plays.slice(1), thrown: [16, 17] }, 0), [16, 17])
 })

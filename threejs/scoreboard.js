@@ -652,7 +652,8 @@ function fitNames(board) {
 // `strip`, when given, is the line under the picture: who is batting against
 // whom and the last play. The box itself holds only what a broadcast shows.
 // `batting` holds each man's season hits and at-bats before this game, by player id.
-export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel, batting } = {}) {
+// `thrown` holds the pitch counts that were kept with a saved play (pitchCounts of its whole game).
+export function scoreboard(plays, board = document.getElementById('scoreboard'), codes, baseDist = 27.432, { strip, title, colors, live, comment, replayLabel, batting, thrown: kept } = {}) {
   const [away, home] = codes ?? ['Away', 'Home']
   board.hidden = false
   const find = (selector, root = board) => root?.querySelector?.(selector) ?? null
@@ -684,7 +685,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   const diamond = find('.bases-diamond')
   const runnerLayer = find('.runner-dots', diamond)
   const history = scoreHistory(plays)
-  const counts = pitchCounts(plays)
+  const counts = kept ?? pitchCounts(plays)
   // Centered in its colored cell, sized apart from it.
   const cell = (selector, text) => {
     const el = find(selector)

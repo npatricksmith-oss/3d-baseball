@@ -74,7 +74,7 @@ def one_report(number):
 def game_of(report):
     """The seed, launcher options and game code of a report. Everything is checked before it is used."""
     seed, game, commit = report["seed"], report["game"], report["details"].get("Game code", "")
-    if game.startswith("League game"):
+    if game.startswith(("League game", "Practice game")):
         raise ReplayError("This is a league or practice game. Only the laptop that flagged it can have its recording.")
     try:
         seed = launcher.parse_seed(seed or "?")
