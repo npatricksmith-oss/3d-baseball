@@ -100,7 +100,10 @@ fn each_man_lets_go_at_his_own_height() {
     }
     // After a ground ball an infielder's height differs from throw to throw (`arm_slot_tests`).
     let shares = [0, 3, 4, 5].map(|by| let_go_at(by, false) / tall(by));
-    assert!(shares.iter().all(|s| (0.45..=1.15).contains(s)), "{shares:?}");
+    assert!(
+        shares.iter().all(|s| (0.45..=1.15).contains(s)),
+        "{shares:?}"
+    );
 }
 
 #[test]

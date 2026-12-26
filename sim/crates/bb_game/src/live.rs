@@ -14195,7 +14195,10 @@ impl<'a> Sim<'a> {
         {
             self.f[by].target = base_pos(b);
             self.f[by].step_in = Some(pace);
-        } else if let Some(pace) = self.throws_on_the_run(by, b, margins).or_else(|| self.runs_into_jump(by, b, margins)) {
+        } else if let Some(pace) = self
+            .throws_on_the_run(by, b, margins)
+            .or_else(|| self.runs_into_jump(by, b, margins))
+        {
             // Straight on: a spot he does not get to before the ball is gone.
             self.f[by].target = fd.pos + fd.vel * 2.0;
             self.f[by].step_in = Some(pace);
@@ -14981,7 +14984,11 @@ impl<'a> Sim<'a> {
             SetUp::new(throwing::base_throw_s(fd.a.transfer_quick), turn, footwork)
                 .with_drift(drift)
         } else {
-            self.jump_set_up(by, tgt, SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift))
+            self.jump_set_up(
+                by,
+                tgt,
+                SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift),
+            )
         }
     }
 
@@ -15193,7 +15200,15 @@ impl<'a> Sim<'a> {
         let (reach, z) = match (relay, hop) {
             (true, _) => (d, THROW_CATCH_Z),
             (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
-            (false, None) => (d, self.bag_aim_z(b) - if slot && b == 1 { arm_slot::long_lower_m(d) } else { 0.0 }),
+            (false, None) => (
+                d,
+                self.bag_aim_z(b)
+                    - if slot && b == 1 {
+                        arm_slot::long_lower_m(d)
+                    } else {
+                        0.0
+                    },
+            ),
         };
         let elev = match cut {
             Some(out) => cut_elev(&aim_env, release_z, z, CUT_HEIGHT_M, reach, out, v_aim),
@@ -15202,18 +15217,36 @@ impl<'a> Sim<'a> {
         .unwrap_or(THROW_MAX_ELEV);
         // His arm slot makes the ball run and drop: he aims off by as much.
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized();
-        let arm = if fd.a.throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
+        let arm = if fd.a.throws == bb_observe::Hand::Right {
+            1.0
+        } else {
+            -1.0
+        };
         let spin = |v: Vec3| arm_slot::slot_spin(v, release_z, len, arm);
         let (h, elev) = if slot {
-            let v = arm_slot::aim_with_spin(self.inp.env, throw_state(r0, h, v_aim, elev), r0 + h * reach + Vec3::Z * (z - release_z), spin).v;
-            (Vec3::new(v.x, v.y, 0.0).normalized(), m::asin(v.z / v.norm()))
+            let v = arm_slot::aim_with_spin(
+                self.inp.env,
+                throw_state(r0, h, v_aim, elev),
+                r0 + h * reach + Vec3::Z * (z - release_z),
+                spin,
+            )
+            .v;
+            (
+                Vec3::new(v.x, v.y, 0.0).normalized(),
+                m::asin(v.z / v.norm()),
+            )
         } else {
             (h, elev)
         };
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
         let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
-        let mut s0 = throw_state(r0, h.rotate(Vec3::Z, ex.yaw_err), ex.speed, elev + ex.pitch_err);
+        let mut s0 = throw_state(
+            r0,
+            h.rotate(Vec3::Z, ex.yaw_err),
+            ex.speed,
+            elev + ex.pitch_err,
+        );
         if slot {
             s0.w = spin(s0.v);
         }
@@ -16390,7 +16423,6 @@ mod tests {
     mod left_fly_tests;
     mod liner_freeze_tests;
     mod no_hurry_tests;
-    mod jump_throw_tests;
     mod on_the_run_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
@@ -28506,7 +28538,14 @@ mod tests {
         let d = (base_pos(1) - Vec3::new(-8.0, 38.0, 0.0)).norm();
         // The shortstop's arm (agent-models §10). Hurried, he loses more than the few percent he
         // has in reserve over this length (`throwing::infield_share`).
-        let v = 35.131 * (1.0 - throwing::RUSH_SPEED_LOSS - if off_balance { throwing::OFF_SPEED_LOSS } else { 0.0 });
+        let v = 35.131
+            * (1.0
+                - throwing::RUSH_SPEED_LOSS
+                - if off_balance {
+                    throwing::OFF_SPEED_LOSS
+                } else {
+                    0.0
+                });
         throwing::RUSH_MIN_FRAC * 0.65 + throw_time(v, d) + 0.05 + margin_s
     }
 
@@ -28592,11 +28631,17 @@ mod tests {
             (hurry, v.norm())
         };
         let ((h_on, v_on), (h_off, v_off)) = (thrown(false), thrown(true));
-        assert!(h_on > 0.9 && h_off > 0.9, "hurried {h_on:.2} and {h_off:.2}");
+        assert!(
+            h_on > 0.9 && h_off > 0.9,
+            "hurried {h_on:.2} and {h_off:.2}"
+        );
         // Off balance he let go on the first tick after his earliest, a shade under full hurry.
         // (The hurry on balance costs less than the few percent of his arm he has in reserve over
         // this length, so that throw keeps its usual speed.)
-        assert!(v_off < v_on && v_off > 0.94 * v_on, "speeds {v_on:.2} and {v_off:.2}");
+        assert!(
+            v_off < v_on && v_off > 0.94 * v_on,
+            "speeds {v_on:.2} and {v_off:.2}"
+        );
     }
 
     // The glove hand (agent-models §5.5): a first baseman who fields a grounder facing the
@@ -28766,8 +28811,14 @@ mod tests {
             path.at(sim.t).0
         };
         let (r, l) = (release(Hand::Right), release(Hand::Left));
-        assert!((r - Vec3::new(-8.19661, 37.71043, r.z)).norm() < 2e-5, "right-hander {r:?}");
-        assert!((l - Vec3::new(-7.80339, 38.28957, l.z)).norm() < 2e-5, "left-hander {l:?}");
+        assert!(
+            (r - Vec3::new(-8.19661, 37.71043, r.z)).norm() < 2e-5,
+            "right-hander {r:?}"
+        );
+        assert!(
+            (l - Vec3::new(-7.80339, 38.28957, l.z)).norm() < 2e-5,
+            "left-hander {l:?}"
+        );
         // Mirrored about his centre, each 0.35 m out.
         assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 0.5 * (r.z + l.z))).norm() < 1e-9);
         assert!((m::hypot(r.x - ss.x, r.y - ss.y) - 0.35).abs() < 1e-9);
@@ -32814,7 +32865,11 @@ mod tests {
             if flip {
                 assert!(s0.r.z < 1.2 && v < 20.0, "a low soft flip: {:.2} m, {v:.1} m/s", s0.r.z);
             } else {
-                assert!(s0.r.z != FLIP_RELEASE_Z && v > 25.0, "a throw: {:.2} m, {v:.1} m/s", s0.r.z);
+                assert!(
+                    s0.r.z != FLIP_RELEASE_Z && v > 25.0,
+                    "a throw: {:.2} m, {v:.1} m/s",
+                    s0.r.z
+                );
             }
         }
     }

@@ -160,7 +160,10 @@ fn swing_length_is_statcasts_and_longer_outside() {
         }
     }
     let mu = mean(&all);
-    assert!((7.5..9.5).contains(&mu), "mean 150 ms swing arc {mu:.2} ft over the grid (professionals 7.1 ft and the way of the shoulders)");
+    assert!(
+        (7.5..9.5).contains(&mu),
+        "mean 150 ms swing arc {mu:.2} ft over the grid (professionals 7.1 ft and the way of the shoulders)"
+    );
     let at = |x: f64| r.length_ft(&r.plan(r.aim(x, 0.5), 0.4).swing, 0.4, 0.150);
     let (inside, outside) = (at(-X_THIRD), at(X_THIRD));
     let gap = outside - inside;

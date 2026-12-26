@@ -732,7 +732,8 @@ impl Swing {
                 let az = (1.0 - w) * az_p + w * self.az_l - SLOT_LAG_RAD * bell;
                 let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p) - SLOT_LAG_RAD * dbell;
                 let el = (1.0 - w_el) * el_p + w_el * self.el_l + SLOT_STEEP_RAD * bell;
-                let del = (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p) + SLOT_STEEP_RAD * dbell;
+                let del =
+                    (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p) + SLOT_STEEP_RAD * dbell;
                 (knob, v_knob, az, el, daz, del)
             } else {
                 (knob_p, vk_p, az_p, el_p, daz_p, del_p)
