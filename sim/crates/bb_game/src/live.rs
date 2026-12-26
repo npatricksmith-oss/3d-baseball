@@ -15082,7 +15082,12 @@ impl<'a> Sim<'a> {
         };
         let len = m::hypot(tgt.x - fd.pos.x, tgt.y - fd.pos.y);
         let slot = Self::has_slot(by) && !flip;
-        let release_z = if slot && self.off_the_ground(by) { self.slot_z_now(by, len) } else { self.release_z(by) };
+        // (From his bare hand on the run he throws lower than any slot.)
+        let release_z = if slot && self.off_the_ground(by) && self.bare_release_z(by).is_none() {
+            self.slot_z_now(by, len)
+        } else {
+            self.release_z(by)
+        };
         let mut r0 = throw_release_point(fd.pos, tgt, fd.a.throws, release_z);
         // A flip is already as soft as it goes: no easing, and it leaves his hand low.
         let effort = if flip { 1.0 } else { effort };

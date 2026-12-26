@@ -19,7 +19,9 @@ fn runs(z: f64, len: f64, speed: f64, arm: f64) -> (f64, f64, f64) {
     // (A path that bends evenly is a t²/8 off its chord in the middle.)
     let bend = (path.at(0.0).0 + path.at(t).0) * 0.5 - path.at(0.5 * t).0;
     let acc = bend * (8.0 / (t * t));
-    (acc.x, acc.z, (path.at(t).0 - aim).norm())
+    // Across the way it left the hand, as the measured paths were read.
+    let side = Vec3::new(s0.v.x, s0.v.y, 0.0).normalized().cross(Vec3::Z);
+    (acc.dot(side), acc.z, (path.at(t).0 - aim).norm())
 }
 
 #[test]
@@ -49,7 +51,13 @@ fn a_left_handers_throw_runs_the_other_way() {
 #[test]
 fn he_throws_over_the_top_from_the_hole_and_from_low_going_to_his_left() {
     let fx = fixture(&[]);
-    let inp = input(&fx, batter(&fx));
+    let men = vec![RunnerIn {
+        id: fx.st.batter,
+        base: 0,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    }];
+    let inp = input(&fx, men);
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     for by in [3, 4, 5] {

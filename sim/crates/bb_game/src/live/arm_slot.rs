@@ -32,8 +32,8 @@ const LEAN_DEG_PER_M: f64 = 65.0;
 const LEAN_RANGE_DEG: (f64, f64) = (40.0, 95.0);
 /// A short throw he only flicks: it gets its whole spin from this length, m, and hardly any at
 /// the first [S].
-const FLICK_M: (f64, f64) = (14.0, 26.0);
-const FLICK_SPIN: f64 = 0.15;
+const FLICK_M: (f64, f64) = (17.0, 27.0);
+const FLICK_SPIN: f64 = 0.1;
 
 /// The spin of a throw going `v`, let go `z` m up by an arm on side `arm` (1 right, -1 left),
 /// `len` m from where it is going.
