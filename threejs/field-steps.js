@@ -336,7 +336,7 @@ function plan(event, pose, base) {
         (1 - ease(rate, 1.29, 6.65) * (1 - sideOn)) *
         (1 - ease(speed, 0.8, 3.25)))
       // His back toe drags until the ball is about to go.
-      off = lerp(off, throwAt + (outfield ? -0.01 : 0.03), still)
+      off = lerp(off, throwAt + (outfield ? -0.01 : 0.015), still)
       // Get it down in time to stand on while the other foot strides.
       land = lerp(land, Math.min(land, throwAt - 0.34), sideOn)
       // Hips that go on toward the target need this foot farther out in front of them.
