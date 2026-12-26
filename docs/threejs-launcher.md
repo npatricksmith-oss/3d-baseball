@@ -203,10 +203,12 @@ scouts know your own players best. The game never shows the true ratings.
 - **General managers** compares the clubs: what kind of general manager each one has, if the
   club wants to win now or builds for later, and its cap room. The list below the table says what each
   kind likes. Your own assistant has a kind too, and uses it when he decides for you.
-- **Managers** shows who runs each club's games and what he does his own way: when he takes his
+- **Managers** shows who runs each club's games, his age and record, and what he does his own way: when he takes his
   starter out, how often he uses a pinch hitter, when he walks a batter on purpose, when his infield
   comes in and how boldly his runners go. Choose your own club's under **Your manager**. He runs your games when you do not,
   and he is your bench coach in a practice game. The change counts from your next game.
+  In the winter the other clubs can let their managers go, most often after a bad season, and the **News** says who
+  came and who went. The managers without a club are in a table of their own: press **Hire** to take one.
 - **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
   him. Press an offer to look at it. You can also build an offer yourself, with up to three things from each
   club (players or picks of the next draft), and press **Ask their general manager**. The answer is yes, close or no, with

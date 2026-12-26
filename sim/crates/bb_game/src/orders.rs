@@ -161,8 +161,7 @@ impl Game {
             self.take_over_pen(side);
             // The computer's signs were for one pitch.
             self.signs[side] = StealSign::Free;
-            self.board.sides[side].batting = Default::default();
-            self.board.sides[side].pitching = Default::default();
+            self.board.sides[side] = Default::default();
         }
     }
 

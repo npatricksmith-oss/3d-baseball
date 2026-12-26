@@ -259,6 +259,7 @@ test('history and news row helpers handle empty values, preseason trades, and si
   assert.equal(formatWhen(1, 0), 'Season 1 · Preseason')
   assert.equal(formatWhen(2, 14), 'Season 2 · Day 14')
   assert.equal(newsKindLabel('hall'), 'Hall of Fame')
+  assert.equal(newsKindLabel('manager'), 'Manager')
   assert.equal(formatStatValue(0.3124, 3), '.312')
   assert.equal(formatStatValue(1, 3), '1.000')
   assert.equal(formatStatValue(2.749, 2), '2.75')

@@ -461,11 +461,15 @@ for line in sys.stdin:
         good = dict(action="manager", name=name, revision=view["revision"], style="Quick hook")
         for bad in (None, 1, "quick hook", ["Quick hook"], {}, "--help"):
             self.post(dict(good, style=bad), 409)
+        for bad in (-1, True, "3", 2**31, [3]):
+            self.post(dict(good, man=bad), 409)
         self.execute.assert_called_once()
         saved = self.post(good)
         path = str(self.saves / (name + ".bbl"))
         self.assertEqual(self.execute.call_args.args[2], ["manager", path, "Quick hook"])
         self.assertNotEqual(saved["revision"], view["revision"])
+        self.post(dict(action="manager", name=name, revision=saved["revision"], man=31))
+        self.assertEqual(self.execute.call_args.args[2], ["manager", path, "31"])
         self.post(good, 409)
 
     def test_a_trade_offer_is_answered_with_yes_or_no(self):
