@@ -1047,7 +1047,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
 | Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
-| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. That arm hangs to the ball and the glove stays out on the other side (`bare-hand.js`). |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is

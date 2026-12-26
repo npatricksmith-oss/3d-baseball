@@ -7,8 +7,8 @@ import { poseAt } from './tracks.js'
 
 // An infielder who has no time for his glove picks up a slow roller with his bare
 // hand (`bare` on a catch). The ball is outside his throwing-side foot. That arm hangs
-// straight down to it, with that shoulder low. The glove stays out on the other side
-// for balance until he throws. See MOTION-REFERENCES.md. Times are seconds, sizes
+// straight down to it, with that shoulder low. The glove hangs near his other side
+// until he throws. See MOTION-REFERENCES.md. Times are seconds, sizes
 // metres, by eye.
 const DOWN = [-0.3, -0.03]
 const OUT = [-0.5, -0.16]
