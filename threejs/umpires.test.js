@@ -489,8 +489,9 @@ test('infield fly fires only on explicit rulings, points straight up, and leaves
       if (/pop out/i.test(play.summary ?? '')) {
         const info = review(play)
         const sigs = umpireSignals(play, info.events, BASE)
-        assert.equal(sigs.some((s) => s.kind === 'infieldFly'), false, 'ordinary pop out must not guess infield fly')
-        popOuts++
+        const called = typeof play.pitch.infieldFly === 'number'
+        assert.equal(sigs.some((s) => s.kind === 'infieldFly'), called, 'the signal is given only when the game makes the call')
+        if (!called) popOuts++
       }
     }
   }
@@ -529,6 +530,70 @@ test('infield fly fires only on explicit rulings, points straight up, and leaves
     assert.ok(pose.arms[0].hand.z < pose.pelvis.z + 0.15, 'left arm stays relaxed down on infield fly')
     assert.deepEqual(umpirePose(play, crew[iff.umpire], iff.at + 0.4, catchEvents, BASE), pose)
   }
+})
+
+test('the infield fly signal comes when the game makes the call, while the ball is in the air', () => {
+  const crew = umpires()
+  let calls = 0
+  // About one game in seven has a call.
+  for (let seed = 1; seed <= 60 && calls < 2; seed++) {
+    for (const raw of wholeGame(seed).plays) {
+      const at = raw.pitch?.infieldFly
+      if (at == null) continue
+      calls++
+      const play = finishRunners(raw, BASE)
+      const { before } = play.pitch
+      assert.ok(before.outs < 2 && before.bases[0] != null && before.bases[1] != null, 'a force at third with fewer than two outs')
+      const { events } = review(play)
+      const sigs = umpireSignals(play, events, BASE)
+      const call = sigs.find((s) => s.kind === 'infieldFly')
+      assert.ok(call, 'the umpire gives the signal')
+      assert.equal(call.at, at)
+      assert.ok(at > play.pitch.contact && at < events[0].at, 'before anybody has the ball')
+      const out = sigs.find((s) => s.kind === 'out')
+      assert.ok(out && out.at > at, 'the out comes after the call')
+      const pose = umpirePose(play, crew[call.umpire], at + 0.4, events, BASE)
+      assert.ok(pose.arms[1].hand.z > pose.neck.z + 0.35, 'his right arm points up')
+    }
+  }
+  assert.ok(calls > 0, 'no infield fly in 60 games')
+})
+
+test('an infield fly that nobody catches is one out, the batter, and no force', () => {
+  const bag = BASE / Math.SQRT2
+  const play = makeBasePlay({
+    duration: 7,
+    actors: [
+      { id: 1, fielding: false, track: [[0, [-0.8, 0, 0], 0], [7, [12, 12, 0], 0]] },
+      { id: 2, fielding: false, track: [[0, [bag, bag, 0], 0], [7, [bag, bag, 0], 0]] },
+      { id: 3, fielding: false, track: [[0, [0, 2 * bag, 0], 0], [7, [0, 2 * bag, 0], 0]] },
+      { id: 0x86, fielding: true, track: [[0, [-10, 38, 0], 0]] },
+    ],
+    ball: [
+      [0.45, [0, 0, 0.8], [-1, 9, 22]],
+      [4.95, [-4, 34, 0.04], [-1, 6, -20]],
+      [5.6, [-4.5, 36, 0.04], [0, 0, 0]],
+    ],
+    pitch: {
+      call: 'InPlay',
+      fair: true,
+      contact: 0.45,
+      infieldFly: 2.4,
+      before: { inning: 1, top: true, balls: 0, strikes: 0, outs: 0, bases: [2, 3, null], score: [0, 0] },
+      after: { inning: 1, top: true, balls: 0, strikes: 0, outs: 1, bases: [2, 3, null], score: [0, 0] },
+    },
+    summary: 'Infield fly to short, not caught',
+  })
+  // The shortstop picks the ball up and then steps on second: that is no force.
+  const events = [
+    { actor: { id: 0x86 }, at: 5.6, point: new V(-4.5, 36, 0.04), caughtInAir: false, tags: [], touches: [{ base: 2, at: 6.4 }] },
+  ]
+  const sigs = umpireSignals(play, events, BASE)
+  assert.equal(sigs.find((s) => s.kind === 'infieldFly').at, 2.4)
+  const outs = sigs.filter((s) => s.kind === 'out')
+  assert.equal(outs.length, 1)
+  assert.equal(outs[0].base, undefined, 'the out is not at a base')
+  assert.ok(outs[0].at > 4 && outs[0].at < 5.6, 'called when the ball comes down')
 })
 
 test('home run circles the right arm overhead after clearing the fence, never on inside-the-park homers', () => {

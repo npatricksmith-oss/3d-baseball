@@ -4,7 +4,7 @@
 //! log (`bb_stats::scorer`).
 
 use bb_math::{Vec3, m};
-use bb_rules::{AdvanceCause, AgentId, Event, Input, ReleaseKind};
+use bb_rules::{AdvanceCause, AgentId, Event, Input, OutKind, ReleaseKind};
 use bb_schema::ev;
 use flatbuffers::{FlatBufferBuilder, WIPOffset};
 
@@ -162,6 +162,21 @@ impl Scorekeeper<'_> {
             } else {
                 self.nearest(call.t_out, call.at)
             };
+            // An infield fly nobody caught: the man who could have caught it has the putout, and
+            // there is no assist (9.09(b)(1)).
+            if self.infield_fly_out(call.runner) {
+                let tried = self.out.scorer_muffs.first().map(|m| m.fielder);
+                let down = self.out.path.at(call.t_out).0;
+                helped.clear();
+                deflected.clear();
+                credits.push(OutCredit {
+                    runner: call.runner,
+                    t: call.t_out,
+                    putout: tried.unwrap_or_else(|| self.nearest(call.t_out, down)),
+                    assists: Vec::new(),
+                });
+                continue;
+            }
             let mut assists: Vec<AgentId> = Vec::new();
             for id in helped.drain(..) {
                 if !assists.contains(&id) {
@@ -176,6 +191,12 @@ impl Scorekeeper<'_> {
             });
         }
         credits
+    }
+
+    fn infield_fly_out(&self, runner: AgentId) -> bool {
+        self.out.events.iter().any(|e| {
+            matches!(e, Event::RunnerOut { runner: r, kind: OutKind::InfieldFly, .. } if *r == runner)
+        })
     }
 
     /// An out with the ball in nobody's hands (a runner who passes another): the man nearest to
@@ -229,8 +250,13 @@ impl Scorekeeper<'_> {
         self.out.calls.iter().any(|c| c.t_out <= t)
     }
 
-    /// Every base behind him was occupied when the ball was hit: he had to go.
+    /// Every base behind him was occupied when the ball was hit: he had to go. Nobody has to on an
+    /// infield fly.
     fn forced(&self, r: &RunnerIn) -> bool {
+        let called = |e: &Event| matches!(e, Event::InfieldFly { .. });
+        if r.base > 0 && self.out.events.iter().any(called) {
+            return false;
+        }
         (0..r.base).all(|b| self.runners.iter().any(|x| x.base == b))
     }
 
