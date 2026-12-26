@@ -44,3 +44,5 @@ A look by eye at major-league clips puts an infielder's hand at 1.6 to 1.7 m. Th
 | Catch to glove at second on a steal | 1.915 s → 1.916 s | 1.915 s → 1.914 s |
 
 **Viewer.** On all 80 overhand throws of two games, the throwing hand is on the ball at release. `field-carry.test.js` also puts very short bodies in the place of the real thrower; it now checks the hand only when a man of that height could make the throw.
+
+**The body on a low throw.** The viewer took the hand down by bending the elbow: 45° to 60° at release on infielders' throws in the tested plays, and then the arm went straight after the ball had left. Now he sits into his legs (`fielding-body.js`, `SIT`), as an infielder does, and the elbow is at 37° to 42°. A high throw does not change. On every throw the hand now starts its small correction toward the ball 0.055 s before release, not 0.07 s, so that the elbow does not open early on a high one.

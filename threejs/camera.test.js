@@ -7,6 +7,7 @@ import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
 import { stagedPlay } from './moment.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -1179,11 +1180,13 @@ test('Broadcast holds both outfielders on a rolling ball, closes on the pickup a
   ctx.diagnostic(`${chases} chases (${tight} with the bases empty), ${throws} returns, ${frames} frames at 60 Hz`)
 })
 
-test('moving cameras hold the recorded end of a home run, then follow the batter home', (ctx) => {
-  const { plays, park } = wholeGame(1)
+test('moving cameras hold the recorded end of a home run, then follow the batter home', async (ctx) => {
+  const overTheFence = (play) => /\bhome run\b/i.test(play.summary) && !/inside-the-park/i.test(play.summary)
+  // Not every game has one.
+  const games = await gamesUntil([1, 2, 3, 4], [({ plays }) => plays.some(overTheFence)])
   let homers = 0, frames = 0
-  for (const play of plays) {
-    if (!/\bhome run\b/i.test(play.summary) || /inside-the-park/i.test(play.summary)) continue
+  for (const { play, park } of games.flatMap(({ plays, park }) => plays.map((play) => ({ play, park })))) {
+    if (!overTheFence(play)) continue
     const hitter = play.actors.find((a) => a.id === play.batter)
     // Also exercise the old recording shape which ends in the air at the wall.
     const wall = play.ball.findLastIndex(([, p]) => p[2] > 3)
