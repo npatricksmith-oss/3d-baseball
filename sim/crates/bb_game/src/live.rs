@@ -2944,7 +2944,8 @@ struct Fielder {
     /// state and is cleared while he still holds the ball: Codex hurried-throws review #1).
     took_diving: bool,
     /// How hard he stops out of a step or two to turn straight back, m/s² (agent-models §5.3):
-    /// `BRAKE`, or the plant of a man with a runner to double off (`Sim::turn_back_mps2`).
+    /// `BRAKE`, or the plant of a man with a runner to double off or a force to make
+    /// (`Sim::turn_back_mps2`).
     turn_back_mps2: f64,
     /// A stretch at the catch was visible to the runner.
     catch_stretched: bool,
@@ -6663,9 +6664,12 @@ impl<'a> Sim<'a> {
     }
 
     /// How hard `by`, holding the ball, stops out of a step or two to turn straight back
-    /// (agent-models §5.3): an infielder with a runner to double off plants for the bag.
+    /// (agent-models §5.3): an infielder with a runner to double off, or with a force still to
+    /// be made, plants for the bag.
     fn turn_back_mps2(&self, by: usize) -> f64 {
-        if by < 6 && (0..self.r.len()).any(|k| self.owes_retouch(k)) {
+        let hurries = (0..self.r.len()).any(|k| self.owes_retouch(k))
+            || (1..=4).any(|b| self.force_pending_at(b));
+        if by < 6 && hurries {
             self.plant_mps2()
         } else {
             BRAKE
@@ -16327,6 +16331,7 @@ mod tests {
     mod fielding_tests;
     mod first_coach_tests;
     mod first_look_tests;
+    mod first_then_second_tests;
     mod fly_dive_tests;
     mod give_way_tests;
     mod ground_cue_tests;
