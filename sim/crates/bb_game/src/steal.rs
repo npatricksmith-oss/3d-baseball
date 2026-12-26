@@ -236,7 +236,12 @@ pub(crate) fn race_on_pitch(inp: &StealInput, recovery: f64, field: &bb_physics:
             release_z: inp.catcher_attrs.release_z(1, false),
             bag,
             approach: base_pos(inp.from),
-            cover: Chaser { id: inp.cover, spot: inp.cover_pos, from: inp.t_cover_go, attrs: inp.cover_attrs },
+            cover: Chaser {
+                id: inp.cover,
+                spot: inp.cover_pos,
+                from: inp.t_cover_go,
+                attrs: inp.cover_attrs,
+            },
             others: inp.others,
             t_release,
             aim_z: STEAL_THROW_Z,
@@ -345,18 +350,39 @@ fn cover_motion(spot: Vec3, bag: Vec3, a: FielderAttrs, go: f64, end: f64) -> (V
 }
 
 pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
-    let &BaseThrow { env, thrower, bag, aim_z, t_release, .. } = inp;
-    let Chaser { id, spot, from: go, attrs: cover } = inp.cover;
+    let &BaseThrow {
+        env,
+        thrower,
+        bag,
+        aim_z,
+        t_release,
+        ..
+    } = inp;
+    let Chaser {
+        id,
+        spot,
+        from: go,
+        attrs: cover,
+    } = inp.cover;
     let tgt = Vec3::new(bag.x, bag.y, aim_z);
     let r0 = crate::live::throw_release_point(inp.origin, tgt, thrower.throws, inp.release_z);
     let d = m::hypot(tgt.x - r0.x, tgt.y - r0.y);
     let v_aim = thrower.arm;
-    let elev = solve_throw(&throw_frame(env, tgt - r0), r0.z, aim_z, d, v_aim).map(|s| s.elev).unwrap_or(THROW_MAX_ELEV);
-    let ex = bb_agents::motor::execute_throw(v_aim, &bb_agents::motor::ThrowNoise::new(thrower.arm_sigma).with_slip(thrower.slip), r);
-    let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized().rotate(Vec3::Z, ex.yaw_err);
+    let elev = solve_throw(&throw_frame(env, tgt - r0), r0.z, aim_z, d, v_aim)
+        .map(|s| s.elev)
+        .unwrap_or(THROW_MAX_ELEV);
+    let ex = bb_agents::motor::execute_throw(
+        v_aim,
+        &bb_agents::motor::ThrowNoise::new(thrower.arm_sigma).with_slip(thrower.slip),
+        r,
+    );
+    let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0)
+        .normalized()
+        .rotate(Vec3::Z, ex.yaw_err);
     let launch = throw_state(r0, h, ex.speed, elev + ex.pitch_err);
     // The whole way of the ball, with its bounces, as if nobody touched it.
-    let path = bb_physics::ground::batted_path(env, inp.field, launch, t_release, |_, _| (0.0, 0.0));
+    let path =
+        bb_physics::ground::batted_path(env, inp.field, launch, t_release, |_, _| (0.0, 0.0));
     // Where it passes the bag: its nearest point to the bag over the ground.
     let mut best = (f64::INFINITY, t_release, r0);
     let mut ball = Vec::new();
@@ -375,7 +401,9 @@ pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
     }
     let (off_m, t_ball, at_bag) = best;
     ball.retain(|k| k.0 <= t_ball + 1e-9);
-    if ball.len() < 2 { ball.push((t_release + 0.005, path.at(t_release + 0.005).0)); }
+    if ball.len() < 2 {
+        ball.push((t_release + 0.005, path.at(t_release + 0.005).0));
+    }
     let landed = path.first_bounce().map(|b| b.0).filter(|&t| t < t_ball);
 
     let ca = &cover;
@@ -387,11 +415,17 @@ pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
     // ball within his tag reach of it, and a step for the rest.
     // A late cover cannot catch a ball which has already gone by.
     let remaining = (d_cover - run_dist((t_ball - go).max(0.0), ca.speed, ca.tau_a)).max(0.0);
-    let beyond = off_m > STEAL_WILD_M || remaining > ca.throw_choice.tag_reach_m || at_bag.z > JUMP_CATCH_Z;
+    let beyond =
+        off_m > STEAL_WILD_M || remaining > ca.throw_choice.tag_reach_m || at_bag.z > JUMP_CATCH_Z;
     let take = if beyond {
         OnThrow::Past
     } else {
-        glove_on_throw(ca.hands * mitt(id), t_ball - landed.unwrap_or(t_release), off_m, r)
+        glove_on_throw(
+            ca.hands * mitt(id),
+            t_ball - landed.unwrap_or(t_release),
+            off_m,
+            r,
+        )
     };
     let wild = take == OnThrow::Past;
     let (mut out_of_play, mut loose) = (false, None);
@@ -401,8 +435,16 @@ pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
         let dir = (bag - spot).normalized();
         let turned = t_ball + ca.reaction;
         let here = spot + dir * run_dist((turned - go).max(0.0), ca.speed, ca.tau_a).min(d_cover);
-        let mut men = vec![Chaser { id, spot: here, from: turned, attrs: cover }];
-        men.extend(inp.others.iter().map(|c| Chaser { from: c.from.max(t_release + c.attrs.reaction), ..*c }));
+        let mut men = vec![Chaser {
+            id,
+            spot: here,
+            from: turned,
+            attrs: cover,
+        }];
+        men.extend(inp.others.iter().map(|c| Chaser {
+            from: c.from.max(t_release + c.attrs.reaction),
+            ..*c
+        }));
         loose = run_down(&path, t_ball, &men);
         out_of_play = loose.is_none();
         let until = loose.as_ref().map_or(t_end, |l| l.t);
@@ -430,7 +472,11 @@ pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
     let tag_s = if let Some(floor) = inp.tag_floor_s {
         floor * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
             + TAG_SWEEP_S_PER_M * glove
-            + if landed.is_some() { TAG_DIRT_EXTRA_S } else { 0.0 }
+            + if landed.is_some() {
+                TAG_DIRT_EXTRA_S
+            } else {
+                0.0
+            }
             + if step > 0.0 {
                 run_time(step, ca.speed, ca.tau_a)
             } else {
@@ -444,12 +490,15 @@ pub(crate) fn base_throw(inp: &BaseThrow, r: &mut KeyedRng) -> TagThrow {
     } else {
         t_receive.max(t_cover_bag)
             + tag_s
-            + if take == OnThrow::Dropped { KNOCKED_DOWN_S } else { 0.0 }
+            + if take == OnThrow::Dropped {
+                KNOCKED_DOWN_S
+            } else {
+                0.0
+            }
     };
     let clean_tag = t_receive.max(t_cover_bag)
         + if let Some(floor) = inp.tag_floor_s {
-            floor * ca.tag_apply_s / TYPICAL_TAG_APPLY_S
-                + TAG_SWEEP_S_PER_M * (tgt - tag_pt).norm()
+            floor * ca.tag_apply_s / TYPICAL_TAG_APPLY_S + TAG_SWEEP_S_PER_M * (tgt - tag_pt).norm()
         } else {
             0.0
         };
@@ -543,7 +592,12 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
             release_z: inp.catcher_attrs.release_z(1, false),
             bag,
             approach: inp.batter_box,
-            cover: Chaser { id: inp.first, spot: inp.first_pos, from: t_cover_go, attrs: inp.first_attrs },
+            cover: Chaser {
+                id: inp.first,
+                spot: inp.first_pos,
+                from: t_cover_go,
+                attrs: inp.first_attrs,
+            },
             others: inp.others,
             t_release,
             aim_z: FIRST_BASE_THROW_Z,
@@ -624,7 +678,8 @@ mod tests {
             shuffle: sh,
             t_catch: 0.43,
             // As the game sends him: on the runner's break, at the latest on the catch.
-            t_cover_go: (sh.steal_go_s + 0.55).min(0.43) + crate::play::IF_REACTION_S, others: &[],
+            t_cover_go: (sh.steal_go_s + 0.55).min(0.43) + crate::play::IF_REACTION_S,
+            others: &[],
         }
     }
 
@@ -674,7 +729,12 @@ mod tests {
         let home = crate::play::home_positions_for(bb_observe::Hand::Right, true, false, 0);
         let others: Vec<Chaser> = (0..9)
             .filter(|&k| k != 3)
-            .map(|k| Chaser { id: 0x0181 + k as u16, spot: home[k], from: 0.43, attrs: FielderAttrs::average(k) })
+            .map(|k| Chaser {
+                id: 0x0181 + k as u16,
+                spot: home[k],
+                from: 0.43,
+                attrs: FielderAttrs::average(k),
+            })
             .collect();
         let mut by = Vec::new();
         for play in 0..60 {
@@ -746,7 +806,9 @@ mod tests {
             let r = race(&input(&env, 7, play, bb_observe::Hand::Right, 8.69));
             if !r.t_tag.is_finite() { continue; }
             // Off the ground he takes longer, and may not hold it at once.
-            if r.ball.iter().any(|b| b.1.z < 0.05) { continue; }
+            if r.ball.iter().any(|b| b.1.z < 0.05) {
+                continue;
+            }
             let tag = r.t_tag - r.t_receive;
             let bag = base_pos(2);
             let tag_pt = Vec3::new(bag.x, bag.y, 0.1) + (base_pos(1) - bag).normalized() * 0.2;
@@ -755,9 +817,23 @@ mod tests {
             all.push(tag);
         }
         let mean = |v: &Vec<f64>| v.iter().sum::<f64>() / v.len() as f64;
-        let sd = { let m = mean(&all); (all.iter().map(|x| (x - m).powi(2)).sum::<f64>() / all.len() as f64).sqrt() };
-        eprintln!("near {:.3} ({}), far {:.3} ({}), all {:.3} sd {sd:.3}", mean(&near), near.len(), mean(&far), far.len(), mean(&all));
-        assert!(!near.is_empty() && (mean(&near) - 0.164).abs() < 0.03, "near {:.3}", mean(&near));
+        let sd = {
+            let m = mean(&all);
+            (all.iter().map(|x| (x - m).powi(2)).sum::<f64>() / all.len() as f64).sqrt()
+        };
+        eprintln!(
+            "near {:.3} ({}), far {:.3} ({}), all {:.3} sd {sd:.3}",
+            mean(&near),
+            near.len(),
+            mean(&far),
+            far.len(),
+            mean(&all)
+        );
+        assert!(
+            !near.is_empty() && (mean(&near) - 0.164).abs() < 0.03,
+            "near {:.3}",
+            mean(&near)
+        );
         assert!(mean(&far) > mean(&near) + 0.15);
         assert!(sd > 0.10 && sd < 0.25, "sd {sd:.3}");
     }

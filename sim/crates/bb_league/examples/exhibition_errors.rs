@@ -131,8 +131,7 @@ fn show_error(seed: u64, play: u32, e: &FieldingError, evidence: Option<ScorerEv
     let throw = throws
         .into_iter()
         .flat_map(|x| x.iter())
-        .filter(|x| x.t_release() <= e.t)
-        .last();
+        .rfind(|x| x.t_release() <= e.t);
     let glove = row.map_or(String::new(), |m| {
         format!(
             "reach {:.2} speed {:.1} margin {:.2}",

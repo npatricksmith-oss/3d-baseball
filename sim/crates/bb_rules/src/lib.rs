@@ -14,5 +14,7 @@ mod engine;
 mod state;
 pub mod subs;
 
-pub use engine::{infield_fly_situation, intentional_walk, loose_throw, pickoff, running_overthrow, step};
+pub use engine::{
+    infield_fly_situation, intentional_walk, loose_throw, pickoff, running_overthrow, step,
+};
 pub use state::*;

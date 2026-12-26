@@ -614,7 +614,9 @@ fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> V
     };
     let fielding = 1 - st.half.batting();
     if moves.is_none() {
-        ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
+        ev.push(Event::BallDead {
+            reason: DeadBall::OutOfPlay,
+        });
     }
     let pending_runs = attempt.map(|sp| sp.runs_pending).unwrap_or_default();
     let uncaught_batter = attempt.and_then(|sp| sp.batter_runner);

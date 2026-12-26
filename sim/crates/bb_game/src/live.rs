@@ -10501,7 +10501,11 @@ impl<'a> Sim<'a> {
                 continue;
             }
             // Nor can the catcher field a ball in front of him before he is up.
-            if i == 1 && receiver.is_none() && self.t < self.inp.t_contact + CATCHER_RISE_S && !self.ball_still_up() {
+            if i == 1
+                && receiver.is_none()
+                && self.t < self.inp.t_contact + CATCHER_RISE_S
+                && !self.ball_still_up()
+            {
                 continue;
             }
             // Called off (Codex peel-off review #1): while the call stands he leaves the ball
@@ -10703,7 +10707,11 @@ impl<'a> Sim<'a> {
             } else {
                 self.pickup(i)
             };
-            let mitt = if receiver.is_some() || self.ball_still_up() { bag_throw::mitt(fd.id) } else { 1.0 };
+            let mitt = if receiver.is_some() || self.ball_still_up() {
+                bag_throw::mitt(fd.id)
+            } else {
+                1.0
+            };
             let sg = fd.a.hands
                 * mitt
                 * (harder

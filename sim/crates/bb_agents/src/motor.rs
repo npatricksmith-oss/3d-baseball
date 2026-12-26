@@ -143,7 +143,11 @@ impl ThrowNoise {
     /// How much farther a throw that slips is off, in every direction [E].
     pub const SLIP_SPREAD: f64 = 4.0;
     pub fn new(direction: f64) -> Self {
-        Self { direction, speed_rel: Self::SPEED_REL, slip: 0.0 }
+        Self {
+            direction,
+            speed_rel: Self::SPEED_REL,
+            slip: 0.0,
+        }
     }
     pub fn with_slip(self, slip: f64) -> Self {
         Self { slip, ..self }
@@ -172,7 +176,11 @@ pub fn execute_throw(speed: f64, noise: &ThrowNoise, rng: &mut KeyedRng) -> Exec
     let pitch_err = PITCH_PER_YAW * noise.direction * rng.truncated_normal(TRUNC_SIGMA);
     // A man whose throws never slip draws nothing here.
     let slipped = noise.slip > 0.0 && rng.uniform() < noise.slip;
-    let off = if slipped { ThrowNoise::SLIP_SPREAD } else { 1.0 };
+    let off = if slipped {
+        ThrowNoise::SLIP_SPREAD
+    } else {
+        1.0
+    };
     let (yaw_err, pitch_err) = (off * yaw_err, off * pitch_err);
     ExecutedThrow {
         speed,

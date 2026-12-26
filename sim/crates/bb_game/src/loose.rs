@@ -164,7 +164,10 @@ pub fn onward(ball: &PickedUp, runners: &[OnBase]) -> Vec<Onward> {
         let start = r.ready.max(ball.t_past + SEE_S);
         let sure = |to: &u8| {
             let legs = (to - r.base) as f64;
-            start + accel_time(legs * BASE_L - r.lead, 0.0, r.speed, r.tau) + (legs - 1.0) * TURN_S + SURE_S
+            start
+                + accel_time(legs * BASE_L - r.lead, 0.0, r.speed, r.tau)
+                + (legs - 1.0) * TURN_S
+                + SURE_S
                 <= ball.tag_at(*to)
         };
         let to = (r.base + 1..=free_to)
@@ -295,7 +298,11 @@ mod tests {
     #[test]
     fn his_run_joins_what_he_did_before_and_ends_on_the_base() {
         let bag = base_pos(1);
-        let mut track = vec![(0.0, bag), (1.0, bag), (3.0, bag + Vec3::new(-2.0, 2.0, 0.0))];
+        let mut track = vec![
+            (0.0, bag),
+            (1.0, bag),
+            (3.0, bag + Vec3::new(-2.0, 2.0, 0.0)),
+        ];
         let go = Onward {
             runner: 3,
             from: 1,
@@ -309,7 +316,10 @@ mod tests {
         assert!((track.last().unwrap().1 - base_pos(3)).norm() < 1e-9);
         for w in track.windows(2) {
             let dt = w[1].0 - w[0].0;
-            assert!(dt >= 0.0 && (w[1].1 - w[0].1).norm() <= 8.2 * dt + 1e-6, "{w:?}");
+            assert!(
+                dt >= 0.0 && (w[1].1 - w[0].1).norm() <= 8.2 * dt + 1e-6,
+                "{w:?}"
+            );
         }
     }
 }

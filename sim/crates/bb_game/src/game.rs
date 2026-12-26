@@ -864,7 +864,9 @@ impl Game {
                     }
                     if let Some(l) = race.loose {
                         viz.secured.push((l.t, l.by));
-                        if l.by != fid(2) { viz.actors.push((l.by, l.track)); }
+                        if l.by != fid(2) {
+                            viz.actors.push((l.by, l.track));
+                        }
                     }
                     viz.actors.push((fid(2), race.cover_track));
                     viz.actors.push((batter_id, race.batter_track));
@@ -921,7 +923,11 @@ impl Game {
                         facts.push(f);
                         self.pending_rules.extend(ev.iter().cloned());
                         self.log.extend(ev);
-                    } else if !viz.contests.iter().any(|c| c.out_of_play || !c.onward.is_empty()) {
+                    } else if !viz
+                        .contests
+                        .iter()
+                        .any(|c| c.out_of_play || !c.onward.is_empty())
+                    {
                         break;
                     }
                     // A dead throw settled both runners already. Still record the
@@ -934,27 +940,31 @@ impl Game {
                 }
                 let run = plan.covers[i].expect("contested steal has a cover");
                 let cover = run.index;
-                let race = crate::steal::race_on_pitch(&crate::steal::StealInput {
-                    env: &mu.env,
-                    seed,
-                    play,
-                    catcher: fid(1),
-                    catcher_attrs: weather.fielder(self.fattrs[fside][1]),
-                    catcher_pos: home[1],
-                    cover: fid(cover),
-                    cover_attrs: weather.fielder(self.fattrs[fside][cover]),
-                    cover_pos: home[cover],
-                    runner: id,
-                    from,
-                    primary_s: primary(from),
-                    v_max: self.runner_speed.speed(id),
-                    tau: runner_tau(id),
-                    shuffle: shuffle_of(from),
-                    t_catch: t_plate,
-                    // Only a late break can be accelerated by seeing the catch.
-                    t_cover_go: run.go.min(t_plate + crate::play::IF_REACTION_S),
-                    others: &others(cover),
-                }, recovery, &self.field);
+                let race = crate::steal::race_on_pitch(
+                    &crate::steal::StealInput {
+                        env: &mu.env,
+                        seed,
+                        play,
+                        catcher: fid(1),
+                        catcher_attrs: weather.fielder(self.fattrs[fside][1]),
+                        catcher_pos: home[1],
+                        cover: fid(cover),
+                        cover_attrs: weather.fielder(self.fattrs[fside][cover]),
+                        cover_pos: home[cover],
+                        runner: id,
+                        from,
+                        primary_s: primary(from),
+                        v_max: self.runner_speed.speed(id),
+                        tau: runner_tau(id),
+                        shuffle: shuffle_of(from),
+                        t_catch: t_plate,
+                        // Only a late break can be accelerated by seeing the catch.
+                        t_cover_go: run.go.min(t_plate + crate::play::IF_REACTION_S),
+                        others: &others(cover),
+                    },
+                    recovery,
+                    &self.field,
+                );
                 // The throw got away: who goes on. The batter who walked on the pitch stays at first.
                 let gone = race.loose.as_ref().map_or_else(Vec::new, |ball| {
                     let men: Vec<_> = (0..3)
@@ -965,14 +975,36 @@ impl Game {
                             let steals = sp.runners[j] == Some(r);
                             let ready = if steals {
                                 crate::loose::GET_UP_S
-                                    + if j == i { race.t_touch } else { crate::steal::touch_time(b, primary(b), &shuffle_of(b), speed, tau, false) }
+                                    + if j == i {
+                                        race.t_touch
+                                    } else {
+                                        crate::steal::touch_time(
+                                            b,
+                                            primary(b),
+                                            &shuffle_of(b),
+                                            speed,
+                                            tau,
+                                            false,
+                                        )
+                                    }
                             } else if bases_before[j] == Some(r) {
                                 0.0
                             } else {
                                 f64::INFINITY
                             };
-                            let lead = if steals { 0.0 } else { primary(b) - b as f64 * crate::loose::BASE_L };
-                            Some(crate::loose::OnBase { id: r, base: b + steals as u8, lead, ready, speed, tau })
+                            let lead = if steals {
+                                0.0
+                            } else {
+                                primary(b) - b as f64 * crate::loose::BASE_L
+                            };
+                            Some(crate::loose::OnBase {
+                                id: r,
+                                base: b + steals as u8,
+                                lead,
+                                ready,
+                                speed,
+                                tau,
+                            })
                         })
                         .collect();
                     crate::loose::onward(ball, &men)
@@ -1018,7 +1050,9 @@ impl Game {
                     if race.t_tag.is_finite() { viz.secured.push((race.t_receive, fid(cover))); }
                     if let Some(l) = &race.loose {
                         viz.secured.push((l.t, l.by));
-                        if l.by != fid(cover) { viz.actors.push((l.by, l.track.clone())); }
+                        if l.by != fid(cover) {
+                            viz.actors.push((l.by, l.track.clone()));
+                        }
                     }
                     viz.actors.push((fid(cover), race.cover_track.clone()));
                 }
@@ -1211,13 +1245,33 @@ impl Game {
                 let awarded = self.pending_rules.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == id));
                 let on = onward.iter().find(|o| o.runner == id);
                 if let Some(c) = viz.contests.iter().find(|r| r.runner == id) {
-                    let mut track = crate::steal::slide_track(c, primary(base), &shuffle_of(base), self.runner_speed.speed(id), runner_tau(id));
-                    if let Some(on) = on { on.extend(&mut track); }
+                    let mut track = crate::steal::slide_track(
+                        c,
+                        primary(base),
+                        &shuffle_of(base),
+                        self.runner_speed.speed(id),
+                        runner_tau(id),
+                    );
+                    if let Some(on) = on {
+                        on.extend(&mut track);
+                    }
                     viz.actors.push((id, track));
                     continue;
                 }
-                let mut track = crate::live::take_track(base, primary(base), &shuffle_of(base), going[base as usize], self.runner_speed.speed(id), runner_tau(id), t_seen, !awarded, &self.field);
-                if let Some(on) = on { on.extend(&mut track); }
+                let mut track = crate::live::take_track(
+                    base,
+                    primary(base),
+                    &shuffle_of(base),
+                    going[base as usize],
+                    self.runner_speed.speed(id),
+                    runner_tau(id),
+                    t_seen,
+                    !awarded,
+                    &self.field,
+                );
+                if let Some(on) = on {
+                    on.extend(&mut track);
+                }
                 viz.actors.push((id, track));
             }
         }

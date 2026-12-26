@@ -197,7 +197,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             continue;
         }
         // After a throw that got away in play he ran there himself.
-        if step.viz.contests.iter().any(|c| c.onward.iter().any(|o| o.0 == *runner)) {
+        if step
+            .viz
+            .contests
+            .iter()
+            .any(|c| c.onward.iter().any(|o| o.0 == *runner))
+        {
             continue;
         }
         let (t_jog, pace) = match cause {

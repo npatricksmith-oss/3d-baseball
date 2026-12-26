@@ -1,9 +1,8 @@
 //! Set and delivery, through the runners' first steps. Times relative to pitch release.
 //! Rules source: docs/research/obr-2026-steals-pickoffs-extracts.md.
 use crate::{
-    loose,
     game::Game,
-    live,
+    live, loose,
     play::{base_pos, positions_called, run_time},
     steal,
 };
@@ -570,7 +569,12 @@ impl Game {
                 release_z: pa.release_z(0, false),
                 bag,
                 approach: base_pos(base + 1),
-                cover: loose::Chaser { id: cover, spot: home[pos], from: go, attrs: ca },
+                cover: loose::Chaser {
+                    id: cover,
+                    spot: home[pos],
+                    from: go,
+                    attrs: ca,
+                },
                 others: &others,
                 t_release: release,
                 aim_z: steal::STEAL_THROW_Z,
@@ -630,7 +634,11 @@ impl Game {
                         id: r,
                         base: b,
                         lead: if caught_off { 0.0 } else { plan.lead_m(b) },
-                        ready: if caught_off { t + live::DIVE_BACK_UP_S } else { 0.0 },
+                        ready: if caught_off {
+                            t + live::DIVE_BACK_UP_S
+                        } else {
+                            0.0
+                        },
                         speed: self.runner_speed.speed(r),
                         tau: self.runner_speed.tau(r) * weather.start_factor(),
                     })
@@ -1115,20 +1123,39 @@ mod tests {
                 let Some(action) = g.step_action() else { break };
                 let (contest, events, clip) = match &action {
                     Action::Pitch(s) => {
-                        let Some(c) = s.viz.contests.first() else { continue };
-                        (c.clone(), s.rules_events.clone(), crate::timeline::encode(s, &g.st, &g.rosters))
+                        let Some(c) = s.viz.contests.first() else {
+                            continue;
+                        };
+                        (
+                            c.clone(),
+                            s.rules_events.clone(),
+                            crate::timeline::encode(s, &g.st, &g.rosters),
+                        )
                     }
-                    Action::ThrowOver(p) => (p.contest.clone(), vec![], crate::timeline::encode_pickoff(p, &g.st, &g.rosters)),
+                    Action::ThrowOver(p) => (
+                        p.contest.clone(),
+                        vec![],
+                        crate::timeline::encode_pickoff(p, &g.st, &g.rosters),
+                    ),
                 };
-                let Some(&(runner, base, t)) = contest.onward.first() else { continue };
+                let Some(&(runner, base, t)) = contest.onward.first() else {
+                    continue;
+                };
                 assert!(contest.throwing_error() && contest.wild && !contest.out_of_play);
                 let (_, picked) = contest.picked_up.unwrap();
                 assert!(picked > contest.t_release && t > contest.t_touch);
                 let clip = flatbuffers::root::<PlayTimeline>(&clip).unwrap();
                 assert_finishes_at(&clip, runner, base);
                 let marks = clip.markers().unwrap();
-                assert!(marks.iter().any(|m| m.kind() == MarkerKind::BaseTouch && m.agent() == runner && m.base() == base));
-                assert!(clip.summary().unwrap().to_lowercase().contains("throwing error"));
+                assert!(marks.iter().any(|m| m.kind() == MarkerKind::BaseTouch
+                    && m.agent() == runner
+                    && m.base() == base));
+                assert!(
+                    clip.summary()
+                        .unwrap()
+                        .to_lowercase()
+                        .contains("throwing error")
+                );
                 if contest.pickoff {
                     pickoffs += 1;
                 } else {
@@ -1138,7 +1165,10 @@ mod tests {
                 break;
             }
         }
-        assert!(steals > 2 && pickoffs > 2, "{steals} steals, {pickoffs} pickoffs");
+        assert!(
+            steals > 2 && pickoffs > 2,
+            "{steals} steals, {pickoffs} pickoffs"
+        );
     }
 
     #[test]
