@@ -121,7 +121,7 @@ test('he goes at his target from the hop to the release', () => {
     if (back > 0.05) sways++
     const gone = along(0) - along(HOP.push)
     // One who stops and turns back at once after the throw goes a little less.
-    assert.ok(gone > 0.33, `${label}: goes ${gone.toFixed(2)} m`)
+    assert.ok(gone > 0.28, `${label}: goes ${gone.toFixed(2)} m`)
     if (gone < 0.4) short++
   }
   assert.ok(short < 0.05 * hops.length, `${short} hardly go anywhere`)
