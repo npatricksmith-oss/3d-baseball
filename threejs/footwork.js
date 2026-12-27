@@ -293,6 +293,7 @@ export function receivingStance(event) {
 // steps to the target with the front one. Read from video (MOTION-REFERENCES.md).
 const EDGE = {
   opens: [0.7, 2.5], // rad from the feed to the target
+  low: 0.6, // he bends down between his knees for a feed lower than this
   behind: 0.33, // the hips from the ball, in metres like all below
   over: 0.12, // and to the throwing side
   front: [0.29, 0.1], // the foot on the bag from the hips: to the side, ahead
@@ -308,7 +309,7 @@ function onTheEdge(event, incoming, root) {
   const side = event.throwingSide ?? 1
   const aim = turn(incoming, angle(event.target), 1)
   const opens = (incoming - aim) * side
-  if (opens < EDGE.opens[0] || opens > EDGE.opens[1] || !event.releasePoint) return null
+  if (opens < EDGE.opens[0] || opens > EDGE.opens[1] || !event.releasePoint || event.height < EDGE.low) return null
   const { bag } = event
   const span = event.throwAt - event.at
   const at = (from, heading, wide, ahead) => from.clone()

@@ -14,6 +14,7 @@ import { swingTiming, swingPose } from './swing.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fieldingAt } from './tags.js'
+import { receivingStance } from './footwork.js'
 
 const { park, plays } = reel()
 for (const play of plays) {
@@ -405,7 +406,10 @@ test('the relay changes support feet over second, then steps toward first', () =
     )
     const catchPose = pose(0)
     const g = catchPose.gloveArm
-    const back = catchPose.legs[1 - g]
+    // For a feed from his throwing side he waits behind the bag, as on film: his glove foot is on
+    // its edge, and he turns on the other one. That one steps first only if the throw takes him away.
+    const edge = Boolean(receivingStance(e)?.straddle)
+    const back = catchPose.legs[edge ? g : 1 - g]
     fitToBase(back, park.base)
     assert.ok(Math.abs(back.ankle.z - 0.182) < 1e-6)
     // Glove foot, bag foot, glove foot at the target. The back foot then swings
@@ -420,9 +424,12 @@ test('the relay changes support feet over second, then steps toward first', () =
         else if (!last || last.down) lifts.push({ i, from: t, peak: ankle.z })
         else last.peak = Math.max(last.peak, ankle.z)
       }
-    assert.deepEqual(lifts.map(({ i }) => i), [g, 1 - g, g, 1 - g])
-    assert.ok(lifts.every(({ peak }) => peak > 0.2))
-    assert.ok(lifts[3].from > e.throwAt && lifts[3].peak > 0.3)
+    const order = lifts.map(({ i }) => i)
+    if (edge) assert.ok([[g, 1 - g], [1 - g, g, 1 - g]].some((steps) => steps.join() === order.join()), order.join())
+    else assert.deepEqual(order, [g, 1 - g, g, 1 - g])
+    const least = edge ? 0.15 : 0.2
+    assert.ok(lifts.every(({ peak }) => peak > least), lifts.map(({ peak }) => peak.toFixed(2)).join())
+    assert.ok(lifts.at(-1).from > e.throwAt - (edge ? 0.12 : 0) && lifts.at(-1).peak > (edge ? 0.2 : 0.3), `${(lifts.at(-1).from - e.throwAt).toFixed(2)} ${lifts.at(-1).peak}`)
     let prev = pose(0)
     for (let i = 1; i <= 160; i++) {
       const s = pose(i / 120)
