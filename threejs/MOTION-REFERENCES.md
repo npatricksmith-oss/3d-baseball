@@ -1648,3 +1648,25 @@ One who runs on a foul after a held-up swing only lets the bat fall.
 
 **Still different:** some hitters carry the bat far up the line before they toss it. Most real hitters walk a few steps
 first; ours jogs at once, because the track of the game does so.
+
+## "I got it": the first baseman takes the ball to the bag himself
+
+He used to lift his free hand over his shoulder. Nathan (2026-12-27): he should hold the arm out more level, palm to the
+pitcher, "stay there, I got it". `wave-off.js` draws it.
+
+Films of four first basemen (MLB.com game highlights, not in the repository): Ildemaro Vargas in "Gerardo Carrillo escapes a
+bases-loaded jam in the 8th", Ryan Vilade in "Bryan Baker secures Rays' 4-3 victory", Jared Young in "Daniel Duarte closes out
+the Mets' 6-5 win", and Eric Wagaman in "Calvin Faucher seals the shutout win". Many other first basemen give no signal.
+
+| In the films | In the viewer |
+| --- | --- |
+| The arm is out 0.25 to 0.5 s after he has the ball, and down 0.9 to 1.6 s after it | Out 0.42 s after the call, down by 1.35 s after it (`RISE`, `DOWN`) |
+| The hand is between the shoulder and the chest, the arm nearly straight | At shoulder height or up to 8 cm lower, elbow 140 to 165 degrees (`signalOf`) |
+| The hand is open and loose, and each man does it differently | Fingers tipped 14 to 28 degrees to the pitcher; the player number gives the man's own signal. The amounts are **by eye** |
+| The ball stays in the glove, at the belt or lower | The glove comes up to the belt, elbow down (`ballToBelt`) |
+
+A left-handed thrower has his glove on the pitcher's side. He takes the arm in as he turns his back to run, which is **an
+estimate**: all four men on film throw right-handed.
+
+**Still different:** the real hand often hangs with the fingers down. Ours stays up with the palm to the pitcher, as Nathan
+asked. Real men also lean more into the run, and their glove swings lower with the stride.
