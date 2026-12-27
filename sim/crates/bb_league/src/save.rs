@@ -308,6 +308,9 @@ CREATE TABLE IF NOT EXISTS skipper_change (ord INTEGER PRIMARY KEY, season INTEG
 /// The lists that a save has once they have a row. Each is sealed whole.
 const LATER_LISTS: [&str; 5] = [ROSTER_MOVE, LEDGER, TRADE_OFFER, SKIPPER, SKIPPER_CHANGE];
 
+/// Marks a save whose clubs wear the numbers of [`crate::shirts`] ([`Save::give_real_numbers`]).
+const REAL_NUMBERS: &str = "INSERT INTO meta VALUES ('real_numbers', '1')";
+
 /// Farm series ids in a save start here (a season has far fewer big-league series).
 const FARM_SERIES_ID_BASE: u32 = 100_000;
 
@@ -1433,6 +1436,7 @@ impl Save {
         tx.execute_batch(SCHEMA)?;
         tx.execute("INSERT INTO meta VALUES ('schema_version', ?1)", params![SCHEMA_VERSION.to_string()])?;
         tx.execute("INSERT INTO schema_migrations VALUES (?1, datetime('now'))", params![SCHEMA_VERSION])?;
+        tx.execute(REAL_NUMBERS, [])?;
         tx.execute("INSERT INTO save_log (at, what) VALUES (datetime('now'), 'created')", [])?;
         for (k, v) in [("league_seed_low", (league.seeds.league_seed & 0xFFFF_FFFF) as i64), ("league_seed_high", (league.seeds.league_seed >> 32) as i64), ("clubs", league.teams.len() as i64), ("games", league.games_each as i64), ("fog", league.fog.on as i64)] {
             tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v])?;
@@ -2034,6 +2038,8 @@ impl Save {
     ) -> Result<bool, SaveError> {
         self.restore_fault = None;
         self.keep_restore_point(league);
+        // Not with a game waiting: the men in it keep the numbers it began with.
+        self.give_real_numbers(league)?;
         let mut next = league.clone();
         next.my_club = self.my_club()?;
         if !day(&mut next).map_err(SaveError::Day)? {
@@ -2151,6 +2157,7 @@ impl Save {
     pub fn offseason(&mut self, league: &mut League, cfg: &OffConfig) -> Result<OffseasonReport, SaveError> {
         self.restore_fault = None;
         self.keep_restore_point(league);
+        self.give_real_numbers(league)?;
         let mut next = league.clone();
         let rep = self.commit_offseason(&mut next, cfg)?;
         *league = next;
@@ -2580,6 +2587,41 @@ impl Save {
             l.active[c] = active;
             l.lineups[c] = line;
         }
+        Ok(())
+    }
+
+    /// Give every club of a league from before 2026-12-27 real-looking shirt numbers
+    /// ([`crate::shirts`]), once, in a commit of its own. It is done before the league's next
+    /// game; the last day played can still be shown again with the old ones. Nothing changes
+    /// while a managed game waits, because its log names the numbers it began with.
+    pub fn give_real_numbers(&mut self, l: &mut League) -> Result<(), SaveError> {
+        let done = "SELECT EXISTS (SELECT 1 FROM meta WHERE key = 'real_numbers')";
+        if self.conn.query_row(done, [], |r| r.get(0))? || self.live_game()?.is_some() {
+            return Ok(());
+        }
+        let mut lineups = [l.lineups.clone(), l.farm.lineups.clone()];
+        for line in lineups.iter_mut().flatten() {
+            let asks = line.numbers.iter().map(|(id, old)| {
+                let man = l.people.get(id);
+                (*id, man.map_or(*old, |p| p.player.wants_number()))
+            });
+            line.numbers = crate::lineup::numbers(asks);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_seals(&tx)?;
+        for (t, (big, small)) in lineups[0].iter().zip(&lineups[1]).enumerate() {
+            Self::keep_played(&tx, l, l.day, t as TeamId)?;
+            tx.execute(
+                "UPDATE team_orders SET orders = ?1, farm_orders = ?2 WHERE team_id = ?3",
+                params![lineup_bytes(big), lineup_bytes(small), t as i64],
+            )?;
+        }
+        tx.execute(REAL_NUMBERS, [])?;
+        seal(&tx, l.season)?;
+        tx.commit()?;
+        [l.lineups, l.farm.lineups] = lineups;
         Ok(())
     }
 
@@ -4964,6 +5006,79 @@ mod tests {
             assert_eq!(game.finish().digest, last.digest, "old {old}");
             std::fs::remove_file(&path).ok();
         }
+    }
+
+    /// A league from before real-looking shirt numbers gets them once, before its next game. The
+    /// last day still shows the old ones, and a managed game that waits keeps them.
+    #[test]
+    fn an_older_league_gets_real_numbers_before_its_next_game() {
+        let path = temp("shirts");
+        let mut league = League::new(6, 2, 6).unwrap();
+        let mut save = Save::create(&path, &league).unwrap();
+        // The clubs sign men on the first day, which makes their orders again.
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        for club in 0..2 {
+            // The numbers were the bare draws.
+            let mut line = league.lineups[club].clone();
+            let draws = line.numbers.keys().map(|id| (*id, league.people[id].player.number_draw));
+            line.numbers = crate::lineup::numbers(draws);
+            save.commit_lineup(&mut league, club as TeamId, line).unwrap();
+        }
+        let old = league.lineups.clone();
+        assert!(save.advance_day(&mut league, 4).unwrap());
+        assert_eq!(league.lineups, old);
+        let unmark = "DELETE FROM meta WHERE key = 'real_numbers'";
+        assert_eq!(save.conn.execute(unmark, []).unwrap(), 1);
+
+        let waiting = LiveGame {
+            season: league.season,
+            game_id: 0,
+            club: 0,
+            orders: "[]".into(),
+            played: 0,
+            digest: [0; 32],
+            inning: 1,
+            top: true,
+            runs: [0; 2],
+            over: false,
+        };
+        save.begin_game(&waiting, "a window").unwrap();
+        save.give_real_numbers(&mut league).unwrap();
+        assert_eq!(league.lineups, old);
+        save.drop_game().unwrap();
+
+        save.give_real_numbers(&mut league).unwrap();
+        for (line, before) in league.lineups.iter().zip(&old) {
+            assert_ne!(line.numbers, before.numbers);
+            let asks = line.numbers.keys().map(|id| (*id, league.people[id].player.wants_number()));
+            assert_eq!(line.numbers, crate::lineup::numbers(asks));
+            // Only the numbers are new.
+            let numbers = before.numbers.clone();
+            assert_eq!(&Lineup { numbers, ..line.clone() }, before);
+        }
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+
+        let (mut save, mut again) = Save::open(&path).unwrap();
+        assert_eq!(again.lineups, league.lineups);
+        assert_eq!(again.farm.lineups, league.farm.lineups);
+        let mut shown = again.clone();
+        save.restore_played(&mut shown).unwrap();
+        assert_eq!(shown.lineups, old);
+        let mut game = shown.replay_today(0).unwrap();
+        while game.step_action().is_some() {}
+        assert_eq!(game.finish().digest, shown.games.last().unwrap().digest);
+        // Once: every man still on the club keeps his number from here on.
+        assert!(save.advance_day(&mut again, 4).unwrap());
+        for (line, before) in again.lineups.iter().zip(&league.lineups) {
+            let stayed = |id: &&PlayerId| before.numbers.contains_key(*id);
+            assert!(line.numbers.keys().filter(stayed).count() > 20);
+            for id in line.numbers.keys().filter(stayed) {
+                assert_eq!(line.numbers[id], before.numbers[id]);
+            }
+        }
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        std::fs::remove_file(&path).ok();
     }
 
     /// A free agent takes the place of the player who is cut. The money follows the rules, the

@@ -63,15 +63,12 @@ pub struct Seen<'a> {
 }
 
 /// Uniform numbers for a club, in the order given: each player gets the number he asks for,
-/// or the next free one above it (after 99 comes 1).
+/// or the nearest free one ([`crate::shirts`]).
 pub fn numbers(asks: impl Iterator<Item = (PlayerId, u8)>) -> BTreeMap<PlayerId, u8> {
     let mut used = [false; 100];
     let mut out = BTreeMap::new();
     for (id, ask) in asks {
-        let mut n = ask.clamp(1, 99);
-        while used[n as usize] {
-            n = if n == 99 { 1 } else { n + 1 };
-        }
+        let n = crate::shirts::nearest_free(ask, &used);
         used[n as usize] = true;
         out.insert(id, n);
     }
@@ -253,7 +250,7 @@ pub fn auto_lineup_seen(
             bats: v.player.bats,
             grades: &v.grades,
             pitches: v.player.arsenal.len(),
-            number: v.player.number,
+            number: v.player.wants_number(),
         })
         .collect();
     auto_lineup(&seen, model)
@@ -626,7 +623,7 @@ impl Lineup {
         // Everyone keeps his number, and the new man takes a free one.
         self.numbers.remove(&down);
         let kept = self.numbers.iter().map(|(id, n)| (*id, *n));
-        self.numbers = numbers(kept.chain([(up, people[&up].player.number)]));
+        self.numbers = numbers(kept.chain([(up, people[&up].player.wants_number())]));
         self
     }
 
@@ -636,18 +633,18 @@ impl Lineup {
     pub fn team_spec_full(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, facing: Hand, players: &[PlayerId], load: &dyn Fn(PlayerId) -> bb_agents::fatigue::ArmLoad) -> TeamSpec {
         let mut t = self.team_spec(name, people, starter, facing);
         t.fielders[0].load = load(starter);
-        let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
         let in_lineup = |id: &PlayerId| self.field.contains(id) || *id == self.dh || *id == starter;
         let mut ids: Vec<PlayerId> = players.iter().copied().filter(|id| !in_lineup(id) && people.contains_key(id)).collect();
         ids.sort_unstable();
         // Uniform numbers: the club's, or a free one for a player the lineup has none for.
-        let mut used: Vec<u8> = t.fielders.iter().chain(t.dh.iter()).map(|p| p.who.number).collect();
+        let mut used = [false; 100];
+        for p in t.fielders.iter().chain(&t.dh) {
+            used[p.who.number as usize] = true;
+        }
         let mut number = |id: PlayerId| {
-            let mut n = num(id);
-            while used.contains(&n) {
-                n = if n >= 99 { 1 } else { n + 1 };
-            }
-            used.push(n);
+            let his = self.numbers.get(&id).copied();
+            let n = crate::shirts::nearest_free(his.unwrap_or_else(|| people[&id].player.wants_number()), &used);
+            used[n as usize] = true;
             n
         };
         for id in ids.iter().copied().filter(|id| !people[id].player.role.is_pitcher()) {
@@ -791,8 +788,8 @@ mod tests {
         assert_eq!(n[&1], 7);
         assert_eq!(n[&2], 8);
         assert_eq!(n[&3], 99);
-        assert_eq!(n[&4], 1);
-        assert_eq!(n[&5], 2);
+        assert_eq!(n[&4], 98);
+        assert_eq!(n[&5], 1);
     }
 
     /// Every startup club gets a legal lineup that a game accepts: nine hitters at their own

@@ -16,7 +16,7 @@
 //! | `PlayerBlueprint` | attribute | the gap's scale k (uniform) |
 //! | `PlayerBlueprint` | 0x100, 0x101 | Bloom z, Longevity z |
 //! | `PlayerIdentity` | 0 | name: given, family; draw number = the attempt (`names`) |
-//! | `PlayerIdentity` | 1 | number |
+//! | `PlayerIdentity` | 1 | the draw behind his number (`shirts`) |
 //! | `PlayerIdentity` | 2 | traits: how many, which |
 //! | `PlayerIdentity` | 3 | arsenal: how many pitches, then each pick |
 //! | `PlayerIdentity` | 4 | stance (`StanceStyle::sample`) |
@@ -391,9 +391,9 @@ pub fn generate(stream: u64, id: PlayerId, class_season: i32, cfg: &GenConfig, t
         _ => Traits(0b111 & !(1 << index(&mut r, 3))),
     };
     let (given, family) = draw_name(stream, id, origin, taken);
-    let number = 1 + index(&mut rng(stream, Purpose::PlayerIdentity, id, 1, 0), 99) as u8;
+    let number_draw = 1 + index(&mut rng(stream, Purpose::PlayerIdentity, id, 1, 0), 99) as u8;
 
-    Generated { player: Player { id, role, class_season, draft_age, origin, given, family, number, throws, bats, archetype, traits, arsenal, stance }, blueprint: Blueprint { peak, gap, bloom, longevity } }
+    Generated { player: Player { id, role, class_season, draft_age, origin, given, family, number_draw, throws, bats, archetype, traits, arsenal, stance }, blueprint: Blueprint { peak, gap, bloom, longevity } }
 }
 
 #[cfg(test)]

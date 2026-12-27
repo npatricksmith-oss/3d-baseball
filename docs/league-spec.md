@@ -187,7 +187,7 @@ Truth is stored in physical units (m/s, mrad, s, cm, rpm, kg). A grade is a disp
 6. **Archetype.** About half lean to a type (slugger, contact hitter, burner, glove man, power arm, command lefty, sinkerballer) by half a grade step.
 7. **Arsenal and stance.** Everyone has a fastball suited to his arm slot. Starters get 3 to 5 pitches, relievers 2 or 3. No two-way players. `StanceStyle` (D23) comes from frame and archetype.
 8. **Traits (L13).** 0 to 2 of Winner, Loyal, Starter (section 6.6): 35% none, 45% one, 20% two [E].
-9. **Names and number** from the pools, unique league-wide, enough for 1,550 live players and 20 or more classes.
+9. **Names and number** from the pools, unique league-wide, enough for 1,550 live players and 20 or more classes. *Shirt numbers since 2026-12-27 (`shirts.rs`):* each player asks for a number that real men of his position wear, counted on MLB's 26-man rosters of 10 August 2022 to 2026 (`analysis/league/jersey_numbers.py`). Tables: pitchers, catchers, corner infielders, middle infielders, outfielders. If a teammate has it, he gets the nearest free one. Nobody wears 42. The player's stored byte is still the even draw from 1 to 99, so old saves read as before; a league from before this gets the new numbers once, before its next game or offseason (`Save::give_real_numbers`). The last day played still replays with the old ones, and a managed game that waits keeps them until it is over.
 
 ### 4.2 The potential blueprint (L9)
 
