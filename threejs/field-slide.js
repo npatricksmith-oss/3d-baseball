@@ -73,6 +73,7 @@ const LEGS_BEHIND = 0.24
 // he has drawn his feet up under him.
 const RIDE_M = 0.09
 const OVER_SHOE_M = 0.14
+const CLEAR_M = 0.03
 function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1, flying = 0, legsUp = flying, longLegs = legsUp, prop = 0, over = prop, drawn = ease(phase, 0, 0.27) }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
@@ -93,7 +94,10 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
   spine.lerp(neck.clone().sub(pelvis), lerp(weight, ease(weight, 0, 0.6), flying)).setLength(0.52 * span)
   pose.pelvis.lerp(pelvis, weight)
   pose.neck.copy(pose.pelvis).add(spine)
-  for (const key of ['hips', 'chest', 'head']) pose[key] = turn(pose[key], heading, weight)
+  // His head turns with his chest: each the short way round, they could go opposite ways.
+  const aside = turn(0, pose.head - pose.chest, 1 - weight)
+  for (const key of ['hips', 'chest']) pose[key] = turn(pose[key], heading, weight)
+  pose.head = pose.chest + aside
   pose.chest -= ROLL * mirror * over * weight
   pose.roll = lerp(pose.roll ?? 0, OVER * mirror, over * (1 - gather) * weight)
   if (pose.hipPitch != null) pose.hipPitch *= 1 - weight
@@ -165,9 +169,15 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     const most = 1.99 * leg.length
     const excess = legged.length() - most + 0.02
     if (excess > 0) ankle.addScaledVector(legged.normalize(), -Math.sqrt(trailWeight) * (excess - 0.02 * (1 - Math.exp(-excess / 0.02))))
+    const heel = lerp(leg.heel, 1.41, trailWeight)
+    // In the air his toes do not touch the dirt.
+    if (flying) ankle.z = Math.max(ankle.z, soleHeight(heel) + CLEAR_M * Math.min(1, 4 * flying))
+    // As he gets up after he slid on over the base, a shoe that he left behind comes along with him.
+    const left = ankle.clone().sub(hip)
+    if (left.length() > most) ankle.copy(hip).addScaledVector(left, most / left.length())
     const toe = turn(leg.toe, heading + side * 0.08, trailWeight)
     pose.legs[i] = legTarget(
-      hip, ankle, toe, lerp(leg.heel, 1.41, trailWeight), pose.hips, leg.length, leg.opening,
+      hip, ankle, toe, heel, pose.hips, leg.length, leg.opening,
     )
     const solved = pose.legs[i]
     // While the cleat swings around the hip, fold the knee out to

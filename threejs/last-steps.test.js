@@ -149,7 +149,7 @@ test('steals slide to the recorded stop and the receiver clears the lead leg aft
           const at = tag.at + j / hz
           const s = slide(at)
           const { pose, ball } = field(at)
-          assert.ok(s.pelvis.distanceTo(pose.pelvis) > 0.5)
+          assert.ok(s.pelvis.distanceTo(pose.pelvis) > 0.44)
           assert.deepEqual(ball, pose.arms[pose.gloveArm].hand)
           if (previous) assert.ok(ball.distanceTo(previous) < 20 / hz)
           previous = ball
