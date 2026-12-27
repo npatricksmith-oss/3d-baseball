@@ -10035,6 +10035,7 @@ impl<'a> Sim<'a> {
             self.f[i].backs = Some(base);
             self.f[i].peel = None;
         }
+        self.left_fielder_leaves_third(from, base);
     }
 
     /// Whether fielder `o`, working out the tables, counts `j` as going for the ball: a
@@ -16060,6 +16061,7 @@ impl<'a> Sim<'a> {
             "deep_jobs" => self.deep_jobs(),
             "rundown_jobs" => self.rundown_jobs(),
             "outfielders_come_in" => self.outfielders_come_in(),
+            "near_men_look_again" => self.near_men_look_again(),
             "first_baseman_trails" => self.first_baseman_trails(),
             _ if let Some(i) = FIRST_READ_ALONE_STEPS.iter().position(|&n| n == step) => self.first_read_alone(i),
             _ => unreachable!("{step}"),
@@ -16194,6 +16196,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "outfielders_come_in");
             sim.outfielders_come_in();
+            #[cfg(test)]
+            iso_check(&sim, "near_men_look_again");
+            sim.near_men_look_again();
         }
         sim.update_thrown();
         sim.try_captures();

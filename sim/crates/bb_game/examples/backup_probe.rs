@@ -54,6 +54,43 @@ fn behind(w: &Tick, from: Vec3, to: Vec3, not: [usize; 2]) -> Option<(usize, f64
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// Who can stop a throw that gets past `to`: he gets to its line before the ball does. The ball
+/// goes on at 0.7 of the throw's mean speed [E]; the man reaches 1.5 m, keeps the speed he has
+/// toward the line, and gains 4 m/s² up to 7 m/s [E].
+fn can_stop(w: &Tick, from: Vec3, to: Vec3, flight_s: f64, not: [usize; 2]) -> Option<usize> {
+    let line = Vec3::new(to.x - from.x, to.y - from.y, 0.0);
+    let u = line.normalized();
+    let speed = 0.7 * line.norm() / flight_s.max(0.1);
+    (0..9)
+        .filter(|i| !not.contains(i))
+        .filter_map(|i| {
+            let d = Vec3::new(w.pos[i].x - to.x, w.pos[i].y - to.y, 0.0);
+            let past = d.dot(u);
+            if !(PAST_M.0..=PAST_M.1).contains(&past) {
+                return None;
+            }
+            let off = d - u * past;
+            let beside = off.norm();
+            let t = past / speed;
+            let toward = if beside > 1e-6 {
+                -w.vel[i].dot(off) / beside
+            } else {
+                0.0
+            };
+            let mut v = toward;
+            let mut run = 0.0;
+            let steps = 50;
+            for _ in 0..steps {
+                let h = t / f64::from(steps);
+                run += v * h;
+                v = (v + 4.0 * h).min(7.0_f64.max(toward));
+            }
+            (beside <= 1.5 + run).then_some((i, past))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|x| x.0)
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let games: u64 = a.first().map_or(100, |s| s.parse().unwrap());
@@ -196,6 +233,67 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                 format!("3 throw backed up: {kind}, {on}"),
                 f64::from(u8::from(back.is_some())),
             );
+            // Throws to second, by where the hit was fielded; with nobody behind, what each man
+            // who is not at a base is doing and how far he is from the backup spot.
+            if base == 2 && !relay {
+                let src = if thrower >= 6 {
+                    "the outfielder"
+                } else {
+                    "an infielder"
+                };
+                let what = format!("{on}, hit to {}, from {src}", NAMES[by]);
+                n.add(
+                    format!("7 to second, backed up: {what}"),
+                    f64::from(u8::from(back.is_some())),
+                );
+                if let Some(b) = back {
+                    n.add(
+                        format!("7 to second, man behind: {what}: {}", NAMES[b.0]),
+                        b.1,
+                    );
+                } else {
+                    let u = (aim - from).normalized();
+                    let spot = aim + Vec3::new(u.x, u.y, 0.0) * 12.0;
+                    for i in (0..9).filter(|&i| i != to && i != thrower) {
+                        let j = job(&ticks[end], i);
+                        if !j.starts_with("on base") {
+                            let d = ticks[end].pos[i] - spot;
+                            n.add(
+                                format!(
+                                    "8 to second, nobody behind: {what}: {} {j}, m away",
+                                    NAMES[i]
+                                ),
+                                bb_math::m::hypot(d.x, d.y),
+                            );
+                        }
+                    }
+                }
+            }
+            if base == 2 && !relay {
+                let stop = can_stop(
+                    &ticks[end],
+                    from,
+                    aim,
+                    ticks[end].t - ticks[k].t,
+                    [to, thrower],
+                );
+                n.add(
+                    format!("9 to second, a man can stop it: {on}, hit to {}", NAMES[by]),
+                    f64::from(u8::from(stop.is_some())),
+                );
+                n.add(
+                    format!("9 to second, a man can stop it: {on}, all"),
+                    f64::from(u8::from(stop.is_some())),
+                );
+                n.add(
+                    format!(
+                        "9 to second, who: {on}, hit to {}: {}",
+                        NAMES[by],
+                        stop.map_or("nobody", |i| NAMES[i])
+                    ),
+                    1.0,
+                );
+            }
             if order == 1 {
                 for i in (6..9).filter(|&i| i != by) {
                     n.add(
