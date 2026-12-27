@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { relayEvent } from './defense.js'
 import { receivingStance } from './footwork.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { fitToBase } from './motion.js'
@@ -43,9 +44,11 @@ for (const [game, { park, plays }] of (await wholeGames(Array.from({ length: 20 
         last = now
       }
       const from = (t) => poseAt(actor.track, t).position.distanceTo(bag)
+      // The stance that is drawn: he opens a little to the throw as he takes the ball.
+      const stance = receivingStance(relayEvent(event))
       catches.push({
-        ...event, ...moves, game, onBag, over, outside, pivot: Boolean(receivingStance(event)?.pivot),
-        edge: Boolean(receivingStance(event)?.straddle),
+        ...event, ...moves, game, onBag, over, outside, pivot: Boolean(stance?.pivot),
+        edge: Boolean(stance?.straddle),
         stays: throwAt - at >= 0.26 && from(at) < 0.15 && from(throwAt) < 0.3,
         label: `play ${recorded.index} fielder ${actor.id & 127} base ${event.base}`,
       })

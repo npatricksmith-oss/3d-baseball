@@ -43,7 +43,9 @@ In the unit test, 279 ground balls are played with and without the rule: the sam
 
 **A check that was not fitted: the first baseman and the pitcher.** With first base empty, MLB's first baseman makes 55% of these outs alone and gives the other 45% to the pitcher who covers (4,199 outs of 2024, Savant's play text). Ours made 69% alone; now 54% (478 outs). With a runner on first: MLB 79%, ours 71% before and 68% now (186 outs, too few to tell).
 
-## 3. Cause 2, open: our ground ball gets to him late
+## 3. Cause 2: our ground ball gets to him late
+
+> Corrected the next day: [a quicker ground ball](2026-12-27-quick-ground-ball.md).
 
 This is the larger part. The same speed, angle and depth, timed frame by frame on 24 MLB highlight clips (two samples, 11 and 13 clips; `gb_video_check`, 2,000 rpm):
 

@@ -509,7 +509,8 @@ fn no_grounder_near_the_second_baseman_gets_by_him() {
     let (mut near, mut his) = (0, 0);
     for seed in 1..=4 {
         for i in 0..=6 {
-            let k = 0.7 + 0.2 * i as f64;
+            // 67 to 125 mph.
+            let k = 0.7 + 0.1 * i as f64;
             let struck = harder(include_str!("fixtures/a4/136-13.json"), k);
             let struck = in_game(&struck, seed);
             for turn in [-10.0, -8.0, -6.0, -4.0, -2.0] {
@@ -1979,8 +1980,9 @@ fn an_infielder_lays_out_for_a_catchable_pop_up() {
 
 /// P2-2 of the same review: at the edge of what he can reach, the pitcher lays out for a chopper
 /// up the middle. (The plan's dive point had once jumped to one seconds later, and he stayed up.)
-/// Choppers of several angles and speeds, each turned from straight at him toward first until he
-/// only just gets to it; often he still takes it on his feet.
+/// Choppers of several angles and speeds, each turned from a step to his first-base side (straight
+/// at him the first hop can go over his head) toward first until he only just gets to it; often he
+/// still takes it on his feet.
 #[test]
 fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     let contact = include_str!("fixtures/a4/290-242.json");
@@ -1988,7 +1990,7 @@ fn the_pitcher_lays_out_at_a_chopper_up_the_middle() {
     for la in [-30.0, -40.0, -50.0, -60.0] {
         for k in [0.6, 0.7, 0.8] {
             let ball = harder(&steered(contact, la), k);
-            if let Some((dive, _)) = dive_at_the_edge(&ball, 1, -21.5, 12.0, false) {
+            if let Some((dive, _)) = dive_at_the_edge(&ball, 1, -17.0, 12.0, false) {
                 balls += 1;
                 dives += dive.is_some() as u32;
             }

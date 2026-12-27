@@ -11,9 +11,14 @@ const B2: usize = 3;
 /// 65% from 10 to 15 ft to their right (Savant's outs-above-average plays; the note).
 const OWN_BALL_M: f64 = 3.0;
 
+/// The second baseman must have this much time in hand, s [E]: about the spread of an infielder's
+/// read of when a ground ball gets to him, one second before it does. Without it the first
+/// baseman left balls that he had himself to a man who came up a step short.
+const HIS_SPARE_S: f64 = 0.2;
+
 impl Sim<'_> {
     /// By the first baseman's own read, the second baseman fields this ground ball on his feet
-    /// and his throw beats the batter to first with [`SAFE_MARGIN_S`] to spare. He judges the
+    /// with [`HIS_SPARE_S`] in hand, and his throw beats the batter to first with [`SAFE_MARGIN_S`] to spare. He judges the
     /// second baseman from where that man is and how he moves, at his known speed, exchange and
     /// arm, and the batter as a typical runner going as he is seen to go. Not a second baseman
     /// known to have left the ball or to be on another job.
@@ -35,7 +40,7 @@ impl Sim<'_> {
             return false;
         }
         let him = &self.f[B2];
-        let start = self.t.max(self.inp.t_contact + him.a.reaction);
+        let start = self.t.max(self.inp.t_contact + him.a.reaction) + HIS_SPARE_S;
         let Some((t, p)) = self.scan_from(him, start, pred).0 else {
             return false;
         };
