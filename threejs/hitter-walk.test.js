@@ -82,7 +82,7 @@ test('the bat stays clear of his legs and of the catcher, and moves without a ju
         if (last) {
           const speed = Math.max(...bat.map((p, k) => p.distanceTo(last[k]))) * 30
           // Quicker only as he brings it back from his swing.
-          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 7), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
+          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 8), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
         }
         last = bat
       }

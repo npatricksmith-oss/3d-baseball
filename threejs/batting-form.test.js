@@ -30,7 +30,8 @@ const pitches = [1, 2].flatMap((seed) => {
       pose: (t) => swingPose(play, hitter, t, info.batting, park.base) }]
   })
 })
-const swings = pitches.filter(({ batting }) => !batting.take && !batting.checked)
+// A swing that he tried to stop is in checked-swing.test.js.
+const swings = pitches.filter(({ batting }) => !batting.take && !batting.checked && !batting.stopped)
 const takes = pitches.filter(({ batting }) => batting.take)
 // When his front foot comes down for good.
 const lands = ({ pose, batting }) => {
