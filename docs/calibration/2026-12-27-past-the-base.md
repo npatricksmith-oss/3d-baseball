@@ -69,13 +69,13 @@ The same 300 games (seeds 0 to 299), before and after:
 
 | | Before | After | MLB |
 |---|---|---|---|
-| First to third on a single | 39.6% | 37.5% | about 31 to 34% |
-| Second to home on a single | 74.6% | 70.3% | about 62% |
-| First to home on a double | 47.5% | 44.0% | 38 to 39% |
-| Runs a team-game | 4.88 | 4.87 | |
-| Tagged out at second, in 100 games | 20.7 | 12.7 | 15.2 |
-| Tagged out at third, in 100 games | 17.3 | 13.7 | 11.4 |
-| Tagged out at home, in 100 games | 12.3 | 11.0 | 16.6 |
+| First to third on a single | 39.6% | 35.7% | about 31 to 34% |
+| Second to home on a single | 74.6% | 68.3% | about 62% |
+| First to home on a double | 47.5% | 42.4% | 38 to 39% |
+| Runs a team-game | 4.88 | 4.83 | |
+| Tagged out at second, in 100 games | 20.7 | 18.7 | 15.2 |
+| Tagged out at third, in 100 games | 17.3 | 11.3 | 11.4 |
+| Tagged out at home, in 100 games | 12.3 | 9.3 | 16.6 |
 
 MLB's tag outs are counted from Retrosheet 2024 in 2026-12-26-low-throws-for-tags.md. All of the change comes from
 the time a slide takes, because runners and the coach now count it and go less often. The way past the

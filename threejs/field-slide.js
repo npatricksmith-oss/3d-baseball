@@ -135,7 +135,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
         // Part of the shoe can still be over it: then it comes to rest on the edge.
         const off = ease(phase, 0.8, 1)
         const rest = { ankle: leg.print.clone().setZ(0.092), toe: leg.toe, heel: 0, bank: 0 }
-        plant.lerp(rest.ankle.clone().setZ(0.092 + cleatRise(rest, rest.ankle.clone().sub(bag).setZ(0))), off)
+        plant.lerp(rest.ankle.clone().setZ(0.092 + Math.max(0, cleatRise(rest, rest.ankle.clone().sub(bag).setZ(0)))), off)
         plant.z += 0.1 * (1 - onBag) * Math.sin(Math.PI * off)
       }
     }
