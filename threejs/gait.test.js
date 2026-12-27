@@ -406,13 +406,15 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
     for (const a of play.actors.filter((a) => !a.fielding && a.id !== play.batter)) {
       const pose = (t) => playerPose(play, a, t, timing.contact, events, park.base)
       const ready = pose(-1.5)
-      assert.ok(ready.pelvis.z < 0.83 * profile(a).stature)
+      const [x, y] = a.track[0][1]
+      // Nobody holds the man on third: he stands taller, half turned to home.
+      const third = x < -5
+      assert.ok(ready.pelvis.z < (third ? 0.9 : 0.83) * profile(a).stature)
       // Each lead points down the line to the next base. On a
       // fly the runner may already have turned back at 1.4 seconds.
-      const [x, y] = a.track[0][1]
       const line = Math.abs(x) < 5 ? -Math.PI / 4 : x > 0 ? Math.PI / 4 : -3 * Math.PI / 4
       assert.ok(Math.hypot(x, y) > 20, 'he starts at a base')
-      assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > 0.95)
+      assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > (third ? 0.77 : 0.95))
       const motion = poseAt(a.track, 1.5).position.sub(poseAt(a.track, 1.3).position)
       // Let a reversing runner finish his pivot before checking his facing.
       const returning = motion.dot(forward(line)) < 0
