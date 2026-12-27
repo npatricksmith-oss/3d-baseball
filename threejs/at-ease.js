@@ -122,9 +122,8 @@ export function getsSet(mover, body, end, specs) {
   const steps = mover.pose ?? ((t) => sideChangePose(mover, t, { specs }))
   const done = end - 0.02 - 0.07 * ((mover.actor.id & 127) * 5 % 9)
   const from = Math.max(mover.arrive, done - SETS_S)
-  const pose = (t) => {
+  return (t) => {
     if (t <= from) return steps(t)
     return t >= end - 0.02 ? body : change(inMirror(steps(t), body.mirror), body, (t - from) / Math.max(0.3, Math.min(SETS_S, end - 0.02 - from)))
   }
-  return { ...mover, pose }
 }

@@ -31,6 +31,7 @@ export const RELIEVER_JOG_MPS = 5.4
 const WALK_MPS = 1.6
 // Two men who pass keep this far apart, in metres.
 export const PASS_M = 1.1
+const HURRIES_MPS = 7
 const GATE_S = 0.8
 // The new pitcher comes through the gate this long after the old one has turned to go.
 const CALL_S = 6.2
@@ -124,9 +125,15 @@ function fromThePlay(plan, prev, park, now = -Infinity) {
     const depart = goesAt(prev, was, info.events, course, hipsOf(bodyOf(was)(0)), now)
     // The recording has him on the base when he reaches from it.
     const from = placeOf(bodyOf(was)(depart - 0.4))
-    const route = stairRoute(from, m.to, plan.specs[m.team], m.speed, false)
-    const arrive = depart + (route?.duration ?? travelTime(from.distanceTo(m.to), m.speed))
-    return setsOff({ ...m, from, route, depart, arrive }, bodyOf(was), plan.specs)
+    const at = (speed) => {
+      const route = stairRoute(from, m.to, plan.specs[m.team], speed, false)
+      return { from, route, speed, depart, arrive: depart + (route?.duration ?? travelTime(from.distanceTo(m.to), speed)) }
+    }
+    let way = at(m.speed)
+    // One who hits soon goes in faster, to fetch his bat.
+    const again = plan.movers.some((o) => o !== m && o.actor.playerId != null && same(o.actor, m.actor))
+    while (again && way.arrive > m.arrive && way.speed < HURRIES_MPS) way = at(way.speed + 0.3)
+    return setsOff({ ...m, ...way }, bodyOf(was), plan.specs)
   }) }
 }
 
@@ -134,10 +141,11 @@ function fromThePlay(plan, prev, park, now = -Infinity) {
 function intoTheNext(plan, next, park) {
   if (!plan) return plan
   const { poseOf } = momentAt(next, playStart(next), review(next), park)
-  return { ...plan, movers: plan.movers.map((m) => {
+  for (const m of plan.movers) {
     const actor = m.actor.fielding && m.stayAfterArrive && next.actors.find((a) => a.id === m.actor.id)
-    return actor ? getsSet(m, poseOf(actor), plan.duration, plan.specs) : m
-  }) }
+    if (actor) m.pose = getsSet(m, poseOf(actor), plan.duration, plan.specs)
+  }
+  return plan
 }
 
 // `prev` is the play as the viewer shows it (stagedPlay).
