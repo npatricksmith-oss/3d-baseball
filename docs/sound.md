@@ -76,24 +76,49 @@ change sides, listen for a public address announcement after the top of
 the first or the end of the fourth. The wind follows the
 park's reported speed. Raindrops are audible only in games with rain.
 
-Fans react to what they can see. Two strikes against a visiting hitter can
-bring out a few claps before the pitch. A deep drive draws attention before
-anyone knows where it will land. Home fans cheer a big play for their side,
-and can groan at a costly out or a run against them. They respond to a
-home run when the ball leaves the park. A grand slam that puts the home
-club ahead keeps the crowd roaring as the runners circle the bases.
-A close game from the seventh on
-brings a stronger response. The audience size affects both the hum and
-the reactions.
+The home fans follow the count, the runners, the outs and the score. A
+full count with the tying run in scoring position can bring the crowd to
+its feet. Listen for claps from nearby seats as the pitcher gets set, then
+a hush as the ball comes in. The same count in a lopsided game draws much
+less attention. Close games build toward the later innings. The number of
+fans in the seats affects both the hum and the reactions.
+
+At normal speed, listen between pitches for a section of home fans to
+start a chant. With runners on second or third, they might call “Bring
+him home!” With two strikes on a visiting hitter you can hear “Strike him
+out!” or, late in the game with two away, “One more!” The section can
+answer a nearby fan, clap twice after each call, or start a round of
+claps that get faster as the pitcher gets set. They leave the first
+pitch to the new hitter and finish before the ball leaves the hand.
+
+The seats and the sound follow the same events. A deep drive draws
+attention as it carries. Fans wait for the catch or the ball clearing
+the fence. Fans wait until a grounder clears the infield before treating it as a
+hit. They follow the recorded out even when a defender steps aside
+to give a runner room. A hit through the infield and a runner scoring on it can
+draw two distinct responses. The second out of a double play, a diving
+catch and a big strikeout with runners aboard get extra cheers. A
+visiting homer draws groans and a stray whoop from the visitors' fans.
+The home fans applaud their hitter for fouling off a two-strike pitch.
+A routine safe call lets a scoring cheer continue. An out on the next
+runner can turn the mood. A home loss leaves the stands subdued.
+On a big lead the fans save their coordinated chants. A walk-off roar
+lasts through the celebration. Short endings skip the extra calls that
+would have come after the final fade.
 
 The listening position stays fixed through camera cuts. Field sounds pan
 from third on the left to first on the right. Distant catches are softer
 and less bright. Short echoes off the stands and a diffuse tail follow
 the direct sound. A soft limit keeps loud sounds from clipping the mix.
 
+A slow frame keeps the band and announcer playing. Recent field sounds
+still play, but old effects do not pile up after a long interruption.
 Mute and the volume slider control the full mix. Pauses, inning cards
-and speeds above 2× silence it. If the browser cannot decode a sound bank,
-the other bank and the built-in synthesized effects remain available.
+and speeds above 2× silence it. A whole game leaves at least 3.4 seconds
+after the final out call to hear the response. The mix fades over the
+last 0.65 seconds before the final card. You can still skip or replay.
+If the browser cannot decode a sound bank, the other bank and the built-in
+synthesized effects remain available.
 
 ### Field effects
 
@@ -102,8 +127,14 @@ folder that also holds optional `umpire/` and `fielder/` voice folders). The
 browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
 `backstop`, `bounce_track` and `return` folders. To replace a background
 layer use a seamless WAV in `crowd`, `stands`, `breeze`, `rain`, `applause`,
-`cheer` or `roar`. The viewer loops the first readable take in each. `groan`,
-`eruption`, `aisle`, `vendor` and `pa` take one or more individual effects. Files stay on the device.
+`cheer` or `roar`. The viewer loops the first readable take in each. The groups
+`groan`, `eruption`, `clapping`, `whoop`, `whistle`, `surge`, `aisle`, `vendor`
+and `pa` take one or more individual effects. For the coordinated claps,
+put single beats up to 560 ms long in `rallyClap`. For `chant`, use pairs
+of calls up to 1.66 seconds each. Name the eight files in order from
+`01.wav` to `08.wav`, two each for “Let's go!”, “Bring him home!”,
+“One more!” and “Strike him out!”
+Files stay on the device.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 
@@ -118,7 +149,9 @@ produce no burst of missed effects.
 
 The current exporter gives ball paths and catch times. The viewer looks
 for reversals near the ground or stadium walls and distinguishes dirt,
-grass and the warning track. It estimates a routine return during the
+grass and the warning track. When a pitch skips into the catcher's block,
+the thud follows the landing shown on screen, even if the recording ends
+before the ball rises. The viewer estimates a routine return during the
 pause between pitches to the same batter. It does not assume an
 off-center hit broke a bat. The break sound needs a broken-bat description
 or a `brokenBat` flag on the pitch or play.
@@ -149,11 +182,12 @@ strike zone (`threejs/strike-zone.js`) and the batter's box side (`+x`
 first-base side for left-handed hitters, `-x` third-base side for
 right-handed hitters) to pick low, high, inside or outside. The built-in umpire usually says
 “Ball” and occasionally adds the location. Plate calls leave a little
-time after the mitt pop. On a ball caught
-in the air at least 2.5 s after contact (with no prior bounce), the fielder
-making the catch calls `fielder/i_got_it` at `max(contact + 1.2, catch - 2.2)`
-seconds, and the nearest other fielder within 20 m of the catch (and not much
-further from it than the caller) answers `fielder/take_it` 0.45 s later.
+time after the mitt pop. On a high fly, the nearest fielder calls
+`fielder/i_got_it` if the flight so far puts the ball within reach.
+He waits at least 1.2 s after contact and expects at least 2.5 s of
+total flight, with 0.8 to 2.2 s left. A teammate close to the same spot
+can answer `fielder/take_it` 0.45 s later while the ball is still in the air.
+Neither voice gives away whether anyone will catch it.
 Take selection is deterministic per play seed and cue so replays pick the same
 take. Pause, mute, speeds above 2× and skips over half a second silence voices
 and avoid any burst of missed calls.

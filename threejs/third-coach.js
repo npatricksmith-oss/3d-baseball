@@ -1,6 +1,6 @@
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, joint, lerp, point } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { between, gazeAt, neckTurn } from './crew-look.js'
 import { turningPoint } from './dugouts.js'
 import { poseAt } from './tracks.js'
@@ -96,6 +96,9 @@ export function clapsAt(play, coachBase, base, events = [], signals = []) {
       return a.track.find(([, [x, y]], i) => away >= 0 && i > away && Math.hypot(x - bag.x, y - bag.y) < 1.2)?.[0] ?? Infinity
     }))
     if (Number.isFinite(reached)) at = Math.max(moment.at, reached) + 0.2
+    // The first-base coach puts his hands down from a sign first: a fly he sent the batter
+    // to second on can be a home run while his arm still winds.
+    if (at != null && coachBase === 1 && play.firstSign) at = Math.max(at, firstSignEnd(play.firstSign) + 0.1)
   }
   if (known) known.set(key, at)
   else applause.set(play, new Map([[key, at]]))
@@ -103,6 +106,7 @@ export function clapsAt(play, coachBase, base, events = [], signals = []) {
 }
 
 const CLAP_S = 2.2 // estimate
+const LOOK_S = 0.36 // estimate
 
 export function coachPose(play, actor, t, base, events = [], signals = []) {
   const third = actor.coachBase === 3
@@ -123,7 +127,8 @@ export function coachPose(play, actor, t, base, events = [], signals = []) {
     const runner = play.actors.find((a) => a.id === s.runner)
     if (!runner) continue
     const heading = angle(poseAt(runner.track, t).position.sub(spot))
-    turned = lerp(turned, between(hips, neckTurn(hips, heading, 1.35)), s.weight)
+    // His head takes longer than his arms: the next man can be on his other side.
+    turned = lerp(turned, between(hips, neckTurn(hips, heading, 1.35)), s.weight * ease(t, s.from, s.from + LOOK_S))
   }
   const head = hips + turned
   const chest = hips + 0.55 * turned
@@ -132,7 +137,7 @@ export function coachPose(play, actor, t, base, events = [], signals = []) {
   const far = Math.max(1.5, Math.hypot(gaze.point.x - spot.x, gaze.point.y - spot.y))
   const look = clamp(Math.atan2(gaze.point.z - neck.z - 0.16, far), -0.35, 0.45) * (1 - signing)
   const legs = [-1, 1].map((side) => legTarget(
-    point(pelvis, hips, side * 0.104 * build, 0, 0),
+    point(pelvis, hips, side * HIP_HALF * build, 0, 0),
     point(spot, hips, side * lerp(0.23, 0.27, Math.max(set, signing)), side * 0.05, 0.092),
     hips + side * 0.22, 0, hips, 0.443 * stature, side * 0.13,
   ))

@@ -1,0 +1,32 @@
+id = "bunt-004"
+title = "An offer to bunt that misses the ball is a strike, also outside the zone"
+rules = ["OBR Definitions, Strike (a)", "rules-spec 4.4"]
+milestone = "M5"
+tags = ["bunt"]
+
+[initial]
+count = [0, 0]
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+
+[[step]]
+fact = "BuntOffered"
+t = 0.40
+
+[[step]]
+fact = "PitchCrossed"
+t = 0.42
+in_zone = false
+
+[[step]]
+fact = "SwingMeasured"
+t = 0.45
+swung = true
+expect_events = [{ event = "PitchResult", call = "MissedBunt" }]
+
+[expect]
+strikes = 1
+balls = 0

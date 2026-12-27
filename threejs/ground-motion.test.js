@@ -233,8 +233,8 @@ test('a break and a cut load the legs early, then the stopped shoes hold their p
   assert.ok(load.neck.x < ready.neck.x && load.hipPitch > ready.hipPitch)
   const cut = weightShift(t => new V(Math.max(0, 2 - t), Math.max(0, t - 2), 0).multiplyScalar(6), 1.85)
   assert.ok(cut.dip > 0.02 && cut.tilt.y > 0 && cut.tilt.x > 0)
-  const stopped = pose(3.6)
-  for (const t of [4, 3.8, 3.7])
+  const stopped = pose(3.7)
+  for (const t of [4, 3.9, 3.8])
     pose(t).legs.forEach((leg, i) => {
       assert.ok(leg.ankle.distanceTo(stopped.legs[i].ankle) < 1e-8)
       assert.equal(leg.heel, 0)
@@ -290,8 +290,9 @@ test('a set outfield throw trails the cleat behind the hip and lands on the plan
     const peak = set(0.15)
     assert.ok(peak.x > 0.34 && peak.z > 0.55)
     assert.ok(peak.z > running(0.15).z + 0.12)
-    assert.ok(set(0.33).distanceTo(set(0.36)) < 1e-8)
-    assert.ok(set(0.33).z < 0.1)
+    // On film that foot is up behind him for half a second.
+    assert.ok(set(0.51).distanceTo(set(0.56)) < 1e-8)
+    assert.ok(set(0.51).z < 0.1)
     assert.deepEqual(set(0.15), peak)
   }
 })

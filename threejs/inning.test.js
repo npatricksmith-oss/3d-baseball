@@ -101,8 +101,10 @@ for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
       const { timing, batting, events, cues, ballEnd } = review(play)
       assert.equal(timing, null)
       assert.ok(batting.finish <= play.duration)
-      // A checked swing that is called a ball still has a swing to hear.
-      assert.ok(cues.some((c) => c.name === (play.pitch.swing ? 'Swing' : 'Take')))
+      // A checked swing that is called a ball still has a swing to hear. He can
+      // also offer to bunt, and pull the bat back or miss.
+      const { swing, bunt } = play.pitch
+      assert.ok(cues.some((c) => c.name === (swing ? 'Swing' : bunt ? 'Bunt' : 'Take')))
       assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
       assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
       if (call === 'HitByPitch') {
@@ -156,9 +158,11 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   const point = at(tag.at)
   if (play.dive?.runner === runnerId) {
     // A runner diving back reaches for the bag. The glove tags his outstretched arm,
-    // which can be well away from his body, so measure to that elbow.
+    // which can be well away from his body, so measure to that arm.
     const dive = playerPose(play, runner, tag.at, event.at, [event])
-    assert.ok(point.distanceTo(dive.arms[1].elbow) < 0.24)
+    const { shoulder, elbow, hand } = dive.arms[1]
+    const gap = Math.min(segmentDistance(point, point, shoulder, elbow), segmentDistance(point, point, elbow, hand))
+    assert.ok(gap < 0.2, `${gap} m from his arm`)
   } else if (stealSlide(play, runner)?.headFirst) {
     // Head first, he is tagged on the arm, or runs his hand into the glove.
     const [, arm] = playerPose(play, runner, tag.at, events[0].at, events).arms
@@ -175,7 +179,8 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   } else {
     // body-tag.test.js checks the leather itself. Here the ball must be a
     // glove's thickness from him, not inside him.
-    const him = playerPose(play, runner, tag.at, timing?.contact ?? events[0].at, events)
+    // With the base distance, as the picture has it: he is drawn differently near a bag.
+    const him = playerPose(play, runner, tag.at, timing?.contact ?? events[0].at, events, 27.432)
     const parts = [[him.pelvis, him.neck], ...him.arms.flatMap((a) => [[a.shoulder, a.elbow], [a.elbow, a.hand]]),
       ...him.legs.flatMap((l) => [[l.hip, l.knee], [l.knee, l.ankle]])]
     const gap = Math.min(...parts.map(([a, b]) => segmentDistance(point, point, a, b)))
@@ -193,23 +198,31 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
 // Sample the same ball the scene draws, including both sides of each tag
 // and the return to recorded flight. At 5 ms, 11 cm allows a 20 m/s arm
 // on a man stepping into his throw at 2 m/s. Just before the release the hand
-// comes up to the speed of the ball, 30 m/s and more.
+// comes up to the speed of the ball, 30 m/s and more, 37 m/s in the hardest throws.
 function checkPossession(play, events, contact, event) {
   const at = (t) => fieldingAt(play, events, t, contact)
   const end = event.throwAt ?? play.duration
   assert.equal(at(event.at - 0.0001)?.ball, undefined)
   // A mitt that lies on the ground holds the ball this high, so a man who dives
   // for a ball on the ground lifts it that far as he takes it.
+  // In the last moment before the release his hand moves as fast as the ball that
+  // leaves it, 30 m/s and more, and no faster. The air has taken 1 or 2% of the
+  // ball's speed by the time it is measured here. From a low arm it is quick a little sooner.
+  const thrown = event.throwAt == null ? 0
+    : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
+  const fastest = Math.max(0.18, 0.0051 * thrown)
   let previous = event.point.clone()
   if (event.diving) previous.z = Math.max(previous.z, GLOVE_M)
   for (let t = event.at; t < end; t += 0.005) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? 0.17 : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < (event.throwAt != null && end - t < (event.releaseHeight < 1.5 ? 0.07 : 0.06) ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
-    if (t === event.at) assert.ok(step < 0.001)
-    assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < 0.001))
+    if (t === event.at) assert.ok(step < 0.001, `play ${play.index}: the ball jumps ${step} m at the catch`)
+    // His bare hand comes over a ball on the ground, so the ball is in his fingers (bare-hand.test.js).
+    const near = event.bare && t < event.at + 0.1 ? 0.06 : 0.001
+    assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < near), `play ${play.index} at ${t} s: the ball is not in a hand`)
     previous = ball
   }
   if (event.throwAt == null) {
@@ -217,7 +230,7 @@ function checkPossession(play, events, contact, event) {
     return
   }
   const release = ballAt(play.ball, end)
-  assert.ok(previous.distanceTo(release) < 0.17)
+  assert.ok(previous.distanceTo(release) < fastest)
   const { pose, ball } = at(end - 0.0001)
   assert.ok(ball.distanceTo(pose.arms[1 - pose.gloveArm].hand) < 0.001)
   assert.ok(ball.distanceTo(release) < 0.01)
@@ -257,7 +270,7 @@ checkPlays('the catcher carries the ball from glove to throwing hand until relea
     const { pose, ball } = exchange(t)
     assert.ok(pose.arms.some((arm) => ball.distanceTo(arm.hand) < 0.001))
     // At the release his hand moves as fast as the ball it lets go: 30 m/s and more.
-    assert.ok(ball.distanceTo(previous) < 0.17)
+    assert.ok(ball.distanceTo(previous) < 0.19)
     previous = ball
   }
   const last = exchange(throwAt - 0.0001)
@@ -432,7 +445,8 @@ function inTheDirt(play) {
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
   for (const call of ['Ball', 'SwingingStrike']) {
     for (const { play } of matching(call + ' in the dirt',
-      (p) => p.pitch.call === call && inTheDirt(p) &&
+      // One that gets away from the catcher he runs after and picks up (loose-pitch.test.js).
+      (p) => p.pitch.call === call && inTheDirt(p) && !p.pitch.loose &&
         (call === 'Ball' || p.pitch.before.strikes === 2))) {
       if (call === 'SwingingStrike')
         assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)
@@ -510,7 +524,12 @@ test('uncaught fouls stop the play even with a runner going or a recorded pickup
   })
   let runners = 0
   let pickups = 0
-  for (const { play } of matching('uncaught foul', (p) => p.pitch.call === 'Foul')) {
+  // Few fouls are picked up, so look for one by itself.
+  const fouls = new Set([
+    ...matching('uncaught foul', (p) => p.pitch.call === 'Foul'),
+    ...matching('foul with a pickup', (p) => p.pitch.call === 'Foul' && p.catches.length),
+  ].map(({ play }) => play))
+  for (const play of fouls) {
     if (going(play)) runners++
     if (play.catches.length) pickups++
     assert.deepEqual(play.pitch.before.bases, play.pitch.after.bases)

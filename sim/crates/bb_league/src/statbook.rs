@@ -451,7 +451,7 @@ impl Default for EvidenceConfig {
             full_pa: 650.0,
             full_outs: 600.0,
             slope_bounds: (0.5, 4.0),
-            model_sd: [4.5, 6.5, 2.5],
+            model_sd: [3.0, 6.5, 2.5],
             cap: 6.0,
         }
     }
@@ -1509,21 +1509,23 @@ mod tests {
             assert!((rates::woba(&bat, &c) - rates::obp(&bat)).abs() < 1e-12);
             let ids: BTreeSet<PlayerId> = book.bat.keys().map(|k| k.0).collect();
             let raa: f64 = ids.iter().map(|id| rates::wraa(&book.player_bat(*id), &c)).sum();
-            // Batting runs count his intentional walks as average plate appearances of his own
-            // (FanGraphs: wOBA leaves them out, wRAA is for every PA), so they add up to that.
-            let of_walks = |id: &PlayerId| {
+            // Batting runs count his intentional walks and sacrifice bunts as average plate
+            // appearances of his own (FanGraphs: wOBA leaves them out, wRAA is for every PA), so
+            // they add up to that.
+            let left_out = |id: &PlayerId| {
                 let b = book.player_bat(*id);
-                rates::wraa(&b, &c) * f64::from(b.ibb) / f64::from(b.pa.max(1))
+                rates::wraa(&b, &c) * (f64::from(b.pa) - rates::woba_pa(&b))
+                    / f64::from(b.pa.max(1))
             };
-            let walked: f64 = ids.iter().map(of_walks).sum();
-            assert!((raa - walked).abs() < 1e-6, "{raa} {walked}");
+            let not_counted: f64 = ids.iter().map(left_out).sum();
+            assert!((raa - not_counted).abs() < 1e-6, "{raa} {not_counted}");
             for pos in 1..=9u8 {
                 let runs: f64 = book.fld.iter().filter(|(k, _)| k.2 == pos).map(|(_, f)| rates::range_runs(f, pos, &c)).sum();
                 assert!(runs.abs() < 1e-6, "position {pos}: {runs}");
             }
             assert!((rates::fip(&pit, &c) - rates::era(&pit)).abs() < 1e-9);
             // Wins above replacement: the hitters' sum is their replacement level (batting cancels
-            // but for the intentional walks; fielding, the positional and league adjustments and
+            // but for the intentional walks and sacrifice bunts; fielding, the positional and league adjustments and
             // stolen-base runs do too), and the pitchers' sum is theirs.
             let hitters: f64 = ids.iter().map(|id| rates::batter_war(&book.player_bat(*id), &book.player_fld(*id), &c).war).sum();
             let pitcher_fielding: f64 = book.fld.iter().filter(|(k, _)| !ids.contains(&k.0)).map(|(k, f)| rates::range_runs(f, k.2, &c)).sum();
@@ -1766,7 +1768,12 @@ mod tests {
         let (before, after) = (Market::new(&lens, 4, &base, &money), Market::new(&lens, 4, &model, &money));
         assert_ne!(before.order.iter().map(|x| x.0).collect::<Vec<_>>(), after.order.iter().map(|x| x.0).collect::<Vec<_>>());
         let rank = |m: &Market, id: PlayerId| m.order.iter().position(|x| x.0 == id).unwrap();
-        assert!(rank(&after, best.player) <= rank(&before, best.player) && after.ask(best.player, &money) >= before.ask(best.player, &money));
+        // His own good results never cost him a place or money. (With everybody's results
+        // others can pass him, so this market knows only his.)
+        let his = ValueModel::first().with_evidence([(best.player, best.stat_row())].into(), cfg.cap);
+        let alone = Market::new(&lens, 4, &his, &money);
+        assert!(rank(&alone, best.player) <= rank(&before, best.player));
+        assert!(alone.ask(best.player, &money) >= before.ask(best.player, &money));
         let total = |m: &Market| m.asks.values().sum::<crate::money::Money>();
         assert_eq!(total(&before), total(&after));
         // The cap holds whatever the sample says.

@@ -8,8 +8,9 @@
 //! (§5.1), so a pick is worth a prospect, over the seasons of his rookie deal. Each club reads
 //! the prospects through its own scouts, as it does any player: with full care at the high end of
 //! the range for a pick that it gives and at the low end for a pick that it gets. Until the season
-//! is over nobody knows the draft order: a pick then counts as the mean of the turns that its club
-//! can still end at.
+//! is over nobody knows the draft order: a pick then counts as the mean of many orders that can
+//! still come ([`crate::gm::final_orders`]). The clubs draft by the same worth
+//! ([`crate::offseason::prospect_worth`]), so a pick costs what it brings.
 //!
 //! A pick that a club **gives** counts as the best prospect who can still be left at that turn,
 //! when the clubs before it choose by the public view. So nobody buys a late pick cheaply to draft
@@ -367,6 +368,45 @@ mod tests {
         let on = |f: &crate::trade::Floor, t: TeamId| f.plain_pick(t, pick(0, 1));
         assert!(on(&careful, 1) > on(&even, 1));
         assert!(on(&careful, 2) < on(&even, 2));
+    }
+
+    /// The clubs price the picks of a round, all together, at the worth of the men whom they
+    /// draft with them (#967). Before, the draft ranked the class in another way: the best men of
+    /// a class were left for the late rounds, and a pick cost more or less than it brought.
+    #[test]
+    fn a_pick_costs_what_it_brings() {
+        for seed in 5..=8 {
+            let l = League::with_fog(seed, 8, 14, FogConfig::off()).unwrap();
+            let floor = l.floor();
+            let class = l.prospects();
+            let lens = l.class_lens(&class);
+            let board = l.draft_board(&lens, PUBLIC);
+            let (market, model) = (l.draft_market(), crate::value::ValueModel::first());
+            let generator = crate::generate::GenConfig::default();
+            let worth = |id: &PlayerId| {
+                let view = lens.view(PUBLIC, *id);
+                let (first, rest, _) = crate::offseason::prospect_worth(
+                    view.player,
+                    &view.grades,
+                    &market,
+                    &l.money,
+                    &generator,
+                    &model,
+                );
+                first + rest
+            };
+            for round in 0..5 {
+                let price: f64 = (0..8)
+                    .map(|t| floor.plain_pick(PUBLIC, pick(round, t)))
+                    .sum();
+                let men = &board[8 * round as usize..][..8];
+                let brought: f64 = men.iter().map(worth).sum();
+                assert!(
+                    (price - brought).abs() <= 1e-6 * brought.max(1.0),
+                    "seed {seed}, round {round}: {price} for men worth {brought}"
+                );
+            }
+        }
     }
 
     /// The club that holds a pick makes it, at the turn of the club that it came from, and every

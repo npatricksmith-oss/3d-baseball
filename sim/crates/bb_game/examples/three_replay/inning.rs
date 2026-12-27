@@ -18,7 +18,10 @@ fn ordinary_receive(step: &PitchStep, call: PitchCall) -> Option<f32> {
         || !step.viz.secured.is_empty()
         || !matches!(
             call,
-            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
+            PitchCall::Ball
+                | PitchCall::CalledStrike
+                | PitchCall::SwingingStrike
+                | PitchCall::MissedBunt
         )
     {
         return None;
@@ -261,13 +264,17 @@ fn pickoff_replay(
             "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
         }));
     }
+    if let Some((by, at)) = c.picked_up {
+        let up = c.ball.last().unwrap().1.z > 0.05;
+        catches.push(json!({"id": by, "at": at as f32, "caughtInAir": up, "tags": []}));
+    }
     let mut p = replay(play, catches, ball_spin(play, None), &game.rosters, None);
     // The root stops behind the reaching hand. Keep the actual end of the
     // glide, including a tag that cut it short, on the replay clock.
     if let Some(d) = pick.viz.runner_dives.first() {
         p["dive"] = json!({
             "runner": d.agent, "leave": d.t_leave as f32, "end": d.t_end as f32,
-            "up": d.t_up as f32, "touch": c.t_touch as f32,
+            "up": pick.back_up_at(d) as f32, "touch": c.t_touch as f32,
             "from": [d.hand_leave.x, d.hand_leave.y, d.hand_leave.z],
             "to": [d.hand_end.x, d.hand_end.y, d.hand_end.z]
         });
@@ -322,8 +329,18 @@ fn pitch_replay(
     p["pitch"] = json!({
         "before": before, "after": after, "batter": name(step.batter),
         "pitcher": name(((1 - side as u16) << 8) | 0x81),
-        "call": format!("{call:?}"), "fair": fair, "hitBatter": rec.hit_batter,
+        "call": match call {
+            // To everyone on the field they are a foul and a miss; "bunt" says the rest.
+            bb_rules::PitchCall::FoulBunt => "Foul".to_string(),
+            bb_rules::PitchCall::MissedBunt => "SwingingStrike".to_string(),
+            call => format!("{call:?}"),
+        },
+        "fair": fair, "hitBatter": rec.hit_batter,
         "decision": rec.t_decide,
+        "bunt": rec.bunt.as_ref().map(|b| json!({
+            "hit": b.kind == bb_agents::bunt::BuntKind::ForHit,
+            "turns": b.kind.turns_at(), "contact": b.t_c, "back": b.t_back, "home": b.goes_home(),
+        })),
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32),
         "pitchType": format!("{:?}", rec.ty)
@@ -333,6 +350,11 @@ fn pitch_replay(
     if let Some((speed, angle, _)) = rec.batted {
         p["pitch"]["exitSpeed"] = json!(speed as f32);
         p["pitch"]["launchAngle"] = json!(angle as f32);
+    }
+    // The pitch got away from the catcher: when it left him, and when he went after it.
+    if let Some(l) = &step.viz.loose {
+        p["pitch"]["loose"] =
+            json!({"at": l.t_loose as f32, "go": l.track[1].0 as f32, "byHim": l.by_him});
     }
     // When an umpire called an infield fly, whether or not the ball was then caught.
     if let Some(at) = step.rules_events.iter().find_map(|e| match e {
@@ -398,12 +420,7 @@ mod tests {
                 let Action::Pitch(mut step) = action else {
                     continue;
                 };
-                let tagged: Vec<_> = step
-                    .viz
-                    .contests
-                    .iter()
-                    .filter(|c| c.t_tag.is_finite())
-                    .collect();
+                let tagged: Vec<_> = step.viz.contests.iter().filter(|c| c.tagged()).collect();
                 if tagged.is_empty() {
                     continue;
                 }
@@ -683,7 +700,7 @@ mod tests {
     }
 
     /// The type is the one in the event log, the position is the box score's, and the hitters
-    /// on deck are the next ones to bat unless their manager sends up another man.
+    /// on deck are the next ones to bat unless their manager puts another man in their place.
     #[test]
     fn each_pitch_names_its_type_and_the_hitters_to_come() {
         let (mut turns, mut pinch_hitters) = (0, 0);
@@ -732,8 +749,19 @@ mod tests {
                     }
                     turns += 1;
                     if pair[1]["batter"] != pair[0]["onDeck"][0] {
-                        assert_eq!(pair[1]["batterPosition"], "PH");
-                        pinch_hitters += 1;
+                        let lines = pair[1]["box"]["teams"][side]["batters"].as_array();
+                        let slot = |name: &serde_json::Value| {
+                            let line = lines.unwrap().iter().find(|b| b["name"] == *name);
+                            line.unwrap()["slot"].clone()
+                        };
+                        assert_eq!(slot(&pair[1]["batter"]), slot(&pair[0]["onDeck"][0]));
+                        if pair[1]["batterPosition"] == "PH" {
+                            pinch_hitters += 1;
+                        } else {
+                            // A new pitcher or fielder came in while the other side batted.
+                            let inning = |p: &serde_json::Value| p["before"]["inning"].as_u64();
+                            assert!(inning(pair[1]) > inning(pair[0]));
+                        }
                     }
                 }
             }

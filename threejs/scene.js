@@ -1,11 +1,12 @@
 import { attendance } from './crowd.js'
+import { HANDLE } from './grips.js'
 import { parkBoard } from './park-board.js'
 import { fitMound, moundHeight } from './mound.js'
 import { skyDome, parkLighting } from './lighting.js'
 import * as T from 'three'
 import { mesh, park } from './field.js'
 import { ballAt } from './tracks.js'
-import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, trailRibbon, trailShape, trailShown } from './ball-trail.js'
+import { BALL_RADIUS, TRAIL_SPAN, ballFlight, ballGlint, ballPixels, ballReferenceHeight, trailRibbon, trailShape, trailShown } from './ball-trail.js'
 import { coachPose, firstCoach, thirdCoach } from './third-coach.js'
 import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
@@ -155,8 +156,9 @@ function createScene(renderer, canvas, data, athlete) {
       [
         [0, 0.022, 0.022],
         [0.012, 0.025, 0.025],
-        [0.021, 0.014, 0.014],
-        [0.34, 0.014, 0.014],
+        [0.021, 0.0118, 0.0118],
+        [0.3, 0.0118, 0.0118],
+        [0.36, 0.0128, 0.0128],
         [0.48, 0.019, 0.019],
         [0.65, 0.032, 0.032],
         [0.85, 0.034, 0.034],
@@ -165,8 +167,8 @@ function createScene(renderer, canvas, data, athlete) {
       24,
     )
     loft('#2a2530', [
-      [0.021, 0.015, 0.015],
-      [0.246, 0.015, 0.015],
+      [0.021, HANDLE, HANDLE],
+      [0.246, HANDLE, HANDLE],
     ])
     for (const z of [0.611, 0.628])
       loft('#583e2c', [
@@ -278,9 +280,9 @@ function createScene(renderer, canvas, data, athlete) {
       ? null
       : drop && playTime > drop.at
         ? batPose(drop, playTime)
-        : drop?.kind === 'swing' && playTime > batting.finish
-          ? carriedBat(play, hitter, playTime, batting, data.park.base)
-          : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
+        // Between his two hands and the dirt only the bottom hand has it.
+        : (drop && playTime > batting.finish && carriedBat(play, hitter, playTime, batting, data.park.base))
+          || batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     for (const each of bats) each.visible = false
     if (drawnBat) drawBat(drawnBat)
     const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
@@ -318,6 +320,7 @@ function createScene(renderer, canvas, data, athlete) {
     drawRoutes(routes ? play : null, playTime, data.park, main.height ? main.height / height : ROUTE_PIXEL_M)
     drawTracking(extra?.tracking && !changing ? play : null, playTime, main.position, fovScale / height, extra?.tracking?.previous)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
+    const ballHeight = ballReferenceHeight(width, height, ratio, fromAbove)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
       const span = Math.min(TRAIL_SPAN, playTime - Math.max(flight.start, wall ?? -Infinity))
@@ -325,19 +328,19 @@ function createScene(renderer, canvas, data, athlete) {
         const at = playTime - span * (1 - i / (trailCount - 1))
         trailPoints[i].copy(i === trailCount - 1 ? ball.position : ballAt(play.ball, at))
       }
-      // Keep the head at least 1.5 px wide so a far ball still leaves a streak.
-      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / height)
+      // Keep the head at least 1.5 reference pixels wide so a far ball still leaves a streak.
+      const head = Math.max(BALL_RADIUS, (0.75 * main.position.distanceTo(ball.position) * fovScale) / ballHeight)
       const points = trail.geometry.attributes.position
       trailRibbon(trailPoints, main.position, head, points)
       points.needsUpdate = true
     }
     const glintRule = ballGlint(
-      ballPixels(main.position.distanceTo(ball.position), fovScale, height),
+      ballPixels(main.position.distanceTo(ball.position), fovScale, ballHeight),
       fromAbove, ball.position.z,
     )
     glint.visible = ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
     glint.material.opacity = glintRule.opacity
-    glint.scale.setScalar((glintRule.px * fovScale) / height)
+    glint.scale.setScalar((glintRule.px * fovScale) / ballHeight)
     shadows.begin()
     const visible = new Set()
     const signals = umpireSignals(play, sequence, data.park.base)
@@ -398,6 +401,13 @@ function createScene(renderer, canvas, data, athlete) {
       const deck = extra?.deck
       const early = sideChange?.walkUp?.pose && sideChange.walkUp.depart < 0
       if (deck) drawActor(deck.actor, early ? sideChange.walkUp.pose(t - play.duration) : deckPose(deck, t))
+      // Fielders set off for their places while the last runner still slows down.
+      const goingOff = (actor) => {
+        const mover = actor.fielding && sideChange?.movers.find((m) => m.leaves < t - play.duration && m.actor.id === actor.id && m.actor.playerId === actor.playerId)
+        if (!mover) return null
+        const pose = mover.pose(t - play.duration)
+        return mask?.catcher.id === actor.id ? withoutMask(pose) : pose
+      }
       const benchCrew = activeBenchCrew(roster, play, data.park, deck && {
         onFieldIds: [...play.actors, deck.actor].map((a) => a.id),
         onFieldPlayerIds: [...play.actors, deck.actor].flatMap((a) => a.playerId ?? []),
@@ -407,7 +417,7 @@ function createScene(renderer, canvas, data, athlete) {
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
-        else pose = poseOf(actor)
+        else pose = goingOff(actor) ?? poseOf(actor)
         drawActor(actor, pose)
       }
     }
@@ -444,7 +454,7 @@ function createScene(renderer, canvas, data, athlete) {
       renderer.render(far.scene, far.camera)
       renderer.clearDepth()
     }
-    drawBallShadow(ball, flight, timing, main.position, fovScale, height)
+    drawBallShadow(ball, flight, timing, main.position, fovScale, ballHeight)
     renderer.render(scene, camera)
 
     if (extra?.spinCloseup && spinning && flight && ball.visible)

@@ -64,6 +64,27 @@ for (const state of ['running', 'suspended', 'interrupted', 'closed']) {
   })
 }
 
+test('a slow frame keeps recent field sounds while jumps and old events stay silent', t => {
+  const { sound, contexts } = mixer(t)
+  const ctx = contexts.at(-1)
+  const count = () => ctx.nodes.filter(node => !node.loop).length
+  const before = count()
+  // The mixer fixture has one remaining wall impact at .3 seconds.
+  sound.update(true, 0, .7, .85, 1, 700)
+  assert.equal(count(), before + 1)
+  const impact = ctx.nodes.at(-1)
+  sound.update(true, 0, .7, 1.55, 1, 700)
+  assert.ok(!impact.stopped)
+  sound.update(true, 0, .7, 2.25, 1, 16)
+  assert.ok(impact.stopped, 'a jump with no matching elapsed frame stops the source')
+  sound.update(false, 0, .7, .15)
+  sound.update(true, 0, .7, 4.15, 1, 4000)
+  assert.equal(count(), before + 1, 'no stale impacts after a long stall')
+  sound.update(false, 0, .7, .15)
+  sound.update(true, 0, .7, 1.15, 2, 500)
+  assert.equal(count(), before + 2, 'compare the frame and clock at the selected speed')
+})
+
 test('recovering audio leaves a muted game silent until Unmute', t => {
   const { sound, mute, contexts } = mixer(t)
   mute.onclick()
@@ -183,19 +204,124 @@ test('consecutive plate calls vary, replay repeats a take and a skip cancels a p
   const ctx = contexts.at(-1)
   await load(files, 'kit/umpire/strike_1.wav', 'kit/umpire/strike_2.wav')
   const take = index => ({ index, ball: [], duration: .6, pitch: { call: 'CalledStrike', decision: .45 } })
-  function pitch(index) {
-    sound.select(take(index), { events: [] }, {}, take(index + 1), 42)
+  function pitch(index, continuous = false) {
+    sound.select(take(index), { events: [] }, {}, take(index + 1), 42, null, { continuous })
     sound.update(true, 0, .8, .2)
     sound.update(true, 0, .8, .6)
     return ctx.nodes.at(-1)
   }
   const first = pitch(1)
   assert.ok(first.at > ctx.currentTime, 'let the mitt pop first')
-  const second = pitch(2)
+  const second = pitch(2, true)
   assert.ok(!first.stopped, 'automatic advance lets a call finish')
   assert.notEqual(first.buffer, second.buffer)
   assert.equal(pitch(1).buffer, first.buffer)
   assert.ok(first.stopped && second.stopped)
   sound.update(true, 0, .8, 1.3)
   assert.ok(ctx.nodes.at(-1).stopped)
+})
+
+test('only an automatic next pitch carries the call into setup at double speed', async t => {
+  const { contexts, sound, files, mute } = mixer(t)
+  const ctx = contexts.at(-1)
+  const voice = 'kit/umpire/ball.wav'
+  await load(files, voice)
+  const pitch = index => ({ index, ball: [], duration: .62, pitch: { call: 'Ball', decision: .45 } })
+  const tick = elapsed => sound.update(true, 0, .8, elapsed, 2)
+  function advance({ live = false, continuous = true, seed = 42, skip = false } = {}) {
+    sound.select(pitch(1), { events: [] }, {}, live ? null : pitch(2), 42)
+    for (const elapsed of [.3, .6, .9, 1.3]) tick(elapsed)
+    const call = ctx.nodes.at(-1)
+    assert.equal(call.buffer, voice)
+    sound.select(pitch(skip ? 3 : 2), { events: [] }, {}, null, seed, null, { continuous })
+    tick(-3.2)
+    tick(-3.1)
+    return call
+  }
+  assert.ok(advance({ continuous: false }).stopped, 'manual step to the very next pitch')
+  assert.ok(advance({ skip: true }).stopped, 'a pitch was skipped')
+  assert.ok(advance({ seed: 7 }).stopped, 'different game')
+  const call = advance()
+  assert.ok(!call.stopped)
+  assert.equal(ctx.master.value, .37)
+  sound.update(false, 0, .8, -3.1)
+  assert.ok(call.stopped, 'pause during setup')
+  const live = advance({ live: true })
+  assert.ok(!live.stopped, 'next pitch was not recorded yet')
+  mute.onclick()
+  assert.ok(live.stopped, 'mute during setup')
+})
+
+test('a section starts and answers at normal speed, then stops chanting when playback speeds up', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  const chant = 'kit/sfx/chant/one.wav'
+  const clap = 'kit/sfx/rallyClap/hands.wav'
+  await load(files, chant, clap)
+  const before = { inning: 9, top: true, balls: 3, strikes: 2, outs: 2, bases: [null, 0, null], score: [2, 3] }
+  const pitch = { before, after: { ...before, outs: 3 }, call: 'CalledStrike', decision: .45 }
+  const start = () => sound.select({ index: 0, pitch, ball: [], duration: 4 }, { events: [] }, {})
+  const heard = () => ctx.nodes.filter(n => n.buffer === chant || n.buffer === clap)
+  function tick(from, to, rate) {
+    for (let i = from; i <= to; i++) sound.update(true, 0, .9, i / 10, rate)
+  }
+  for (const speed of [2, .5]) {
+    start()
+    tick(-50, 0, speed)
+    assert.equal(heard().length, 0)
+  }
+  start()
+  tick(-50, -44, 1)
+  assert.deepEqual(heard().map(n => n.buffer), [chant])
+  tick(-43, 0, 2)
+  assert.ok(heard()[0].stopped)
+  assert.equal(heard().length, 1)
+  start()
+  tick(-50, 0, 1)
+  assert.deepEqual(heard().slice(1).map(n => n.buffer), [chant, clap, clap, chant, clap, clap])
+})
+
+test('the last reaction fades into the final card, with normal volume on replay and immediate mute', t => {
+  const { sound, mute, contexts } = mixer(t)
+  const { master } = contexts.at(-1)
+  sound.finalCardAt(4)
+  const level = elapsed => {
+    sound.update(true, 0, .8, elapsed)
+    return master.value
+  }
+  const full = level(3)
+  assert.ok(full > 0)
+  assert.ok(0 < level(3.7) && level(3.7) < full)
+  assert.equal(level(4), 0)
+  assert.equal(level(.2), full)
+  mute.onclick()
+  assert.equal(level(.3), 0)
+  mute.onclick()
+  assert.equal(level(3), full)
+  sound.select({ ball: [], duration: 5 }, { events: [] }, {})
+  assert.equal(level(4), full)
+})
+
+test('a jump stops the home crowd’s groan and replay brings it back only after the call', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const ctx = contexts.at(-1)
+  const path = 'kit/sfx/groan/row.wav'
+  await load(files, path)
+  const before = { inning: 9, top: false, outs: 2, strikes: 2, score: [2, 2], bases: [null, 0, null] }
+  const pitch = { before, after: { ...before, outs: 3 }, call: 'CalledStrike', decision: .45 }
+  sound.select({ pitch, ball: [], duration: 4 }, { events: [] }, {})
+  const active = () => ctx.nodes.filter(n => n.buffer === path && !n.stopped)
+  const play = time => sound.update(true, 0, .9, time)
+  for (let replay = 0; replay < 2; replay++) {
+    play(.2)
+    play(.6)
+    assert.equal(active().length, 0)
+    play(1.08)
+    assert.equal(active().length, 1)
+    play(2.5)
+    assert.equal(active().length, 0)
+  }
+  play(.2)
+  play(1.1)
+  assert.equal(active().length, 0, 'skipping over the call must not queue missed reactions')
 })

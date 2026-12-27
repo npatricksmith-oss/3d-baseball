@@ -16,17 +16,54 @@ const SPARE_S: f64 = 1.0;
 /// However much time he has, he goes at a trot and waits there, m/s [E].
 const TROT_MPS: f64 = JOG_IN_MPS;
 
+/// After stepping on a force bag he keeps his heading and eases to rest. Integrate
+/// only the moving part of the last tick so he stops v²/(2a) from the touch.
+pub(super) fn run_on_step(pos: Vec3, vel: Vec3) -> (Vec3, Vec3) {
+    let speed = vel.norm();
+    if speed == 0.0 {
+        return (pos, Vec3::ZERO);
+    }
+    let next = vel * ((speed - EASE_MPS2 * DT).max(0.0) / speed);
+    let elapsed = DT.min(speed / EASE_MPS2);
+    (pos + (vel + next) * (0.5 * elapsed), next)
+}
+
 impl Sim<'_> {
+    /// A force can end the play mid-stride. Finish just the carrier and the ball in
+    /// his hand with the same step, without advancing the game or emitting facts.
+    pub(super) fn record_run_on(&mut self) {
+        let Ball::Held { by } = self.ball else { return };
+        let fd = &self.f[by];
+        if fd.carry_stride != holder::CarryStride::RunOn {
+            return;
+        }
+        let hand = self.ball_at(self.t).0 - fd.pos;
+        let (mut t, mut pos, mut vel) = (self.t, fd.pos, fd.vel);
+        while vel != Vec3::ZERO {
+            (pos, vel) = run_on_step(pos, vel);
+            t += DT;
+            self.out.actors[by].1.push((t, pos));
+            self.out.ball_track.push((t, pos + hand));
+        }
+    }
+
     /// How long fielder `i` has before the play can need him at his spot, s: until a ball on
     /// its first flight off the bat comes down, by his own latest read of it; for ever while a
     /// teammate holds the ball and every runner left stands on a base, all in plain sight.
     /// `None`: it may need him now.
     pub(super) fn time_in_hand(&self, i: usize) -> Option<f64> {
+        // The man behind the ball is not needed there once it is fielded.
+        if self.is_behind_ball(i) && !matches!(self.ball, Ball::Free { .. }) {
+            return Some(f64::INFINITY);
+        }
         match self.ball {
-            Ball::Held { by } => (by != i && self.r.iter().all(at_rest)).then_some(f64::INFINITY),
+            Ball::Held { by } if by == i => {
+                (i >= 6 && !self.f[i].dove && self.nobody_on()).then_some(f64::INFINITY)
+            }
+            Ball::Held { .. } => self.r.iter().all(at_rest).then_some(f64::INFINITY),
             // Nobody on: the throw is only bringing the ball in.
             Ball::Thrown { receiver, .. } => {
-                (receiver != i && self.r.iter().all(|r| r.out || r.scored)).then_some(f64::INFINITY)
+                (receiver != i && self.nobody_on()).then_some(f64::INFINITY)
             }
             Ball::Free { .. } => {
                 self.off_bat()?;
@@ -45,6 +82,25 @@ impl Sim<'_> {
                 Some(down - self.t).filter(|&left| left > 0.0)
             }
         }
+    }
+
+    fn nobody_on(&self) -> bool {
+        self.r.iter().all(|r| r.out || r.scored)
+    }
+
+    /// Outfielder `by` has caught a fly on the run and nobody is on base: he runs on, slowing
+    /// down easily, and throws the ball in once his feet are under him.
+    pub(super) fn runs_on(&mut self, by: usize) -> bool {
+        let free = by >= 6 && !self.f[by].dove && self.nobody_on();
+        let fd = &mut self.f[by];
+        if !free || fd.vel.norm() <= throwing::PLANT_FREE_MPS {
+            return false;
+        }
+        if fd.role == Role::Chase {
+            go_idle(fd);
+            fd.target = easy_stop(fd);
+        }
+        true
     }
 }
 

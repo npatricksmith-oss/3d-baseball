@@ -7,6 +7,11 @@ use bb_schema::ev::{self, ErrorKind};
 
 /// The clean play must beat the runner by this for a misplay to be an error, s [E].
 pub const ERROR_MARGIN_S: f64 = 0.15;
+/// The same for an out lost by a wild throw, s. MLB's scorers call a close one a hit: of 913
+/// throws to first by third basemen and shortstops in 2024 that gave no out, they charged the
+/// thrower on 7% when the ball beat the batter by 0.1 s, 28% at 0.2 s, 45% at 0.3 s and 66% at
+/// 0.4 s (Savant First Base Receiving, with the ruling of each play).
+pub const THROW_MARGIN_S: f64 = 0.30;
 /// Ordinary effort: a ball on the ground comes no faster than this, m/s [E].
 pub const ORDINARY_GROUND_MPS: f64 = 35.0;
 
@@ -38,6 +43,15 @@ fn ordinary(m: &ev::ScorerMisplay<'_>) -> bool {
         || (!m.off_feet() && (m.in_flight() || m.ball_speed_mps() <= ORDINARY_GROUND_MPS))
 }
 
+/// By how much the clean play must beat the runner.
+fn needed_s(m: &ev::ScorerMisplay<'_>) -> f64 {
+    if m.lost_out() && m.kind() == ErrorKind::Throwing {
+        THROW_MARGIN_S
+    } else {
+        ERROR_MARGIN_S
+    }
+}
+
 /// The errors of one play, in the order they were made; one at most for each misplay (9.12(b)).
 pub fn fielding_errors(play: ev::PlayRecord<'_>) -> Vec<FieldingError> {
     let misplays = play
@@ -48,7 +62,7 @@ pub fn fielding_errors(play: ev::PlayRecord<'_>) -> Vec<FieldingError> {
         .and_then(|e| e.misplays());
     let mut errors: Vec<FieldingError> = Vec::new();
     for m in misplays.into_iter().flat_map(|rows| rows.iter()) {
-        if !ordinary(&m) || m.clean_margin_s() < ERROR_MARGIN_S {
+        if !ordinary(&m) || m.clean_margin_s() < needed_s(&m) {
             continue;
         }
         // 9.12(d)(3): a wild throw for the second out of a double play is an error only for

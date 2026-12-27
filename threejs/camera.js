@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector2 as V2, Vector3 as V } from 'three'
 import { moverMotion } from './change-steps.js'
-import { crest, glide, planPath, planSteps } from './camera-path.js'
+import { crest, glide, PATH_STEP, planPath, planSteps } from './camera-path.js'
 import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
 import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
@@ -9,7 +9,7 @@ import { overheadFrame } from './overhead.js'
 import { plateTimes, runnerWatch, watchRows } from './runner-watch.js'
 import { standOutline } from './stands.js'
 import { coachBox } from './third-coach.js'
-import { approachTrack, ballAt, poseAt } from './tracks.js'
+import { approachTrack, ballAt, pitchEnd, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
 
@@ -499,15 +499,18 @@ function pitcherShot({ pitchers: { old, relief }, specs }, since) {
   }
 }
 
-// The next hitter on his way from the circle, from the end of the dugout he faces when he
-// is in the box (#235). After a strikeout it starts on the man who walks off and turns to
-// the next one as they pass.
-const WALK_OFF_S = 0.8
-const PAN_S = 1.6
+// After strike three, shoot the retiring hitter from his own dugout. The
+// next man can still be waiting across the field. Cut to the other camera
+// once he's walking instead of sweeping a tight lens through empty grass.
 function batterShot({ walkUp, struck, specs }, since) {
-  const at = moverMotion(walkUp, since).position
-  if (struck) at.lerp(moverMotion(struck, since).position, 1 - ease(since - struck.depart, WALK_OFF_S, WALK_OFF_S + PAN_S))
-  return { mode: 'broadcast-batter', index: 0, dugout: specs[walkUp.to.x < 0 ? 1 : 0], at }
+  const shot = (man, side, index) => ({
+    mode: 'broadcast-batter', index, dugout: specs[side], afterStrikeout: !!struck,
+    at: moverMotion(man, since).position,
+  })
+  if (!struck) return shot(walkUp, walkUp.to.x < 0 ? 1 : 0, 0)
+  // With a man on base he is on his way before this break starts. He still has his moment.
+  const cut = Math.min(struck.arrive, Math.max(1.2, struck.depart + 1.6, walkUp.depart + .35))
+  return since < cut ? shot(struck, struck.team, 0) : shot(walkUp, 1 - struck.team, 1)
 }
 
 // Stay on a man this long after he crosses the plate before a cut to a base.
@@ -537,10 +540,13 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
 
   // 2. Steal / pickoff tag play on a non-batted pitch: stay on Center Field until the
   //    pitch arrives, then show the throw and cut to the receiving base for the tag.
+  //    When the pitch gets away from the catcher, the high camera shows him go after it.
+  const away = play?.pitch?.loose?.at
   const stealPlay = !timing && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
-  if (stealPlay) {
-    if (t < events[0].at) return { mode: 'broadcast-pitch', index: 0 }
-    if (events.length === 1) return { mode: 'broadcast-base', index: 0 }
+  if (stealPlay || (away && events.length)) {
+    if (t < (away ? Math.min(away + 1, events[0].at) : events[0].at)) return { mode: 'broadcast-pitch', index: 0 }
+    if (away && t < events[0].at) return { mode: 'broadcast-high', index: 0 }
+    if (events.length === 1) return { mode: stealPlay ? 'broadcast-base' : 'broadcast-high', index: 0 }
     const next = events.findIndex((_, i) => i > 0 && t <= cutAt(events, i))
     const idx = next < 0 ? events.length - 1 : next
     const prev = events[idx - 1]
@@ -748,11 +754,14 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   const values = watchRows(watch, planSteps(from, play.duration), ({ runner, points }, t) => {
     let { pan, nod, lens } = fit(points, limitAt(t))
     if (lens > most) {
-      // Too far apart for the widest lens, as on a phone held upright. Keep the runner.
+      // Too far apart for the widest lens, as on a phone held upright. Keep the runner,
+      // or the ball once a throw has got past everyone.
       const side = 0.84 * Math.atan(Math.tan(most) * aspect)
-      pan = clamp(pan, bearing(runner) - side, bearing(runner) + side)
-      const high = 0.7 * most
-      nod = clamp(nod, tilt(runner) - high, tilt(runner) + high)
+      const kept = lerp(bearing(runner), bearing(ballAt(play.ball, t)), looseThrow(events, t))
+      pan = clamp(pan, kept - side, kept + side)
+      // The near ground at the bottom is stretched, so look a little lower than the middle.
+      const high = 0.9 * most
+      nod = clamp(nod - 0.05 * most, tilt(runner) - high, tilt(runner) + high)
     }
     return [pan, nod, degrees(Math.min(lens, most))]
   }, still)
@@ -765,6 +774,9 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   }
 }
 
+// How far in front of the High Home camera a foul ball is last followed, in metres.
+export const PRESS_BOX_M = 8
+
 function planHigh(play, events, aspect, base, metrics) {
   const fit = Math.max(1, boxAspect / aspect)
   // Fixed press-box camera mount centered high behind home plate.
@@ -776,9 +788,17 @@ function planHigh(play, events, aspect, base, metrics) {
   const release = first?.throwAt ?? Infinity
   const bearingOf = (p) => Math.atan2(p.x - mount.x, p.y - mount.y)
   const rangeOf = (p) => Math.max(8, Math.hypot(p.x - mount.x, p.y - mount.y))
-  const balls = (t) => {
+  // A foul that goes back over the press box is out of sight. Look on at where it was last seen.
+  let gone = Infinity
+  if (analysis.isFoul)
+    for (let t = contact; t < play.duration && gone === Infinity; t += 1 / 30)
+      if (ballAt(play.ball, t).y < mount.y + PRESS_BOX_M) gone = t
+  const balls = (now) => {
+    const t = Math.min(now, gone)
     const live = ballAt(play.ball, Math.max(t, contact))
     const smooth = smoothBall(play, Math.max(t, contact), 0.24, contact)
+    // Come down with it as it falls behind the camera.
+    if (now > gone) live.z = smooth.z = Math.min(live.z, ballAt(play.ball, now).z)
     if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, live, smooth)
     return { live, smooth }
   }
@@ -919,6 +939,7 @@ function planHigh(play, events, aspect, base, metrics) {
 }
 
 const ACTION_REACH = 0.85
+const ACTION_FOV = 62 // the widest lens, in degrees
 const ACTION_TURN = 0.7
 const CALLER_TURN = 0.35
 const SAVE_REACH = 0.4
@@ -929,7 +950,10 @@ const WATCH_FOV = 46
 // A runner near the camera moves fast across the frame, so stand a little farther back.
 const WATCH_ROOM = 4
 const WATCH_DIP = Math.atan(0.42)
-function watchAction(play, events, analysis, aspect, base, metrics) {
+// Metres that the camera flies to this shot or back for each second of smoothing
+// either way, at most. At 60 pictures a second it then moves about 1.4 m a picture.
+const WATCH_PACE = 75
+function watchAction(play, events, analysis, aspect, base, metrics, placeAt) {
   const watch = runnerWatch(play, events, analysis, base)
   if (!watch) return null
   const from = analysis.contact
@@ -982,7 +1006,15 @@ function watchAction(play, events, analysis, aspect, base, metrics) {
   const shot = watch.wide?.trailing && frame(watch.wide.points)
   const still = shot && holds(shot) ? shot : null
   const values = watchRows(watch, planSteps(from, play.duration), ({ points }) => frame(points), still)
-  return values && ((t) => glide({ from, values }, t, ACTION_REACH))
+  if (!values) return null
+  // How far he has to fly to this shot or back: a long way takes more time.
+  const far = Math.max(0, ...values.map(([weight, x, y, z], i) => {
+    if (!i || weight === values[i - 1][0]) return 0
+    return new V(x, y, z).distanceTo(placeAt(from + i * PATH_STEP))
+  }))
+  const reach = Math.max(ACTION_REACH, far / WATCH_PACE)
+  const weights = { from, values: values.map(([weight]) => [weight]) }
+  return (t) => [glide(weights, t, reach)[0], ...glide({ from, values }, t, ACTION_REACH).slice(1)]
 }
 
 function planAction(play, events, aspect, base, metrics) {
@@ -1065,7 +1097,8 @@ function planAction(play, events, aspect, base, metrics) {
     const lens = lerp(lerp(41, 46, wide), 31, fly) + 6 * ease(live.z, 6, 22)
     return [...position.toArray(), ...target.toArray(), lerp(start.fov, lens, away)]
   })
-  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics)
+  const watching = steal ? null : watchAction(play, events, analysis, aspect, base, metrics,
+    (t) => new V(...glide(moves, t, ACTION_REACH, true)))
   const moveAt = (t) => {
     let v = glide(moves, t, ACTION_REACH, true)
     const [weight, ...seen] = watching?.(t) ?? [0]
@@ -1083,9 +1116,12 @@ function planAction(play, events, aspect, base, metrics) {
     const ball = live.clone().sub(position)
     const distance = ball.length()
     const off = look.angleTo(ball)
-    const over = Math.max(0, off - (fov * Math.PI / 180) * 0.34 * Math.min(1, aspect)) *
+    const lens = Math.min(ACTION_FOV, fov) // as it is drawn
+    const over = Math.max(0, off - (lens * Math.PI / 180) * 0.34 * Math.min(1, aspect)) *
       ease(distance, 1, 6)
-    if (over > 0) look.applyAxisAngle(look.clone().cross(ball).normalize(), ACTION_TURN * over)
+    // The lens opens only to ACTION_FOV: turn by all that it cannot take in.
+    const room = 0.5 * (ACTION_FOV - lens) * (Math.PI / 180) * Math.min(1, aspect)
+    if (over > 0) look.applyAxisAngle(look.clone().cross(ball).normalize(), Math.max(ACTION_TURN * over, over - room))
     // Under a high pop-up, open far enough for the man who called for it too.
     const call = callerPull(first, analysis, t) * (1 - ease(t, first?.at ?? 0, (first?.at ?? 0) + 0.5))
     let man = 0
@@ -1105,7 +1141,7 @@ function planAction(play, events, aspect, base, metrics) {
     const look = target.clone().sub(position)
     const distance = look.length()
     look.divideScalar(distance).lerp(new V(x, y, z).normalize(), begin).normalize()
-    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(62, fov + begin * open) }
+    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(ACTION_FOV, fov + begin * open) }
   }
 }
 
@@ -1169,8 +1205,10 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     const { at, dugout } = shot
     position.copy(dugout.mid).addScaledVector(dugout.awayAlong, dugout.length / 2 + 2)
       .addScaledVector(dugout.face, 2.5).setZ(2.6)
-    target.copy(at).setZ(0.95)
-    const wide = 2 * Math.atan(2.1 / position.distanceTo(target)) * 180 / Math.PI
+    // Give the helmet and carried bat room on the walk off and the cut back.
+    target.copy(at).setZ(shot.afterStrikeout ? 1.1 : 0.95)
+    const height = shot.afterStrikeout ? 2.65 : 2.1
+    const wide = 2 * Math.atan(height / position.distanceTo(target)) * 180 / Math.PI
     return { position, target, fov: Math.min(50, wide * fit) }
   }
 
@@ -1281,11 +1319,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const stealPlay =
-      analysis.contact == null && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
+      analysis.contact == null &&
+      (events[0]?.throwAt != null || events[0]?.tags?.length > 0 || play.pitch?.loose != null)
 
     // Before contact on batted balls, or on ordinary pitches with no steal: hold behind catcher.
     if (analysis.contact == null && !stealPlay) return start
-    const moveStart = stealPlay ? events[0].at : analysis.contact
+    const moveStart = stealPlay ? pitchEnd(play, events) : analysis.contact
     if (t <= moveStart) return start
 
     return movingPlan(play, events, 'action', aspect, base, metrics, planAction)(t)
@@ -1304,7 +1343,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const moveStart =
-      analysis.contact ?? (events[0]?.throwAt != null ? events[0].at : null)
+      analysis.contact ??
+      (events[0]?.throwAt != null || play.pitch?.loose ? pitchEnd(play, events) : null)
     if (play.ball?.length && moveStart != null && t > moveStart) {
       // Spectator stays in their seat and naturally turns their head to watch the play.
       const sb = smoothBall(play, t, 0.28, moveStart)

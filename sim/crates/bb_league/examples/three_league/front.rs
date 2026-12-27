@@ -666,18 +666,24 @@ mod tests {
     #[test]
     fn the_winter_goes_one_step_at_a_time() {
         let dir = folder("winter");
-        let mut league = League::new(11, 2, 1).unwrap();
-        let mut save = Save::create(&dir.join("league.bbl"), &league).unwrap();
-        while save.advance_day(&mut league, 4).unwrap() {}
-        // Two more picks, so that the club can hold 53 players until the last cuts.
-        let picks = [0, 1].map(|round| Pick { round, club: 1 }).to_vec();
+        // Two more picks, so that the club can hold 53 players until the last cuts. It needs the
+        // cap room for them, so this looks for a league where it has that.
         let gift = Offer {
             a: 1,
             b: 0,
-            a_picks: picks,
+            a_picks: [0, 1].map(|round| Pick { round, club: 1 }).to_vec(),
             ..Offer::default()
         };
-        save.trade(&mut league, &gift).unwrap().unwrap();
+        let (mut save, mut league) = (11..=40)
+            .find_map(|seed| {
+                let mut league = League::new(seed, 2, 1).unwrap();
+                let file = dir.join(format!("league{seed}.bbl"));
+                let mut save = Save::create(&file, &league).unwrap();
+                while save.advance_day(&mut league, 4).unwrap() {}
+                let made = save.trade(&mut league, &gift).unwrap();
+                made.is_ok().then_some((save, league))
+            })
+            .expect("a league whose first club has cap room");
         let rounds = league.money.fa_rounds as usize;
         let cheapest = |view: &Value| {
             let asks = list(view, "asks").iter();

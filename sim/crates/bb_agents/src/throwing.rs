@@ -14,9 +14,14 @@ use crate::attributes::{linear_from_grade, ratio_from_grade};
 /// population σ [E].
 pub const ARM_STRENGTH_50_MPS: f64 = 37.0;
 pub const ARM_STRENGTH_SIGMA_MPS: f64 = 2.2;
-/// `ArmAccuracy`: throw direction σ at grade 50, degrees, and its ratio per 10 grades [E].
+/// `ArmAccuracy`: throw direction σ at grade 50, degrees (an infielder with time: 1.17–1.20° for
+/// 3B and SS, Statcast 2024), and its ratio per 10 grades: MLB infielders differ by 6% from man
+/// to man once the luck of a season's throws is taken out (the same throws).
 pub const ARM_ACCURACY_50_DEG: f64 = 1.2;
-pub const ARM_ACCURACY_RHO: f64 = 1.2;
+pub const ARM_ACCURACY_RHO: f64 = 1.06;
+/// `Hands`: how much a glove's error differs per 10 grades. It makes the fielding errors of men
+/// at one position differ by about a quarter, as in MLB (Stats API, 2018–2025).
+pub const HANDS_RHO: f64 = 1.06;
 /// `Transfer`: catch to release at grade 50, s, and its ratio per 10 grades [E].
 pub const TRANSFER_50_S: f64 = 0.75;
 pub const TRANSFER_RHO: f64 = 1.08;
@@ -29,9 +34,37 @@ pub fn arm_strength(grade: f64) -> f64 {
 pub fn arm_accuracy(grade: f64) -> f64 {
     ratio_from_grade(grade, ARM_ACCURACY_50_DEG, ARM_ACCURACY_RHO).to_radians()
 }
+/// How a `Hands` grade scales a glove's error (1 at grade 50; less is surer).
+pub fn hands_scale(grade: f64) -> f64 {
+    ratio_from_grade(grade, 1.0, HANDS_RHO)
+}
 /// How a `Transfer` grade scales a catch-to-release time (1 at grade 50; less is quicker).
 pub fn transfer_scale(grade: f64) -> f64 {
     ratio_from_grade(grade, 1.0, TRANSFER_RHO)
+}
+
+/// How high a fielder lets a throw go, as a share of his standing height (agent-models §5.5;
+/// docs/calibration/2026-12-26-throw-release-height.md). A pitcher or an infielder after a ground
+/// ball [S]: 0.838 ± 0.035, 16 college infielders throwing to first (Miyanishi & Endo 2015).
+pub const RELEASE_GROUNDER: f64 = 0.84;
+/// A catcher [S]: 0.949 ± 0.049, 13 college catchers (Miyanishi & Endo 2015).
+pub const RELEASE_CATCHER: f64 = 0.95;
+/// An outfielder [S]: 1.79 ± 0.09 m by 8 college outfielders 1.733 m tall, who fielded a ground
+/// ball and threw 60 m home (Umeno et al. 2024).
+pub const RELEASE_OUTFIELD: f64 = 1.03;
+/// An infielder who took a throw or a ball in the air, so did not bend for it: a relay, a pivot
+/// [E, not measured]: 1.80 m for a man of 1.85 m, the height every throw had until 2026-12-26.
+pub const RELEASE_UPRIGHT: f64 = 0.973;
+
+/// The release share for the fielder at `pos` (zero-based: P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8),
+/// who has fielded a ground ball (`grounder`) or taken the ball in the air.
+pub fn release_share(pos: usize, grounder: bool) -> f64 {
+    match pos {
+        1 => RELEASE_CATCHER,
+        6.. => RELEASE_OUTFIELD,
+        _ if grounder => RELEASE_GROUNDER,
+        _ => RELEASE_UPRIGHT,
+    }
 }
 
 /// The quickest a throw can be let go, as a fraction of his quickest catch-to-release with his
@@ -121,13 +154,19 @@ pub const LOB_EFFORT: f64 = 0.69;
 pub const PIVOT_SHARE: f64 = 0.96;
 
 /// Direction σ grows by this much at full hurry (k_rush), and by this much more when he was
-/// also off balance (k_off) [E].
-pub const K_RUSH: f64 = 1.0;
-pub const K_OFF: f64 = 1.0;
+/// also off balance (k_off): together 1.8 times. In MLB the throws to first of 2B, 3B and SS on
+/// close plays (the ball there within 0.15 s of the runner) are spread 1.6 to 1.7 times as wide
+/// as those with 0.45 s or more to spare (Statcast 2024, 920 and 14,418 throws); how the two
+/// share it is [E].
+pub const K_RUSH: f64 = 0.4;
+pub const K_OFF: f64 = 0.4;
 /// Fraction of his arm's speed lost at full hurry (no stride behind the ball), and lost in
-/// addition when off balance [E].
-pub const RUSH_SPEED_LOSS: f64 = 0.10;
-pub const OFF_SPEED_LOSS: f64 = 0.08;
+/// addition when off balance [S]: MLB's infielders throw to first at 0.95 to 0.99 of their
+/// usual speed when they are late, and at 0.98 or more on close plays (Statcast 2024, 18,500
+/// throws, each against its own thrower's middle one; `analysis/statcast/hurried_throw_speed.py`,
+/// docs/calibration/2026-12-26-arm-slot.md); how the two share it is [E].
+pub const RUSH_SPEED_LOSS: f64 = 0.03;
+pub const OFF_SPEED_LOSS: f64 = 0.02;
 /// Turning the body to throw: time per 90° of turn beyond (or short of) the turn a throw
 /// straight ahead needs, s [E].
 pub const TURN_S: f64 = 0.12;
@@ -149,7 +188,7 @@ pub const PLANT_OVERLAP_S: f64 = 3.2 / BRAKE_MPS2;
 /// 8% [E, unsourced] (1.2° becomes 1.3°), against the 100% that full hurry adds.
 pub const ACROSS_SIGMA: f64 = 0.08;
 /// Fraction of his arm's speed lost in the same throw [E, unsourced]: 1.5% (0.5 m/s of 37), a
-/// fifth of the 8% a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
+/// little less than a fully off-balance release loses ([`OFF_SPEED_LOSS`]).
 pub const ACROSS_SPEED_LOSS: f64 = 0.015;
 /// Footwork to get up and balanced after taking the ball on the ground from a dive, s [E].
 pub const DIVE_FOOTWORK_S: f64 = 0.3;
@@ -340,13 +379,13 @@ pub fn momentum_gain_mps(vel: Vec3, to_target: Vec3) -> f64 {
 }
 
 /// The double-play pivot's catch-to-release at a `Transfer` grade of 50, s (agent-models
-/// §5.5) [E, partly sourced]: the middle of five pivots timed on 2024 MLB video (0.32–0.6 s; the
-/// catch is often hidden, docs/calibration/2026-12-07-runner-race.md §9); Sports Illustrated's
-/// 1961 count was three to five tenths. With MLB's own throw speeds it gives MLB's rate of
-/// double plays (docs/calibration/2026-12-24-throw-speeds.md §5). It was 0.80 s, the middle of an
-/// unmeasured coaching norm, which passed only while the feeds were far too hard. No split by
-/// pivot man or feed type is known.
-pub const PIVOT_S_50: f64 = 0.45;
+/// §5.5) [E, partly sourced]: 13 pivots after an infielder's throw on 2022-2026 MLB video took
+/// 0.62 s in the middle, 0.50 to 0.77 s (docs/calibration/2026-12-26-first-base-double-plays.md
+/// §2). Clips show mostly plays that worked, so the middle of all pivots is slower; 0.70 s, inside
+/// that range, gives each infielder's rate of double plays (MLB 2024;
+/// docs/calibration/2026-12-27-quick-ground-ball.md). It was 0.45 s, which passed only while the
+/// ground ball, and so the feed, came too late. No split by pivot man is known.
+pub const PIVOT_S_50: f64 = 0.70;
 /// An infielder's quickest catch-to-release with his usual footwork at grade 50, s
 /// (`FielderAttrs::transfer_quick`): the quickest of Kita, Yamamoto & Maeda 2014 (0.640 s). The
 /// pivot, relay and flip times scale with his own quick exchange against this.
@@ -373,9 +412,38 @@ pub fn sliding_into_second(distance_m: f64, speed_mps: f64) -> bool {
     speed_mps >= 5.0 && distance_m >= 0.04 && distance_m <= speed_mps * 0.42
 }
 
+/// How much longer the pivot takes at a `Transfer` grade of 50 when the feed comes up the
+/// runner's lane from the first-base side, s (agent-models §5.5): on 2022–2026 MLB video, timed
+/// one way, 19 pivots after a first baseman's throw took 0.74 s in the middle and 13 after
+/// other infielders' throws 0.62 s (docs/calibration/2026-12-26-first-base-double-plays.md).
+/// The pivot man reaches toward first for the ball, with the runner between him and his target,
+/// and steps out of the lane before he throws back up it. Only the difference is used, on top of
+/// [`PIVOT_S_50`].
+pub const LANE_PIVOT_EXTRA_S_50: f64 = 0.12;
+/// How far off the line from second to first a feed can come from and still come up the
+/// runner's lane, degrees [E]: a first baseman up to about 12 m from his bag; not a second
+/// baseman, nor a pitcher or catcher in front of the plate.
+pub const LANE_FEED_DEG: f64 = 25.0;
+
+/// Whether a feed from the direction `feed_from` comes up the lane of a runner from first, for a
+/// pivot man who throws on along `to_first` (both from second base; lengths do not matter).
+pub fn lane_feed(feed_from: Vec3, to_first: Vec3) -> bool {
+    let (fl, tl) = (
+        m::hypot(feed_from.x, feed_from.y),
+        m::hypot(to_first.x, to_first.y),
+    );
+    if fl < 1e-9 || tl < 1e-9 {
+        return false;
+    }
+    let cos = (feed_from.x * to_first.x + feed_from.y * to_first.y) / (fl * tl);
+    cos >= m::cos(LANE_FEED_DEG.to_radians())
+}
+
 /// A pivot man's own catch-to-release before turn and footwork, from his `Transfer` (s).
-pub fn pivot_s(transfer_s: f64) -> f64 {
-    PIVOT_S_50 * transfer_s / INFIELD_TRANSFER_50_S
+/// `lane`: the feed came up the runner's lane ([`lane_feed`]).
+pub fn pivot_s(transfer_s: f64, lane: bool) -> f64 {
+    (PIVOT_S_50 + if lane { LANE_PIVOT_EXTRA_S_50 } else { 0.0 }) * transfer_s
+        / INFIELD_TRANSFER_50_S
 }
 
 /// The relay man's catch-to-release at a `Transfer` grade of 50, s (agent-models §5.5, the
@@ -496,17 +564,49 @@ impl SetUp {
 #[cfg(test)]
 mod tests {
 
-    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
-    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
+    /// agent-models §5.5: which feeds come up the lane, and that only they cost the extra time.
+    #[test]
+    fn a_first_basemans_feed_comes_up_the_runners_lane() {
+        let (home, first, second) = (
+            Vec3::ZERO,
+            Vec3::new(19.4, 19.4, 0.0),
+            Vec3::new(0.0, 38.8, 0.0),
+        );
+        let up_the_lane = |from: Vec3| lane_feed(from - second, first - second);
+        // Within a few steps of his bag, in front of it or behind it.
+        for (x, y) in [(19.4, 19.4), (16.0, 16.0), (23.0, 24.0), (17.0, 25.0)] {
+            assert!(
+                up_the_lane(Vec3::new(x, y, 0.0)),
+                "first baseman at ({x}, {y})"
+            );
+        }
+        // Second baseman, pitcher, third baseman, shortstop, catcher.
+        for (x, y) in [
+            (11.0, 42.0),
+            (8.0, 36.0),
+            (0.0, 17.0),
+            (-17.0, 27.0),
+            (-10.0, 44.0),
+        ] {
+            assert!(!up_the_lane(Vec3::new(x, y, 0.0)), "fielder at ({x}, {y})");
+        }
+        assert!(!up_the_lane(home));
+        assert!(!lane_feed(Vec3::ZERO, first - second));
+        assert!((pivot_s(0.65, true) - pivot_s(0.65, false) - LANE_PIVOT_EXTRA_S_50).abs() < 1e-12);
+    }
+
+    /// agent-models §5.5: the pivot is 0.70 s at a grade-50 `Transfer` (0.65 s), scaled by the
+    /// grade. 13 pivots timed on MLB video took 0.50 to 0.77 s, and clips show few slow ones: at
+    /// grade 70 he is inside that range, at grade 30 not far out of it.
     #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65) - 0.45).abs() < 1e-12);
-        let g70 = pivot_s(0.65 * transfer_scale(70.0));
+        assert!((pivot_s(0.65, false) - 0.70).abs() < 1e-12);
+        let g70 = pivot_s(0.65 * transfer_scale(70.0), false);
         assert!(
-            (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
+            (g70 - 0.70 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.50,
             "{g70}"
         );
-        assert!(pivot_s(0.65 * transfer_scale(30.0)) < 0.6);
+        assert!(pivot_s(0.65 * transfer_scale(30.0), false) < 0.85);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for
@@ -566,7 +666,7 @@ mod tests {
     #[test]
     fn ratings_match_the_grade_table() {
         assert!(close(arm_strength(50.0), 37.0) && close(arm_strength(80.0), 43.6) && close(arm_strength(20.0), 30.4));
-        assert!((arm_accuracy(80.0).to_degrees() - 0.69).abs() < 0.005 && (arm_accuracy(20.0).to_degrees() - 2.07).abs() < 0.005);
+        assert!((arm_accuracy(80.0).to_degrees() - 1.01).abs() < 0.005 && (arm_accuracy(20.0).to_degrees() - 1.43).abs() < 0.005);
         assert!((0.75 * transfer_scale(80.0) - 0.60).abs() < 0.005 && (0.75 * transfer_scale(20.0) - 0.94).abs() < 0.005);
     }
 
@@ -710,12 +810,24 @@ mod tests {
         assert!(close(s.earliest_s, 0.572) && close(s.set_s, 0.85) && s.off_balance);
         assert!(close(s.hurry(0.572), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.711), 0.5));
         assert!(close(s.hurry(0.1), 1.0) && close(s.hurry(2.0), 0.0));
-        assert!(close(s.sigma_mult(1.0), 3.0) && close(s.speed_mult(1.0), 0.82));
-        assert!(close(s.sigma_mult(0.5), 2.0) && close(s.speed_mult(0.5), 0.91));
+        assert!(
+            close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF)
+                && close(s.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS)
+        );
+        assert!(
+            close(s.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
+                && close(
+                    s.speed_mult(0.5),
+                    1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS)
+                )
+        );
         // On balance: only the rush terms.
         let b = SetUp::new(0.65, 0.0, 0.0);
         assert!(close(b.set_s, 0.65) && !b.off_balance);
-        assert!(close(b.sigma_mult(1.0), 2.0) && close(b.speed_mult(1.0), 0.90));
+        assert!(
+            close(b.sigma_mult(1.0), 1.0 + K_RUSH)
+                && close(b.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS)
+        );
         assert!(close(b.sigma_mult(0.0), 1.0) && close(b.speed_mult(0.0), 1.0));
     }
 
@@ -729,12 +841,18 @@ mod tests {
     fn the_drift_term_follows_the_unbraked_speed() {
         let to = Vec3::new(30.0, 0.0, 0.0);
         let fast = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 7.0, 0.0), to, false)).with_drift(7.0);
-        assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 3.0));
+        assert!(close(fast.off_weight(1.0), 1.0) && close(fast.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF));
         let slow = SetUp::new(0.65, 0.0, footwork_s(Vec3::new(0.0, 4.5, 0.0), to, false)).with_drift(4.5);
         // 1.78 of the 3.2 m/s his transfer absorbs (worked above).
         let w = slow.off_weight(1.0);
         assert!(slow.off_balance && (w - 0.557).abs() < 0.01, "{w}");
-        assert!(close(slow.sigma_mult(1.0), 2.0 + w) && close(slow.speed_mult(1.0), 1.0 - 0.10 - 0.08 * w));
+        assert!(
+            close(slow.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF * w)
+                && close(
+                    slow.speed_mult(1.0),
+                    1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS * w
+                )
+        );
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));
         assert_eq!(dive.off_weight(1.0), 1.0);
@@ -743,9 +861,9 @@ mod tests {
     // A sourced check of the hurry rule with the drift term (approach note §3): Báez's backhand
     // deep in the hole (Statcast, MLB.com 2020, read) was let go 0.60 s after he had it at 81.0
     // mph, against his 88.3 mph max-effort arm (92%). An elite `Transfer` (grade 70: 0.65 s ×
-    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 88–93% of
-    // his arm under the rule (RUSH_MIN_FRAC 0.88; 91–96% with the old 0.6, review 2026-12-07
-    // P2-1): within a few points of the play.
+    // 1.08⁻² = 0.557 s), moving away from first at 4–5 m/s, let go at 0.60 s, keeps 95–98% of
+    // his arm under the rule. That rule comes from 18,500 throws of 2024 (OFF_SPEED_LOSS); this
+    // one play lost more than most, so it is a limit: hurry costs something, and no more than here.
     #[test]
     fn the_hurry_rule_matches_a_measured_backhand_exchange() {
         let to = Vec3::new(30.0, -10.0, 0.0);
@@ -754,7 +872,10 @@ mod tests {
             let vel = to.normalized() * -away;
             let su = SetUp::new(base, 0.0, footwork_s(vel, to, false)).with_drift(off_line_mps(vel, to));
             let kept = su.speed_mult(su.hurry(0.60));
-            assert!((kept - 81.0 / 88.3).abs() < 0.05, "moving away at {away} m/s he keeps {kept:.3} of his arm");
+            assert!(
+                kept > 81.0 / 88.3 && kept < 1.0,
+                "moving away at {away} m/s he keeps {kept:.3} of his arm"
+            );
         }
     }
 
@@ -765,7 +886,7 @@ mod tests {
     //     §5.3's stop, v_f the free speed): set ≈ 0.65+0.12+plant, earliest = 0.88·0.77 = 0.6776;
     //     at 0.7 s hurry = (set−0.7)/(set−0.6776);
     //   off his glove shoulder (−0.12) after a dive (+0.3): set = 0.65−0.12+0.3 = 0.83,
-    //     earliest = 0.88·0.53 = 0.4664; half way hurry 0.5: speed 1−0.5·0.18 = 0.91,
+    //     earliest = 0.88·0.53 = 0.4664; half way hurry 0.5: speed 1−0.5·0.05 = 0.975,
     //     direction σ ×(1+0.5·2) = 2.
     #[test]
     fn set_up_adds_transfer_turn_and_footwork() {
@@ -778,7 +899,14 @@ mod tests {
         let b = SetUp::new(0.65, -0.12, footwork_s(Vec3::ZERO, to, true));
         assert!(close(b.set_s, 0.83) && close(b.earliest_s, 0.4664) && b.off_balance);
         let mid = 0.5 * (0.4664 + 0.83);
-        assert!(close(b.hurry(mid), 0.5) && close(b.speed_mult(0.5), 0.91) && close(b.sigma_mult(0.5), 2.0));
+        assert!(
+            close(b.hurry(mid), 0.5)
+                && close(
+                    b.speed_mult(0.5),
+                    1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS)
+                )
+                && close(b.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
+        );
         assert_eq!(b.across, 0.0);
         // A fielder taking a throw already facing his target needs 0.7 of the transfer and
         // no turn (§5.5): 0.7 · 0.65 = 0.455 s, earliest 0.4004, on balance.

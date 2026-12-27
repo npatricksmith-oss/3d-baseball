@@ -74,8 +74,20 @@ pub struct Played {
     pub of_dive: bool,
 }
 
-/// Every ball that has a launch in the game, played on `threads` threads.
+/// Every ball that has a launch in the game, played on `threads` threads by average fielders.
+#[allow(dead_code)] // the example plays them by other men
 pub fn play_all(balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
+    let men = core::array::from_fn(FielderAttrs::average);
+    play_all_by(&men, balls, plays, threads)
+}
+
+/// [`play_all`] by these fielders.
+pub fn play_all_by(
+    men: &[FielderAttrs; 9],
+    balls: &[Ball],
+    plays: u32,
+    threads: usize,
+) -> Vec<Played> {
     let env = FlightEnv::default_env();
     let field = Field::default();
     std::thread::scope(|s| {
@@ -87,7 +99,7 @@ pub fn play_all(balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
                         .iter()
                         .skip(k)
                         .step_by(threads)
-                        .filter_map(|b| replay(b, env, field, plays))
+                        .filter_map(|b| replay(men, b, env, field, plays))
                         .collect::<Vec<_>>()
                 })
             })
@@ -142,7 +154,13 @@ fn launch_for(b: &Ball, env: &FlightEnv, field: &Field) -> Option<BallState> {
     None
 }
 
-fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played> {
+fn replay(
+    men: &[FielderAttrs; 9],
+    b: &Ball,
+    env: &FlightEnv,
+    field: &Field,
+    plays: u32,
+) -> Option<Played> {
     let ball = launch_for(b, env, field)?;
     let path = batted_path(env, field, ball, 0.0, |_, _| (0.0, 0.0));
     let (land_s, lx, ly) = path.first_bounce()?;
@@ -174,7 +192,7 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
                 tau_s: bb_agents::running::LEAGUE_TAU_S,
             }],
             fielders: core::array::from_fn(|i| 0x0180 | (i as u16 + 1)),
-            fattrs: core::array::from_fn(FielderAttrs::average),
+            fattrs: *men,
             batter_box: Vec3::new(-0.95 * side, 0.30, 0.0),
             bats,
             pitch_x: None,

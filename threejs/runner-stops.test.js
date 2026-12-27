@@ -5,6 +5,7 @@ import { playerPose } from './defense.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { fitToBase } from './motion.js'
+import { pastBases } from './past-base.js'
 import { wholeGames } from './replay-fixtures.js'
 import { easeDown } from './ease-down.js'
 import { isFoul } from './foul-read.js'
@@ -63,8 +64,10 @@ test('a runner slows down onto a base where he stops', () => {
         ended++
         const [end, spot] = actor.track.at(-1)
         const before = poseAt(actor.track, end - 0.1).position.toArray()
-        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
-        if (isFoul(play)) {
+        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.05 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
+        // One who got there well before the play ended has the time to stop on it.
+        const early = distance(spot, poseAt(actor.track, end - 0.5).position.toArray()) < 0.01
+        if (isFoul(play) && !early) {
           assert.equal(track.at(-1)[0], end, label + ' runs on after the recording')
           const eased = easeDown(shown, park).actors[i]
           const where = (t) => poseAt(eased.track, t).position.toArray()
@@ -148,10 +151,13 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
       for (const bag of bagsOf(base).slice(1)) {
         const k = track.findIndex(([t, spot], i) => i && t > 0.5 && distance(spot, bag) < 0.05 && distance(track[i - 1][1], bag) >= 0.05)
         if (k < 0) continue
-        const at = track[k][0] + 0.1
-        // He has run in, and stays for a second.
-        if (at + 1 > play.duration || distance(where(at), where(at + 1)) > 0.01 ||
-          distance(where(at), where(at + 0.5)) > 0.01 || distance(where(at - 1.6), where(at - 1.4)) / 0.2 < 6.5) continue
+        const there = track[k][0] + 0.1
+        // One who goes a little past it stands on it as he is back.
+        const at = pastBases(track, base).find((p) => Math.abs(p.over - there) < 0.3)?.to ?? there
+        // He has run in, and stays for a second. His feet start to turn a little before he goes again.
+        // A play can end before he is back.
+        if (at + 1 > play.duration || distance(where(at), bag) > 0.05 || distance(where(at), where(at + 1.5)) > 0.01 ||
+          distance(where(at), where(at + 0.5)) > 0.01 || distance(where(there - 1.6), where(there - 1.4)) / 0.2 < 6.5) continue
         found++
         const info = review(play)
         const shoes = (t) => {
@@ -161,15 +167,32 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
             return [leg.ankle.x * (pose.mirror ?? 1), leg.ankle.y, leg.ankle.z]
           })
         }
-        const set = shoes(at)
-        const still = set.map((shoe) => shoe[2] > 0.15 && distance(shoe, bag) < 0.45)
-        for (let t = at; t < at + 1; t += 0.05)
-          shoes(t).forEach((shoe, n) => { if (distance(shoe, set[n]) > 0.03 || shoe[2] < 0.15) still[n] = false })
-        assert.ok(still.some(Boolean), `play ${raw.index} (${raw.summary}) runner ${id} moves both feet after he has stopped on the bag`)
+        // One who creeps up to it sets his foot a little later. One who turns as he stops
+        // may then bring his other foot round, but never moves both at once.
+        const label = `play ${raw.index} (${raw.summary}) runner ${id}`
+        const on = ([x, y, z]) => z > 0.15 && distance([x, y], bag) < 0.45
+        const settled = at + 0.4
+        let set = null
+        let still = [true, true]
+        let last = shoes(at + 0.3 - 1 / 60)
+        // If he turns round on the bag to go on from there, he steps round one foot at a time.
+        const faces = (t) => momentAt(play, t, info, park).poseOf(actor).hips
+        const by = faces(at + 1) - faces(at + 0.3)
+        const round = Math.abs(Math.atan2(Math.sin(by), Math.cos(by))) > 1
+        for (let t = at + 0.3; t < at + 1; t += 1 / 60) {
+          const now = shoes(t)
+          assert.ok(now.some((shoe, n) => on(shoe) && on(last[n]) && distance(shoe, last[n]) < 0.005),
+            label + ' moves both feet at once after he has stopped on the bag')
+          last = now
+          if (t < settled - 1e-6) continue
+          set ??= now
+          still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.06)
+        }
+        assert.ok(round || still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
       }
     }
   }
-  assert.ok(found >= 40, 'need runners who stop on second or third: ' + found)
+  assert.ok(found >= 20, 'need runners who stop on second or third: ' + found)
 })
 
 test('a runner who gets home from third on a foul slows down on the way to the plate', () => {

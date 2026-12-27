@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { legTarget, overFeet, withinReach } from './legs.js'
+import { pitchesFrom } from './delivery.js'
 import { COME_SET_S, setTime } from './swing.js'
 import { poseAt } from './tracks.js'
 import { wristFor } from './wrist.js'
@@ -59,7 +60,7 @@ function layOut(play, actor, base) {
   const spot = new V(...track[0][1]).setZ(0)
   const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
   if (!pitcher || spot.distanceTo(bag) > AT_BAG_M) return null
-  const mound = new V(...pitcher.track[0][1]).setZ(0)
+  const mound = pitchesFrom(pitcher).setZ(0)
   const home = bag.clone().negate().normalize()
   const second = new V(-1, 1).normalize()
   const face = angle(mound.clone().sub(bag)) - OPEN

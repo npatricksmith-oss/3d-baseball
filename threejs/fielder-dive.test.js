@@ -64,12 +64,17 @@ const only = async (is) => {
 test('every dive lays him out on the ground, and he is on his feet again after it', async (t) => {
   const list = await only(() => true)
   for (const { dive, up, pose, play, where } of list) {
-    if (dive.at + 0.3 < play.duration) {
-      const down = pose(dive.at + 0.3)
+    // A leap for a ball at his chest takes longer to come down from.
+    const landed = dive.at + (dive.height > 0.8 ? 0.4 : 0.3)
+    if (landed < play.duration) {
+      const down = pose(landed)
       assert.ok(down.pelvis.z < 0.4, `${where}: belt ${down.pelvis.z.toFixed(2)} m up`)
       assert.ok(down.neck.z < 0.6, `${where}: neck ${down.neck.z.toFixed(2)} m up`)
-      for (const leg of down.legs)
-        assert.ok(leg.knee.z < 0.35, `${where}: knee ${leg.knee.z.toFixed(2)} m up`)
+      // Real men land on one thigh while the other leg still swings up behind them,
+      // with its knee about as high as the belt was (MLB replays by eye).
+      const [low, high] = down.legs.map((leg) => leg.knee.z).sort((a, b) => a - b)
+      assert.ok(low < 0.35, `${where}: both knees up, the lower one ${low.toFixed(2)} m`)
+      assert.ok(high < 0.5, `${where}: knee ${high.toFixed(2)} m up`)
     }
     // He may bend down again at once for a ball at his feet. One who picks it up
     // before he is up rises from there.

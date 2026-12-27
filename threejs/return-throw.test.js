@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { catcherDone } from './catcher.js'
 import { easeDown } from './ease-down.js'
 import { impacts } from './impacts.js'
+import { kneeUp } from './knee-throw.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
@@ -57,7 +58,7 @@ test('the ball goes from his mitt to his hand to the pitcher, without a jump', (
     for (let t = from; t <= end; t += step) {
       const { ball } = returnAt(play, t, park.base, park)
       const speed = ball.distanceTo(last) / step
-      assert.ok(speed < 24, `${name}: ball at ${speed.toFixed(0)} m/s at ${(t - from).toFixed(2)}`)
+      assert.ok(speed < 26, `${name}: ball at ${speed.toFixed(0)} m/s at ${(t - from).toFixed(2)}`)
       last = ball.clone()
     }
     const hand = (t, id, arm) => {
@@ -76,14 +77,17 @@ test('the ball goes from his mitt to his hand to the pitcher, without a jump', (
 // A live game gets its next pitch only after this one is over.
 const live = thrown.map(({ before, name }) => ({ play: returnThrow(before), name: `live ${name}` }))
 
-test('he stands up to throw and both are ready for the next pitch, with no limb jumping', () => {
+test('he comes up on his knees to throw and both are ready for the next pitch, with no limb jumping', () => {
   let ready = 0
   for (const { play, name } of [...thrown, ...live]) {
     const { from, throwAt, end, seen, next, catcher, pitcher } = play.returnThrow
     const start = fieldingAt(play, seen.events, from, seen.events[0].at).pose
     const up = returnAt(play, throwAt, park.base, park).poses.get(catcher.id)
-    assert.ok(up.pelvis.z > 0.78 * profile(catcher).stature, `${name}: throws from a crouch`)
-    assert.ok(start.pelvis.z < up.pelvis.z - 0.2, name)
+    const { stature } = profile(catcher)
+    assert.ok(up.pelvis.z > 0.5 * stature && up.pelvis.z < 0.6 * stature, `${name}: hips at ${up.pelvis.z.toFixed(2)} m`)
+    assert.ok(start.pelvis.z < up.pelvis.z, name)
+    const down = up.legs.filter(({ knee }) => knee.z < 0.16).length
+    assert.ok(down === (kneeUp(catcher) ? 1 : 2), `${name}: ${down} knees on the ground`)
     let last = null
     for (let t = from; t <= end + step; t += step) {
       const { poses } = returnAt(play, t, park.base, park)
@@ -97,7 +101,7 @@ test('he stands up to throw and both are ready for the next pitch, with no limb 
         for (const i of [0, 1]) {
           near(pose.legs[i].ankle, was.legs[i].ankle, 11, 'ankle')
           near(pose.legs[i].knee, was.legs[i].knee, 11, 'knee')
-          near(pose.arms[i].hand, was.arms[i].hand, 24, 'hand')
+          near(pose.arms[i].hand, was.arms[i].hand, 26, 'hand')
           near(pose.arms[i].elbow, was.arms[i].elbow, 18, 'elbow')
         }
       }

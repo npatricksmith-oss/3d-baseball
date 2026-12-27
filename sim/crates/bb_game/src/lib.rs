@@ -2,12 +2,16 @@
 
 pub mod bench;
 pub mod bullpen;
+mod bunt;
 pub mod cage;
 pub mod credits;
 pub mod describe;
 pub mod eventlog;
 pub mod game;
+pub(crate) mod infield_in;
 pub mod live;
+pub mod loose;
+pub mod loose_pitch;
 pub mod manager;
 pub mod orders;
 pub mod pa;

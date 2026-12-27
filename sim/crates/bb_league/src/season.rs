@@ -312,6 +312,9 @@ pub struct League {
     /// Each club's field manager (league-spec §7.3 item 5). Empty when a day from before there
     /// were any is built again: both sides then use the common calls.
     pub managers: Vec<bb_game::style::Style>,
+    /// Do the computer clubs give regulars days off ([`crate::rest`])? `false` only while a day
+    /// from before they did is built again ([`crate::save::Save::restore_played`]).
+    pub days_off: bool,
     /// Who they are, and the managers with no club. A club's manager has its style of `managers`.
     pub skippers: crate::skipper::Skippers,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
@@ -883,15 +886,18 @@ impl League {
                 .expect("a startup club has a farm side"),
         )?;
         let money = crate::money::MoneyConfig::default();
-        let books = crate::money::startup_books(
-            &seeds,
-            &opening_lens,
-            &club_ids,
-            &active,
-            season,
-            model,
-            &money,
-        );
+        let books = match s.books {
+            Some(books) => books,
+            None => crate::money::startup_books(
+                &seeds,
+                &opening_lens,
+                &club_ids,
+                &active,
+                season,
+                model,
+                &money,
+            ),
+        };
         let gms = crate::gm::personalities(seeds.stream(), clubs)
             .into_iter()
             .map(|personality| crate::gm::Gm {
@@ -909,6 +915,7 @@ impl League {
             gms,
             skippers: crate::skipper::Skippers::new(seeds.stream(), &managers, season),
             managers,
+            days_off: true,
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -1010,7 +1017,14 @@ impl League {
             if farm {
                 self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
-                let line = &self.lineups[club as usize];
+                // Days off are for the games of the schedule: not for a practice game or the playoffs.
+                let practice = crate::schedule::game_n(j.game_id) == crate::schedule::PRACTICE_N;
+                let scheduled = !j.playoff && !practice;
+                let line = if scheduled {
+                    self.orders_today(club, j.day)
+                } else {
+                    self.lineups[club as usize].clone()
+                };
                 bb_game::spec::TeamSpec {
                     manager: self.managers.get(club as usize).copied(),
                     ..line.team_spec_full(&name, &self.people, starter, facing, &players, &load)
@@ -1431,7 +1445,8 @@ impl League {
     /// Everything of a regular-season day that comes before its games.
     pub(crate) fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
-        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) {
+        let new_week = self.day.is_multiple_of(self.trade_cfg.week_days.max(1));
+        if new_week {
             // A month before the deadline each club looks at where it stands.
             if self.plan_day() == Some(self.day) {
                 self.pick_plans();
@@ -1440,11 +1455,15 @@ impl League {
             // and all season they look at the free agents (§6.6 item 4).
             if self.trade_window_open() {
                 self.cpu_trades();
-                self.week_offer();
             }
             self.cpu_signings();
         }
         self.cpu_moves();
+        // The offer to the owner comes after every other move of the morning, so that it is still
+        // as good when he reads it.
+        if new_week && self.trade_window_open() {
+            self.week_offer();
+        }
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         self.start_debut_clocks(&games);
@@ -1845,6 +1864,8 @@ mod tests {
     fn the_opposing_starter_sets_each_order() {
         use bb_observe::Hand::{Left, Right};
         let mut l = League::new(11, 4, 6).unwrap();
+        // The standing orders, with nobody resting (`crate::rest` has its own tests).
+        l.days_off = false;
         let jobs = l.jobs(1, &[(100_001, 1, 0), (150_000, 1, 0)], false);
         for line in l.lineups.iter_mut().chain(&mut l.farm.lineups) {
             line.vs_left = line.order;

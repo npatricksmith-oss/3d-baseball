@@ -1,0 +1,31 @@
+id = "bunt-003"
+title = "A bunt in the air is no infield fly: the runners get no protection"
+rules = ["OBR Definitions, Infield Fly", "rules-spec 5.9"]
+milestone = "M5"
+tags = ["bunt"]
+
+[initial]
+outs = 0
+bases = { first = "A.2", second = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+
+[[step]]
+fact = "BuntOffered"
+t = 0.40
+
+[[step]]
+fact = "BatContact"
+t = 0.42
+
+[[step]]
+fact = "InfieldFlyJudged"
+t = 1.2
+expect_no_events = [{ event = "InfieldFly" }]
+
+[expect]
+outs = 0
+play = "Live"

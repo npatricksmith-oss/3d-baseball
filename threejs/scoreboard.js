@@ -467,6 +467,9 @@ function parsePlateAppearance(play) {
   if (/^Sacrifice fly\b/i.test(body) || /^Double play: sacrifice fly\b/i.test(body)) {
     return { pa: 1, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 1 }
   }
+  if (/^Sacrifice bunt\b/i.test(body)) {
+    return { pa: 1, ab: 0, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
+  }
   if (/^(?:Inside-the-park home run|Home run)\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 1, doubles: 0, triples: 0, hr: 1, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
   }

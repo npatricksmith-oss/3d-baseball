@@ -1022,8 +1022,10 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
 /// Put back the lineups that started a finished game, from its log. My club's manager can
 /// change the standing lineup after the game, and the replay needs the one that played. Newer
 /// saves keep the whole club that played (`Save::restore_played`). Call this after that: an older
-/// save can have kept a lineup that was edited after the game.
+/// save can have kept a lineup that was edited after the game. The men who started are the ones
+/// after the day's days off, so nobody rests again.
 fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
+    let mut both = true;
     for (side, club) in [game.away, game.home].into_iter().enumerate() {
         // A substitute's line comes after the starter's in the same batting place. The numbers
         // in the header are the scorer's: 2-9 in the field and 10 for the designated hitter.
@@ -1039,6 +1041,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         };
         let field: Option<Vec<u32>> = (2..=9).map(at).collect();
         let (Some(field), Some(dh)) = (field, at(10)) else {
+            both = false;
             continue;
         };
         let order = starters.map(|l| l.map_or(0, |l| l.player_id));
@@ -1049,6 +1052,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         line.order = order;
         line.vs_left = order;
     }
+    league.days_off &= !both;
 }
 
 // The day is already final. Never run a second league day to get another
@@ -1277,7 +1281,7 @@ enum Auto {
 }
 
 /// Everything a manager can tell his players to try, as `(about, word, instruction)`.
-const TACTICS: [(&str, &str, Tactic); 18] = [
+const TACTICS: [(&str, &str, Tactic); 21] = [
     ("pitching", "normal", Tactic::Pitching(Pitching::Normal)),
     ("pitching", "attack", Tactic::Pitching(Pitching::Attack)),
     ("pitching", "around", Tactic::Pitching(Pitching::Around)),
@@ -1285,9 +1289,12 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
     ("batting", "take", Tactic::Batting(Batting::Take)),
     ("batting", "patient", Tactic::Batting(Batting::Patient)),
     ("batting", "protect", Tactic::Batting(Batting::Protect)),
+    ("batting", "sacrifice", Tactic::Batting(Batting::Sacrifice)),
+    ("batting", "bunt", Tactic::Batting(Batting::BuntForHit)),
     ("infield", "normal", Tactic::Infield(Infield::Auto)),
     ("infield", "in", Tactic::Infield(Infield::In)),
     ("infield", "corners", Tactic::Infield(Infield::Corners)),
+    ("infield", "bunt", Tactic::Infield(Infield::Bunt)),
     ("infield", "lines", Tactic::Infield(Infield::Lines)),
     ("infield", "shift", Tactic::Infield(Infield::Shift)),
     ("outfield", "normal", Tactic::Outfield(Outfield::Normal)),
@@ -1718,7 +1725,9 @@ fn practice(path: &Path, opponent: &str, place: &str, seed: &str) -> Result<(Liv
 /// the one it began with, there is no game, and the opening says only that (league-spec §9.7).
 fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), String> {
     let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
-    let (save, league, club) = open_my_club(path)?;
+    let (mut save, mut league, club) = open_my_club(path)?;
+    save.give_real_numbers(&mut league)
+        .map_err(|e| e.to_string())?;
     let next = league
         .next_game_of(club)
         .map_err(|e| format!("The day could not be played: {e:?}"))?
@@ -2180,7 +2189,24 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     let dir = env::temp_dir().join(format!("three-league-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("test league.bbl");
-    let league = League::new(42, 4, 6).unwrap();
+    // A league whose first club plays a game in which a man has the day off.
+    let league = (42..142)
+        .map(|seed| League::new(seed, 4, 6).unwrap())
+        .find(|league| {
+            let mut league = league.clone();
+            let id = league.teams.iter().map(|t| t.id).min().unwrap();
+            league.my_club = Some(id);
+            let next = league.next_game_of(id).unwrap();
+            next.is_some_and(|next| {
+                [next.away, next.home].iter().any(|club| {
+                    let today = next.league.orders_today(*club, next.day);
+                    let standing = &next.league.lineups[*club as usize];
+                    let usual = [standing.order, standing.vs_left];
+                    !usual.contains(&today.order) && !usual.contains(&today.vs_left)
+                })
+            })
+        })
+        .expect("a league with a man who has the day off");
     Save::create(&file, &league).unwrap().close().unwrap();
     let initial = run("open", &file, None).unwrap();
     assert!(initial["myClub"].is_null() && initial["lineup"].is_null());
@@ -2272,6 +2298,7 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         let number = actor["number"].as_u64().unwrap();
         // He is drawn to his own height and weight, and nothing his scouts judge is sent.
         assert_eq!(actor["physique"], league_body(&loaded.people[&player]));
+        assert_eq!(actor["family"], loaded.people[&player].player.family);
         let country = loaded.nationality(&loaded.people[&player].player);
         assert_eq!(actor["country"], country.code());
         assert_eq!(*numbers.entry(player).or_insert(number), number);
@@ -2281,11 +2308,25 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         actions.last().unwrap()["pitch"]["after"]["score"],
         json!(result.runs)
     );
+    // To watch it again, the men who started come back into the orders, and nobody rests twice.
+    let (save, mut again) = Save::open_read_only(&file).unwrap();
+    save.restore_played(&mut again).unwrap();
+    let score = save.box_score(result.game_id).unwrap();
+    save.close().unwrap();
+    restore_starters(&mut again, result, &score);
+    assert!(!again.days_off);
+    let rested = [result.away, result.home].iter().any(|club| {
+        let started = again.lineups[*club as usize].order;
+        let standing = &loaded.lineups[*club as usize];
+        started != standing.order && started != standing.vs_left
+    });
+    assert!(rested, "this game has no man with a day off");
     for (side, club) in [result.away, result.home].into_iter().enumerate() {
         let lines = &played["box"][side];
         let batters = lines["batters"].as_array().unwrap();
         let facing = loaded.people[&result.starters[1 - side]].player.throws;
-        for (slot, player) in loaded.lineups[club as usize]
+        for (slot, player) in loaded
+            .orders_today(club, result.day)
             .order_against(facing)
             .iter()
             .enumerate()
@@ -3182,6 +3223,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
             for actor in actors {
                 let id = actor["playerId"].as_u64().unwrap() as u32;
                 assert_eq!(actor["physique"], league_body(&league.people[&id]));
+                assert_eq!(actor["family"], league.people[&id].player.family);
                 let country = league.nationality(&league.people[&id].player);
                 assert_eq!(actor["country"], country.code());
             }

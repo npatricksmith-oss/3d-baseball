@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { batDrop, CHECK, CHECK_S, leaves } from './bat-drop.js'
+import { batToss } from './bat-toss.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { checkedSwings } from './replay-fixtures.js'
@@ -56,6 +57,8 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
     // starts to turn that way a tenth of a second before he moves.
     const home = finish + CHECK_S
     const steps = home - CHECK.step
+    // On the way there he tosses the bat away, from where it stopped (bat-toss.js).
+    const lowers = batToss(play, hitter, batting)?.from ?? Infinity
     const until = went ?? Math.max(play.duration, home + 0.5)
     const returns = until >= home
     let settled = 0
@@ -66,7 +69,7 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
       assert.ok(opened(now, stance) < Math.max(0, opened(stopped, stance)) + 0.02, 'his hips keep turning' + at(t))
       assert.ok(now.legs[0].ankle.z < stopped.legs[0].ankle.z + 0.005, 'his back foot comes up' + at(t))
       assert.ok(now.legs[1].ankle.z < flat + 0.08, 'his front foot comes up' + at(t))
-      assert.ok(now.arms.every((arm) => arm.grip), 'a hand is off the bat' + at(t))
+      assert.ok(now.arms[1].grip && (now.arms[0].grip || t > lowers), 'a hand is off the bat' + at(t))
       // The front foot stays where the stride put it until he steps back.
       if (t < steps || !returns)
         assert.ok(now.legs[1].ankle.distanceTo(stopped.legs[1].ankle) < 0.01, 'his front foot moves' + at(t))
@@ -87,22 +90,24 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
     const hands = (t) => pose(t).arms[1].hand
     const off = (t) => hands(t).distanceTo(hands(batting.launch))
     assert.ok(hands(finish).distanceTo(hands(finish + CHECK.hold)) < 0.002, 'the bat does not stay stopped' + at(finish))
-    assert.ok(off(finish + CHECK.hold + CHECK.back) < 0.002, 'the bat is not back at his shoulder' + at(steps))
+    const back = Math.min(steps, went ?? steps)
+    if (back <= lowers) assert.ok(off(back) < 0.002, 'the bat is not back at his shoulder' + at(back))
     const drop = batDrop(play, hitter, batting)
     if (went == null) {
       assert.equal(drop, null, 'he lets go of the bat' + at(until))
       continue
     }
-    // Given first base, he tosses the bat aside as he goes and jogs
+    // Given first base, he tosses the bat to the bat boy as he goes and jogs
     // down the line upright. He is not beating out a grounder.
     assert.equal(drop.kind, 'walk', 'he drops the bat as after a swing' + at(went))
-    assert.equal(drop.at, went, 'he lets go of the bat before he goes' + at(drop.at))
+    assert.ok(drop.at > went, 'he lets go of the bat before he goes' + at(drop.at))
     for (let t = went; t <= play.duration; t += 0.01) {
       const now = pose(t)
       assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
       assert.ok(now.pelvis.z > 0.88 * stature, 'he crouches' + at(t))
       for (const leg of now.legs)
-        assert.ok(leg.ankle.z < 0.55, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
+        // On film the shin of a jogger is level behind him, or a little higher (MOTION-REFERENCES.md, "Walk and jog").
+        assert.ok(leg.ankle.z < 0.72 * stature, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
     }
   }
 })
