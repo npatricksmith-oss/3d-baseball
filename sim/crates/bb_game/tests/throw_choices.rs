@@ -730,6 +730,15 @@ fn turned(text: &str, turn_deg: f64, on_first: Option<u16>) -> String {
     v.to_string()
 }
 
+/// The fixture's runner on third put on second. Since 2026-12-27 (#162) nobody lines up for the
+/// throw home on a hit with a runner on third: he scores without a play. The plays that need a
+/// throw home have their runner on second.
+fn third_to_second(text: &str) -> String {
+    let mut v: Value = serde_json::from_str(text).unwrap();
+    v["bases"][1] = v["bases"][2].take();
+    v.to_string()
+}
+
 /// The fixture's ball struck `la_deg` from the horizontal at its own speed and direction:
 /// re-pins a play the measured ground bounce changed (physics-spec §9.2, 2026-12-02), where a
 /// steep chopper now loses much more pace at its first hop.
@@ -1288,10 +1297,12 @@ fn check_risp_air_single(text: &str, label: &str, down_from: f64, down_to: f64) 
 /// wall is no longer slowed from the start of its roll (physics-spec §9.5), at 105 mph the
 /// second baseman reads the centre fielder's pickup past `RELAY_DEEP_M` while it is up and goes
 /// out as its relay man for 0.3 s, by the deep-ball rule for a ball in the air (it is taken
-/// 89 m out); at 0.97 still 0.1 s, at 0.95 and below not.
+/// 89 m out); at 0.97 still 0.1 s, at 0.95 and below not. The runner is on second since
+/// 2026-12-27 (`third_to_second`).
 #[test]
-fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_third_gets_the_singles_jobs_while_it_is_up() {
-    check_risp_air_single(&harder(include_str!("fixtures/a4/5-60.json"), 0.93), "seed 5 play 60", 0.0, 47.4);
+fn seed_5_play_60_a_liner_into_the_dirt_with_a_runner_on_second_gets_the_singles_jobs_while_it_is_up() {
+    let text = third_to_second(&harder(include_str!("fixtures/a4/5-60.json"), 0.93));
+    check_risp_air_single(&text, "seed 5 play 60", 0.0, 47.4);
 }
 
 /// Seed 5 play 149 (frozen from `445ef2c`; case (a), the shallow outfield): fifth inning, two
@@ -1438,38 +1449,66 @@ fn a_runner_from_first_passing_second_keeps_the_first_baseman_at_first() {
     }
 }
 
-/// The same rule with runners on first and third (agent-models §5.7, "Cutoffs and relays"): seed 13
-/// play 227 (frozen from main `7622093`), two out, a fly to centre that falls in at 77 m and is
-/// fielded at 86 m, the first baseman out on the cutoff home from 0.95 s. The runner from third
-/// scores before the throw; the runner from first, counted at first, then no longer makes the throw
-/// home, but the corner man already out keeps it while a runner is still going. Counting runners at
-/// the pitch's base alone (`7413eb8`'s rule), the job went to the shortstop on the cutoff to third
-/// as the run scored (3.42 s), 1.7 s before the throw. From the first baseman's going out to the
-/// throw: he stays on the cutoff home and nobody else goes out. Fails without the rule.
+/// The same rule with a runner ahead of him who scores (agent-models §5.7, "Cutoffs and relays"):
+/// seed 13 play 227 (frozen from main `7622093`), two out, a fly to centre that falls in at 77 m
+/// and is fielded at 86 m, a corner man out on the cutoff home from 0.95 s. The lead runner scores
+/// before the throw; the runner from first, counted at first, then no longer makes the throw home,
+/// but the corner man already out keeps it while a runner is still going. Counting runners at the
+/// pitch's base alone (`7413eb8`'s rule), the job went to the shortstop on the cutoff to third as
+/// the run scored, 1.7 s before the throw. From his going out to the throw: he stays on the cutoff
+/// home and nobody else goes out. The lead runner starts on second since 2026-12-27, not on third
+/// (`third_to_second`). He needs longer to score, so the ball is turned and struck harder and
+/// softer in steps, and every ball on which he scores before the throw is checked.
 #[test]
 fn a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores() {
-    let text = include_str!("fixtures/a4/13-227.json");
+    let text = third_to_second(include_str!("fixtures/a4/13-227.json"));
+    let turns = [-9.0, -6.0, -3.0, 0.0, 3.0, 6.0, 9.0];
+    let paces = [0.96, 1.0, 1.04, 1.08, 1.12, 1.16];
+    let kept = varied(&text, turns, paces)
+        .filter(|(how, text)| corner_man_keeps_the_cutoff(how, text))
+        .count();
+    assert!(
+        kept >= 3,
+        "the lead runner scores before the throw on only {kept} balls"
+    );
+}
+
+/// The check of [`a_corner_man_out_on_the_cutoff_home_keeps_it_when_the_lead_runner_scores`] on
+/// one ball. False when the ball does not give the situation.
+fn corner_man_keeps_the_cutoff(label: &str, text: &str) -> bool {
     let (out, ticks) = replay_jobs(text);
-    let &(t_throw, _) = out.released.first().expect("the premise: the outfielder throws");
-    // The first baseman on main before 2026-12-07; since the outfielders' quicker start the
-    // staff's first assignment reads this ball (first down 77 m out, 9 m left of centre) a
-    // little to the left and sends the third baseman. Either corner man must keep the job.
-    let (t_out, c) = ticks.iter().find_map(|k| [2, 4].into_iter().find(|&c| k.job[c] == 24).map(|c| (k.t, c))).expect("the premise: a corner man goes out on the cutoff home");
-    // The runner from third (the batter's track comes first, then the runners in base order: first,
-    // then third) crosses the plate before the throw.
-    let scored = out.actors[11].1.iter().any(|(t, p)| *t < t_throw && p.x.hypot(p.y) < 1.0);
-    assert!(scored, "the premise: the runner from third scores before the throw at {t_throw:.2} s");
+    let Some(&(t_throw, by)) = out.released.first() else {
+        return false;
+    };
+    let mut corner = ticks.iter().filter_map(|k| {
+        let c = [2, 4].into_iter().find(|&c| k.job[c] == 24)?;
+        Some((k.t, c))
+    });
+    let Some((t_out, c)) = corner.next().filter(|_| by & 0x7f >= 7) else {
+        return false;
+    };
+    // The batter's track comes first, then the runners in base order: first, then second.
+    let mut lead = out.actors[11].1.iter();
+    if !lead.any(|(t, p)| *t > t_out && *t < t_throw && p.x.hypot(p.y) < 1.0) {
+        return false;
+    }
     for k in ticks.iter().filter(|k| k.t >= t_out && k.t < t_throw) {
-        assert_eq!(k.job[c], 24, "the corner man off the cutoff home at {:.2} s: {:?}", k.t, k.job);
+        let job = k.job;
+        assert_eq!(
+            job[c], 24,
+            "{label}: the corner man off the cutoff home at {:.2} s, before the throw at {t_throw:.2} s: {job:?}",
+            k.t
+        );
         // A middle infielder joining on the double cut home (`24`) is fine; nobody goes out on a
         // cutoff to another base (such as third, `23`, when the lead runner scores).
+        let joins = |i: usize| (i == 3 || i == 5) && job[i] == 24;
         assert!(
-            (0..6).all(|i| i == c || ((i == 3 || i == 5) && k.job[i] == 24) || !(20..30).contains(&k.job[i])),
-            "another man out on a cutoff at {:.2} s: {:?}",
-            k.t,
-            k.job
+            (0..6).all(|i| i == c || joins(i) || !(20..30).contains(&job[i])),
+            "{label}: another man out on a cutoff at {:.2} s: {job:?}",
+            k.t
         );
     }
+    true
 }
 
 /// Opus liner-single re-review P2-1 (agent-models §5.7, "A deep ball"): a ball in the air with a
@@ -1620,8 +1659,8 @@ fn base_covered_while_out(ticks: &[bb_game::live::job_trace::Tick], t_throw: f64
 /// times, third open at 0.95, 1.40 and 2.42 s) and seed 109 play 209 (none out; the shortstop comes
 /// back to third at the re-call at 1.42 s, and the pitcher, on third from 1.27 s, went back behind
 /// home there, on third again at 1.57 s and back at 1.72 s). Both balls are turned and struck
-/// softer and harder in steps, and every ball that gives the situation is checked: whenever both
-/// men are out third is covered, and a pitcher who covers third does not go back to a job and
+/// softer and harder in steps, the runner on second since 2026-12-27 (`third_to_second`), and
+/// every ball that gives the situation is checked: whenever both men are out third is covered, and a pitcher who covers third does not go back to a job and
 /// leave it again (A, B, A, B) before the throw.
 #[test]
 fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
@@ -1630,6 +1669,7 @@ fn the_pitcher_keeps_third_while_the_third_baseman_and_shortstop_are_out() {
         ("seed 107 play 40", include_str!("fixtures/a4/107-40.json")),
         ("seed 109 play 209", include_str!("fixtures/a4/109-209.json")),
     ] {
+        let text = &third_to_second(text);
         let mut kept = 0;
         for turn in [-20.0, -16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0] {
             for pace in [0.92, 0.96, 1.0, 1.04, 1.08, 1.12, 1.16] {
@@ -1854,7 +1894,8 @@ fn a_throw_that_goes_by_the_double_cut_sends_the_first_baseman_back_to_first() {
 
 /// The play's premise (an outfielder's throw to second past the first baseman out on the
 /// double cut, a middle infielder the relay man ahead of him, nobody on first), false without it,
-/// and the check: from the release until the catch he is on his way back to first.
+/// and the check: from the release until the catch he is on his way back to first, or first is
+/// left to a middle infielder who is nearer to it (one man to a bag, #163).
 fn double_cut_passed(label: &str, text: &str) -> bool {
     let (out, ticks) = replay_jobs(text);
     let Some(&(t_throw, by)) = out.released.first() else {
@@ -1877,8 +1918,18 @@ fn double_cut_passed(label: &str, text: &str) -> bool {
     let first = bb_game::play::base_pos(1);
     let flight: Vec<_> = ticks.iter().filter(|k| k.t >= t_throw && k.t < t_caught).collect();
     assert!(flight.len() > 10, "{label}: a throw in the air ({} ticks)", flight.len());
+    let far = |k: &bb_game::live::job_trace::Tick, i: usize| (k.pos[i] - first).norm();
     for k in &flight {
-        assert_eq!(k.job[2], 11, "{label}: at {:.2} s, the throw to second in the air since {t_throw:.2} s, the first baseman is not on his way back to first: {:?}", k.t, k.job);
+        let nearer = [3, 5].iter().any(|&i| k.job[i] == 11 && far(k, i) < far(k, 2));
+        assert!(
+            k.job[2] == 11 || nearer,
+            "{label}: at {:.2} s, the throw to second in the air since {t_throw:.2} s, nobody is on his way to first, or a man who is farther from it: {:?}",
+            k.t,
+            k.job
+        );
+    }
+    if flight.iter().any(|k| k.job[2] != 11) {
+        return true;
     }
     let (d0, d1) = ((flight[0].pos[2] - first).norm(), (flight[flight.len() - 1].pos[2] - first).norm());
     assert!(d1 < d0, "{label}: the first baseman {d0:.1} m from first at the release and {d1:.1} m when the ball is taken at second");

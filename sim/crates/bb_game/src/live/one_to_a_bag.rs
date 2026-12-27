@@ -22,8 +22,12 @@ impl Sim<'_> {
             let Role::Cover(b) = self.f[i].role else {
                 continue;
             };
+            // A man whom the deep ball sends out as the relay man leaves the bag he is still
+            // seen on (the double cut).
+            let goes_out = self.deep_cut_by_convention(i).unwrap_or([None; 2]);
             let lead = (0..9)
                 .filter(|&j| j != i && self.seen(i, j).0 == Role::Cover(b))
+                .filter(|&j| !goes_out.contains(&Some(j)))
                 .map(|j| self.sooner_there(j, i, b))
                 .fold(f64::NEG_INFINITY, f64::max);
             let mine = self.cover_after_chasers(i);

@@ -5926,6 +5926,8 @@ struct Sim<'a> {
     /// `ball_gen + 1` once a ball hit on the ground has been judged deep (`deep_ball`): it stays
     /// deep through the outfielder's pickup to his throw (agent-models §5.7; `latch_deep`).
     deep_gen: u64,
+    /// Who has the relay job on that ball: `ball_gen + 1` and the man (`settle_relay_man`).
+    relay_man: (u64, usize),
     /// `public_rank` for all nine at (time, ball, positions).
     rank_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
     /// `public_call_eta` for all nine at (time, ball, positions).
@@ -9918,6 +9920,7 @@ impl<'a> Sim<'a> {
     /// Teammates update their jobs when they learn of the change (`hear`).
     fn update_relay(&mut self) {
         self.latch_deep();
+        self.settle_relay_man();
         if matches!(self.ball, Ball::Free { .. }) {
             for o in 0..6 {
                 if let Some(c) = self.single_cutoff_man(o) {
@@ -16247,6 +16250,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         ball_since: t_c,
         ball_gen: 0,
         deep_gen: 0,
+        relay_man: (0, 5),
         rank_cache: Default::default(),
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
@@ -16354,6 +16358,7 @@ impl<'a> Sim<'a> {
             ball_since: self.ball_since,
             ball_gen: self.ball_gen,
             deep_gen: self.deep_gen,
+            relay_man: self.relay_man,
             rank_cache: Default::default(),
             call_eta_cache: Default::default(),
             last_known: self.last_known.clone(),
@@ -16559,6 +16564,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             }
         }
         if assigned {
+            sim.settle_relay_man();
             #[cfg(test)]
             iso_check(&sim, "expire_peels");
             sim.expire_peels();

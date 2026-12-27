@@ -27,61 +27,51 @@ fn out_for(sim: &mut Sim, i: usize, job: Role, ago: f64, pos: Vec3) {
 }
 
 #[test]
-fn the_man_who_is_out_keeps_the_relay_job_as_the_ball_moves() {
+fn the_man_with_the_relay_job_keeps_it_as_the_ball_moves() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);
-    let spots = |x: f64| Vec3::new(x, 95.0, 0.0);
-    for out in [B2, SS] {
+    let spots = || (-30..=30).map(|x| Vec3::new(f64::from(x), 95.0, 0.0));
+    let mut had = Vec::new();
+    for deep in [-30.0, 30.0] {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 6.0;
-        // Nobody out yet: the nearer man, and which one that is changes with the spot.
-        let first: Vec<usize> = (-30..=30)
-            .map(|x| sim.deep_relay_man(spots(f64::from(x)), 4))
-            .collect();
+        // Before the ball turns deep: the man from the nearer spot, who changes with the ball.
+        let first: Vec<usize> = spots().map(|from| sim.deep_relay_man(from, 4)).collect();
         assert!(first.contains(&B2) && first.contains(&SS), "{first:?}");
-        // One is out, in line for a ball up the middle; his partner is on second.
-        out_for(
-            &mut sim,
-            out,
-            Role::Relay(4),
-            2.0,
-            Vec3::new(0.0, 50.0, 0.0),
-        );
-        sim.f[8 - out].pos = base_pos(2);
-        for x in -30..=30 {
-            let from = spots(f64::from(x));
-            assert_eq!(sim.deep_relay_man(from, 4), out, "ball at {x}");
+        sim.out.facts.push(Input::BallTouched {
+            t: 3.0,
+            what: Touch::Ground { x: deep, y: 70.0 },
+        });
+        held_at(&mut sim, CF, Vec3::new(deep, 95.0, 0.0));
+        sim.settle_relay_man();
+        let man = sim.relay_man.1;
+        for from in spots() {
+            assert_eq!(sim.deep_relay_man(from, 4), man, "ball at {from:?}");
         }
-        // His partner goes out later: the first man still has it.
-        out_for(
-            &mut sim,
-            8 - out,
-            Role::Relay(4),
-            1.0,
-            Vec3::new(1.0, 50.0, 0.0),
-        );
-        assert_eq!(sim.deep_relay_man(spots(0.0), 4), out);
+        had.push(man);
     }
+    assert_eq!(had, [SS, B2]);
 }
 
+/// A man already out on a cutoff as the ball turns deep takes the relay job if he is nearer the
+/// spot than his partner, also on his partner's side; if his partner is nearer, he does not.
 #[test]
-fn a_partner_who_is_much_nearer_takes_the_relay_job() {
+fn the_man_who_is_out_takes_the_relay_job_when_he_is_nearer() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);
-    let mut st = fx.st.clone();
-    let mut sim = new_sim(&inp, &mut st);
-    sim.t = 6.0;
-    // The shortstop is out for the throw to third; the ball goes by the right fielder.
-    out_for(
-        &mut sim,
-        SS,
-        Role::Relay(3),
-        2.0,
-        Vec3::new(-12.0, 32.0, 0.0),
-    );
-    sim.f[B2].pos = base_pos(2);
-    assert_eq!(sim.deep_relay_man(Vec3::new(40.0, 95.0, 0.0), 4), B2);
+    for (y, man) in [(50.0, SS), (28.0, B2)] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 6.0;
+        let what = Touch::Ground { x: 30.0, y: 70.0 };
+        sim.out.facts.push(Input::BallTouched { t: 3.0, what });
+        held_at(&mut sim, CF, Vec3::new(30.0, 95.0, 0.0));
+        out_for(&mut sim, SS, Role::Relay(3), 2.0, Vec3::new(0.0, y, 0.0));
+        sim.f[B2].pos = base_pos(2);
+        sim.settle_relay_man();
+        assert_eq!(sim.relay_man.1, man, "the shortstop {y} m out");
+    }
 }
 
 #[test]
