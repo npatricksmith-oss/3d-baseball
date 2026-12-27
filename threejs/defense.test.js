@@ -20,6 +20,8 @@ const { park, plays } = reel()
 for (const play of plays) {
   const { contact } = swingTiming(play)
   const event = fieldingWindow(play, contact)
+  // A ball that nobody fields.
+  if (!event) continue
   const pose = (actor, t) => playerPose(play, actor, t, contact, event)
   test('release and recovery on play ' + play.index, () => {
     const pitcher = play.actors.find((a) => a.fielding && (a.id & 127) === 1)
@@ -115,7 +117,7 @@ test('a close pickup stays in front of the chest and the free hand covers the we
   for (const play of plays) {
     const { contact } = swingTiming(play)
     const event = fieldingWindow(play, contact)
-    if (event.diving || event.riseAt) continue
+    if (!event || event.diving || event.riseAt) continue
     const p = playerPose(play, event.actor, event.at, contact, event)
     const mitt = p.arms[p.gloveArm].hand
     const other = p.arms[1 - p.gloveArm]
@@ -126,7 +128,8 @@ test('a close pickup stays in front of the chest and the free hand covers the we
       assert.ok(other.hand.distanceTo(mitt) < 0.18)
       assert.ok(other.open > 0.8)
     } else {
-      assert.ok(depth > 0.29)
+      // An easy fly comes down close in front of his face.
+      assert.ok(depth > 0.15)
     }
   }
 })
@@ -164,7 +167,8 @@ test('fielders stay over the glove through the gather and tip into an overhand r
 test('the outfielder loads, plants and opens his fingers through the return', () => {
   for (const play of matching(plays, 'an outfield return', (p) => {
     const e = review(p).events[0]
-    return e?.throwAt && (e.actor.id & 127) >= 7
+    // After an easy fly with no runner to throw out he lobs it in.
+    return e?.throwAt - e?.at < 1.5 && (e.actor.id & 127) >= 7
   })) {
     const { contact } = swingTiming(play)
     const event = fieldingWindow(play, contact)
@@ -458,7 +462,8 @@ test('one cleat supports the pickup and flat soles hold through the turn', () =>
     const e = events[0]
     const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
     const pickup = pose(e.at)
-    assert.ok(pickup.legs.some((l) => l.ankle.z < 0.093))
+    // On the run he takes it as he comes down on the ball of his foot.
+    assert.ok(pickup.legs.some((l) => l.ankle.z - soleHeight(l.heel) < 0.01))
     let prev = pose(e.at - 0.59)
     for (let t = e.at - 0.59; t <= e.throwAt + 0.4; t += 1 / 120) {
       const s = pose(t)

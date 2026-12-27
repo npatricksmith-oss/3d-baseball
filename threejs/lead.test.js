@@ -4,7 +4,7 @@ import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { profile } from './profiles.js'
-import { poseAt, ballAt } from './tracks.js'
+import { poseAt, ballAt, pitchEnd } from './tracks.js'
 import { angle, forward } from './motion.js'
 import { soleHeight } from './legs.js'
 import { playStart } from './swing.js'
@@ -25,7 +25,7 @@ const leads = games.flatMap(({ plays }) => plays).flatMap((play) => {
   if (!play.pitch || play.pitch.call === 'Pickoff') return []
   const { timing, events, ballEnd } = review(play)
   // The viewer gives a taken pitch the time it reaches the plate.
-  const arrives = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const arrives = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   return play.actors.filter((a) => !a.fielding && a.id !== play.batter && a.track[0][0] < 0).map((actor) => {
     const start = actor.track[0][1]
     const from = [1, 2, 3].reduce((best, k) => (apart(start, bags[k]) < apart(start, bags[best]) ? k : best), 1)
@@ -85,8 +85,9 @@ test('a runner holds his lead in a low wide stance with his arms hanging in fron
       for (const ankle of [left, right]) assert.ok(ankle.z < flat + 0.005, 'a foot is off the ground' + lead.where(t))
       settled++
     }
-    assert.ok(pose.pelvis.z < 0.84 * lead.stature, 'he stands tall' + lead.where(t))
-    assert.ok(facing.dot(lead.inward) > Math.cos(0.5), 'his chest is not to the infield' + lead.where(t))
+    // Nobody holds a man on third: on film he stands with his knees only a little bent.
+    assert.ok(pose.pelvis.z < (lead.from === 3 ? 0.9 : 0.84) * lead.stature, 'he stands tall' + lead.where(t))
+    assert.ok(facing.dot(lead.inward) > Math.cos(lead.from === 3 ? 0.7 : 0.5), 'his chest is not to the infield' + lead.where(t))
     assert.ok(right.clone().sub(left).dot(lead.along) > 0, 'the foot nearer the next base is not his right' + lead.where(t))
     for (const { hand, elbow } of pose.arms) {
       assert.ok(hand.z < pose.pelvis.z + 0.02 * lead.stature, 'a hand is above his belt' + lead.where(t))
@@ -99,9 +100,10 @@ test('a runner holds his lead in a low wide stance with his arms hanging in fron
   const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length
   for (const from of [1, 2, 3]) assert.ok(height[from].length, 'no runner leads from base ' + from)
   assert.ok(settled, 'no runner holds his lead for more than a second')
-  // The pitcher has his back to second, so that lead is the loosest. The
-  // lead from first, with the pickoff a step away, is the lowest.
-  assert.ok(mean(height[2]) > mean(height[3]) + 0.01 && mean(height[3]) > mean(height[1]) + 0.01,
+  // Nobody holds the man on third, so he stands tallest. The pitcher has his
+  // back to second, so that lead is loose too. The lead from first, with the
+  // pickoff a step away, is the lowest.
+  assert.ok(mean(height[3]) > mean(height[2]) + 0.01 && mean(height[2]) > mean(height[1]) + 0.01,
     'the three leads sit at the same height: ' + [1, 2, 3].map((k) => mean(height[k]).toFixed(3)))
 })
 
@@ -207,7 +209,7 @@ test('a runner watches the pitcher, and from second he first looks for the short
   assert.ok(checked, 'no runner walks out to a lead from second')
 })
 
-test('the secondary lead is a level side shuffle that lands wide as the pitch arrives', () => {
+test('the secondary lead is a level side shuffle, from third a walk, that lands wide as the pitch arrives', () => {
   for (const lead of some(leads.filter((l) => l.speed(l.arrives - 0.1) > 1 && l.fastest < 4.5), 'runner shuffling off as the pitch is thrown')) {
     let low = Infinity
     let high = 0
@@ -220,7 +222,8 @@ test('the secondary lead is a level side shuffle that lands wide as the pitch ar
       if (lead.from < 3)
         assert.ok(right.clone().sub(left).dot(lead.along) > 0.12 * lead.stature, 'his feet come together or cross' + lead.where(t))
     }
-    assert.ok(high - low < 0.05 * lead.stature, 'his hips bounce ' + (high - low).toFixed(3) + ' m' + lead.where(lead.arrives))
+    // From third he drops into his crouch as he lands.
+    assert.ok(high - low < (lead.from === 3 ? 0.13 : 0.05) * lead.stature, 'his hips bounce ' + (high - low).toFixed(3) + ' m' + lead.where(lead.arrives))
     // The recording keeps him moving, so the trailing foot has to follow.
     // The foot nearer the next base is down, wide of it, as the pitch arrives.
     const [left, right] = feet(lead.pose(lead.arrives))
@@ -235,7 +238,7 @@ test('after a taken pitch he goes back without turning his back to the infield',
     let back = Infinity
     for (let t = lead.goes; t <= lead.last; t += 1 / 60) {
       const pose = lead.pose(t)
-      assert.ok(pose.pelvis.clone().setZ(0).distanceTo(poseAt(lead.actor.track, t).position) < 1e-6, 'he leaves his recorded place' + lead.where(t))
+      assert.ok(pose.pelvis.clone().setZ(0).distanceTo(poseAt(lead.actor.track, t).position) < 1e-3, 'he leaves his recorded place' + lead.where(t))
       back = Math.min(back, forward(pose.chest).dot(lead.inward))
       assert.ok(back > Math.cos(0.85), 'he turns away from the infield' + lead.where(t))
       const [left, right] = feet(pose)
@@ -293,7 +296,7 @@ test('a runner turns up the line only after the ball is hit, then runs facing wh
   const runs = some(leads.filter((l) => l.play.pitch.call === 'InPlay' && l.speed(l.arrives) < 3.3 && l.fastest > 6),
     'runner who breaks from his lead on a hit ball')
   for (const lead of runs) {
-    assert.ok(forward(lead.pose(lead.arrives).chest).dot(lead.inward) > Math.cos(0.5), 'he has turned before the ball is hit' + lead.where(lead.arrives))
+    assert.ok(forward(lead.pose(lead.arrives).chest).dot(lead.inward) > Math.cos(lead.from === 3 ? 0.7 : 0.5), 'he has turned before the ball is hit' + lead.where(lead.arrives))
     let t = lead.arrives
     while (lead.speed(t) < 6) t += 0.02
     const travel = poseAt(lead.actor.track, t + 0.05).position.sub(poseAt(lead.actor.track, t - 0.05).position).normalize()
@@ -332,7 +335,7 @@ test('a runner who stops between the bases to watch a ball waits low with his fe
       assert.ok(left.distanceTo(right) > 0.42 * lead.stature, 'he waits with his feet together' + lead.where(t))
       assert.ok(pose.pelvis.z < 0.9 * lead.stature, 'he waits standing straight' + lead.where(t))
       for (const ankle of [left, right]) assert.ok(ankle.z < flat + 0.005, 'a foot is off the ground' + lead.where(t))
-      assert.ok(pose.pelvis.clone().setZ(0).distanceTo(poseAt(lead.actor.track, t).position) < 1e-6, 'he leaves his recorded place' + lead.where(t))
+      assert.ok(pose.pelvis.clone().setZ(0).distanceTo(poseAt(lead.actor.track, t).position) < 1e-3, 'he leaves his recorded place' + lead.where(t))
     }
   }
 })

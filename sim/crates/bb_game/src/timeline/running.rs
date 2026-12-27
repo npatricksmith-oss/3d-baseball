@@ -136,11 +136,14 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
                 add(c.t_touch - 0.45, MarkerKind::SlideStart, c.runner, c.base, bag);
             }
         }
-        if c.t_tag.is_finite() {
+        if c.tagged() {
             add(c.t_tag, MarkerKind::Tag, c.cover, c.base, bag);
         }
         if c.t_touch <= c.t_tag {
             add(c.t_touch, MarkerKind::BaseTouch, c.runner, c.base, bag);
+        }
+        for &(runner, base, t) in &c.onward {
+            add(t, MarkerKind::BaseTouch, runner, base, base_pos(base));
         }
     }
 }
@@ -383,6 +386,9 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
         marker(t, MarkerKind::Catch, c.cover, at, 0.0);
         end = end.max(c.t_tag + 0.3);
     }
+    if let Some((by, t)) = c.picked_up {
+        marker(t, MarkerKind::Catch, by, c.ball.last().unwrap().1, 0.0);
+    }
     for d in &p.viz.runner_dives {
         marker(d.t_leave, MarkerKind::Dive, d.agent, d.hand_leave, 0.0);
         marker(
@@ -404,9 +410,12 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
             margin,
         );
     }
+    // On a ball still in play they have run already.
+    end = c.onward.iter().fold(end, |end, o| end.max(o.2 + 0.6));
+    let awards = if c.out_of_play { &p.awards[..] } else { &[] };
     // Let the diving runner get back on his feet before taking the award.
     let start = end;
-    for &(runner, from, to) in &p.awards {
+    for &(runner, from, to) in awards {
         let Some((_, track)) = tracks.iter_mut().find(|a| a.0 == runner) else { continue };
         award_jog(track, from, to, start, 6.0);
         let (t, at) = *track.last().unwrap();
@@ -444,6 +453,9 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
         "Picked off".to_string()
     } else if p.awards.iter().any(|a| a.2 == 4) {
         format!("Throwing error{by} on pickoff — run scores")
+    } else if let Some(&(_, base, _)) = c.onward.first() {
+        let base = if base == 2 { "second" } else { "third" };
+        format!("Throwing error{by} on pickoff — runner goes to {base}")
     } else if !p.awards.is_empty() {
         format!("Throwing error{by} on pickoff — one base awarded")
     } else if c.throwing_error() {

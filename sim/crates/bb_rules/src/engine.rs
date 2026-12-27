@@ -48,6 +48,7 @@ fn fact_time(input: &Input) -> Option<f64> {
         | Input::BallReleasedFromGlove { t, .. }
         | Input::BaseTouched { t, .. }
         | Input::BaseLeft { t, .. }
+        | Input::PitchGotAway { t, .. }
         | Input::TagContact { t, .. }
         | Input::PlayEndCheck { t } => Some(t),
     }
@@ -455,7 +456,13 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             if let PlayState::Pitch(p) = &mut st.play {
                 if (1..=3).contains(&base) && st.bases[base as usize - 1] == Some(agent) {
                     p.left[base as usize - 1] = true;
+                    p.on_loose[base as usize - 1] = p.loose.is_some();
                 }
+            }
+        }
+        Input::PitchGotAway { kind, .. } => {
+            if let PlayState::Pitch(p) = &mut st.play {
+                p.loose = Some(kind);
             }
         }
         Input::BaseLeft { t, agent, base } => {
@@ -593,15 +600,31 @@ pub fn intentional_walk(st: &mut RulesState) -> Vec<Event> {
 /// (OBR 9.07(b), 9.12(a)(6),(b),(d)(1)). No runner has arrived at
 /// his target at release on these plays.
 pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
+    after_wild_throw(st, None)
+}
+
+/// A throw with no batted ball gets away from the base but stays in play: `moves` are the
+/// runners who go on because of it, with the base each one reaches. A steal under way is
+/// complete, and each extra base is an error (OBR 9.07(b), 9.12(a)(6), (d)(1)).
+pub fn loose_throw(st: &mut RulesState, moves: &[(AgentId, Base)]) -> Vec<Event> {
+    after_wild_throw(st, Some(moves))
+}
+
+fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> Vec<Event> {
     let mut ev = Vec::new();
     if st.status != Status::InProgress { return ev; }
     let attempt = match st.play {
-        PlayState::Steal(sp) => Some(sp),
+        // The race to first on an uncaught third strike is settled on its own.
+        PlayState::Steal(sp) if moves.is_none() || sp.batter_runner.is_none() => Some(sp),
         PlayState::Dead => None,
         _ => return vec![Event::RulesWarning { code: "unexpected_overthrow" }],
     };
     let fielding = 1 - st.half.batting();
-    ev.push(Event::BallDead { reason: DeadBall::OutOfPlay });
+    if moves.is_none() {
+        ev.push(Event::BallDead {
+            reason: DeadBall::OutOfPlay,
+        });
+    }
     let pending_runs = attempt.map(|sp| sp.runs_pending).unwrap_or_default();
     let uncaught_batter = attempt.and_then(|sp| sp.batter_runner);
     for i in (0..3).rev() {
@@ -609,13 +632,19 @@ pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
         let mut from = i as Base + 1;
         // On ball four first has been awarded, but the batter is still
         // on his way there when the catcher releases (5.06(b)(4)(G)).
-        let to = match attempt {
-            Some(sp) if sp.pa_over && uncaught_batter.is_none() && runner == st.batter => 2,
-            Some(_) => (from + 2).min(4),
-            None => from + 1,
+        let stealing = attempt.is_some_and(|sp| sp.runners[i] == Some(runner));
+        let to = match (moves, attempt) {
+            (Some(moves), _) => moves
+                .iter()
+                .find(|m| m.0 == runner)
+                .map_or(from + stealing as Base, |m| m.1.min(4)),
+            (None, Some(sp)) if sp.pa_over && uncaught_batter.is_none() && runner == st.batter => 2,
+            (None, Some(_)) => (from + 2).min(4),
+            (None, None) => from + 1,
         };
-        if attempt.is_some_and(|sp| sp.runners[i] == Some(runner)) {
-            ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause: AdvanceCause::Steal });
+        if stealing {
+            let cause = attempt.map_or(AdvanceCause::Steal, |sp| StealPlay { fielders_choice: false, ..sp }.cause(i));
+            ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause });
             from += 1;
         }
         if to > from {
@@ -639,11 +668,8 @@ pub fn running_overthrow(st: &mut RulesState) -> Vec<Event> {
         });
         st.bases[1] = Some(batter);
     }
-    let cause = if attempt.is_some_and(|sp| sp.fielders_choice) {
-        AdvanceCause::FieldersChoice
-    } else {
-        AdvanceCause::Steal
-    };
+    // A run that waited for the out at first is the man from third's.
+    let cause = attempt.map_or(AdvanceCause::Steal, |sp| sp.cause(2));
     for runner in pending_runs.into_iter().flatten() {
         ev.push(Event::RunnerAdvanced {
             runner,
@@ -683,7 +709,7 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     // their bases, rules-spec §7.3) or the call awards them the base (ball four or a hit batter
     // forcing them on): the ball is live in the catcher's hands (§8).
     let award = call == PitchCall::HitByPitch || (call == PitchCall::Ball && st.balls >= 3);
-    let mut sp = StealPlay::default();
+    let mut sp = StealPlay { loose: p.loose, on_loose: p.on_loose, ..Default::default() };
     for i in 0..3 {
         let forced = st.bases[..=i].iter().all(|b| b.is_some());
         if p.left[i] && !p.hit_body && call != PitchCall::Foul && !(award && forced) {
@@ -691,7 +717,7 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
         }
     }
     let uncaught_third = !p.hit_body
-        && p.bounced
+        && (p.bounced || p.loose.is_some())
         && matches!(call, PitchCall::SwingingStrike | PitchCall::CalledStrike)
         && st.strikes == 2
         && (st.bases[0].is_none() || st.outs >= 2);
@@ -808,11 +834,7 @@ fn steal_touch(
         // orchestrator sends the lead runner's touch first).
         sp.runners[i] = None;
         st.bases[i] = None;
-        let cause = if sp.fielders_choice {
-            AdvanceCause::FieldersChoice
-        } else {
-            AdvanceCause::Steal
-        };
+        let cause = sp.cause(i);
         if base == 4 && sp.batter_runner.is_some() {
             if let Some(slot) = sp.runs_pending.iter_mut().find(|s| s.is_none()) {
                 *slot = Some(agent);
@@ -865,11 +887,7 @@ fn steal_tag(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
 fn steal_settle(st: &mut RulesState, ev: &mut Vec<Event>) {
     let PlayState::Steal(sp) = st.play else { return };
     if sp.batter_runner.is_none() && st.outs < 3 && sp.runs_pending.iter().any(|r| r.is_some()) {
-        let cause = if sp.fielders_choice {
-            AdvanceCause::FieldersChoice
-        } else {
-            AdvanceCause::Steal
-        };
+        let cause = sp.cause(2);
         let pending = if let PlayState::Steal(active) = &mut st.play {
             std::mem::take(&mut active.runs_pending)
         } else {

@@ -60,9 +60,8 @@ fn with_a_runner_on_second_and_nobody_out_only_the_right_handed_hitter_goes_the_
         .filter_map(|(a, b)| a.zip(b))
         .collect();
     assert!(both.len() > 50, "{} pitches hit in both cases", both.len());
-    let mean = |f: fn(&(Contact, Contact)) -> f64| {
-        both.iter().map(f).sum::<f64>() / both.len() as f64
-    };
+    let mean =
+        |f: fn(&(Contact, Contact)) -> f64| both.iter().map(f).sum::<f64>() / both.len() as f64;
     let (turn, speed) = (mean(|(a, b)| b.0 - a.0), mean(|(a, b)| b.1 - a.1));
     // MLB: 2.6 degrees and 1.1 mph (0.49 m/s) slower.
     assert!((1.5..3.5).contains(&turn), "{turn} degrees toward right");

@@ -130,6 +130,23 @@ pub struct StealPlay {
     /// Runners who touched home while an uncaught third strike was pending at first
     /// (OBR 5.08(a): no run counts if the batter-runner is retired for the third out at first).
     pub runs_pending: [Option<AgentId>; 3],
+    /// The pitch got away from the catcher.
+    pub loose: Option<Loose>,
+    /// The runner from each base went only when it did: he advances on a wild pitch or a passed
+    /// ball, not on a stolen base (OBR 9.07(a), 9.13).
+    pub on_loose: [bool; 3],
+}
+
+impl StealPlay {
+    /// The cause to write for an advance of the runner from base `i + 1`.
+    pub fn cause(&self, i: usize) -> AdvanceCause {
+        match self.loose {
+            Some(Loose::WildPitch) if self.on_loose[i] => AdvanceCause::WildPitch,
+            Some(Loose::PassedBall) if self.on_loose[i] => AdvanceCause::PassedBall,
+            _ if self.fielders_choice => AdvanceCause::FieldersChoice,
+            _ => AdvanceCause::Steal,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -143,6 +160,17 @@ pub struct PitchState {
     /// The runner on each base (index = base − 1) left it for the next one with the pitch
     /// (`BaseLeft` while the pitch is being judged; rules-spec §8).
     pub left: [bool; 3],
+    /// The pitch got away from the catcher (`PitchGotAway`), and by whose fault.
+    pub loose: Option<Loose>,
+    /// The runner on each base left it only after that.
+    pub on_loose: [bool; 3],
+}
+
+/// Who is charged with a pitch that got away and let a runner advance (OBR 9.13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loose {
+    WildPitch,
+    PassedBall,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +317,9 @@ pub enum AdvanceCause {
     Steal,
     FieldersChoice,
     Error,
+    /// He went on a pitch that got away from the catcher (OBR 9.13).
+    WildPitch,
+    PassedBall,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -390,6 +421,9 @@ pub enum Input {
     BallReleasedFromGlove { t: f64, fielder: AgentId, kind: ReleaseKind, infielder: bool },
     BaseTouched { t: f64, agent: AgentId, base: Base, holding_ball: bool },
     BaseLeft { t: f64, agent: AgentId, base: Base },
+    /// The pitch got away from the catcher. It comes before `SwingMeasured`, and before the
+    /// `BaseLeft` of each runner who goes on it.
+    PitchGotAway { t: f64, kind: Loose },
     TagContact { t: f64, fielder: AgentId, runner: AgentId, holding_ball: bool },
     /// Harness/orchestrator pseudo-fact: the play has settled (rules-spec §5.8 item 3).
     PlayEndCheck { t: f64 },

@@ -1,6 +1,6 @@
 //! Release execution noise (agent-models §1.3, §2.3; Codex review #9).
 
-use bb_agents::motor::{ReleaseNoise, TRUNC_SIGMA, execute_release};
+use bb_agents::motor::{MISFIRE_SHARE, MISFIRE_SIZE, ReleaseNoise, TRUNC_SIGMA, USUAL_MISS, execute_release};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release};
 use bb_math::{KeyedRng, Purpose, RngKey};
 use bb_observe::PitchType;
@@ -51,21 +51,38 @@ fn per_component_scales_bounds_and_draw_order() {
             (ex.state.r.x - pl.r.x) / noise.point,
             (ex.state.r.z - pl.r.z) / noise.point,
         ];
-        // Draw order is the replay contract: component k uses the k-th truncated normal.
+        // Draw order is the replay contract: component k uses the k-th truncated normal, and the
+        // draw after them says if the pitch gets away from him (yaw and elevation are scaled).
         if i == 0 {
             let mut r = rng(0);
+            let z: [f64; 7] = std::array::from_fn(|_| r.truncated_normal(TRUNC_SIGMA));
+            let size = USUAL_MISS * if r.uniform() < MISFIRE_SHARE { MISFIRE_SIZE } else { 1.0 };
             for (k, dk) in d.iter().enumerate() {
-                let z = r.truncated_normal(TRUNC_SIGMA);
+                let z = if k < 2 { size * z[k] } else { z[k] };
                 assert!((dk - z).abs() < 1e-9, "component {k}: {dk} vs draw {z}");
             }
         }
         for (k, dk) in d.iter().enumerate() {
-            assert!(dk.abs() <= TRUNC_SIGMA + 1e-9, "component {k} beyond 4σ: {dk}");
+            let most = TRUNC_SIGMA * if k < 2 { USUAL_MISS * MISFIRE_SIZE } else { 1.0 };
+            assert!(dk.abs() <= most + 1e-9, "component {k} beyond 4σ: {dk}");
             sums[k] += dk * dk;
         }
     }
     for (k, s) in sums.iter().enumerate() {
         let sd = (s / n as f64).sqrt();
         assert!((sd - 1.0).abs() < 0.03, "component {k}: unit-σ estimate {sd}");
+    }
+}
+
+#[test]
+fn a_throw_that_slips_goes_farther_off_and_nothing_else_changes() {
+    use bb_agents::motor::{ThrowNoise, execute_throw};
+    let noise = ThrowNoise::new(0.02);
+    for play in 0..50 {
+        let set = execute_throw(35.0, &noise, &mut rng(play));
+        let slipped = execute_throw(35.0, &noise.with_slip(1.0), &mut rng(play));
+        assert_eq!(slipped.speed, set.speed);
+        assert!((slipped.yaw_err - ThrowNoise::SLIP_SPREAD * set.yaw_err).abs() < 1e-12);
+        assert!((slipped.pitch_err - ThrowNoise::SLIP_SPREAD * set.pitch_err).abs() < 1e-12);
     }
 }

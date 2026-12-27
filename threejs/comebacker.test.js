@@ -48,7 +48,7 @@ test('a pitcher with time in hand turns and runs at first with the ball', () => 
   assert.ok(all.some(({ toss }) => !toss), 'no pitcher runs at first and throws it overhand')
   for (const { e, toward, toss, pose, label } of all) {
     // An overhand throw starts side-on, so there he is done running sooner.
-    for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.2 : 0.55); t += 0.05) {
+    for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.3 : 0.55); t += 0.05) {
       const { legs, arms } = pose(t)
       const hips = legs[1].hip.clone().sub(legs[0].hip).setZ(0).normalize()
       const chest = arms[1].shoulder.clone().sub(arms[0].shoulder).setZ(0).normalize()

@@ -273,7 +273,7 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         // physical contest, including a glove arriving after the touch.
         let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
         for c in &step.viz.contests {
-            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
+            if c.tagged() && owns(c.cover, c.t_tag) {
                 tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
             }
         }
@@ -310,7 +310,10 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .dives
             .iter()
             .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
-        let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
+        let pitch = step.record.contact_state.is_none()
+            && !step.record.bounced
+            && step.viz.loose.is_none()
+            && id & 127 == 2;
         let mut catch = json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
             "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
             "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry});
