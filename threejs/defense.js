@@ -37,7 +37,7 @@ import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
 import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlide } from './field-slide.js'
 import { pickupSteps } from './field-steps.js'
-import { HOME_S, delivery, holdSet, setBody } from './delivery.js'
+import { HOME_S, delivery, holdSet, pitchOver, setBody } from './delivery.js'
 import { playStart } from './swing.js'
 import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
@@ -3071,7 +3071,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // With nothing to field and nowhere to go he holds his finish, then walks
   // back up the mound before the catcher's throw reaches him.
   const stay = role === 1 && !(route?.start < HOME_S + 0.3) && !(event?.at < HOME_S)
-  const pitch = role === 1 ? (1 - (stay ? ease(t, 0.75, 1.25) : ease(t, 0.38, 1.04))) * (1 - faceBall) : 0
+  const bent = role === 1 && !stay ? staysBent(event, contact) : 0
+  // With more than one step to go he brings that foot down at once and runs.
+  const oneLeg = bent > 0.5 && poseAt(actor.track, event.at).position.distanceTo(poseAt(actor.track, 0.5).position) < 0.7
+  const leaves = stay ? ease(t, 0.75, 1.25) : ease(t, 0.38, 1.04)
+  const pitch = role === 1 ? (1 - (oneLeg ? ease(t, ...pitchOver(event.at)) : leaves)) * (1 - faceBall) : 0
   // His feet finish their steps back also when he already turns to a ball.
   const stepping = role === 1 && t > 0 && t < 1.04
   return pitch || stepping || (stay && t < HOME_S)
@@ -3080,7 +3084,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         hurry,
         fieldTurn: offMound ? opening : 0,
         stay,
-        bent: staysBent(event, contact),
+        bent,
+        oneLeg,
+        ballAt: event?.at,
       })
     : pose
 }

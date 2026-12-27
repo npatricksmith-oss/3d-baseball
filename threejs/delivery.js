@@ -670,8 +670,12 @@ export function holdSet(play, actor, t, style, pose, weight) {
 
 // `stay` is a pitch after which he has nowhere to go: see finishClock.
 const STILL_BENT = 55 * rad
+// When his back foot comes down out of the finish, with a ball coming right back at him.
+const landsLate = (ballAt) => clamp(ballAt - 0.34, 0.62, 0.92)
+// And until when he goes over from the pitch to the ball.
+export const pitchOver = (ballAt) => [landsLate(ballAt) - 0.24, Math.min(ballAt, landsLate(ballAt) + 0.28)]
 export function delivery(play, actor, now, style, pose, weight,
-  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false, bent = 0 }) {
+  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false, bent = 0, oneLeg = false, ballAt = 0 }) {
   const t = stay ? finishClock(now, style.delivery.lands) : now
   const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
   const reach = reachFor(play, actor, style, stretch)
@@ -684,6 +688,10 @@ export function delivery(play, actor, now, style, pose, weight,
     const more = bent * Math.max(0, STILL_BENT - up.angleTo(new V(0, 0, 1))) * ease(t, 0.2, 0.36)
     if (more) b.neck.copy(b.pelvis).add(up.applyAxisAngle(new V(0, 0, 1).cross(forward(home)).normalize(), more))
   }
+  // He is still on his front leg then, with the other one up behind him. It comes
+  // through and lands on the way down to the ball, and only then does the front foot move.
+  const lands = oneLeg ? landsLate(ballAt) : 0
+  const hangs = oneLeg && t > 0.3 ? 0.3 + (t - 0.3) * 0.12 / (lands - 0.44) : t
   const s = style.stature
   // He bends at the hip joints, so the belt tips with the trunk.
   const spine = b.neck.clone().sub(b.pelvis).normalize()
@@ -704,6 +712,11 @@ export function delivery(play, actor, now, style, pose, weight,
     const [x, y] = pelvisAfter[b.spins ? 'spun' : 'stay'].at(-1).slice(1)
     const there = at([x, y - reach.shorter, 0]).sub(pose.pelvis).setZ(0)
       .multiplyScalar(1 - ease(now, walkOf(actor, b.spins).from, HOME_S - 0.05))
+    for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
+  }
+  // So does a man with the ball coming right back at him: he goes from there to the ball.
+  if (oneLeg && t > 0.3) {
+    const there = b.pelvis.clone().sub(pose.pelvis).setZ(0).multiplyScalar(1 - ease(t, lands - 0.06, pitchOver(ballAt)[1]))
     for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
   }
   const fieldNeck = pose.neck.clone()
@@ -757,12 +770,12 @@ export function delivery(play, actor, now, style, pose, weight,
   const legPose = (side, stood) => {
     const back = side === hand
     const leg = { ...stood, hip: stood.hip.clone(), ankle: stood.ankle.clone() }
-    const ankle = at(curve(t, back ? backPath : frontPath))
+    const ankle = at(curve(back ? hangs : t, back ? backPath : frontPath))
     // Back toe along the rubber, then turned toward the plate as the heel
     // comes up behind the opening hips. Front toe closed in the air and a
     // little closed where it lands.
     const toe = back
-      ? curve(t, [
+      ? curve(hangs, [
           [-2.3, windup ? 0 : toeInSet.back],
           [windup ? e.at(-1.62) : -1.62, windup ? 0 : toeInSet.back],
           [windup ? e.at(-1.38) : -1.38, toeInSet.back],
@@ -784,7 +797,7 @@ export function delivery(play, actor, now, style, pose, weight,
           [-0.14, 12],
         ])[0]
     const heel = back
-      ? curve(t, [
+      ? curve(hangs, [
           [-0.18, 0],
           [-0.14, 0.24],
           [-0.08, 0.76],
@@ -809,15 +822,17 @@ export function delivery(play, actor, now, style, pose, weight,
     ankle.z = soleHeight(heel) + Math.max(0, ankle.z - 0.092 * s) * (back ? ease(t, -0.14, 0.12) : 1)
     if (back) ankle.addScaledVector(across(home), hand * 0.124 * drop * ease(t, 0.25, 0.5))
     const walk = stay ? walkBack(now, back, walkOf(actor, b.spins)) : null
-    const reset = throwOver ? 0 : walk ? walk.gone : back
+    const steps = back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       // Down again before the hips pull at the back one.
       : ease(t, 0.54 - 0.037 * hurry, resetAt - 0.03)
+    const later = back ? ease(t, lands - 0.26, lands) : ease(t, lands + 0.01, lands + 0.22)
+    const reset = throwOver ? 0 : walk ? walk.gone : oneLeg ? later : steps
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
     // Swing around the other shoe on the way back. With a throw
     // behind him, the pitcher has to turn while crossing the mound.
-    const liftStep = walk ? walk.swing : Math.sin(reset * Math.PI)
+    const liftStep = walk ? walk.swing : back && oneLeg ? 0 : Math.sin(reset * Math.PI)
     const arc = walk ? 0.04 : back
       ? 0.076 + 0.17 * ease(Math.abs(pose.hips - home), 0.22, 1.33)
       : 0.081 + 0.143 * drop
@@ -836,9 +851,9 @@ export function delivery(play, actor, now, style, pose, weight,
     // that leg is straight. Nothing moves the front shoe while it is down.
     // In the finish that knee stays bent and lower than the hip, and the shin kicks up from it.
     if (back && t > 0.05 && !throwOver) {
-      const bent = curve(t, KICK_BEND.map(([at, d]) => [at, d === 1 ? form.kickBend : d]))[0] * weight * rad
+      const folded = curve(hangs, KICK_BEND.map(([at, d]) => [at, d === 1 ? form.kickBend : d]))[0] * weight * rad
       const swung = leg.ankle.clone().sub(leg.hip)
-      swung.clampLength(0, lerp(swung.length(), Math.min(swung.length(), 2 * SHANK * s * Math.cos(bent / 2)), ease(t, 0.05, 0.12) * (1 - ease(t, 0.46, 0.52))))
+      swung.clampLength(0, lerp(swung.length(), Math.min(swung.length(), 2 * SHANK * s * Math.cos(folded / 2)), ease(t, 0.05, 0.12) * (1 - ease(hangs, 0.46, 0.52))))
       leg.ankle.copy(leg.hip).add(swung)
     }
     if (back && t < 0.1) {
@@ -849,8 +864,11 @@ export function delivery(play, actor, now, style, pose, weight,
     }
     // Once the back foot is down he takes his weight off the front one and
     // picks it up, then does the same with the back one.
-    const grip = walk ? walk.grip : back ? 1 - ease(t, resetAt - 0.1, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
-    const lifted = walk ? 1 - grip : back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
+    const lets = back ? 1 - ease(t, resetAt - 0.1, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
+    const goes = back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
+    const off = back ? 0 : ease(t, lands - 0.02, lands + 0.05)
+    const grip = walk ? walk.grip : oneLeg ? Number(!back) - off : lets
+    const lifted = walk ? 1 - grip : oneLeg ? off : goes
     const swinging = !back && t < PLANT ? 1 : airborne(leg.ankle, leg.heel)
     if (back && !walk && grip < 1) {
       // As he lets go of it, his hips pull the shoe along the dirt.
