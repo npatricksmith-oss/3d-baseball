@@ -175,7 +175,14 @@ pub(crate) fn touch_time(from: u8, primary: f64, sh: &bb_agents::running::Shuffl
 
 /// The track of a man who steals, to the base and on: `past` is how far a head-first slide goes
 /// past it (agent-models §6.2, "Past the base").
-pub(crate) fn slide_track(c: &crate::running::Contest, primary: f64, sh: &bb_agents::running::ShuffleParams, speed: f64, tau: f64, past: f64) -> Vec<(f64, Vec3)> {
+pub(crate) fn slide_track(
+    c: &crate::running::Contest,
+    primary: f64,
+    sh: &bb_agents::running::ShuffleParams,
+    speed: f64,
+    tau: f64,
+    past: f64,
+) -> Vec<(f64, Vec3)> {
     let from = c.base - 1;
     let slide = c.t_touch - 0.45;
     let end = c.t_touch.min(c.t_tag);
@@ -190,7 +197,12 @@ pub(crate) fn slide_track(c: &crate::running::Contest, primary: f64, sh: &bb_age
         // He slides on past the base, and comes back to it as he gets up.
         use crate::live::past_base::{slid_on_m, still_past};
         let v = (at - path[path.len() - 2].1).norm() / 0.45;
-        path.extend((1..=22).map(|i| 0.1 * i as f64).map(|s| (stop + s, at + along * (slid_on_m(s, v, past) * still_past(s)))));
+        path.extend((1..=22).map(|i| 0.1 * i as f64).map(|s| {
+            (
+                stop + s,
+                at + along * (slid_on_m(s, v, past) * still_past(s)),
+            )
+        }));
     } else {
         path.push((stop + 0.6, at));
     }

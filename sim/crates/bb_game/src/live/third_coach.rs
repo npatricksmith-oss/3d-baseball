@@ -45,7 +45,9 @@ impl Sim<'_> {
         // Same box as the viewer, 15 ft foul and 2 m toward home. Use visible
         // speed and progress with typical legs, never his plan or attributes.
         let from = base_pos(3) + Vec3::new(2.0 - 4.572, -2.0 - 4.572, 0.0) / m::sqrt(2.0);
-        let home = self.t + runner_eta_to(r.s, 4, r.direction * r.v) + come_in::slide_cost_s(TYPICAL_RUNNER_SPEED);
+        let home = self.t
+            + runner_eta_to(r.s, 4, r.direction * r.v)
+            + come_in::slide_cost_s(TYPICAL_RUNNER_SPEED);
         let ball = match &self.ball {
             Ball::Thrown { .. } => {
                 let (p, v) = self.throw_observation_from(from, errors);

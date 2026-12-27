@@ -7,8 +7,8 @@
 //! every man's read of the play he is on it, and his path coordinate stays there. This is where
 //! his body is in the recorded track. It is laid on when the play is over and changes nothing
 //! in it.
-use super::*;
 use super::come_in::SLIDE_TOUCH_MPS;
+use super::*;
 use crate::running::choice;
 
 /// How far the hips of a man who stops on his feet were past the middle of the base when they
@@ -17,7 +17,10 @@ const STAND_PAST_M: [f64; 9] = [0.05, 0.2, 0.2, 0.35, 0.4, 0.45, 0.45, 0.5, 0.5]
 /// How far past the middle of the base the outstretched hand of a head-first slide stops, or
 /// would with the arm still out: 0.9 m ahead of the hips of 19 men in the same note. One
 /// whose hand stopped on the near half of the base counts as 0.
-const HEAD_FIRST_PAST_M: [f64; 19] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.1, 0.2, 0.2, 0.4, 0.55, 0.55, 0.7, 0.75, 1.3, 1.4, 1.6, 1.6];
+const HEAD_FIRST_PAST_M: [f64; 19] = [
+    0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.1, 0.2, 0.2, 0.4, 0.55, 0.55, 0.7, 0.75, 1.3, 1.4, 1.6,
+    1.6,
+];
 /// He slides on for this long after the touch, s (0.3 to 0.5 in the same clips).
 const SLIDE_ON_S: f64 = 0.45;
 /// On his feet his body begins to go past the line of the base this far before it, m [E]. From
@@ -79,26 +82,46 @@ fn smooth(t: f64, [from, to]: [f64; 2]) -> f64 {
 fn position(track: &[(f64, Vec3)], t: f64) -> Option<Vec3> {
     let i = track.partition_point(|s| s.0 < t);
     let (t1, p1) = *track.get(i)?;
-    let Some(&(t0, p0)) = i.checked_sub(1).and_then(|j| track.get(j)) else { return Some(p1) };
+    let Some(&(t0, p0)) = i.checked_sub(1).and_then(|j| track.get(j)) else {
+        return Some(p1);
+    };
     Some(p0 + (p1 - p0) * ((t - t0) / (t1 - t0)))
 }
 
 /// Lay every stop at second and third on the recorded tracks, and settle who went in head first.
 pub(super) fn go_past(out: &mut LiveOutput, seed: u64, play: u32) {
     for s in &mut out.runner_slides {
-        let Some((_, track)) = out.actors.iter().find(|a| a.0 == s.agent) else { continue };
+        let Some((_, track)) = out.actors.iter().find(|a| a.0 == s.agent) else {
+            continue;
+        };
         let share = HEAD_FIRST_SHARE[(s.base - 2) as usize];
         s.head_first = s.t_touch.is_finite()
             && s.t_touch - s.t_leave >= HEAD_FIRST_ROOM_S
             && choice(seed, WHOLE_GAME, s.agent, HEAD_FIRST_SUB) < share
-            && !track.iter().any(|&(t, p)| t > s.t_end + 0.1 && t < s.t_end + POPS_UP_S && (p - s.at_end).norm() > MOVED_M && s.base < 4);
+            && !track.iter().any(|&(t, p)| {
+                t > s.t_end + 0.1
+                    && t < s.t_end + POPS_UP_S
+                    && (p - s.at_end).norm() > MOVED_M
+                    && s.base < 4
+            });
     }
-    let slides = out.runner_slides.iter().filter(|s| s.head_first && s.base < 4).map(|s| (s.agent, s.base, s.t_touch, Some(s.t_end)));
-    let stops = out.runner_stops.iter().map(|&(t, id, base)| (id, base, t, None));
+    let slides = out
+        .runner_slides
+        .iter()
+        .filter(|s| s.head_first && s.base < 4)
+        .map(|s| (s.agent, s.base, s.t_touch, Some(s.t_end)));
+    let stops = out
+        .runner_stops
+        .iter()
+        .map(|&(t, id, base)| (id, base, t, None));
     for (id, base, t0, slid) in slides.chain(stops).collect::<Vec<_>>() {
-        let Some((_, track)) = out.actors.iter_mut().find(|a| a.0 == id) else { continue };
+        let Some((_, track)) = out.actors.iter_mut().find(|a| a.0 == id) else {
+            continue;
+        };
         let bag = base_pos(base);
-        let Some(before) = position(track, t0 - 0.3) else { continue };
+        let Some(before) = position(track, t0 - 0.3) else {
+            continue;
+        };
         let along = (bag - before).normalized();
         let past = match slid {
             Some(_) => head_first_past_m(seed, play, id),
@@ -113,7 +136,10 @@ pub(super) fn go_past(out: &mut LiveOutput, seed: u64, play: u32) {
             let on = match slid {
                 Some(_) if since < 0.0 => continue,
                 // The same body all the way: from where it was at the touch to where it stops.
-                Some(_) if since < SLIDE_ON_S => slid_on_m(since, SLIDE_TOUCH_MPS, at_touch + past) - at_touch + (bag - *p).dot(along),
+                Some(_) if since < SLIDE_ON_S => {
+                    slid_on_m(since, SLIDE_TOUCH_MPS, at_touch + past) - at_touch
+                        + (bag - *p).dot(along)
+                }
                 Some(stopped) => past * near * still_past(*t - stopped),
                 None => past * near * (1.0 - smooth(since, STAND_BACK_S)),
             };
@@ -139,9 +165,14 @@ mod tests {
     #[test]
     fn he_slides_on_stops_and_comes_back() {
         for far in [0.2, 0.7, 1.6] {
-            let steps: Vec<f64> = (0..=9).map(|i| slid_on_m(0.05 * i as f64, 3.3, far)).collect();
+            let steps: Vec<f64> = (0..=9)
+                .map(|i| slid_on_m(0.05 * i as f64, 3.3, far))
+                .collect();
             assert!(steps[0] == 0.0 && (steps[9] - far).abs() < 1e-9);
-            assert!(steps.windows(3).all(|w| w[2] - w[1] < w[1] - w[0]), "he loses speed all the way: {steps:?}");
+            assert!(
+                steps.windows(3).all(|w| w[2] - w[1] < w[1] - w[0]),
+                "he loses speed all the way: {steps:?}"
+            );
         }
         assert!(still_past(0.4) == 1.0 && still_past(2.1) == 0.0);
     }

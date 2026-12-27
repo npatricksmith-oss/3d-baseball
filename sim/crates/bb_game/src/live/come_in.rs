@@ -38,7 +38,9 @@ pub const SLIDE_UP_S: f64 = 0.6;
 /// How far short of the base a man at speed `v` leaves his feet, m (agent-models §6.2, "Coming
 /// into a base").
 pub(super) fn slide_lead_m(v: f64) -> f64 {
-    (SLIDE_LEAD_S * v).min(SLIDE_REACH_M + (v * v - SLIDE_TOUCH_MPS * SLIDE_TOUCH_MPS).max(0.0) / (2.0 * SLIDE_DECEL))
+    (SLIDE_LEAD_S * v).min(
+        SLIDE_REACH_M + (v * v - SLIDE_TOUCH_MPS * SLIDE_TOUCH_MPS).max(0.0) / (2.0 * SLIDE_DECEL),
+    )
 }
 
 /// How much later than a run through it a slide from speed `v` touches the base, s. Runners and
@@ -277,8 +279,12 @@ impl Sim<'_> {
         let g = r.goal;
         let p = self.ball_at(self.t).0;
         // One who slides into the next base stays there, as he can see.
-        let slid_ahead = self.r.iter().any(|o| o.id != r.id && o.start > r.start && o.slide.is_some_and(|s| s.base == g + 1));
-        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || slid_ahead || self.base_stood_on_ahead(k, g + 1) {
+        let slid_ahead = self
+            .r
+            .iter()
+            .any(|o| o.id != r.id && o.start > r.start && o.slide.is_some_and(|s| s.base == g + 1));
+        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || slid_ahead || self.base_stood_on_ahead(k, g + 1)
+        {
             return false;
         }
         let thrown_to = match self.ball {
@@ -311,7 +317,8 @@ impl Sim<'_> {
         if self.base_stood_on_ahead(k, next) {
             return true;
         }
-        let t_run = run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round) + slide_cost_s(r.vmax);
+        let t_run = run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round)
+            + slide_cost_s(r.vmax);
         let t_ball = self.ball_time_to(k, next, 2 * (r.decisions + 1) + 1, self.t + t_run)
             + self.inp.tag_up.typical_tag_s
             + tag_extra_at(next);
