@@ -222,7 +222,8 @@ def front_office(page, capture, click, screenshot, before):
         page.locator("#hub-tabs").get_by_text("Front office", exact=True).click()
     market = answer.value.json()
     club = next(c for c in market["clubs"] if c["id"] == mine)
-    room = f"${(market['cap'] - club['payroll'][0]) / 100:.1f}M"
+    left = market["cap"] - club["payroll"][0]
+    room = f"${left / 100:.{2 if left % 10 else 1}f}M"
     expect(content.locator(".scout-sum")).to_contain_text(room)
     expect(content.locator(".stat-table tbody tr")).to_have_count(sum(p["club"] == mine for p in market["players"]))
     screenshot("front-contracts")
@@ -239,6 +240,12 @@ def front_office(page, capture, click, screenshot, before):
     assert changed != club["manager"]
     expect(status).to_contain_text("Your club has a new manager: " + changed)
     expect(content.locator("[data-control=manager]")).to_have_value(changed)
+    screenshot("front-free-managers")
+    with capture("market") as answer:  # The man who had to go is free, and comes back.
+        content.locator("[data-control^=hire]").first.click()
+    back = next(c for c in answer.value.json()["clubs"] if c["id"] == mine)
+    assert back["skipper"]["name"] == club["skipper"]["name"]
+    expect(status).to_contain_text("Your club has a new manager: " + back["skipper"]["name"])
 
     click("Trades")
     own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])

@@ -43,3 +43,4 @@ Merged in PR #28. Spec, build state and what is left: [stats-engine-spec](stats-
 - [x] [#329](https://github.com/npatricksmith-oss/3d-baseball/issues/329) Stats: Owner: how much should results count in what clubs pay? (`league`, `sim`)
 - [x] [#330](https://github.com/npatricksmith-oss/3d-baseball/issues/330) Awards and the Stats screen both use FanGraphs' numbers for position and spare player (owner, 2026-12-24).
 - [x] [#331](https://github.com/npatricksmith-oss/3d-baseball/issues/331) Stats: putouts, assists, errors, fielding percentage and unearned runs (2026-12-25).
+- [x] [#874](https://github.com/npatricksmith-oss/3d-baseball/issues/874) Stats: park factors, extra bases taken and outs on the bases, and a full season against MLB (2026-12-26, [note](calibration/2026-12-26-full-season.md)).

@@ -2,6 +2,7 @@ import { Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { CATCHER, readPitch } from './catcher.js'
 import { handOver, playerPose } from './defense.js'
+import { kneelingThrow } from './knee-throw.js'
 import { solveLeg } from './legs.js'
 import { ease, forward, lerp, point, turn } from './motion.js'
 import { moundHeight } from './mound.js'
@@ -9,21 +10,26 @@ import { profile } from './profiles.js'
 import { review } from './review.js'
 import { playStart } from './swing.js'
 import { fieldingAt } from './tags.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
+import { easeWrist } from './wrist.js'
 
-// After a pitch that ends in his mitt the catcher stands up and throws the
-// ball back, and the pitcher takes it and gets ready again (#191, #234). The
-// recording stops just after the catch, so all of this is the viewer's own.
-// Seconds and metres per second. No source gave these: they are estimates.
+// After a pitch that ends in his mitt the catcher comes up on his knees and
+// throws the ball back, and the pitcher takes it and gets ready again (#191, #234).
+// The recording stops just after the catch, so all of this is the viewer's own.
+// Seconds and metres per second. The catcher's times come from film (see
+// MOTION-REFERENCES.md): the ball goes 1.3 to 2 s after the catch. The others are
+// estimates.
 export const RETURN = Object.freeze({
-  // From the end of the held catch to standing, and to the ball leaving his hand.
-  rise: 0.5,
-  release: 0.72,
+  // From the end of the held catch to tall on his knees, and to the ball leaving his hand.
+  rise: 0.56,
+  release: 1.2,
+  // From the middle of this the ball is in his bare hand and no longer in the mitt.
+  handoff: [0.3, 0.4],
   // An easy throw. A pitch is about twice as fast.
   speed: 21,
-  // He starts back down this long after the throw, and takes this long.
-  watch: 0.4,
-  crouch: 0.7,
+  // He stays on his knees this long after the throw, and takes this long to crouch again.
+  watch: 0.9,
+  crouch: 0.6,
   // The pitcher brings his hands in this long after the catch.
   gather: 0.12,
   settle: 0.45,
@@ -35,6 +41,8 @@ export const RETURN = Object.freeze({
 const UP = new V(0, 0, 1)
 // How far a hand keeps from the bones of his legs, in metres.
 const HAND_ROOM = 0.18
+// How high a shoe comes up as he goes down on a knee or gets off it, in metres.
+const DRAG = 0.03
 const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
 const G = 9.81
 
@@ -73,8 +81,12 @@ export function returnThrow(play, nextPlay) {
   const line = mound.clone().sub(home).setZ(0)
   const heading = Math.atan2(line.y, -line.x)
   const arm = catcher.throwingSide ?? 1
-  const tall = profile(catcher).stature
-  const release = point(home, heading, 0.27 * arm, 0.42, 1.76 * tall)
+  const style = profile(catcher)
+  const tall = style.stature
+  // The ball leaves from where the hand is then.
+  const bare = { gloveArm: arm > 0 ? 0 : 1, arms: [{}, {}] }
+  const kneels = (pose, t) => kneelingThrow(pose, catcher, home, heading, t - throwAt, style)
+  const release = kneels(bare, throwAt).arms[1 - bare.gloveArm].hand
   // The pitcher takes it in front of his chest, a little to his glove side.
   const other = profile(pitcher).stature
   const taken = point(mound, heading + Math.PI, -0.14 * (pitcher.throwingSide ?? 1), 0.42, 1.3 * other)
@@ -115,7 +127,7 @@ export function returnThrow(play, nextPlay) {
     duration: Math.max(play.duration, end),
     // When the glove pops, for the sound.
     returnAt: at,
-    returnThrow: { from, throwAt, at, end, catcher, pitcher, thrown, events, seen, next: nextSetup(play, nextPlay, catcher, pitcher) },
+    returnThrow: { from, throwAt, at, end, kneels, catcher, pitcher, thrown, events, seen, next: nextSetup(play, nextPlay, catcher, pitcher) },
   }
 }
 
@@ -128,7 +140,7 @@ export function nextSetup(play, nextPlay, catcher, pitcher) {
   const setup = (from) => {
     if (!setups.has(from)) {
       const { timing, events, ballEnd } = review(from)
-      const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, from.ball.at(-1)[0])
+      const contact = timing?.contact ?? pitchEnd(from, events) ?? Math.min(ballEnd, from.ball.at(-1)[0])
       setups.set(from, { start: playStart(from), contact, events })
     }
     return setups.get(from)
@@ -148,7 +160,7 @@ export function nextSetup(play, nextPlay, catcher, pitcher) {
 // From one pose to another in step `u`, 0 to 1. The feet go one after the
 // other. Each knee is solved again on the way, because getting up out of a
 // deep crouch turns a thigh too far to blend two knees.
-export function settle(from, to, u) {
+export function settle(from, to, u, lift = 0.13) {
   if (u >= 1) return to
   const pose = handOver(from, to, u, turn(0, to.hips - from.hips, 1))
   const all = ease(u, 0, 1)
@@ -156,7 +168,7 @@ export function settle(from, to, u) {
     const [a, b] = [from.legs[i], to.legs[i]]
     const step = i === to.gloveArm ? ease(u, 0, 0.55) : ease(u, 0.45, 1)
     const print = a.print.clone().lerp(b.print, step)
-    print.z += 0.13 * Math.sin(Math.PI * step) *
+    print.z += lift * Math.sin(Math.PI * step) *
       ease(Math.hypot(a.print.x - b.print.x, a.print.y - b.print.y), 0.03, 0.2)
     return solveLeg({
       hip, toe, print, ankle: print.clone(), length: b.length,
@@ -177,26 +189,35 @@ export function settle(from, to, u) {
   return pose
 }
 
+// Down on his knees or up off them: the shoes stay near the dirt, and the mitt turns
+// by way of a relaxed hand, not the long way round.
+function onKnees(from, to, u) {
+  if (u >= 1) return to
+  const pose = settle(from, to, u, DRAG)
+  Object.assign(pose.glove, easeWrist(from.glove, to.glove, ease(u, 0, 1)))
+  return pose
+}
+
 // The catcher, the pitcher and the ball at one moment of the throw. Null
 // before the catcher starts to get up.
 export function returnAt(play, t, base, park) {
   const plan = play.returnThrow
   if (!plan || t < plan.from) return null
-  const { from, throwAt, at, end, catcher, pitcher, thrown, events, seen, next } = plan
+  const { from, throwAt, at, end, kneels, catcher, pitcher, thrown, events, seen, next } = plan
   const pose = (actor, time) => {
     const mine = events.find((e) => e.actor === actor)
     const held = fieldingAt(thrown, [mine], time, 0, base)
     return held?.pose ?? playerPose(thrown, actor, time, 0, [mine], base)
   }
 
-  let man = pose(catcher, t)
+  let man = kneels(pose(catcher, t), t)
   if (t < from + RETURN.rise) {
     const down = fieldingAt(play, seen.events, t, seen.events[0].at, base).pose
-    man = settle(down, man, (t - from) / RETURN.rise)
+    man = onKnees(down, man, (t - from) / RETURN.rise)
   }
   const back = throwAt + RETURN.watch
   const crouch = t > back ? next.pose(catcher, base) : null
-  if (crouch) man = settle(man, crouch, (t - back) / (end - back))
+  if (crouch) man = onKnees(man, crouch, (t - back) / RETURN.crouch)
 
   let taker = pose(pitcher, t)
   const set = t > at + RETURN.gather ? next.pose(pitcher, base) : null
@@ -204,12 +225,11 @@ export function returnAt(play, t, base, park) {
   delete taker.heldBall
 
   // From the mitt to the bare hand as they come together at his chest.
-  const handoff = from + CATCHER.transfer
   const lift = moundHeight(taker.pelvis.x, taker.pelvis.y, park)
   let ball
   if (t < throwAt) {
     ball = man.arms[man.gloveArm].hand.clone()
-      .lerp(man.arms[1 - man.gloveArm].hand, ease(t, handoff - 0.05, handoff + 0.05))
+      .lerp(man.arms[1 - man.gloveArm].hand, ease(t, from + RETURN.handoff[0], from + RETURN.handoff[1]))
   } else if (t < at) {
     // The mound lifts the pitcher, and his glove with him.
     ball = ballAt(thrown.ball, t).addScaledVector(UP, lift * (t - throwAt) / (at - throwAt))

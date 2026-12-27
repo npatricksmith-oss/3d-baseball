@@ -32,6 +32,7 @@ const AT_BAG_M = 3
 const OTHERS_S = 1.2 // taken by another man this soon, it was meant for him
 const ARM_M = 1.05 // from the middle of his path to the glove at full reach
 const SHORT_M = 0.3 // his glove is short of the ball by this much
+const IN_FLIGHT_S = 5 // the longest throws are in the air or on the hop for about this long
 const TOUCH_M = 1.7 // a ball that turns this near to him came off his glove
 const GLOVE_M = 0.65
 
@@ -63,6 +64,8 @@ export function goToThrows(play, park) {
     if (!taken || taken.id === thrown.id || taken.diving || taken.base != null || taken.receive) continue
     // Not when he had to get up or run it down first.
     if (missed && taken.id === missed.actor.id) continue
+    // Nor when the throw got away and he ran it down seconds later.
+    if (taken.at - thrown.throwAt > IN_FLIGHT_S) continue
     const actor = man(taken.id)
     // Beside a base with a runner on it he already stands where he can take it (bag-room.js).
     if (actor.beside) continue
@@ -149,7 +152,10 @@ function knockedAt({ ball }, from, to) {
 function shortOf(spot, point) {
   const off = level(point).sub(spot)
   const reach = Math.max(0.35, Math.min(ARM_M, off.length() - SHORT_M))
-  return spot.add(off.setLength(reach)).setZ(clamp(point.z, 0.2, 2.3))
+  // A ball that goes by close to his body goes under his glove, or over it if it is high.
+  const near = Math.sqrt(Math.max(0, SHORT_M ** 2 - (off.length() - reach) ** 2))
+  const z = point.z + (point.z < 1.5 ? near : -near)
+  return spot.add(off.setLength(reach)).setZ(clamp(z, 0.2, 2.3))
 }
 
 function stepTo(play, actor, by, throwAt, at, home) {

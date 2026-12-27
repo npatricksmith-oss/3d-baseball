@@ -66,6 +66,9 @@ export function cloth(color, hem, top) {
 
 // Rest coordinates run up the leg, with zero at the kneecap. Loose
 // fabric gathers above the cuff and on the inside of a bent knee.
+// A waist is an oval, wider than it is deep.
+export const BELT = { deep: 0.9, wide: 0.97 }
+
 export function trousers(parent, style, kit, side) {
   const hem = style.socks ? -0.144 : -0.378
   function cut({ add, loft, seam }) {
@@ -134,10 +137,10 @@ export function trousers(parent, style, kit, side) {
       const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
       const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.382) / 0.066) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.009 + 0.008 * Math.sin(arc) ** 2)
+        glute * (0.017 + 0.011 * Math.sin(arc) ** 2)
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
-      v.y += (side * (y - 0.102 / 0.96) - v.y) * blend
+      v.y += (side * (y - 0.102 / BELT.wide) - v.y) * blend
     }
     const drapeLeg = (v, theta) => {
       seat(v, theta)
@@ -190,7 +193,7 @@ const digits = [
   [[-1, 0.38], [-0.62, 0], [0.62, 0], [1, 0.38], [1, 1.65], [0.62, 2], [-0.62, 2], [-1, 2.35], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.35], [0.62, 2], [-0.62, 2], [-1, 1.65], [-1, 0.38]],
 ]
 digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
-function number(add, value, mirror, kit, shirt) {
+function number(add, value, mirror, kit, shirt, top = 0.423) {
   const string = String(value)
   const paths = []
   for (const [i, digit] of [...string].entries()) {
@@ -199,7 +202,7 @@ function number(add, value, mirror, kit, shirt) {
     if (digit === '1') strokes.push([[-0.94, 4], [0.94, 4]])
     if (digit === '3') strokes.push([[-0.39, 2], [0.77, 2]])
     for (const points of strokes)
-      paths.push(points.map(([x, y]) => [centre + 0.036 * x, 0.423 - 0.043 * y]))
+      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - 0.043 * y]))
   }
   sew(add, paths, [
     [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
@@ -215,6 +218,28 @@ function number(add, value, mirror, kit, shirt) {
     drape(point, theta)
     return point
   }, mirror)
+}
+
+// A shallow arch across the shoulder blades. A panel's edge lowers both
+// the surname and the number. Fit the word between the sleeves or straps.
+function jerseyBack(add, style, mirror, kit, shirt, catcher) {
+  const { width, paths } = layout(style.family ?? '')
+  if (!paths.length) return number(add, style.number, mirror, kit, shirt)
+  const top = kit.cut === 'yoke' ? YOKE_Z - 0.016 : 0.484
+  const across = Math.min(0.0175, (catcher ? 0.18 : 0.316) / width)
+  const height = 0.009 + 0.2 * across
+  const stroke = 0.32 * across
+  const radius = 0.82
+  const arch = ([x, y]) => {
+    const angle = (x * across) / radius
+    const r = radius - y * height
+    return [r * Math.sin(angle), top - radius + r * Math.cos(angle)]
+  }
+  sew(add, paths.map((path) => path.map(arch)), [
+    [stroke * 1.4, 0.0037, kit.numeral ? kit.trim : kit.dark],
+    [stroke, 0.0063, kit.numeral ?? ivory],
+  ], (arc, z, offset) => onCloth(shirt, drape, chestAngle(arc), z, offset), mirror, 0.02)
+  number(add, style.number, mirror, kit, shirt, top - 0.106)
 }
 
 // The club name runs around the chest, below the open collar. Long names get
@@ -292,6 +317,11 @@ function shirtCut(add, kit, shirt) {
   if (kit.cut === 'yoke') round(YOKE_Z, 0.004, kit.numeral, (theta) => !front(theta) || !inCollar(width(theta), YOKE_Z))
 }
 
+// The shirt's height from the belt to the neck as it is cut, and the heights of
+// the two places between them where it bends with his back.
+export const SHIRT = 0.52
+const LOIN = 0.16, RIBS = 0.28
+
 export function uniform(parent, style, kit, catcher, mirror) {
   const waist = part(parent, ({ loft, oval, bar, seam }) => {
     // The legs carry the outside of the seat. Close the underside
@@ -338,21 +368,21 @@ export function uniform(parent, style, kit, catcher, mirror) {
     const shirt = [
       [0.025, 0.115, 0.156],
       [0.092, 0.148, 0.183],
-      [0.106, 0.156, 0.19],
-      [0.118, 0.159, 0.192],
-      [0.128, 0.158, 0.191],
-      [0.141, 0.152, 0.186],
-      [0.154, 0.148, 0.187],
-      [0.167, 0.15, 0.186],
-      [0.18, 0.153, 0.189],
-      [0.195, 0.15, 0.189],
-      [0.212, 0.146, 0.188],
-      [0.231, 0.143, 0.188],
-      [0.25, 0.144, 0.188],
-      [0.27, 0.146, 0.19, -0.002],
-      [0.294, 0.148, 0.196, -0.003],
-      [0.317, 0.151, 0.205, -0.005],
-      [0.339, 0.152, 0.211, -0.009],
+      [0.106, 0.161, 0.196],
+      [0.118, 0.167, 0.202],
+      [0.128, 0.167, 0.203],
+      [0.141, 0.159, 0.196],
+      [0.154, 0.148, 0.19],
+      [0.167, 0.15, 0.192],
+      [0.18, 0.153, 0.196],
+      [0.195, 0.15, 0.197],
+      [0.212, 0.146, 0.197],
+      [0.231, 0.143, 0.198],
+      [0.25, 0.144, 0.199],
+      [0.27, 0.146, 0.202, -0.002],
+      [0.294, 0.148, 0.206, -0.003],
+      [0.317, 0.151, 0.211, -0.005],
+      [0.339, 0.152, 0.215, -0.009],
       [0.36, 0.154, 0.217, -0.012],
       [0.382, 0.157, 0.224, -0.014],
       [0.405, 0.157, 0.225, -0.014],
@@ -362,9 +392,9 @@ export function uniform(parent, style, kit, catcher, mirror) {
       [0.481, 0.138, 0.231, -0.004],
       [0.5, 0.131, 0.229],
       [0.519, 0.123, 0.212],
-      [0.534, 0.116, 0.183],
-      [0.545, 0.108, 0.142],
-      [0.553, 0.095, 0.109],
+      [0.534, 0.116, 0.187],
+      [0.545, 0.108, 0.153],
+      [0.553, 0.095, 0.121],
       [0.56, 0.082, 0.08],
     ]
     // The collar follows the traps, dipping at the throat. Darken the
@@ -476,7 +506,7 @@ export function uniform(parent, style, kit, catcher, mirror) {
         seam(kit.trim, 0.003, [badge(side * 0.32, -0.42, 0.005), badge(0, 0, 0.006), badge(-side * 0.33, 0.43, 0.005)])
       oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
-    if (style.number != null) number(add, style.number, mirror, kit, shirt)
+    if (style.number != null) jerseyBack(add, style, mirror, kit, shirt, catcher)
     if (!catcher) return
     for (const s of [-1, 1]) {
       seam((kit.gear ?? kit.dark), 0.02, [
@@ -498,14 +528,16 @@ export function uniform(parent, style, kit, catcher, mirror) {
   }
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
-  const [hem, body, left, right] = garment(parent, jersey, 4, ({ y, z }) => {
-    const tuck = 1 - ease(z, 0.088, 0.27)
+  // Between the two, the cloth follows the back at LOIN and RIBS.
+  const [hem, loin, ribs, body, left, right] = garment(parent, jersey, 6, ({ y, z }) => {
+    const [low, middle, high] = [ease(z, 0.088, 0.19), ease(z, 0.17, 0.29), ease(z, 0.28, 0.41)]
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
-    return [tuck, 1 - tuck - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
+    return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
+  body.parent.name = 'jersey'
   shapeJersey(body.parent.geometry, style.body)
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
-  return { hem, body, shoulders: [left, right], waist, folds }
+  return { hem, back: [[loin, LOIN], [ribs, RIBS], [body, SHIRT]], body, shoulders: [left, right], waist, folds }
 }
 
 // Sculpt the complete garment once in its bind pose so the buttons,
@@ -531,7 +563,7 @@ function shapeJersey(geometry, body) {
     const front = ease(-x, 0.04, 0.123)
     const back = ease(x, 0.053, 0.121)
     const shape = (0.007 * back - 0.008 * front) * contour + 0.004 * front * sternum * upper
-    const flank = 1 - 0.047 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
+    const flank = 1 - 0.03 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
     // Slope from the trapezius into the sleeve instead of a level
     // shelf. Lower the opening at the throat, including the piping.
     const shoulder = ease(side, 0.087, 0.226) * ease(z, 0.406, 0.525)

@@ -105,16 +105,19 @@ function letGo(play, { id, track }) {
   return null
 }
 
-function route({ from, heading, speed, at, yaw, gone = -from.length() }, to, straight, radius, runOn, veer, end) {
+// `jog` is for a man who does not walk from the start: how fast he goes, and how far.
+function route({ from, heading, speed, at, yaw, gone = -from.length(), jog = null }, to, straight, radius, runOn, veer, end) {
   const p = from.clone()
   const knots = []
   let way = heading
   for (let t = at + DT; t <= end + 1e-9; t += DT) {
     const left = p.distanceTo(to)
+    const usual = jog && gone < jog.far ? jog.speed : SCORER_WALK_MPS
     if (left < 0.05) break
-    const pace = runOn && gone < runOn ? speed : speed > SCORER_WALK_MPS
-      ? Math.max(SCORER_WALK_MPS, speed - BRAKE * DT)
-      : Math.min(SCORER_WALK_MPS, speed + SPEED_UP * DT)
+    // Only a man who comes in at a run can run on. One who starts slowly walks off.
+    const pace = runOn && gone < runOn && speed > usual ? speed : speed > usual
+      ? Math.max(usual, speed - BRAKE * DT)
+      : Math.min(usual, speed + SPEED_UP * DT)
     speed = Math.min(pace, Math.sqrt(2 * SPEED_UP * left))
     if (gone >= straight || veer) {
       const aim = (gone >= straight ? angle(to.clone().sub(p)) : heading + veer) - way
@@ -140,11 +143,13 @@ function umpireAt(play, base, role) {
   }
 }
 
-// The first way to his dugout that keeps clear of everyone, or the clearest.
-function clearRoute(actors, actor, start, to, straights, end, umpires) {
+// The first way to his dugout that keeps clear of everyone, or the clearest. All of it
+// must lie `within` where he may go.
+function clearRoute(actors, actor, start, to, straights, end, umpires, { veers = VEER, wide = 0, within = () => true } = {}) {
   let best = null
-  for (const veer of VEER) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of straights) {
+  for (const veer of veers) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of straights) {
     const knots = route(start, to, straight, radius, runOn, veer, end)
+    if (!knots.every(([, xyz]) => within(xyz))) continue
     let room = Infinity
     for (const [t, xyz] of knots) {
       const p = new V(...xyz)
@@ -152,19 +157,24 @@ function clearRoute(actors, actor, start, to, straights, end, umpires) {
       if (p.length() < 1) continue
       for (const umpire of umpires) room = Math.min(room, p.distanceTo(umpire(t)))
       for (const other of actors)
-        if (other.id !== actor.id) room = Math.min(room, p.distanceTo(poseAt(other.track, t).position))
+        if (other.id !== actor.id)
+          room = Math.min(room, p.distanceTo(poseAt(other.track, t).position) - (other.fielding ? 0 : wide))
     }
     if (!best || room > best.room) best = { knots, room }
-    if (room >= SCORER_ROOM_M) return knots
+    if (room >= SCORER_ROOM_M) return best
   }
-  return best.knots
+  return best ?? { knots: [], room: -Infinity }
 }
 
-// A man who is out on the bases walks straight to his dugout from where he got up.
-export function walkOff(play, park, actor, start, to, end) {
+// A man who is out on the bases goes to his dugout from where he got up or slowed down.
+// `straights` are the ways he may keep on first, in metres, and `veers` how far he may bear
+// off to the side on them, in radians. He keeps `wide` metres more from a runner. `room` is how near he comes to anyone.
+export function wayOff(play, park, actor, start, to, end, { straights = [0], ...ways } = {}) {
   const base = park?.base ?? 27.432
-  return clearRoute(play.actors, actor, start, to, [0], end, [1, 2, 3].map((role) => umpireAt(play, base, role)))
+  return clearRoute(play.actors, actor, start, to, straights, end, [1, 2, 3].map((role) => umpireAt(play, base, role)), ways)
 }
+
+export const walkOff = (...args) => wayOff(...args).knots
 
 export function finishScorers(play, park, nextPlay) {
   const men = scorers(play)
@@ -183,7 +193,7 @@ export function finishScorers(play, park, nextPlay) {
     const dugout = specs[team]
     if (!dugout) continue
     const others = play.actors.map((a) => moved.get(a.id) ?? a)
-    const knots = clearRoute(others, actor, start, dugout.threshold.clone().setZ(0), STRAIGHT[team], end, plate)
+    const { knots } = clearRoute(others, actor, start, dugout.threshold.clone().setZ(0), STRAIGHT[team], end, plate)
     // `recorded` keeps the cameras and the score box on the simulator's route.
     moved.set(actor.id, { ...actor, recorded: actor.track, scoredAt: start.at,
       track: [...start.keep, ...knots] })

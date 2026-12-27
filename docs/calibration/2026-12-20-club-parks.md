@@ -1,5 +1,7 @@
 # Club park validation and Denver doubles
 
+> **2026-12-26:** the 0.85 to 1.20 limit is removed, and Denver has [normal walls](2026-12-26-denver-walls.md) again. The Denver numbers below are for the tall walls.
+
 [Home clubs and dimensions](../park-visuals.md#30-parks) · [League test](../league-spec.md#21-teams-and-parks) · [Historical measurements](2026-12-17-park-factors.md)
 
 **The full 31,000-game comparison is complete. Nathan accepted Denver’s result on December 20 in [PR #84](https://github.com/npatricksmith-oss/3d-baseball/pull/84).** Denver averaged 6.202 doubles per game versus 2.710 at Cedar Hollow. Its run factor of 1.229 is the only point estimate outside the 0.85–1.20 band. The approximate 95% interval of 1.176–1.281 includes the upper limit. No wall dimensions, player decisions or altitude settings were changed to bring that number down.

@@ -21,7 +21,9 @@ const TAG_REACH_M = 1.6
 const D = BASE_LINE_M / Math.SQRT2
 const BAGS = [null, [D, D], [0, 2 * D], [-D, D], [0, 0]]
 const NOBODY = 0xffff
-const CALLS = [null, 'Ball', 'CalledStrike', 'SwingingStrike', 'Foul', 'FoulTip', 'InPlay', 'HitByPitch']
+const CALLS = [null, 'Ball', 'CalledStrike', 'SwingingStrike', 'Foul', 'FoulTip', 'InPlay', 'HitByPitch',
+  null, 'Foul', 'SwingingStrike'] // the last two on a bunt
+const FOUL_BUNT = 9
 const MARKERS = ['Unknown', 'DeliveryStart', 'Release', 'PlateCross', 'SwingStart', 'CheckSwingBrake',
   'Contact', 'Bounce', 'WallHit', 'FirstStep', 'Dive', 'Catch', 'Transfer', 'ThrowRelease', 'BaseTouch',
   'SlideStart', 'Tag', 'RunScores', 'BallDead', 'UmpireCall', 'DiveUp', 'FirstBaseCall']
@@ -87,7 +89,7 @@ function readPlayers(save) {
       const p = fields(text)
       const player = {
         id: whole(p.id), number: whole(p.number), throws: whole(p.throws),
-        name: `${p.given ?? ''} ${p.family ?? ''}`.trim(),
+        name: `${p.given ?? ''} ${p.family ?? ''}`.trim(), family: p.family,
       }
       for (const agent of [whole(p.bat), whole(p.field)])
         if (agent != null && agent !== NOBODY) players.set(agent, player)
@@ -200,6 +202,7 @@ export function readTimeline(bytes) {
     distance: telemetry?.f32(14) || null,
     pitchType: telemetry?.u8(17) || null,
     call: CALLS[telemetry?.u8(22) ?? 0] ?? null,
+    foulBunt: telemetry?.u8(22) === FOUL_BUNT,
     after: after && {
       inning: after.u8(0), top: after.u8(1) === 1, outs: after.u8(2), balls: after.u8(3), strikes: after.u8(4),
       bases: [5, 6, 7].map((id) => after.u16(id, NOBODY)).map((id) => (id === NOBODY ? null : id)),
@@ -358,7 +361,8 @@ function makePlay(save, line, players, before) {
   const contact = marker('Contact')?.t ?? null
   const ball = joinBall(line.ball)
   // The call in the recording is a first guess from where the ball came down. The ruling is in the words.
-  const foul = /^(?:.*: )?Foul$/.test(line.summary)
+  // The third strike on a foul bunt has other words.
+  const foul = line.foulBunt || /^(?:.*: )?Foul(?: bunt)?(?:, error\b.*)?$/.test(line.summary)
   const call = contact == null || line.call === 'FoulTip' ? line.call : foul ? 'Foul' : 'InPlay'
   if (!call) refuse('The recording does not say what the umpire called.')
   // The recording is made after the rules have set up the next half. Hold the third out on screen.
@@ -397,7 +401,7 @@ function makePlay(save, line, players, before) {
       return {
         id, fielding: !!(id & 128), track,
         throwingSide: player ? (player.throws === 1 ? -1 : 1) : null,
-        ...(player ? { playerId: player.id, number: player.number } : {}),
+        ...(player ? { playerId: player.id, number: player.number, family: player.family } : {}),
       }
     }),
     ...(back.length ? { divesBack: back } : {}),

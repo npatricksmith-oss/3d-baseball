@@ -23,7 +23,26 @@ impl Default for BallParams {
     }
 }
 
+/// Relative humidity of the room where clubs keep their baseballs, % [S]: 57 at 70 °F, by MLB's
+/// standard (San Francisco Chronicle, 2022-05-15). The default ball and bat-ball values are for it.
+pub const STORED_RH_PCT: f64 = 57.0;
+
+/// Ball COR after storage at `rh_pct`, as a share of its value at [`STORED_RH_PCT`] [S]:
+/// 0.574 − 0.122 RH, measured at 60 mph against a cylinder (Nathan, Smith, Faber & Russell 2011,
+/// Am. J. Phys. 79, 575, Fig. 4). They assume the same share at the speed of a hit; so do we.
+pub fn stored_cor_share(rh_pct: f64) -> f64 {
+    (0.574 - 0.001_22 * rh_pct) / (0.574 - 0.001_22 * STORED_RH_PCT)
+}
+
 impl BallParams {
+    /// The same ball after storage at `rh_pct`: its weight rises by 3.8% from 33% to 97%
+    /// humidity [S] (Nathan et al. 2011, Fig. 3).
+    pub fn stored_at(self, rh_pct: f64) -> Self {
+        Self {
+            mass: self.mass * (1.0 + 0.038 * (rh_pct - STORED_RH_PCT) / 64.0),
+            ..self
+        }
+    }
     pub fn area(&self) -> f64 {
         core::f64::consts::PI * self.radius * self.radius
     }
@@ -61,5 +80,23 @@ impl AeroParams {
     }
     pub fn no_magnus(self) -> Self {
         Self { magnus: false, ..self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damp_ball_is_heavier_and_bounces_less() {
+        // Nathan et al. 2011: 4.5% less COR from 30% to 50%, 3.8% more weight from 33% to 97%.
+        assert!((1.0 - stored_cor_share(50.0) / stored_cor_share(30.0) - 0.045).abs() < 0.001);
+        let mass = |rh| BallParams::default().stored_at(rh).mass;
+        assert!((mass(97.0) / mass(33.0) - 1.038).abs() < 0.001);
+        assert_eq!(
+            BallParams::default().stored_at(STORED_RH_PCT),
+            BallParams::default()
+        );
+        assert_eq!(stored_cor_share(STORED_RH_PCT), 1.0);
     }
 }

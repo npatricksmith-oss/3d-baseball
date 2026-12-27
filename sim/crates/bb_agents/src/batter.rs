@@ -202,6 +202,26 @@ pub const NS: usize = 12;
 /// fraction of the bow; range 20% Babler & Dannemiller 1993 to 60% Calderone & Kaiser 1989); owner Q103].
 pub const CURVE_WEBER: f64 = 0.25;
 
+/// The share of a pitch's curve still to come that he leaves out when he judges where it will
+/// cross (agent-models §3.3, *The curve still to come*). People judge where a ball will go from
+/// where it is heading, and do not count in the bend that spin still gives it [S: Craig et al.
+/// 2006, Naturwissenschaften 93:97, and Dessing & Craig 2010, PLoS ONE 5:e13161, free kicks]. The
+/// size is [D]: the area where MLB hitters swing moves with the pitch's acceleration, 2.4 cm for
+/// each m/s² (analysis/statcast/swing_area_by_movement.py), and with this share our hitters' area
+/// moves as much (docs/calibration/2026-12-27-the-curve-still-to-come.md).
+pub const LATE_CURVE_MISSED: f64 = 0.40;
+
+/// The upward acceleration of the pitch he expects, m/s² [D: the one at which MLB hitters' swing
+/// area is centered on the zone, same script]. MLB's average pitch has -7.4, gravity alone -9.8.
+pub const USUAL_RISE: f64 = -6.4;
+
+/// How far from his honest estimate he places the crossing (across, height), m, with `left`
+/// seconds of flight to come, for a pitch of acceleration `(across, up)`: opposite to its bend.
+pub fn late_curve_miss(accel: (f64, f64), left: f64) -> [f64; 2] {
+    let bend = 0.5 * LATE_CURVE_MISSED * left.max(0.0).powi(2);
+    [-bend * accel.0, -bend * (accel.1 - USUAL_RISE)]
+}
+
 /// Prior σ of the batter's persistent perceptual biases (it knows its own acuity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BiasPrior {
@@ -288,6 +308,15 @@ pub struct Component {
     /// Predicted plate crossing (x, z) and time.
     pub mean: Vec3,
     pub cov: Mat3,
+}
+
+impl Component {
+    /// The same belief with its crossing moved by `by` (across, height), m.
+    pub fn moved(mut self, by: [f64; 2]) -> Self {
+        self.mean.x += by[0];
+        self.mean.y += by[1];
+        self
+    }
 }
 
 impl Bank {
@@ -795,14 +824,15 @@ pub struct OwnExecution {
     pub timing: f64,
 }
 
-/// Check swing: the batter brakes when the updated `EV_swing − EV_take` falls below minus
-/// this, runs [E] (agent-models §3.6 `θ_check`).
-pub const CHECK_THETA_RUNS: f64 = 0.03;
+/// Check swing: the batter tries to stop when the updated `EV_swing − EV_take` falls below minus
+/// this, runs [E, set so that he tries about as often as MLB hitters: 4.6 checked swings a game,
+/// Inside Edge 2012, Baseball Prospectus 2013] (agent-models §3.6 `θ_check`).
+pub const CHECK_THETA_RUNS: f64 = 0.07;
 
-/// The latest a batter can still decide to stop a swing, before his own planned contact, s
-/// [S, weak: Petrich & Clark 2018, one hitter's commit point about 280 ms before the plate;
-/// agent-models §3.6, owner Q107].
-pub const CHECK_COMMIT_S: f64 = 0.28;
+/// What it is worth to a batter, when he starts to swing, that he can still stop, runs [D:
+/// measured in our game at pitches where swing and take look the same to him: he holds up 5% of
+/// those swings and saves about 0.1 runs each time] (agent-models §3.6).
+pub const STOP_OPTION_RUNS: f64 = 0.005;
 
 /// How far inside the zone (widened by the ball) he must believe a pitch is to swing at it when
 /// he sits on a pitch, m [E] (owner Q110). 0: any pitch he believes is a strike; with 5 cm a
@@ -898,15 +928,16 @@ pub enum Approach {
 /// heart pitches than MLB, the excess is a take share; where at fewer, a sit share, fitted on the
 /// decision as it is (note §34; refitted with the honest Discipline of owner Q112, note §37, and
 /// again with the honest pitch-type belief, note §38; on 450 games after the anchoring rework,
-/// note §39; last with his belief of where the pitch crosses made honest, note §40:
+/// note §39; with his belief of where the pitch crosses made honest, note §40; last with the curve
+/// still to come partly left out, docs/calibration/2026-12-27-the-curve-still-to-come.md:
 /// `approach_fit_probe` 150 games from each of seeds 0, 1000 and 2000, pooled).
 /// One share per count, independent of location and type (note §19–§20). A rating can later
 /// move it.
 pub const APPROACH_SHARE: [[(f64, f64); 3]; 4] = [
-    [(0.441, 0.0), (0.110, 0.0), (0.0, 0.0)],
-    [(0.213, 0.0), (0.025, 0.0), (0.0, 0.0)],
-    [(0.0, 0.240), (0.0, 0.451), (0.0, 0.0)],
-    [(0.0, 0.195), (0.0, 0.787), (0.0, 0.0)],
+    [(0.436, 0.0), (0.113, 0.0), (0.0, 0.0)],
+    [(0.181, 0.0), (0.0, 0.110), (0.0, 0.0)],
+    [(0.0, 0.210), (0.0, 0.658), (0.0, 0.0)],
+    [(0.0, 0.202), (0.0, 0.810), (0.0, 0.0)],
 ];
 
 /// The approach for one pitch at count `c`, from one uniform draw `u` in [0, 1).

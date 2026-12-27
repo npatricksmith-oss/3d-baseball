@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
+import { flips } from './flip-throw.js'
 import { angle, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -8,7 +9,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every underhand toss by a man on his feet (#256).
+// Every underhand toss by a man on his feet (#256). A hard ball from as low is a sidearm throw.
 const cache = new WeakMap()
 function tosses(game) {
   if (cache.has(game)) return cache.get(game)
@@ -20,7 +21,7 @@ function tosses(game) {
     for (const e of events) {
       const { actor, throwAt } = e
       if (throwAt == null || !e.target || e.bag || e.diving || e.riseAt || e.touches?.length ||
-          e.tags?.length || ballAt(play.ball, throwAt).z >= 1.25) continue
+          e.tags?.length || !flips(e)) continue
       const toward = forward(angle(e.target))
       const spot = (dt) => poseAt(actor.track, throwAt + dt).position
       const move = spot(0.05).sub(spot(-0.05)).setZ(0).multiplyScalar(10)
@@ -57,8 +58,9 @@ test('he bends over an underhand toss and stays low after it', () => {
     const release = pose(0)
     assert.ok(release.neck.clone().sub(release.pelvis).dot(toward) > 0.15,
       `${label}: his chest is not out over his hips`)
-    for (const dt of [0, 0.1, 0.25].filter((dt) => dt <= after))
-      assert.ok(pose(dt).pelvis.z < 0.86 * stature, `${label}: he stands up ${dt} s after the toss`)
+    // On film he comes up over his front leg as he follows the ball.
+    for (const [dt, high] of [[0, 0.905], [0.1, 0.91], [0.25, 0.95]].filter(([dt]) => dt <= after))
+      assert.ok(pose(dt).pelvis.z < high * stature, `${label}: he stands up ${dt} s after the toss`)
   }
 })
 
@@ -70,7 +72,7 @@ test('the glove stays below his chin and out of the way of the ball', () => {
     }
 })
 
-test('the hand meets the ball, does not swing behind him and stays up at the target', () => {
+test('the hand meets the ball, does not swing behind him and stays out at the target', () => {
   for (const { pose, toward, ball, hold, after, label } of all) {
     assert.ok(bare(pose(0)).distanceTo(ball) < 1e-6, `${label}: hand off the ball`)
     for (let dt = -0.16; dt < 0; dt += 0.02) {
@@ -80,7 +82,9 @@ test('the hand meets the ball, does not swing behind him and stays up at the tar
     }
     for (const dt of [0.2, 0.35].filter((dt) => dt <= after)) {
       const now = pose(dt)
-      assert.ok(bare(now).z > now.neck.z - 0.05, `${label}: hand drops ${dt} s after the toss`)
+      // Not up to his face: on film it stays about as high as it let the ball go.
+      assert.ok(bare(now).z > ball.z - 0.2, `${label}: hand drops ${dt} s after the toss`)
+      assert.ok(bare(now).z < now.neck.z + 0.02, `${label}: hand up at his face ${dt} s after the toss`)
       assert.ok(bare(now).clone().sub(now.neck).dot(toward) > 0.3, `${label}: hand comes back ${dt} s after the toss`)
     }
   }

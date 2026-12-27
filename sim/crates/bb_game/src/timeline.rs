@@ -58,17 +58,19 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // Ball track: the pitch, then each batted-ball segment.
     let mut segs = Vec::new();
     let t_contact = rec.contact_state.map(|c| c.0);
+    // Where the pitch's own flight ends: at the bat, or where it gets away from the catcher.
+    let t_cut = t_contact.or(step.viz.loose.as_ref().map(|l| l.ball[0].0));
     {
         let knots: Vec<BallKnot> = step
             .pitch_flight
             .knots
             .iter()
-            .filter(|k| t_contact.map(|tc| k.t <= tc).unwrap_or(true))
+            .filter(|k| t_cut.is_none_or(|tc| k.t <= tc))
             .map(|k| BallKnot::new(k.t as f32, &v3f(k.s.r), &v3f(k.s.v)))
             .collect();
         // End the pitch exactly at contact, so the batted ball starts where the pitch stops.
         let mut knots = knots;
-        if let Some(tc) = t_contact {
+        if let Some(tc) = t_cut {
             let (r, v) = step.pitch_flight.at(tc);
             knots.push(BallKnot::new(tc as f32, &v3f(r), &v3f(v)));
         }
@@ -191,9 +193,28 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // (A home run or a ball out of play is already over by `t_end`: they go 0.4 s after.)
     let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
+    // (runner, the base he had, his jog)
+    let mut jogs: Vec<(u16, u8, running::Jog)> = Vec::new();
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
-        if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice) || to <= from {
+        if matches!(
+            cause,
+            bb_rules::AdvanceCause::OnPlay
+                | bb_rules::AdvanceCause::Steal
+                | bb_rules::AdvanceCause::FieldersChoice
+                | bb_rules::AdvanceCause::WildPitch
+                | bb_rules::AdvanceCause::PassedBall
+        ) || to <= from
+        {
+            continue;
+        }
+        // After a throw that got away in play he ran there himself.
+        if step
+            .viz
+            .contests
+            .iter()
+            .any(|c| c.onward.iter().any(|o| o.0 == *runner))
+        {
             continue;
         }
         let (t_jog, pace) = match cause {
@@ -203,8 +224,24 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             _ => (t_after, if home_run { HR_TROT_MPS } else { JOG_MPS }),
         };
         let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
+        let live = track.last().unwrap().0;
         running::award_jog(track, *from, *to, t_jog, pace);
+        let first = track.partition_point(|k| k.0 <= live).saturating_sub(1);
+        jogs.push((*runner, *from, running::Jog { first, to: *to }));
+    }
+    // From the man farthest on back: nobody passes the man ahead of him.
+    jogs.sort_by_key(|j| core::cmp::Reverse(j.1));
+    let track_of: Vec<usize> = jogs
+        .iter()
+        .map(|j| tracks.iter().position(|(id, _)| *id == j.0).unwrap())
+        .collect();
+    for (i, (_, _, jog)) in jogs.iter().enumerate() {
+        let mut track = std::mem::take(&mut tracks[track_of[i]].1);
+        if let Some(j) = i.checked_sub(1) {
+            running::trot_behind((&tracks[track_of[j]].1, &jogs[j].2), &mut track, jog);
+        }
         t_end = t_end.max(track.last().unwrap().0);
+        tracks[track_of[i]].1 = track;
     }
     // A dive the play ended during (the deciding fact can come on the dive's own tick): the
     // diver finishes his lunge to where his body lands and lies there until he is up, and
@@ -290,16 +327,40 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
-            BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
-            default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
+            PRE_SWING_LOAD_S, SwingTemplate, TAKE_HOLD_END_S, TAKE_RETURN_S, default_launch_target,
+            load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
         let side = SwingTemplate::side(ba.bats);
-        if let Some(sw) = &rec.swing {
+        if let Some(bunt) = &rec.bunt {
+            // He holds the bat as in the load until he turns; then the bunt itself moves it.
+            use bb_physics::contact::BatPose;
+            // If he stays in the box he then takes it back to his stance.
+            let stays = batter_track
+                .last()
+                .is_none_or(|k| gone_from_box(k.0).is_none());
+            let t1 = if stays {
+                bunt.goes_home()[1]
+            } else {
+                bunt.t_end()
+            };
+            let t0 = bunt.kind.turns_at().min(0.0);
+            let n = ((t1 - t0) / BAT_SAMPLE_DT_S).ceil() as usize;
+            bat_samples.extend((0..=n).map(|i| {
+                let t = (t0 + i as f64 * BAT_SAMPLE_DT_S).min(t1);
+                let k = if stays {
+                    bunt.at_and_home(t)
+                } else {
+                    bunt.at(t)
+                };
+                let knob = gone_from_box(t).map_or(k.knob, |gone| k.knob + gone);
+                tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(k.axis))
+            }));
+        } else if let Some(sw) = &rec.swing {
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
             let t1 = match sw.t_brake {
-                Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
+                Some(tb) => (tb + sw.brake_s).min(sw.t_end()),
                 None => sw.t_end(),
             };
             let t_dec = rec.t_decide.min(t0).max(0.0);
@@ -430,7 +491,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // straight to the next pitch (owner's play, seed 3647 play 62).
     // An uncaught foul: only it scores a foul pitch (a caught foul fly is an out, and a throw
     // after it that goes out of play is a throw, kind 1; agy review 2026-11-16 P2-2).
-    let foul = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::PitchResult { call: bb_rules::PitchCall::Foul, .. }));
+    let foul = step.rules_events.iter().any(|e| {
+        matches!(
+            e,
+            bb_rules::Event::PitchResult {
+                call: bb_rules::PitchCall::Foul | bb_rules::PitchCall::FoulBunt,
+                ..
+            }
+        )
+    });
     let reason = step.rules_events.iter().find_map(|e| match e {
         bb_rules::Event::BallDead { reason } => Some(match reason {
             bb_rules::DeadBall::OutOfPlay if foul => 4u8,
@@ -485,24 +554,61 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // View state after the play.
     let view = view_state(&mut fbb, st);
     for c in &step.viz.contests {
-        if c.t_tag.is_finite() { t_end = t_end.max(c.t_tag + 0.25); }
+        if c.tagged() {
+            t_end = t_end.max(c.t_tag + 0.25);
+        }
     }
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
-    let mut text = crate::describe::describe_scored(rec.call, rec.batted.map(|b| b.1.to_degrees()), &step.rules_events, &step.facts, Some(rosters), step.scorer_ruling);
+    let mut text = crate::describe::describe_credited(
+        rec.call,
+        rec.batted.map(|b| b.1.to_degrees()),
+        &step.rules_events,
+        &step.facts,
+        Some(rosters),
+        step.scorer_ruling,
+        step.credits.as_ref(),
+    );
+    if let Some(l) = step
+        .viz
+        .loose
+        .as_ref()
+        .filter(|_| !step.viz.contests.is_empty())
+    {
+        text.push_str(match l.charged() {
+            bb_rules::Loose::WildPitch => ", wild pitch",
+            bb_rules::Loose::PassedBall => ", passed ball",
+        });
+    }
     for c in &step.viz.contests {
         if c.uncaught_third {
             if c.throwing_error() {
-                text.push_str(", throwing error");
+                text.push_str(&format!(
+                    ", throwing error{}",
+                    crate::credits::by(c.thrower, rosters)
+                ));
             }
             continue;
         }
-        let base = if c.base == 2 { "second" } else { "third" };
+        let base = match c.base {
+            2 => "second",
+            3 => "third",
+            _ => "home",
+        };
         let result = if c.choice { "defensive indifference at" }
-            else if c.t_tag < c.t_touch { "caught stealing" }
+            else if c.t_tag < c.t_touch { if c.loose { "out at" } else { "caught stealing" } }
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }
             else { "advanced to" };
-        text.push_str(&format!(", {result} {base}"));
-        if c.throwing_error() { text.push_str(", throwing error"); }
+        if c.loose && c.base == 4 && c.t_touch <= c.t_tag {
+            text.push_str(", scored");
+        } else {
+            text.push_str(&format!(", {result} {base}"));
+        }
+        if c.throwing_error() {
+            text.push_str(&format!(
+                ", throwing error{}",
+                crate::credits::by(c.thrower, rosters)
+            ));
+        }
     }
     if step.viz.lost_in_sun.is_some() {
         text.push_str(", lost in the sun");
@@ -583,16 +689,17 @@ mod tests {
         a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-9))
     }
 
-    // Throws after a tag are rare, and which games have one changes with the play. Check every
-    // one in twelve games, going on until there is one.
+    // Throws after a tag are rare: one or two in 240 games, about one in ten games with these slow
+    // runners, and which games have one changes. Check every one in twelve games, going on until
+    // there is one.
     #[test]
     fn throws_after_tags_wait_for_the_exchange() {
         let mut throws = 0;
-        for seed in 0..60 {
+        for seed in 0..80 {
             if seed >= 12 && throws > 0 {
                 break;
             }
-            let mut game = Game::new(seed, true);
+            let mut game = Game::new(seed, true).with_runner_speed(|_| 6.6);
             while let Some(step) = game.step_pitch() {
                 throws += check_throws_after_tags(&game, &step);
             }
@@ -706,7 +813,12 @@ mod tests {
     #[test]
     fn covering_infielder_breaks_the_same_on_contact_and_a_miss() {
         let mut checked = 0;
-        for seed in 0..6 {
+        // Runners who go on a ball that is hit, with an early cover, are rare: play on
+        // until there are three.
+        for seed in 0..60 {
+            if checked >= 3 {
+                break;
+            }
             let mut game = Game::new(seed, true);
             while game.st.inning <= 2 {
                 let Some(hit) = game.step_pitch() else { break };
@@ -762,7 +874,10 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 0, "no early breaks to cover a steal on contact");
+        assert!(
+            checked >= 3,
+            "too few early breaks to cover a steal on contact: {checked}"
+        );
     }
 
     // The owner's causality rule (agent-models §6.1; saved plays seed 58186 78 and 94): a
@@ -847,6 +962,17 @@ mod tests {
         assert!(checked >= 3, "only {checked} runners compared");
     }
 
+    /// When the pitch got away from the catcher: from there on a runner can run (#491).
+    fn got_away_at(step: &crate::game::PitchStep) -> f64 {
+        step.facts
+            .iter()
+            .find_map(|f| match f {
+                bb_rules::Input::PitchGotAway { t, .. } => Some(*t),
+                _ => None,
+            })
+            .unwrap_or(f64::INFINITY)
+    }
+
     // A runner's lead is a shuffle, never a run, before the ball is hit (owner's play 78: "he
     // must scoot realistically and not break for home"), and it shows on every pitch: on a
     // pitch that is not hit he stops and goes back to his lead. Runners sent on the pitch
@@ -884,7 +1010,6 @@ mod tests {
                 assert!((knots[2].1 - *standing).norm() < 1e-3);
                 let knots = &knots[2..];
                 let first_move = knots.windows(2).find(|w| (w[1].1-w[0].1).norm()>1e-6).unwrap()[0].0;
-                assert!(first_move >= delivery.commit-1e-6);
                 // A second BaseLeft at contact belongs to live play. Only the
                 // pitch's initial BaseLeft facts are attempted breaks.
                 let mut breaks = step.facts.iter().skip(1).take_while(|f| matches!(f, bb_rules::Input::BaseLeft { .. }));
@@ -893,6 +1018,9 @@ mod tests {
                     _ => None,
                 }) {
                     if t >= 0.0 { continue; } // delayed break
+                    // Only a man who steals third is on his way before the pitcher commits:
+                    // his walking lead (`bb_agents::running::WALKING_LEAD_MPS2`).
+                    assert!(base == 2 || first_move >= delivery.commit - 1e-6);
                     // Going, he is at a run by the time the pitch reaches the plate.
                     let t_plate = step.pitch_flight.last().t.min(t_c.unwrap_or(f64::INFINITY));
                     let fast = knots.windows(2).filter(|w| w[1].0 <= t_plate + 1e-4).any(|w| (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0) > 2.0 * sh.speed_mps);
@@ -900,15 +1028,23 @@ mod tests {
                     goes += 1;
                     continue;
                 }
+                assert!(first_move >= delivery.commit - 1e-6);
                 // Never faster than a shuffle before contact, or on a pitch not hit at all (a
                 // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
                 // awarded to him (a walk), after which he jogs to it.
                 let walked = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, .. } if runner == id));
-                let award_call = if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY };
+                let award_call = got_away_at(&step).min(if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY });
                 let until = t_c.unwrap_or(f64::INFINITY).min(award_call);
                 for w in knots.windows(2).filter(|w| w[1].0 <= until + 1e-4) {
-                    let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
-                    assert!(v <= sh.speed_mps + 0.05, "play {} runner {id:#x}: {v:.2} m/s at {:.2} s", step.play, w[0].0);
+                    // Two knots can be a microsecond apart, where the stored places round off.
+                    let (moved, dt) = ((w[1].1 - w[0].1).norm(), w[1].0 - w[0].0);
+                    let most = (sh.speed_mps + 0.05) * dt + 1e-5;
+                    assert!(
+                        moved <= most,
+                        "play {} runner {id:#x}: {moved:.3} m in {dt:.3} s at {:.2} s",
+                        step.play,
+                        w[0].0
+                    );
                 }
                 let gone = knots.iter().filter(|k| k.0 <= award_call).map(|k| (k.1 - *standing).norm()).fold(0.0, f64::max);
                 if t_c.is_none() {
@@ -940,7 +1076,12 @@ mod tests {
             let mut game = Game::new(seed, true);
             while let Some(step) = game.step_pitch() {
                 let awarded = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == step.batter));
-                let runners_on = step.viz.standing.iter().filter(|(id, _)| id & 0x80 == 0 && *id != step.batter).count();
+                let runners_on = step
+                    .viz
+                    .standing
+                    .iter()
+                    .filter(|(id, _)| id & 0x80 == 0 && *id != step.batter)
+                    .count();
                 if !awarded || runners_on == 0 {
                     continue;
                 }
@@ -957,9 +1098,17 @@ mod tests {
                     .iter()
                     .map(|k| (k.t() as f64, bb_math::Vec3::new(k.p().x() as f64, k.p().y() as f64, k.p().z() as f64)))
                     .collect();
-                let first_move = knots.windows(2).find(|w| (w[1].1 - w[0].1).norm() > 1e-6).map(|w| w[0].0).expect("the batter goes to first");
+                let first_move = knots
+                    .windows(2)
+                    .find(|w| (w[1].1 - w[0].1).norm() > 1e-6)
+                    .map(|w| w[0].0)
+                    .expect("the batter goes to first");
                 let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
-                assert!((first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3, "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s", step.play);
+                assert!(
+                    (first_move - (t_call + AWARD_REACTION_S)).abs() < 1e-3,
+                    "seed {seed} play {}: he went at {first_move:.2} s, the call is at {t_call:.2} s",
+                    step.play
+                );
                 checked += 1;
             }
         }
@@ -997,6 +1146,63 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    // The hitter is at a run when his home run leaves, and the runner ahead of him starts from
+    // rest on first. He may not pass him (OBR 5.09(b)(9)): he slows down behind him.
+    #[test]
+    fn nobody_passes_the_man_ahead_of_him_on_a_home_run_trot() {
+        const BASE_L: f64 = 27.432;
+        for (short, speed) in [(2.0, 0.5), (3.0, 3.0), (6.0, 6.0), (12.0, 8.0), (25.0, 8.0)] {
+            let run = |s: f64, v: f64, from: u8, start: f64| {
+                let mut track: Vec<(f64, bb_math::Vec3)> = (0..=10)
+                    .map(|k| 0.1 * k as f64)
+                    .map(|t| (4.0 + t, crate::live::path_pos(s + v * (t - 1.0))))
+                    .collect();
+                running::award_jog(&mut track, from, 4, start, 4.8);
+                (track, running::Jog { first: 10, to: 4 })
+            };
+            let (ahead, his) = run(BASE_L, 0.0, 1, 5.4);
+            let (alone, jog) = run(BASE_L - short, speed, 0, 5.4);
+            let mut track = alone.clone();
+            running::trot_behind((&ahead, &his), &mut track, &jog);
+            let label = format!("{short} m short at {speed} m/s");
+            if short > 20.0 {
+                assert_eq!(
+                    track, alone,
+                    "{label}: he has room, and his trot is as before"
+                );
+            }
+            let left = |track: &[(f64, bb_math::Vec3)], t: f64| -> f64 {
+                track
+                    .windows(2)
+                    .filter(|w| w[1].0 > t)
+                    .map(|w| {
+                        let whole = (w[1].1 - w[0].1).norm();
+                        whole * ((w[1].0 - t) / (w[1].0 - w[0].0)).min(1.0)
+                    })
+                    .sum()
+            };
+            let home = ahead.last().unwrap().0;
+            for k in 0.. {
+                let t = 5.0 + 0.1 * k as f64;
+                if t >= home {
+                    break;
+                }
+                let gap = left(&track, t) - left(&ahead, t);
+                assert!(gap > 0.9, "{label}: {gap:.2} m behind him at {t:.1} s");
+            }
+            for w in track.windows(2) {
+                assert!(w[1].0 > w[0].0, "{label}: his knots are in order");
+            }
+            for base in 1..=4 {
+                let bag = crate::play::base_pos(base % 4);
+                assert!(
+                    track.iter().any(|k| (k.1 - bag).norm() < 0.05),
+                    "{label}: he touches base {base}"
+                );
             }
         }
     }
@@ -1059,15 +1265,24 @@ mod tests {
                 });
                 let held_up = gone_at.is_some_and(|gone| {
                     step.facts.iter().any(|f| matches!(f, bb_rules::Input::BaseTouched { t, agent, .. } if *agent == step.batter && *t < gone))
-                        && speeds.iter().rfind(|s| s.0 <= gone + 0.02).is_some_and(|s| s.1 <= 3.0)
+                        && speeds.iter().rfind(|s| s.0 <= gone + 0.02).is_some_and(|s| {
+                            // Pulling up: slow, or a good part slower than half a second before.
+                            let before = speeds.iter().rfind(|b| b.0 <= gone - 0.5);
+                            s.1 <= 3.0 || before.is_some_and(|b| s.1 < 0.8 * b.1)
+                        })
                 });
                 if held_up {
                     continue;
                 }
+                // Nor does he run up on a runner who was still on first: he waits behind him.
+                let behind = step
+                    .rules_events
+                    .iter()
+                    .any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { from: 1, .. }));
                 let braking = knots.last().unwrap().0 - 2.5;
                 for &(t, v) in speeds[running..].iter().filter(|s| s.0 < braking) {
                     assert!(
-                        v > 2.0,
+                        behind || v > 2.0,
                         "seed {seed} play {}: the hitter is down to {v:.2} m/s at {t:.2} s",
                         step.play
                     );

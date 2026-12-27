@@ -54,6 +54,8 @@ pub enum Purpose {
     Weather = 19,
     /// First-base coach observation, keyed by the batter-runner and simulation tick.
     FirstCoach = 20,
+    /// How quickly a batter reacts when he tries to stop a swing (agent-models §3.6).
+    SwingStop = 21,
     // 256 to 511 are reserved for the league layer (league-spec §4.6). In a league stream the
     // key's `play_index` is the subject (a PlayerId, TeamId, season or virtual year), its
     // `agent_id` a facet (an attribute index, a TeamId, 0xFFFF for the public view, a round)
@@ -85,6 +87,9 @@ pub enum Purpose {
     Chronicle = 267,
     /// A club's field manager's style, drawn once at league creation (§7.3).
     ManagerStyle = 268,
+    /// Whether a regular hitter has the day off (league-spec §3.3 item 6): from the season's seed,
+    /// subject = the player, facet = the league day.
+    DayOff = 269,
 }
 
 /// The tag in the counter of [`derive`]: "DERI".

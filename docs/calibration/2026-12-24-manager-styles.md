@@ -2,7 +2,7 @@
 
 **In short.** Every club in a league now has a manager with one of seven styles (#198). He changes
 his starter sooner or later, uses his bench more or less, walks dangerous hitters or not, brings his
-infield in early or late, and sends his runners more or less boldly. The styles differ about as much
+infield in more or less often, and sends his runners more or less boldly. The styles differ about as much
 as the 30 big-league clubs of 2024 do. Exhibitions, farm clubs and seed-only games have no club's
 manager and play exactly as before.
 

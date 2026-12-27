@@ -14,23 +14,42 @@ pub(super) const STAND_IN_S: f64 = 0.5;
 /// look his next decision will use is under this [E, unsourced]. Above it he runs in to his
 /// looks as before.
 pub(super) const STAND_NO_GO_P: f64 = 0.2;
-/// He leaves his feet this long before a run-through would reach the bag, s [E] (the close
-/// force's gate, `throwing::sliding_into_second`: about 3.4 m at full speed; coaching starts
-/// a feet-first slide 10 to 12 feet out)...
+/// He leaves his feet at most this long before a run-through would reach the bag, s [E] (the
+/// close force's gate, `throwing::sliding_into_second`: about 3.4 m at full speed; coaching
+/// starts a feet-first slide 10 to 12 feet out; a slower man later, `slide_lead_m`)...
 pub(super) const SLIDE_LEAD_S: f64 = 0.42;
 /// ...going forward at least this fast, m/s [E] (the same gate). Slower, he stays on his feet.
 pub(super) const SLIDE_MIN_MPS: f64 = 5.0;
-/// Sliding, his body loses speed at this rate, m/s² [E] (agent-models §6.2: the slide into a
-/// tag; dirt at about 0.6 g).
-pub(super) const SLIDE_DECEL: f64 = 6.0;
+/// Sliding, his body loses speed at this rate, m/s² [E, fitted, #805]: from 8 m/s the slide then
+/// costs 0.10 s against running through. College players lost 0.09 s in the last 10 m, feet
+/// first (Ficklin, Dapena & Brunfeldt 2016). The bodies of 14 MLB men who stopped 0.3 to 0.5 s
+/// after the touch agree (docs/calibration/2026-12-27-past-the-base.md). It was 6, and the
+/// slide cost 0.02 s.
+pub(super) const SLIDE_DECEL: f64 = 9.0;
+/// He leaves his feet late enough to touch the base at this speed or more, m/s [E].
+pub(super) const SLIDE_TOUCH_MPS: f64 = 3.0;
 /// How far ahead of his path coordinate his leading foot is in the slide, m [E]: the lead a
-/// dive's hand has (`DIVE_REACH_M`). With these values a slide from 8 m/s touches the bag
-/// 0.02 s after a run-through would (0.03 s from 7 m/s), the measured order: run through,
-/// headfirst, feet-first, run to a stop.
+/// dive's hand has (`DIVE_REACH_M`).
 pub const SLIDE_REACH_M: f64 = DIVE_REACH_M;
 /// From his stop on the bag until he is up on it and can go again, s [E, unsourced: a pop-up
 /// slide; a dive back takes `DIVE_BACK_UP_S`].
 pub const SLIDE_UP_S: f64 = 0.6;
+
+/// How far short of the base a man at speed `v` leaves his feet, m (agent-models §6.2, "Coming
+/// into a base").
+pub(super) fn slide_lead_m(v: f64) -> f64 {
+    (SLIDE_LEAD_S * v).min(
+        SLIDE_REACH_M + (v * v - SLIDE_TOUCH_MPS * SLIDE_TOUCH_MPS).max(0.0) / (2.0 * SLIDE_DECEL),
+    )
+}
+
+/// How much later than a run through it a slide from speed `v` touches the base, s. Runners and
+/// the coach at third count it when they decide to go (#805): where the play is close, he slides.
+pub(super) fn slide_cost_s(v: f64) -> f64 {
+    let lead = slide_lead_m(v);
+    let touch = m::sqrt((v * v - 2.0 * SLIDE_DECEL * (lead - SLIDE_REACH_M)).max(0.0));
+    ((v - touch) / SLIDE_DECEL - lead / v).max(0.0)
+}
 
 /// How a runner comes into the base he will stop on (agent-models §6.2, "Coming into a base").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,6 +109,8 @@ pub struct RunnerSlide {
     pub at_end: Vec3,
     /// He is up: `SLIDE_UP_S` after the end.
     pub t_up: f64,
+    /// He goes in head first (`past_base`). Known only in a recorded play.
+    pub head_first: bool,
 }
 
 impl Sim<'_> {
@@ -97,8 +118,9 @@ impl Sim<'_> {
     /// along his path round the bag if he is on it.
     pub(super) fn run_to_goal_m(r: &Runner) -> f64 {
         let u = r.s - r.goal as f64 * BASE_L;
-        match r.round_bag {
-            Some(b) if b == r.goal => round_path().run_len(u, 0.0, r.wide_in, false),
+        match r.round {
+            Some(p) if p.bag == r.goal => p.run_len(u, 0.0),
+            Some(p) if p.bag + 1 == r.goal => p.run_len(r.s - p.bag as f64 * BASE_L, BASE_L),
             _ => -u,
         }
     }
@@ -153,7 +175,11 @@ impl Sim<'_> {
         let r = &self.r[k];
         let g = r.goal;
         let seen = (self.out.secured.len(), self.out.released.len());
-        if r.come_in.is_some_and(|c| c.0 == g && c.2 == seen) {
+        // A turn he chose ends when he sees a runner ahead stop on the next base: he has nowhere
+        // to turn to, and he chooses again while he can still brake or slide.
+        let turn_shut =
+            r.come_in.is_some_and(|c| c.1 == ComeIn::Turn) && self.base_stood_on_ahead(k, g + 1);
+        if r.come_in.is_some_and(|c| c.0 == g && c.2 == seen) && !turn_shut {
             return;
         }
         // At a walk there is nothing to choose: he steps onto the bag.
@@ -201,7 +227,7 @@ impl Sim<'_> {
     }
 
     /// Runner `k`, running home, chooses to slide or to run across the plate (agent-models
-    /// §6.2, "Sliding home"), where he must leave his feet (`SLIDE_LEAD_S`) and again whenever
+    /// §6.2, "Sliding home"), where he must leave his feet (`slide_lead_m`) and again whenever
     /// the play shows him something new (a ball secured or thrown). He slides if by his read
     /// the ball could be at the plate before him or less than `STAND_IN_S` after him: he does
     /// not count on the time the tag takes ("when in doubt slide"). Nobody can play on him
@@ -212,7 +238,7 @@ impl Sim<'_> {
         let d = Self::run_to_goal_m(r);
         if !self.running_in(k)
             || r.v < SLIDE_MIN_MPS
-            || d > (SLIDE_LEAD_S + DT) * r.v
+            || d > slide_lead_m(r.v) + DT * r.v
             || self.ball_still_up()
         {
             self.r[k].come_in = None;
@@ -245,13 +271,20 @@ impl Sim<'_> {
     /// Whether runner `k`, `d` m short of second or third, takes a turn past it (agent-models
     /// §6.2, "The turn at second and third"), as the batter-runner does at first: the ball he
     /// sees is out beyond the infield and not on its way to this base (the same test as for
-    /// rounding it), no runner ahead stands on the next base, and by his read, from the speed
-    /// he will cross the bag at, he is back on it before the ball and a tag.
+    /// rounding it), no runner ahead stands on the next base or slides into it, and by his
+    /// read, from the speed he will cross the bag at, he is back on it before the ball and a
+    /// tag.
     pub(super) fn takes_turn(&self, k: usize, d: f64) -> bool {
         let r = &self.r[k];
         let g = r.goal;
         let p = self.ball_at(self.t).0;
-        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || self.base_stood_on_ahead(k, g + 1) {
+        // One who slides into the next base stays there, as he can see.
+        let slid_ahead = self
+            .r
+            .iter()
+            .any(|o| o.id != r.id && o.start > r.start && o.slide.is_some_and(|s| s.base == g + 1));
+        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || slid_ahead || self.base_stood_on_ahead(k, g + 1)
+        {
             return false;
         }
         let thrown_to = match self.ball {
@@ -284,14 +317,8 @@ impl Sim<'_> {
         if self.base_stood_on_ahead(k, next) {
             return true;
         }
-        let t_run = run_time_rounding(
-            r.s,
-            next as f64 * BASE_L,
-            r.v,
-            r.vmax,
-            r.tau,
-            r.round_bag.map(|b| (b, r.wide_in)),
-        );
+        let t_run = run_time_rounding(r.s, next as f64 * BASE_L, r.v, r.vmax, r.tau, r.round)
+            + slide_cost_s(r.vmax);
         let t_ball = self.ball_time_to(k, next, 2 * (r.decisions + 1) + 1, self.t + t_run)
             + self.inp.tag_up.typical_tag_s
             + tag_extra_at(next);
@@ -308,7 +335,7 @@ impl Sim<'_> {
 
     /// Running in to second or third, the runner takes his look on arriving at the last place
     /// from which he can still stop the way he will, not on the bag (agent-models §6.2, "Coming
-    /// into a base"): fast enough to slide, where he must leave his feet, `SLIDE_LEAD_S` short
+    /// into a base"): fast enough to slide, where he must leave his feet, `slide_lead_m` short
     /// of it; slower, where a standing stop must begin. From there he can still go on round
     /// the bag. Staying, he slides, or brakes onto the bag. Deciding on the bag, he stopped
     /// dead on it from a run. A runner ahead not yet clear of the next base leaves him nothing
@@ -328,7 +355,7 @@ impl Sim<'_> {
         }
         // One tick to spare before the take-off; two before the brake point (`runner_come_in`).
         let within = if r.v >= SLIDE_MIN_MPS {
-            (SLIDE_LEAD_S + DT) * r.v
+            slide_lead_m(r.v) + DT * r.v
         } else if r.v > APPROACH_MIN_MPS && r.rundown.is_none() {
             r.v * r.v / (2.0 * runner_brake(self.inp.field)) + 2.0 * r.v * DT
         } else {
@@ -375,6 +402,7 @@ impl Sim<'_> {
             t_end: f64::INFINITY,
             at_end: at,
             t_up: f64::INFINITY,
+            head_first: false,
         });
     }
 
@@ -415,8 +443,10 @@ impl Sim<'_> {
         let r = &mut self.r[k];
         // (A slide never stops short of the bag: he keeps the speed to reach it.)
         let v = (r.v - SLIDE_DECEL * DT).max(1.0);
-        let lam = match r.round_bag {
-            Some(b) if b == sl.base => round_path().lam(r.s - bs, r.wide_in, false),
+        let lam = match r.round {
+            Some(p) if p.bag == sl.base || p.bag + 1 == sl.base => {
+                p.lam(r.s - p.bag as f64 * BASE_L)
+            }
             _ => 1.0,
         };
         let prev = r.s;
@@ -459,7 +489,7 @@ impl Sim<'_> {
         if sl.base < 4 && r.s >= bs {
             // His body is on the bag: it stops him.
             r.v = 0.0;
-            r.round_bag = None;
+            r.round = None;
             r.blend = None;
             if let Some(x) = r.slide.as_mut() {
                 x.t_stop = Some(now);

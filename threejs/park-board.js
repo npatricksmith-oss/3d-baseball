@@ -36,6 +36,18 @@ export function scoreFrame(play, done, t, signals) {
   return { ...before, outs: Math.min(3, outs) }
 }
 
+const ROW_LETTERS = 44
+
+// A line for the board: one row, or two of nearly the same length cut at a space.
+export function twoRows(text) {
+  if (text.length <= ROW_LETTERS) return [text]
+  const cuts = [...text.matchAll(/ /g)].map((m) => m.index)
+  if (!cuts.length) return [text]
+  const middle = text.length / 2
+  const cut = cuts.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a))
+  return [text.slice(0, cut), text.slice(cut + 1)]
+}
+
 export function parkBoard(world, park) {
   const canvas = document.createElement('canvas')
   canvas.width = 1024
@@ -91,7 +103,10 @@ export function parkBoard(world, park) {
         label(hits[side] ?? '–', 965, y, 58, gold, 88)
       }
       label('B  ' + state.balls + '       S  ' + state.strikes + '       OUT  ' + state.outs, 512, 389, 62, '#91ccba')
-      label(result, 512, 475, 48)
+      // A long line in one row is squeezed until nobody can read it from the seats.
+      const rows = twoRows(result ?? '')
+      if (rows.length === 1) label(rows[0], 512, 475, 48)
+      else rows.forEach((row, i) => label(row, 512, 450 + i * 42, 38))
     }
     map.needsUpdate = true
   }

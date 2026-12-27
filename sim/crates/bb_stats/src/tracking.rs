@@ -139,10 +139,10 @@ pub fn pitches(bytes: &[u8]) -> Result<PitchBook, LogError> {
                     sum.swings += u32::from(e.body_as_swing_recorded().unwrap().swung())
                 }
                 EventBody::PitchResult => {
-                    sum.whiffs += u32::from(
-                        e.body_as_pitch_result().unwrap().outcome()
-                            == ev::PitchOutcome::SwingingStrike,
-                    )
+                    sum.whiffs += u32::from(matches!(
+                        e.body_as_pitch_result().unwrap().outcome(),
+                        ev::PitchOutcome::SwingingStrike | ev::PitchOutcome::MissedBunt
+                    ))
                 }
                 _ => {}
             }

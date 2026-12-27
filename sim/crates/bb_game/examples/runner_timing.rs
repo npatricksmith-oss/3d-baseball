@@ -151,7 +151,12 @@ fn throw_benchmark(
     attrs: FielderAttrs,
 ) -> ThrowBenchmark {
     let flight = |from, to: Vec3, attrs: FielderAttrs| {
-        let origin = throw_release_point(from, to, attrs.throws);
+        let origin = throw_release_point(
+            from,
+            to,
+            attrs.throws,
+            attrs.height * bb_agents::throwing::RELEASE_UPRIGHT,
+        );
         let distance = m::hypot(to.x - origin.x, to.y - origin.y);
         solve_throw(env, origin.z, 1.3, distance, attrs.arm)
             .map_or(f64::INFINITY, |solution| solution.t_flight)

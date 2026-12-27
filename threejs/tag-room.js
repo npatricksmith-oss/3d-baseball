@@ -1,6 +1,7 @@
 import { Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
 import { ease } from './axes.js'
+import { asDrawn } from './bat-hold.js'
 import { bodyCapsules } from './body-tag.js'
 import { stealSlide } from './field-slide.js'
 import { poseAt } from './tracks.js'
@@ -28,7 +29,7 @@ const PASSES = 3
 const flat = (track, t) => poseAt(track, t).position.setZ(0)
 
 // Trunk, head and legs of a man, without his arms.
-const body = (pose) => bodyCapsules(pose).filter((_, i) => i < 2 || i > 5)
+const body = (pose) => bodyCapsules(asDrawn(pose)).filter((_, i) => i < 2 || i > 5)
 
 function apart(a, b, off) {
   let room = Infinity

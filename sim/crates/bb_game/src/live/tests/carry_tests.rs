@@ -51,7 +51,8 @@ fn he_touches_the_bag_when_he_thinks_he_will() {
                 let sim = third_baseman_with_the_ball(gap, vel, 20.0);
                 let (thinks, moving) = sim.carry_run(THIRD, 3, across);
                 let mut fd = sim.f[THIRD].clone();
-                (fd.target, fd.carry_to, fd.carry_across) = (base_pos(3), Some(3), across);
+                (fd.target, fd.carry_to) = (base_pos(3), Some(3));
+                fd.carry_stride = holder::CarryStride::approach(across);
                 let mut t = sim.t;
                 while (base_pos(3) - fd.pos).norm() > BAG_TOUCH_M {
                     (fd.pos, fd.vel) = fielder_step(&fd, t, 0.0);
@@ -72,9 +73,9 @@ fn he_touches_the_bag_when_he_thinks_he_will() {
     }
 }
 
-/// With time in hand he slows onto the bag. With the runner close to it he runs across it.
+/// An easy inning-ending force needs the same stride as a close one.
 #[test]
-fn he_runs_across_the_bag_only_when_the_runner_is_close() {
+fn he_crosses_third_even_with_time_in_hand() {
     let carry = |runner_m| {
         let sim = third_baseman_with_the_ball(5.0, Vec3::ZERO, runner_m);
         let options = sim.holder_options(THIRD);
@@ -84,12 +85,162 @@ fn he_runs_across_the_bag_only_when_the_runner_is_close() {
             .expect("third is there to touch")
     };
     let easy = carry(26.0);
-    assert!(!easy.crosses && easy.p_out > 0.99, "{easy:?}");
     let close = (90..200)
         .map(|k| carry(0.1 * f64::from(k)))
-        .find(|o| o.crosses)
-        .expect("a runner close enough to hurry for");
-    assert!(close.ball_at < easy.ball_at, "{close:?}");
+        .find(|o| (0.4..0.9).contains(&o.p_out))
+        .expect("a close race");
+    assert!(easy.crosses && easy.p_out > 0.99 && close.crosses);
+    assert_eq!(easy.ball_at, close.ball_at);
+}
+
+const FIRST: usize = 2;
+const SECOND: usize = 3;
+
+/// Run the holder's actual decisions and movement through his first force touch.
+/// At second he approaches from the first-base side, so a throw back needs a turn.
+fn take_force(base: u8, outs: u8, batter_left: f64) -> Sim<'static> {
+    let by = if base == 1 { FIRST } else { SECOND };
+    let on: &[(AgentId, u8)] = if base == 1 { &[] } else { &[(6, 1)] };
+    let fx = Box::leak(Box::new(fixture(on)));
+    let runner = |id, base| RunnerIn {
+        id,
+        base,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    };
+    let mut runners = vec![runner(fx.st.batter, 0)];
+    runners.extend(on.iter().map(|&(id, b)| runner(id, b)));
+    let inp = Box::leak(Box::new(input(fx, runners)));
+    inp.record = true;
+    let st = Box::leak(Box::new(fx.st.clone()));
+    st.outs = outs;
+    let mut sim = new_sim(inp, st);
+    sim.t = 1.6;
+    let toward = (base_pos(base) - base_pos(3 - base)).normalized();
+    let at = base_pos(base) - toward * 4.0;
+    held_at(&mut sim, by, at);
+    sim.secured_at = sim.t;
+    sim.emit(Input::BallTouched {
+        t: 0.6,
+        what: Touch::Ground { x: 8.0, y: 18.0 },
+    });
+    sim.emit(Input::GloveSecured {
+        t: sim.t,
+        fielder: sim.f[by].id,
+        x: at.x,
+        y: at.y,
+    });
+    if base == 2 {
+        known_doing(&mut sim, FIRST, Role::Cover(1));
+        (sim.f[FIRST].pos, sim.f[FIRST].target) = (base_pos(1), base_pos(1));
+        sim.r[1].s = 2.0 * BASE_L - 16.0;
+    }
+    sim.r[0].s = BASE_L - batter_left;
+    for r in &mut sim.r {
+        (r.v, r.goal, r.direction) = (8.0, r.start + 1, 1.0);
+    }
+    let fd = &mut sim.f[by];
+    fd.vel = toward * 5.0;
+    fd.up_at = sim.t;
+    fd.set_base = fd.a.transfer;
+    fd.set_quick = fd.a.transfer_quick;
+    let carry = sim
+        .holder_options(by)
+        .into_iter()
+        .find(|o| o.carry && o.base == base)
+        .unwrap();
+    loop {
+        sim.holder_act();
+        if sim.out.events.iter().any(
+            |e| matches!(e, Event::RunnerOut {base: b, kind: OutKind::Force, ..} if *b == base),
+        ) {
+            assert!((sim.t - carry.ball_at).abs() < 1e-8);
+            assert!((sim.f[by].vel - carry.bag_vel).norm() < 1e-8);
+            return sim;
+        }
+        assert_eq!(sim.f[by].carry_to, Some(base));
+        assert!(sim.t < carry.ball_at + DT);
+        for r in &mut sim.r {
+            r.s += r.v * DT;
+        }
+        world_tick(&mut sim);
+    }
+}
+
+#[test]
+fn the_last_out_at_first_keeps_the_fielder_and_ball_moving_together() {
+    let mut sim = take_force(1, 2, 21.0);
+    assert!(sim.done);
+    let (at, vel) = (sim.f[FIRST].pos, sim.f[FIRST].vel);
+    assert!(vel.norm() >= 5.0, "braked before the bag");
+    let end = (sim.t, sim.out.facts.len());
+    let hand = sim.ball_at(sim.t).0 - at;
+    sim.record(true);
+    assert_eq!((sim.t, sim.out.facts.len()), end);
+    let track = &sim.out.actors[FIRST].1;
+    assert_eq!(track[0], (sim.t, at));
+    assert_eq!(track.len(), sim.out.ball_track.len());
+    for (&(t, p), &(bt, b)) in track.iter().zip(&sim.out.ball_track) {
+        assert_eq!(t, bt);
+        assert!((b - p - hand).norm() < 1e-8);
+        let dt = (t - sim.t).min(vel.norm() / no_hurry::EASE_MPS2);
+        let run = vel.norm() * dt - 0.5 * no_hurry::EASE_MPS2 * dt * dt;
+        assert!((p - at - vel.normalized() * run).norm() < 1e-8);
+    }
+    assert!(track.last().unwrap().0 - sim.t >= vel.norm() / no_hurry::EASE_MPS2);
+}
+
+#[test]
+fn the_second_baseman_runs_through_his_own_force() {
+    // The batter is too close to first for a play there. The ball stays live.
+    let mut sim = take_force(2, 0, 9.0);
+    assert!(!sim.done && !sim.settled());
+    let (at, vel) = (sim.f[SECOND].pos, sim.f[SECOND].vel);
+    assert!(vel.norm() >= 5.0);
+    let stop = no_hurry::easy_stop(&sim.f[SECOND]);
+    for _ in 0..15 {
+        world_tick(&mut sim);
+        sim.r[0].s += sim.r[0].v * DT;
+        sim.holder_act();
+        assert!(matches!(sim.ball, Ball::Held { by: SECOND }));
+    }
+    let fd = &sim.f[SECOND];
+    assert!((fd.pos - at).dot(vel.normalized()) > BAG_TOUCH_M);
+    assert!((vel.norm() - fd.vel.norm() - 15.0 * DT * no_hurry::EASE_MPS2).abs() < 1e-8);
+    sim.record(true);
+    assert!((sim.out.actors[SECOND].1.last().unwrap().1 - stop).norm() < 1e-8);
+}
+
+#[test]
+fn the_second_baseman_can_plant_and_throw_back_to_first() {
+    let mut sim = take_force(2, 0, 24.0);
+    assert!(!sim.done && sim.f[SECOND].vel.norm() < 5.0);
+    let earliest = sim.carry_touch_ready(SECOND, base_pos(1));
+    assert!(earliest > sim.t);
+    while matches!(sim.ball, Ball::Held { .. }) {
+        assert!(sim.t < earliest + 1.0, "never threw");
+        sim.r[0].s += sim.r[0].v * DT;
+        world_tick(&mut sim);
+        sim.holder_act();
+    }
+    assert!(sim.t >= earliest);
+    assert!(matches!(sim.ball, Ball::Thrown { to_base: 1, .. }));
+}
+
+#[test]
+fn he_still_slows_for_a_tag() {
+    // With first empty a runner from second has to be tagged at third.
+    let mut sim = third_baseman_with_the_ball(5.0, Vec3::ZERO, 20.0);
+    sim.r[1].out = true;
+    let option = sim
+        .holder_options(THIRD)
+        .into_iter()
+        .find(|o| o.carry && o.base == 3)
+        .unwrap();
+    assert!(!option.force && !option.crosses);
+    let (arrival, vel) = sim.carry_run(THIRD, 3, false);
+    assert!(option.ball_at > arrival);
+    assert_eq!(option.bag_vel, vel);
 }
 
 /// Nathan's play: a step or two from third, with the out there all but sure, he does not stop

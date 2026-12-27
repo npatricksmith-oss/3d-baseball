@@ -160,7 +160,18 @@ fn pitch_and_pitcher_accounting_over_games() {
                     ev::EventBody::HalfInningStarted => batting_side = usize::from(e.body_as_half_inning_started().unwrap().half() == ev::HalfInning::Bottom),
                     ev::EventBody::PitchResult => {
                         let outcome = e.body_as_pitch_result().unwrap().outcome();
-                        assert!(matches!(outcome, ev::PitchOutcome::Ball | ev::PitchOutcome::CalledStrike | ev::PitchOutcome::SwingingStrike | ev::PitchOutcome::Foul | ev::PitchOutcome::FoulTip | ev::PitchOutcome::InPlay | ev::PitchOutcome::HitByPitch));
+                        assert!(matches!(
+                            outcome,
+                            ev::PitchOutcome::Ball
+                                | ev::PitchOutcome::CalledStrike
+                                | ev::PitchOutcome::SwingingStrike
+                                | ev::PitchOutcome::Foul
+                                | ev::PitchOutcome::FoulTip
+                                | ev::PitchOutcome::FoulBunt
+                                | ev::PitchOutcome::MissedBunt
+                                | ev::PitchOutcome::InPlay
+                                | ev::PitchOutcome::HitByPitch
+                        ));
                         classified[defense] += 1;
                     }
                     ev::EventBody::RunnerOut => { assert_eq!(defense, 1 - batting_side); pitcher_outs[defense] += 1; }

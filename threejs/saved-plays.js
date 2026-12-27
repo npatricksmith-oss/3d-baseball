@@ -1,6 +1,7 @@
 // The Saved plays window (#208): pick one saved play and watch it alone, with its own park, teams,
 // board, note and motion. The launcher lists the plays (bin/threejs_saved_plays.py). Files can be
 // chosen from the disk in any build of the viewer. The replay itself stays in main.js.
+import { post } from './launcher-link.js'
 import { CHECKSUM_KEYS, parseReplayText } from './validate.js'
 import { parseToml, savedPlayRecording } from './saved-play.js'
 
@@ -100,9 +101,7 @@ export function openedPlay(play, answer, options) {
 }
 
 async function ask(body) {
-  const response = await fetch('/saved-plays', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
+  const response = await post('/saved-plays', body)
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Close the launcher and open it again to see the saved plays.')
   const answer = await response.json()

@@ -41,6 +41,7 @@ fn add(whole: &mut Book, copy: &Book) {
     for (k, line) in &copy.fld {
         whole.fld.entry(*k).or_default().add(line);
     }
+    bb_league::parks::add(&mut whole.grounds, &copy.grounds);
 }
 
 /// For each `model_sd`: the public view's weight on a regular's season, what results add to
@@ -149,12 +150,15 @@ fn main() {
         let book = l
             .stat_book(l.season, Level::Big)
             .expect("the season's book");
-        let c = book.constants();
+        let yard = l
+            .yardstick(l.season, Level::Big)
+            .expect("the season's book");
         // The season score of the awards and of the Hall of Fame (runs above a spare player).
-        let scores = bb_league::honors::scores(book, &c);
+        let scores = bb_league::honors::scores(book, &yard);
         add(&mut whole, book);
         for r in l.stat_evidence(&Default::default()) {
             let role = l.people[&r.player].player.role;
+            let c = yard.player(book, r.player);
             let value = lens.view(PUBLIC, r.player).value(&model);
             let (b, p) = (book.player_bat(r.player), book.player_pit(r.player));
             let field: f64 = book
@@ -174,11 +178,17 @@ fn main() {
                     0.0,
                     0.0,
                     0.0,
-                    c.r_out * p.outs as f64 - p.r as f64,
+                    c.park * c.r_out * p.outs as f64 - p.r as f64,
                     rates::fip_runs_saved(&p, &c),
                 ]
             } else {
-                [rates::wraa(&b, &c), rates::sb_runs(&b, &c), field, 0.0, 0.0]
+                [
+                    rates::park_wraa(&b, &c),
+                    rates::baserunning_runs(&b, &c),
+                    field,
+                    0.0,
+                    0.0,
+                ]
             };
             // His main position: the balls in play he saw there, his range runs there and
             // their luck; and, for a catcher, the runs of the steals against him.
@@ -230,7 +240,7 @@ fn main() {
         println!(
             "copy {copy}: {} games, {:.2} runs a team a game",
             book.games,
-            c.bat.r as f64 / (2 * book.games) as f64
+            yard.league.bat.r as f64 / (2 * book.games) as f64
         );
     }
     println!("all copies as one season: {} games", whole.games);

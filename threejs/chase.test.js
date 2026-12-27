@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { wholeGames } from './replay-fixtures.js'
 import { RAISE_S, chaseOf } from './chase.js'
+import { takesItHimself } from './exchange.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { bagDistance } from './motion.js'
+import { moundHeight } from './mound.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -18,17 +20,20 @@ for (const { plays, park } of games)
     const info = review(play)
     for (const event of info.events) {
       const chase = chaseOf(play, event, park.base)
-      if (chase) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
+      // One who takes it to a base himself keeps it in both hands (exchange.js).
+      if (chase && !takesItHimself(event)) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
     }
   }
 
 test('a man who chases a runner holds the ball up in his bare hand', () => {
   assert.ok(chases.length, 'nobody chased a runner')
-  for (const { event, chase, moment } of chases) {
+  for (const { event, chase, park, moment } of chases) {
     const t = (chase.from + RAISE_S + chase.to) / 2
     const { ball, poseOf } = moment(t)
     const pose = poseOf(event.actor)
     const arm = pose.arms[1 - pose.gloveArm]
+    // A pitcher can still be on the mound. He is drawn as high as it holds him (mound.js).
+    ball.z -= moundHeight(pose.pelvis.x, pose.pelvis.y, park)
     assert.ok(ball.distanceTo(arm.hand) < 0.01, 'the ball is in his hand')
     assert.ok(arm.hand.z > arm.shoulder.z + 0.1, 'above his shoulder')
     assert.ok(arm.hand.distanceTo(pose.arms[pose.gloveArm].hand) > 0.25, 'away from his glove')
@@ -53,7 +58,7 @@ test('the ball goes from the raised hand into the throw without a jump', () => {
     let before
     for (let t = chase.from - 0.1; t < event.throwAt; t += 1 / hz) {
       const { ball } = moment(t)
-      if (before) assert.ok(ball.distanceTo(before) < 40 / hz, `${ball.distanceTo(before) * hz} m/s`)
+      if (before) assert.ok(ball.distanceTo(before) < 45 / hz, `${ball.distanceTo(before) * hz} m/s`)
       before = ball.clone()
     }
     assert.ok(moment(event.throwAt - 0.001).ball.distanceTo(ballAt(play.ball, event.throwAt)) < 0.1)

@@ -4,6 +4,7 @@ use bb_math::units::{DEG, MPH};
 use bb_math::{Vec3, m};
 use bb_physics::FlightEnv;
 use bb_physics::atmosphere::{Weather, air_density};
+use bb_physics::ball::{STORED_RH_PCT, stored_cor_share};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Conditions {
@@ -170,13 +171,16 @@ impl Conditions {
         c
     }
 
-    pub(crate) fn prepare(self, matchups: &mut [crate::pa::Matchup]) {
-        if self == Self::default() {
+    /// The air of the day, and the club's baseballs, stored at `ball_rh_pct`.
+    pub(crate) fn prepare(self, ball_rh_pct: f64, matchups: &mut [crate::pa::Matchup]) {
+        if self == Self::default() && ball_rh_pct == STORED_RH_PCT {
             return;
         }
-        let env = self.flight();
+        let mut env = self.flight();
+        env.ball = env.ball.stored_at(ball_rh_pct);
         for mu in matchups {
             mu.env = env;
+            mu.bat.contact.e_ref *= stored_cor_share(ball_rh_pct);
             // Wet seams widen the release angle distribution [E].
             if self.rain {
                 mu.knobs.command *= 1.10;

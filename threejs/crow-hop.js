@@ -26,6 +26,7 @@ const AWAY_MPS = 0.6
 const TURNS_MPS = 1.5
 const RAN_AWAY_M = 2.5
 const FASTEST_MPS = 5
+const SOFT = 0.75 // with less than this share of his arm he walks into the throw (by eye)
 
 // How far his hips go up and down: he bends to push off, floats, gives with the
 // landing and is up again before the front foot comes down.
@@ -56,7 +57,7 @@ function plan(play, actor, c) {
   // The recording can leave out the very moment of the release.
   const throwAt = play.ball.find(([t]) => t >= (c.throwAt ?? Infinity))?.[0]
   if (!actor.fielding || (actor.id & 127) < 7 || throwAt == null || throwAt - at < TIME_S || c.diving || c.base ||
-      c.tags?.length || c.touches?.length || (hurry ?? 0) > 0.3) return null
+      c.tags?.length || c.touches?.length || (hurry ?? 0) > 0.3 || (c.effort ?? 1) < SOFT) return null
   const release = ballAt(play.ball, throwAt)
   const flight = ballAt(play.ball, throwAt + 0.05).sub(release).setZ(0)
   const speed = flight.length() / 0.05

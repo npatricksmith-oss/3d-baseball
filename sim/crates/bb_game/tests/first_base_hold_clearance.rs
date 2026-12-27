@@ -74,7 +74,7 @@ fn holding_first_baseman_clears_runner_and_lead_lane() {
                     };
                     held_pickoffs += 1;
 
-                    let bytes = timeline::encode_pickoff(&pick, &game.st);
+                    let bytes = timeline::encode_pickoff(&pick, &game.st, &game.rosters);
                     let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
                     let actors = clip.actors().unwrap();
                     let r_track = actors

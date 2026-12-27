@@ -10,8 +10,9 @@ export const between = (from, to) => turn(from, to, 1) - from
 // A person's eyes trail the ball a little. The mean heading over the last
 // `lag` seconds keeps his head from spinning when it flies right past him.
 const LAG_S = 0.35
-// One look for every picture: with fewer, a ball straight over him turned his head in jerks.
-const LOOKS = 22
+// Close enough together that a ball straight over his head, which turns the
+// heading half round between two of them, does not jerk his head.
+const LOOKS = 40
 // `spotAt` is where he is at a given time, if he is on the move. A ball that passed him on
 // one side then stays there: looking back from his new spot, it could change to the other.
 export function gazeAt(play, t, spot, rest, lag = LAG_S, spotAt = () => spot) {

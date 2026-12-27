@@ -1,5 +1,6 @@
 import { isFoul } from './foul-read.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { clamp, lerp } from './motion.js'
 import { poseAt } from './tracks.js'
 
 // The simulator puts a runner at rest the moment he reaches a base he is not
@@ -17,6 +18,9 @@ const HARD = 14
 const RUN_MPS = 3
 // How long he then has on the bag before he goes again, in seconds.
 const REST_S = 0.12
+// If even the hardest stop leaves less, he may go on at once, while the recording
+// still has him this near the bag (m).
+const LEAVES_M = 0.1
 const DT = 0.05
 // A man who walks back to his base slows down over his last steps (m/s2).
 const WALK_BRAKE = 2.2
@@ -27,10 +31,10 @@ const pace = (a, b) => (b[0] > a[0] ? gap(a, b) / (b[0] - a[0]) : 0)
 
 // The knot where he comes to rest on a bag after a run, if he does it too
 // quickly for his legs.
-function hardStop(track, bags) {
+function hardStop(track, bags, near = 0.01) {
   for (let k = 3; k < track.length - 1; k++) {
     // Two samples close together on a base he runs over are not a stop (bag-turn.js).
-    if (gap(track[k], track[k + 1]) > 0.01 || pace(track[k], track[k + 1]) > WALKING_MPS) continue
+    if (gap(track[k], track[k + 1]) > (k + 2 === track.length ? near : 0.01) || pace(track[k], track[k + 1]) > (k + 2 === track.length ? near * 30 : WALKING_MPS)) continue
     if (gap(track[k - 1], track[k]) < 0.01) continue
     const [t, [x, y]] = track[k]
     if (!bags.some(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05)) continue
@@ -59,7 +63,9 @@ function brakeHome(track, k, bat) {
   const [end] = track.at(-1)
   const slower = brakeOnto(track, k, bat, true, true)
   const cut = slower.findIndex(([t]) => t >= end)
-  if (slower === track || cut < 0) return slower
+  if (slower === track) return slower
+  // At rest a moment before the end: he stays there until it.
+  if (cut < 0) return [...slower, [end, ...slower.at(-1).slice(1)]]
   const { position, yaw } = poseAt(slower, end)
   return [...slower.slice(0, cut), [end, position.toArray(), yaw]]
 }
@@ -71,13 +77,11 @@ function brakeOnto(track, k, most, foul, home = false) {
   // If he does not move again before his recording ends, he has all the time he
   // needs. After a foul he does move again: he walks back to the plate.
   const stays = go === track.length - 1
-  const free = stays && !foul ? Infinity : track[go][0] - REST_S
-  // With no time to rest he stops as hard as he can and sets off again at once,
-  // before he is a shoe's width off the bag.
-  let off = go
-  while (off + 1 < track.length && gap(track[k], track[off + 1]) < 0.05) off++
-  const last = Math.max(free, track[off][0])
+  const rested = stays && !foul ? Infinity : track[go][0] - REST_S
+  let near = go
+  while (!stays && near + 1 < track.length && gap(track[k], track[near + 1]) < LEAVES_M) near++
   for (const brake of BRAKE) {
+    const free = !stays && !foul && brake === BRAKE.at(-1) ? Math.max(rested, track[near][0]) : rested
     // Back along his way to where his legs have the room to stop him.
     let left = 0
     let i = k
@@ -91,22 +95,56 @@ function brakeOnto(track, k, most, foul, home = false) {
     if (i <= 1 || speed <= 0) return track
     const from = i - 1
     const start = track[from][0]
-    // Never into the swing or the lead before it.
-    if (start < most) return track
+    // Never into the swing or the lead before it. A harder stop starts later.
+    if (start < most) continue
     const time = (2 * left) / speed
     if (start + time > free && brake !== BRAKE.at(-1)) continue
-    if (!stays && start + time > free && start + time > stop && start + time <= last)
-      return onto(track, from, k, start, time, left)
     if (start + time > free && stays && !home) return runThrough(track, k)
     if (start + time > free && !home || start + time <= stop) return track
-    return onto(track, from, k, start, time, left)
+    const knots = slowed(track, from, k, start, time, left)
+    const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
+    return [...track.slice(0, from + 1), ...knots, ...rest]
   }
   return track
 }
 
-function onto(track, from, k, start, time, left) {
-  const rest = track.slice(k + 1).filter(([t]) => t > start + time + 0.01)
-  return [...track.slice(0, from + 1), ...slowed(track, from, k, start, time, left), ...rest]
+// He stops for a moment only and goes on, too soon for any stop on his feet. He
+// slows down as he comes, passes the bag, and speeds up again, on the same way.
+function slowOver(track, k, most) {
+  const far = [0]
+  for (let i = 1; i < track.length; i++) far.push(far[i - 1] + gap(track[i - 1], track[i]))
+  const at = (t) => {
+    const i = Math.max(1, track.findIndex(([time]) => time >= t))
+    const [a, b] = [track[i - 1], track[i]]
+    return lerp(far[i - 1], far[i], (t - a[0]) / (b[0] - a[0] || 1))
+  }
+  for (let to = k + 1; to < track.length - 1 && track[to][0] < track[k][0] + 1.5; to++) {
+    if (track[to][0] < track[k][0] + 0.4) continue
+    for (let from = k - 1; from > 1 && track[from][0] > Math.max(most, track[k][0] - 1.5); from--) {
+      const time = track[to][0] - track[from][0]
+      const [v0, v1] = [pace(track[from - 1], track[from]), pace(track[to], track[to + 1])]
+      const mean = (far[to] - far[from]) / time
+      // An even change of his speed, from the one to the other: a cubic in time.
+      const speed = (u) => v0 + u * (6 * mean - 4 * v0 - 2 * v1) + u * u * (3 * v0 + 3 * v1 - 6 * mean)
+      const gone = (u) => time * (u * v0 + (u * u * (6 * mean - 4 * v0 - 2 * v1)) / 2 + u ** 3 * (v0 + v1 - 2 * mean))
+      const steps = Math.ceil(time / DT)
+      const us = Array.from({ length: steps - 1 }, (_, n) => (n + 1) / steps)
+      const hardest = Math.max(4 * v0 + 2 * v1 - 6 * mean, 4 * v1 + 2 * v0 - 6 * mean) / time
+      if (hardest > BRAKE.at(-1) || us.some((u) => speed(u) < 0.5)) continue
+      // Never ahead of the recording.
+      if (us.some((u) => far[from] + gone(u) > at(track[from][0] + u * time) + 0.02)) continue
+      let j = from
+      const knots = us.map((u) => {
+        const s = far[from] + gone(u)
+        while (j < to - 1 && far[j + 1] < s) j++
+        const [a, b] = [track[j], track[j + 1]]
+        const f = clamp((s - far[j]) / (far[j + 1] - far[j] || 1), 0, 1)
+        return [track[from][0] + u * time, a[1].map((v, axis) => lerp(v, b[1][axis], f)), a[2]]
+      })
+      return [...track.slice(0, from + 1), ...knots, ...track.slice(to)]
+    }
+  }
+  return track
 }
 
 // His recording can end at the moment he walks onto the base he keeps. He
@@ -173,7 +211,8 @@ export function stopOnBases(play, base) {
     const { track, id } = actor
     const bat = (play.bat?.at(-1)?.[0] ?? 0) + 1
     if (isFoul(play)) {
-      const plate = hardStop(track, [[0, 0]])
+      // The last two samples can both be on the plate, a few centimetres apart.
+      const plate = hardStop(track, [[0, 0]], 0.05)
       if (plate != null) return brakeHome(track, plate, bat)
     }
     const k = hardStop(track, bags)
@@ -182,7 +221,8 @@ export function stopOnBases(play, base) {
     const bag = bags.findIndex(([bx, by]) => Math.hypot(x - bx, y - by) < 0.05) + 1
     if (down.some(([runner, from, to]) => runner === id && at > from - 0.2 && at < to + 0.2) || raced(id, bag, at))
       return track
-    return brakeOnto(track, k, bat, isFoul(play))
+    const next = brakeOnto(track, k, bat, isFoul(play))
+    return next === track && !isFoul(play) ? slowOver(track, k, bat) : next
   }
   const actors = play.actors.map((actor) => {
     const { track, fielding, id } = actor

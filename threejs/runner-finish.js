@@ -154,6 +154,9 @@ export function finishRunners(play, base) {
     } else if (out.base === 1) {
       finishFirst(route, origin, velocity, out.at, base, yaw, play.actors.filter((a) => a.fielding))
       return { ...actor, track: route, runOut: out.at }
+    } else if (play.slides?.some((s) => s.runner === id && s.base < 4 && !(s.up < last))) {
+      // Out as he slides into second or third: he stops at the base (ease-down.js, `slideIn`).
+      return actor
     } else {
       // Coast through the call and brake over several steps.
       const duration = Math.max(0.45, speed / 7)

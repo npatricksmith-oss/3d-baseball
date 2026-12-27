@@ -282,9 +282,9 @@ impl Step {
             } else if let Some(r) = e.body_as_run_scored() {
                 step.runs.push(r.runner());
             } else if let Some(a) = e.body_as_runner_advanced() {
-                // A step an error gave him (steals and pickoffs), or that he took past where
+                // A step an error or a passed ball gave him (OBR 9.16), or that he took past where
                 // he was going before a misplay.
-                let given = a.cause() == AdvanceCause::Error;
+                let given = matches!(a.cause(), AdvanceCause::Error | AdvanceCause::PassedBall);
                 let held = step
                     .errors
                     .iter()
@@ -335,6 +335,7 @@ mod tests {
                 outcome,
                 choice_base: None,
                 sacrifice_fly: false,
+                sacrifice_bunt: false,
                 rbi: 0,
                 ground_double_play: false,
             }),

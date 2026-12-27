@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { profile } from './profiles.js'
 import { gazeAt, neckTurn } from './crew-look.js'
+import { pitchEnd } from './tracks.js'
 
 // Dugout architecture, bench rosters (9 starters + 4 reserves + manager per side),
 // and live play-following / reaction poses (player-visuals.md §12, #263).
@@ -259,6 +260,7 @@ export function buildDugouts(parent, park) {
 
 function mergePlayerRecord(target, actor) {
   if (actor.number != null) target.number = actor.number
+  if (actor.family) target.family = actor.family
   if (actor.throwingSide != null) target.throwingSide = actor.throwingSide
   if (actor.country != null) target.country = actor.country
   if (actor.physique && typeof actor.physique === 'object') {
@@ -267,7 +269,7 @@ function mergePlayerRecord(target, actor) {
 }
 
 // Build persistent bench rosters (9 lineup slots + 4 reserves + 1 manager per club)
-// from the recording's plays. Tracks playerId traits (number, throwing hand, country, physique)
+// from the recording's plays. Tracks playerId traits (number, surname, throwing hand, country, physique)
 // across batting and fielding appearances, updates lineup slots per play after
 // substitutions/pitching changes, and assigns reserves/managers unused numbers.
 export function dugoutRoster(plays = []) {
@@ -288,6 +290,7 @@ export function dugoutRoster(plays = []) {
       order,
       playerId: actor.playerId,
       number: actor.number,
+      family: actor.family,
       throwingSide: actor.throwingSide,
       country: actor.country,
       physique: actor.physique ? { ...actor.physique } : undefined,
@@ -296,6 +299,7 @@ export function dugoutRoster(plays = []) {
       const merged = byPlayerByTeam[team].get(actor.playerId)
       if (merged) {
         if (merged.number != null) entry.number = merged.number
+        if (merged.family) entry.family = merged.family
         if (merged.throwingSide != null) entry.throwingSide = merged.throwingSide
         if (merged.country != null) entry.country = merged.country
         if (merged.physique) entry.physique = { ...merged.physique }
@@ -586,14 +590,14 @@ export function turningPoint(play, team, events = [], signals = []) {
         : Math.min(contact + 1.1, play.duration ?? contact + 1.1)
     moment = { at: hitAt, kind: isBatting ? 'cheer' : 'deflate' }
   } else if (pitch?.call === 'Ball' && before?.balls === 3) {
-    const callAt = events[0]?.at ?? 0.48
+    const callAt = pitchEnd(play, events) ?? 0.48
     moment = { at: callAt + 0.1, kind: isBatting ? 'cheer' : 'deflate' }
   } else if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
     const callAt = ballTrack.at(-1)?.[0] ?? 0.45
     moment = { at: callAt + 0.08, kind: isBatting ? 'cheer' : 'deflate' }
   }
 
-  return moment && { ...moment, isHit }
+  return moment && { ...moment, isHit, runs: runsScored }
 }
 
 // Compute seek-safe reaction weights for a team's dugout at replay time `t`.
@@ -613,7 +617,7 @@ export function benchReaction(play, team, t, events = [], signals = []) {
     const env = ease(reactElapsed, 0, 0.4) * (1 - 0.25 * ease(reactElapsed, 3.2, 5.5))
     if (moment.kind === 'celebrate') celebrate = env
     else if (moment.kind === 'cheer') cheer = env
-    else if (moment.kind === 'deflate') deflate = moment.isHit ? env * 0.45 : env
+    else if (moment.kind === 'deflate') deflate = moment.isHit && !moment.runs ? env * 0.45 : env
   }
 
   // Anticipation: both benches lean forward intently while a batted ball is in play.
@@ -701,7 +705,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
 
     const legs = [-1, 1].map((side) =>
       legTarget(
-        point(pelvis, hips, side * 0.104 * build, 0, 0),
+        point(pelvis, hips, side * HIP_HALF * build, 0, 0),
         point(localOrigin, hips, side * 0.21, side * 0.04, 0.092),
         hips + side * 0.2,
         0,
@@ -795,7 +799,7 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
   // Feet stay planted on the dugout floor in front of the bench.
   const footFwd = variant === 2 ? 0.42 : 0.35
   const legs = [-1, 1].map((side) => {
-    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
+    const hip = point(pelvis, hips, side * HIP_HALF * build, 0, 0)
     const footSide = side * lerp(0.16, 0.19, standUp)
     return legTarget(
       hip,

@@ -117,7 +117,7 @@ impl Player {
         };
         let given = intern(d.str()?)?;
         let family = intern(d.str()?)?;
-        let number = d.u8()?;
+        let number_draw = d.u8()?;
         let throws = hand(d.u8()?)?;
         let bats = match d.u8()? {
             0 => Bats::Left,
@@ -160,7 +160,7 @@ impl Player {
             finish_azim: s[14],
             follow_s: s[15],
         };
-        Ok(Player { id, role, class_season, draft_age, origin, given, family, number, throws, bats, archetype, traits, arsenal, stance })
+        Ok(Player { id, role, class_season, draft_age, origin, given, family, number_draw, throws, bats, archetype, traits, arsenal, stance })
     }
 }
 

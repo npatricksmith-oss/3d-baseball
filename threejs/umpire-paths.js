@@ -135,17 +135,27 @@ export function planUmpire(play, { start, spots, from, by, contact, needs }, bag
   if (late) return late.legs
 
   for (let n = 0; n < MAX_STEPS_ASIDE && best.short; n++) {
-    const free = best.legs.at(-1)?.arrive ?? ready
-    const at = best.legs.at(-1)?.to ?? start
     let next = null
-    search: for (const offset of ASIDE) {
-      const to = at.clone().add(offset)
-      const least = quickest(offset.length())
-      for (const lead of [0.3, 0.8, 1.5]) {
-        const depart = Math.max(free, best.first - least - lead)
-        const aside = judge([...best.legs, { to, depart, arrive: depart + least }])
-        if (better(aside, next)) next = aside
-        if (!aside.short) break search
+    // After his last walk, or before one that he has not begun when they meet.
+    search: for (let done = best.legs.length; done >= 0; done--) {
+      const last = best.legs[done - 1]
+      const free = last?.arrive ?? ready
+      if (done < best.legs.length && best.legs[done].depart < best.first) break
+      for (const offset of ASIDE) {
+        const to = (last?.to ?? start).clone().add(offset)
+        const least = quickest(offset.length())
+        for (const lead of [0.3, 0.8, 1.5]) {
+          const depart = Math.max(free, best.first - least - lead)
+          const legs = [...best.legs.slice(0, done), { to, depart, arrive: depart + least }]
+          for (const leg of best.legs.slice(done)) {
+            const off = Math.max(leg.depart, legs.at(-1).arrive)
+            const span = Math.max(leg.arrive - leg.depart, quickest(leg.to.distanceTo(legs.at(-1).to)))
+            legs.push({ to: leg.to, depart: off, arrive: off + span })
+          }
+          const aside = judge(legs)
+          if (better(aside, next)) next = aside
+          if (!aside.short) break search
+        }
       }
     }
     if (!next || !better(next, best)) break

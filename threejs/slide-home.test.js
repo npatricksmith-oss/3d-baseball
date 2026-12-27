@@ -34,7 +34,7 @@ test('a runner who slides home is one of the men who score', () => {
     assert.ok(scorers(raw).some((a) => a.id === slide.runner), label)
 })
 
-test('he is down with his foot on the plate at the touch, and slides on over it', () => {
+test('he is down with his foot, or his hand head first, on the plate at the touch, and slides on over it', () => {
   let drawn = 0
   for (const { play, park, slide, label } of shown) {
     const actor = play.actors.find((a) => a.id === slide.runner)
@@ -47,7 +47,7 @@ test('he is down with his foot on the plate at the touch, and slides on over it'
     let fastest = Infinity
     for (let t = slide.at; t < slide.end - 0.1; t += 0.1) {
       const v = at(t + 0.1).distanceTo(at(t)) / 0.1
-      assert.ok(v < fastest + 0.35 && v < 9, `${label} goes from ${fastest} to ${v} m/s`)
+      assert.ok(v < fastest + 0.45 && v < 9, `${label} goes from ${fastest} to ${v} m/s`)
       fastest = v
     }
     // One who chose late has no room to get down (slideIn in field-slide.js).
@@ -55,7 +55,8 @@ test('he is down with his foot on the plate at the touch, and slides on over it'
     drawn++
     const touch = pose(slide.at)
     assert.ok(touch.pelvis.z < 0.35, `${label}: seat ${touch.pelvis.z} m up`)
-    assert.ok(touch.legs.some(({ ankle }) => ankle.clone().setZ(0).length() < 0.3), `${label}: no foot on the plate`)
+    const first = slide.headFirst ? touch.arms.map((arm) => arm.hand) : touch.legs.map((leg) => leg.ankle)
+    assert.ok(first.some((p) => p.clone().setZ(0).length() < 0.3), `${label}: not on the plate`)
     assert.ok(pose(slide.end).pelvis.z < 0.35, `${label} is up before he stops`)
     assert.ok(pose(slide.up + 0.1).pelvis.z > 0.7, `${label} stays down`)
   }

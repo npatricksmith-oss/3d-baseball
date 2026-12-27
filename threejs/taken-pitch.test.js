@@ -20,7 +20,8 @@ for (const seed of [1, 2, 3]) {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const { batting } = review(play)
-      if (!batting || play.pitch.swing) continue
+      // He does not take a pitch that he squares round to bunt (bunt.test.js).
+      if (!batting || play.pitch.swing || play.pitch.bunt) continue
       const hitter = play.actors.find((a) => a.id === play.batter)
       const { stature } = profile(hitter)
       const pose = (t) => swingPose(play, hitter, t, batting, park.base)
@@ -50,7 +51,8 @@ for (const seed of [1, 2, 3]) {
           assert.ok(lean(now) < 30, 'he leans ' + lean(now).toFixed(0) + ' degrees' + at(t))
           assert.ok(now.pelvis.z > 0.88 * stature, 'he crouches' + at(t))
           for (const leg of now.legs)
-            assert.ok(leg.ankle.z < 0.5, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
+            // As in checked-swing.test.js: on film a jogger's shin is level behind him.
+            assert.ok(leg.ankle.z < 0.72 * stature, 'a foot comes up to ' + leg.ankle.z.toFixed(2) + ' m' + at(t))
         }
       }
       assert.ok(up > 0.03, 'he does not stride' + at(0))

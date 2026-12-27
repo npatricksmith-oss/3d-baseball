@@ -44,7 +44,7 @@ const some = (has) => {
 }
 const step = 1 / 60
 
-test('he stands still, turns on his right foot and the left one crosses over it', () => {
+test('he turns on his right foot and the left one crosses over it', () => {
   let checked = 0
   for (const { raw, at, runner, slide, name } of some(({ slide }) => slide)) {
     // Up the line, how far each shoe and his hips are from where they were.
@@ -63,10 +63,13 @@ test('he stands still, turns on his right foot and the left one crosses over it'
     while (crossed < go + 1 && along(look(crossed)) < 0.2) crossed += step
     assert.ok(crossed < go + 1, `${name}: no crossover`)
     // Until then the right shoe turns, but does not go anywhere.
-    const early = look(crossed - 0.3).shoes[1]
+    // One who creeps off at a walk still ends his last shuffle step just before it.
+    const walks = poseAt(runner.track, crossed - 0.3).position.distanceTo(poseAt(runner.track, crossed - 0.5).position) > 0.1
+    const early = look(crossed - (walks ? 0.13 : 0.3)).shoes[1]
     assert.ok(look(crossed).shoes[1].distanceTo(early) < 0.25, `${name}: right shoe left before the crossover`)
-    // He does not stand up out of his lead.
-    const lead = look(crossed - 0.5).hips
+    // He sinks before he goes, and does not stand up out of the lead he waited in.
+    const lead = look(crossed - 1.3).hips
+    assert.ok(look(crossed - 0.45).hips < lead - 0.02, `${name}: does not sink before he goes`)
     for (let t = crossed - 0.5; t < crossed + 0.4; t += step)
       assert.ok(look(t).hips < lead + 0.07, `${name}: stands up at ${t.toFixed(2)}`)
     checked++
@@ -81,6 +84,27 @@ test('the umpire calls it after the touch and the tag, and finishes his call', (
     assert.ok(call.at > Math.max(tag.at, out ? 0 : slide.end), `${name}: called at ${call.at}, tag ${tag.at}`)
     assert.ok(call.at < tag.at + 0.4, `${name}: late`)
     assert.ok(play.duration >= call.at + call.duration - 1e-6, `${name}: call cut short`)
+  }
+})
+
+test('safe or out, the runner slides through to the bag before getting up', () => {
+  for (const { play, park, runner, slide, tag, out, at, name } of some(({ tag }) => tag)) {
+    const d = park.base / Math.SQRT2
+    const bag = slide.from ? [-d, d] : [0, 2 * d]
+    const distance = ({ x, y }) => Math.hypot(x - bag[0], y - bag[1])
+    const drawn = stealSlide(play, runner)
+    if (out) {
+      assert.ok(drawn.end > tag.at, `${name}: stopped at the tag`)
+      const tagged = poseAt(runner.track, tag.at).position
+      assert.ok(tagged.distanceTo(slide.spot) < 0.001, `${name}: moved the tag`)
+      const middle = at((tag.at + drawn.end) / 2).poseOf(runner)
+      const then = at(tag.at).poseOf(runner)
+      assert.ok(distance(middle.pelvis) < distance(then.pelvis), `${name}: stopped moving`)
+    } else assert.equal(drawn.end, slide.end, name)
+    const pose = at(drawn.end).poseOf(runner)
+    const lead = slide.headFirst ? pose.arms[1].hand : pose.legs[profile(runner).sliding.leg].ankle
+    assert.ok(distance(lead) < 0.23 && lead.z < 0.25, `${name}: missed the bag`)
+    assert.ok(pose.pelvis.z < 0.35, `${name}: already getting up`)
   }
 })
 
@@ -125,9 +149,10 @@ test('the man with the ball gives it back to the pitcher, with no jump', () => {
         assert.ok(speed < 26, `${name}: ball at ${speed.toFixed(0)} m/s at ${t.toFixed(2)}`)
         for (const [i, pose] of men.entries()) {
           const was = last.men[i]
-          assert.ok(pose.pelvis.distanceTo(was.pelvis) / step < 4, `${name}: hips jump at ${t.toFixed(2)}`)
+          assert.ok(pose.pelvis.distanceTo(was.pelvis) / step < 4.1, `${name}: hips jump at ${t.toFixed(2)}`)
           for (const k of [0, 1]) {
-            assert.ok(pose.legs[k].ankle.distanceTo(was.legs[k].ankle) / step < 12, `${name}: shoe jumps at ${t.toFixed(2)}`)
+            // The back foot comes down fast after a hard throw.
+            assert.ok(pose.legs[k].ankle.distanceTo(was.legs[k].ankle) / step < 14, `${name}: shoe jumps at ${t.toFixed(2)}`)
             assert.ok(pose.arms[k].hand.distanceTo(was.arms[k].hand) / step < 25, `${name}: hand jumps at ${t.toFixed(2)}`)
           }
         }

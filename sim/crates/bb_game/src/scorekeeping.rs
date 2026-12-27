@@ -281,10 +281,14 @@ impl Scorekeeper<'_> {
 
     /// How long a throw of an average arm at `pos` takes from `from` to `base`, s.
     fn flight(&self, pos: usize, from: Vec3, base: u8) -> f64 {
-        let target = base_pos(base);
-        let origin = crate::live::throw_release_point(from, target, self.fielders[pos].throws);
-        let arm = FielderAttrs::average(pos).arm;
-        crate::game::reference_throw_time(self.env, self.field, origin, target, arm)
+        let (target, average) = (base_pos(base), FielderAttrs::average(pos));
+        let origin = crate::live::throw_release_point(
+            from,
+            target,
+            self.fielders[pos].throws,
+            average.release_z(pos, true),
+        );
+        crate::game::reference_throw_time(self.env, self.field, origin, target, average.arm)
     }
 
     /// When a clean play has the ball at `base`, by a throw or on foot, and the tag on if it
@@ -531,7 +535,7 @@ impl Scorekeeper<'_> {
                 self.field,
                 throw.origin,
                 throw.target,
-                who.arm,
+                throw.speed,
             );
         let base = Misplay {
             fielder: throw.thrower,
@@ -549,7 +553,11 @@ impl Scorekeeper<'_> {
             in_flight: false,
             after_out: self.an_out_before(throw.t),
         };
-        if let Some((runner, arrival, tag)) = self.missed_man(throw) {
+        // Nobody can say that a better throw from the outfield would have been an out: of the 225
+        // errors on outfielders' throws in MLB in 2023 and 2024, 224 were for bases taken.
+        if pos < 6
+            && let Some((runner, arrival, tag)) = self.missed_man(throw)
+        {
             let hands = if tag {
                 who.tag_apply_s + tag_extra_at(throw.base)
             } else {

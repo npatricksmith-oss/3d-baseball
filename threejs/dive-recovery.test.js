@@ -75,25 +75,25 @@ test('fielders rising from a dive do not sweep either foot far along the ground'
         if (event.missed) {
           missed++
           // Down on the dirt behind an outstretched glove until he starts to rise.
-          // From a ball he meets high in the air he falls first, to the 0.3 m of a chest on the ground.
-          const falls = Math.sqrt((2 * Math.max(0, event.point.z - 0.3)) / 9.8)
-          for (const at of [event.at + Math.max(0.25, falls), event.at + 0.55]) {
-            const pose = playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
+          const poseOf = (at) => playerPose(play, event.actor, at, info.timing.contact, info.events, game.park.base)
+          // One who knocked the ball down draws his hands in and goes after it.
+          const chases = info.events.some((e) => e.actor === event.actor && e.at > event.at)
+          for (const at of [event.at + 0.25, event.at + 0.55]) {
+            const pose = poseOf(at)
+            // After a leap for a ball at his chest he cannot be down sooner than he falls.
+            const fallen = poseOf(event.at).pelvis.z - 4.9 * (at - event.at) ** 2
             const where = `seed ${seed} play #${play.index} ${at.toFixed(2)} s`
-            assert.ok(pose.pelvis.z < 0.55, `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
+            assert.ok(pose.pelvis.z < Math.max(0.55, fallen + 0.02), `${where}: belt ${pose.pelvis.z.toFixed(2)} m up in a dive`)
             const glove = pose.arms[pose.gloveArm].hand
-            const from = poseAt(event.actor.track, event.at).position
-            const out = (p) => p.clone().sub(from).setZ(0).length()
-            // A ball he knocked down can stop nearer to him. He reaches for it there, from 0.3 s before he has it.
-            const loose = info.events.find((e) => e.actor === event.actor && e.at > event.at && e.at < event.up && at > e.at - 0.3)
-            const far = loose ? Math.min(event.offset, out(loose.point)) : event.offset
-            assert.ok(out(glove) > far - 0.35, `${where}: glove ${out(glove).toFixed(2)} m out, not ${far.toFixed(2)}`)
+            const reach = glove.clone().sub(poseAt(event.actor.track, event.at).position).setZ(0).length()
+            if (!chases || at < event.at + 0.3) assert.ok(reach > event.offset - 0.35, `${where}: glove ${reach.toFixed(2)} m out, not ${event.offset.toFixed(2)}`)
           }
         }
         const { worst, maxLegRatio } = longestLowSweep(play, event, game.park.base)
         longest = Math.max(longest, worst)
+        // He is already on his way to the loose ball as he gets up, and takes the foot along.
         assert.ok(
-          worst < 0.3,
+          worst < 0.42,
           `seed ${seed} play #${play.index} swept a low foot ${worst.toFixed(2)} m while rising`,
         )
         assert.ok(
@@ -139,7 +139,9 @@ test('up from a missed dive he turns into his next play, and the glove meets the
             assert.ok(spin < 20, `${where} ${time.toFixed(2)} s: chest turning ${spin.toFixed(0)} rad/s`)
             pose.arms.forEach((arm, i) => {
               const speed = arm.hand.distanceTo(before.arms[i].hand) * 60
-              assert.ok(speed < 25, `${where} ${time.toFixed(2)} s: hand moving ${speed.toFixed(0)} m/s`)
+              // The hand of a man who throws goes nearly as fast as the ball.
+              const throwing = i === 1 - pose.gloveArm && Math.abs(time - next.throwAt) < 0.1
+              assert.ok(speed < (throwing ? 40 : 25), `${where} ${time.toFixed(2)} s: hand moving ${speed.toFixed(0)} m/s`)
               const full = arm.shoulder.distanceTo(arm.elbow) / before.arms[i].shoulder.distanceTo(before.arms[i].elbow)
               assert.ok(Math.abs(full - 1) < 0.1, `${where} ${time.toFixed(2)} s: upper arm changed length by ${full.toFixed(2)}x`)
             })

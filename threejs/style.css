@@ -427,6 +427,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   color: #fff;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+  position: relative;
 }
 /* Center the capitals and digits themselves, whichever font is found. */
 #scoreboard span {
@@ -449,6 +450,22 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Gold, at the left end of the title strip, so that it covers no more of the picture. */
+#scoreboard .bug-replay {
+  position: absolute;
+  z-index: 1;
+  padding: 0.22em 0.5em 0.18em;
+  background: var(--gold);
+  color: var(--ink);
+  font-size: 1.05em;
+  text-transform: uppercase;
+}
+#scoreboard .bug-replay[hidden] {
+  display: none;
+}
+#scoreboard .bug-replay:not([hidden]) + .bug-title {
+  padding-left: 4.6em;
 }
 #scoreboard .bug-panel {
   display: grid;
@@ -586,6 +603,15 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 #scoreboard .bug-footer :is(.bug-batter-day, .bug-pitcher-speed) {
   margin-left: auto;
 }
+/* The pitch count gives way to a long name or pitch type: the box above has it too. */
+#scoreboard .bug-pitcher-count {
+  min-width: 0;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+#scoreboard .bug-footer :is(.bug-pitcher, .bug-pitcher-number, .bug-pitcher-speed) {
+  flex-shrink: 0;
+}
 #scoreboard .bases-diamond {
   width: 3.1em;
   /* Home has no base here, but a runner's dot still travels to it. */
@@ -644,6 +670,25 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--gold);
+}
+/* The last play names the men in it, so it needs a line of its own where the window is not
+   wide. The line is always there: the picture must not change size in the middle of a pitch. */
+@media (min-width: 681px) and (max-width: 1400px) {
+  #game-info {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  #game-info .last-play {
+    order: 1;
+    flex-basis: 100%;
+    text-align: center;
+  }
+}
+/* No room for it beside the matchup and the weather, and a second row would resize the picture. */
+@media (min-width: 681px) and (max-width: 900px) and (min-height: 541px) {
+  #game-info .bug-due-up {
+    display: none;
+  }
 }
 #steps {
   display: flex;
@@ -2127,11 +2172,13 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #saved-note
 }
 #scoreboard .team-score { margin-left: auto; }
 
-#volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
+#music-control { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+#volume, #music-volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
 #mute { min-width: 72px; }
-@media (max-width: 680px) {
+@media (max-width: 940px) {
   .row:has(#volume) { flex-wrap: wrap; }
-  #volume { width: 55px; }
+  #volume, #music-volume { width: 64px; }
+  #time { min-width: 90px; }
 }
 /* Orders in a live practice game. */
 #manager {

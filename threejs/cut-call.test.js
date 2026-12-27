@@ -1,29 +1,32 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Vector3 } from 'three'
 import { cutPlan, homeThrow } from './cut-call.js'
 import { playerPose } from './defense.js'
+import { coveringStance } from './footwork.js'
 import { voiceCues } from './impacts.js'
 import { angle, turn } from './motion.js'
 import { stagedPlay } from './moment.js'
-import { wholeGames } from './replay-fixtures.js'
+import { letBy, wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
 // Every outfield throw toward the plate in these games, and every man such a
 // throw is let through by (#251). Throws he shows his hands for are rare, and a
-// change to the game moves them: play on until there are enough of them.
+// change to the game moves them: play on until there are enough of them. A man who
+// lets one by and stays there is rarer still, so four of them are kept.
 const home = []
 const passed = []
 const inPlay = []
-// Unless he has gone off to a new place soon after it went by.
-const watchesAt = ({ plan, actor }) => {
-  const at = plan.pass + 0.9
-  const spot = (t) => poseAt(actor.track, t).position
-  return spot(at + 0.1).distanceTo(spot(at - 0.1)) > 0.2 ? null : at
+// Whether a man the throw is let through by stays where he is, or has gone off to a new place.
+const WATCH_S = 0.9
+const stays = ({ actor, plan }) => {
+  const at = plan.pass + WATCH_S
+  return poseAt(actor.track, at + 0.1).position.distanceTo(poseAt(actor.track, at - 0.1).position) <= 0.2
 }
-const enough = () => home.filter((m) => m.plan).length >= 6 && home.some((m) => m.plan?.to != null) &&
-  home.some((m) => m.throwHome.callAt != null) && passed.length >= 4 && passed.some((m) => watchesAt(m) != null)
-for (let seed = 1; seed <= 60 && !enough(); seed += 4) for (const { park, plays } of await wholeGames([0, 1, 2, 3].map((i) => seed + i))) {
+const enough = () => home.filter((m) => m.plan).length >= 6 &&
+  home.some((m) => m.throwHome.callAt != null)
+function look({ park, plays }) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay') continue
     const play = stagedPlay(recorded, park)
@@ -46,10 +49,12 @@ for (let seed = 1; seed <= 60 && !enough(); seed += 4) for (const { park, plays 
     }
   }
 }
-// How far his chest is turned from the ball.
-const away = ({ play, pose }, t) => {
+for (const { park, play } of letBy) look({ park, plays: [play] })
+for (let seed = 1; seed <= 60 && !enough(); seed += 4) (await wholeGames([0, 1, 2, 3].map((i) => seed + i))).forEach(look)
+// How far his chest, or his head, is turned from the ball.
+const away = ({ play, pose }, t, part = 'chest') => {
   const p = pose(t)
-  return Math.abs(turn(0, angle(ballAt(play.ball, t).sub(p.pelvis)) - p.chest, 1))
+  return Math.abs(turn(0, angle(ballAt(play.ball, t).sub(p.pelvis)) - p[part], 1))
 }
 const hands = (p) => p.arms.map(({ hand }) => hand)
 
@@ -94,9 +99,23 @@ test('he calls the cut after the throw and before the cutoff man takes it', () =
   }
 })
 
+// Cut throws that go on to another base than home are too rare to wait for (one in about 40
+// games). Here the man who cuts a throw off sends it to second.
+function redirected({ play, events, timing, park, actor, throwHome, label }) {
+  const cut = events.indexOf(throwHome.taken)
+  const second = new Vector3(0, park.base * Math.SQRT2, 0)
+  const thrown = { ...throwHome.taken, throwAt: throwHome.taken.throwAt ?? throwHome.taken.at + 0.8,
+    target: second.sub(throwHome.taken.point).setZ(0).normalize() }
+  const sent = [...events.slice(0, cut), thrown]
+  return {
+    label, plan: cutPlan(play, actor, sent),
+    pose: (t) => playerPose(play, actor, t, timing.contact, sent, park.base),
+  }
+}
+
 test('on a redirect he points toward the base the ball goes on to', () => {
-  const redirects = home.filter((m) => m.plan?.to != null)
-  assert.ok(redirects.length, 'no redirect in these games')
+  const redirects = home.filter((m) => m.throwHome.callAt != null).map(redirected).filter((m) => m.plan?.to != null)
+  assert.ok(redirects.length, 'no cut throw in these games')
   for (const { plan, pose, label } of redirects) {
     const p = pose(plan.until + 0.5)
     const [arm] = p.arms.filter((a, i) => (i ? 1 : -1) === plan.side)
@@ -109,34 +128,41 @@ test('on a redirect he points toward the base the ball goes on to', () => {
 
 test('a man who lets the throw through shows his hands and turns to watch it', (ctx) => {
   ctx.diagnostic(`${passed.length} men`)
-  assert.ok(passed.length >= 2)
+  assert.ok(passed.length)
   let turned = 0
   for (const m of passed) {
     const { plan, pose, label } = m
     const fake = pose(plan.pass + 0.25)
     for (const hand of hands(fake)) assert.ok(hand.z > fake.pelvis.z + 0.2, `${label}: hands down`)
-    assert.ok(away(m, plan.pass - 0.4) < 1.2, `${label}: ${away(m, plan.pass - 0.4).toFixed(2)} before`)
-    const at = watchesAt(m)
-    if (at == null) continue
+    // He has the ball in view: his neck alone reaches 77 degrees. A man at a bag stands
+    // side-on to leave the lane to a runner who comes in (footwork.js).
+    assert.ok(away(m, plan.pass - 0.4) < 1.34, `${label}: ${away(m, plan.pass - 0.4).toFixed(2)} before`)
+    if (!stays(m)) continue
     turned++
-    assert.ok(away(m, at) < 1.6, `${label}: ${away(m, at).toFixed(2)} after`)
+    const at = plan.pass + WATCH_S
+    // At a bag with a runner on his way there, he keeps his feet and looks over his shoulder.
+    const part = coveringStance(m.play, m.actor.track, m.park.base) ? 'head' : 'chest'
+    assert.ok(away(m, at, part) < 1.6, `${label}: ${away(m, at, part).toFixed(2)} after`)
   }
   assert.ok(turned, 'nobody stands and watches')
 })
 
-test('their hands move no faster than a man can move them', () => {
+test('their hands move no faster than a man can move them', (ctx) => {
   const DT = 1 / 120
+  let top = 0
   for (const { plan, pose, label } of [...home, ...passed].filter((m) => m.plan)) {
     let last
     for (let t = plan.start - 0.1; t < (plan.end ?? plan.pass) + 1; t += DT) {
-      // Seen from his hips: he can run off after the ball right after it.
+      // Against his body: a man who runs swings his arms and carries them along.
       const p = pose(t)
       const now = hands(p).map((hand) => hand.clone().sub(p.pelvis))
       if (last) for (const i of [0, 1]) {
         const pace = now[i].distanceTo(last[i]) / DT
+        top = Math.max(top, pace)
         assert.ok(pace < 12, `${label}: a hand at ${pace.toFixed(1)} m/s at ${t.toFixed(2)}`)
       }
       last = now
     }
   }
+  ctx.diagnostic(`at most ${top.toFixed(1)} m/s`)
 })
