@@ -508,7 +508,8 @@ function batterShot({ walkUp, struck, specs }, since) {
     at: moverMotion(man, since).position,
   })
   if (!struck) return shot(walkUp, walkUp.to.x < 0 ? 1 : 0, 0)
-  const cut = Math.min(struck.arrive, Math.max(struck.depart + 1.6, walkUp.depart + .35))
+  // With a man on base he is on his way before this break starts. He still has his moment.
+  const cut = Math.min(struck.arrive, Math.max(1.2, struck.depart + 1.6, walkUp.depart + .35))
   return since < cut ? shot(struck, struck.team, 0) : shot(walkUp, 1 - struck.team, 1)
 }
 
