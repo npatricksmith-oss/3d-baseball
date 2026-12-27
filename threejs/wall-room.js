@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, angle, clamp, ease, forward } from './axes.js'
+import { across, angle, clamp, ease, forward, lerp } from './axes.js'
 import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
@@ -46,8 +46,8 @@ function near(park, root) {
 }
 
 // Move a point back in front of the walls, leaving `room`. A hand above the
-// top of the padding is free to reach over it.
-function clear(point, sides, room) {
+// top of the padding is free to reach over it: `reaches` is 1 as the glove meets the ball there.
+function clear(point, sides, room, reaches = 0) {
   let moved = 0
   for (const w of sides) {
     const x = point.x - w.from[0]
@@ -57,7 +57,8 @@ function clear(point, sides, room) {
     // Behind a bend in the wall a point lies past the end of both panels.
     const ends = 0.05 + Math.max(0, past)
     if (along < -ends || along > w.length + ends) continue
-    const over = (past + room) * (1 - ease(point.z, w.height - 0.1, w.height + 0.2))
+    const free = lerp(ease(point.z, w.height - 0.1, w.height + 0.2), 1, reaches * ease(point.z, w.height - 0.03, w.height + 0.05))
+    const over = (past + room) * (1 - free)
     if (over <= 0) continue
     point.x -= w.nx * over
     point.y -= w.ny * over
@@ -209,7 +210,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
       hand.lerp(ear, share * (1 - ease(release, -0.13, -0.01)))
       bend.lerp(aside.setZ(-1 + ease(release, -0.13, -0.01)).normalize().multiplyScalar(bend.length()), share)
     }
-    const moved = clear(hand, sides, HAND_M)
+    const moved = clear(hand, sides, HAND_M, i === pose.gloveArm ? meets : 0)
     // Only as the ball meets or leaves it may the hand stay out of the trunk's reach.
     const span = hand.clone().sub(shoulder)
     const over = span.length() - 1.98 * length

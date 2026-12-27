@@ -311,7 +311,8 @@ test('the eyes follow a pickup through the jump to the first held ball sample', 
       let prev = pose(e.at - 0.86)
       for (let t = e.at - 0.86; t < end; t += 1 / 120) {
         const p = pose(t)
-        assert.ok(Math.abs(p.look - prev.look) < 8 / 120)
+        // A fly that he takes at his eyes falls past them faster than any other ball.
+        assert.ok(Math.abs(p.look - prev.look) < (e.caughtInAir ? 10 : 8) / 120)
         assert.ok(Math.cos(p.head - prev.head) > Math.cos(13 / 120))
         prev = p
       }

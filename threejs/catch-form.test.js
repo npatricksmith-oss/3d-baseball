@@ -45,11 +45,13 @@ const find = (what, test) => {
 test('a fielder faces where the ball came from when he catches it', (t) => {
   const found = find('catches facing the ball', ({ event, form }) =>
     !event.bag && (form.kind === 'one' || form.kind === 'two' || form.kind === 'basket'))
-  for (const { name, form, pose } of found) {
+  for (const { name, event, form, pose } of found) {
     assert.ok(degrees(pose.glove.angle - form.from) <= CATCH.openRun + 0.01, name + ' body')
     // On film he reaches for a backhand with his glove shoulder ahead, side-on to the ball.
     assert.ok(degrees(pose.chest - form.from) < lerp(48, 80, form.backhand ?? 0), name + ' chest')
-    assert.ok(degrees(pose.head - form.from) < 30, name + ' eyes')
+    // A ball that drops straight down comes from no side, so its line is only a rough one.
+    const straight = Math.hypot(event.incoming.x, event.incoming.y) < 0.1 * Math.abs(event.incoming.z)
+    assert.ok(degrees(pose.head - form.from) < (straight ? 40 : 30), name + ' eyes')
   }
   t.diagnostic(found.length + ' catches')
 })
