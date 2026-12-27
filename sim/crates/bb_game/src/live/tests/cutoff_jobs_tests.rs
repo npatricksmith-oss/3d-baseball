@@ -54,6 +54,26 @@ fn the_man_with_the_relay_job_keeps_it_as_the_ball_moves() {
     assert_eq!(had, [SS, B2]);
 }
 
+/// A man already out on a cutoff as the ball turns deep takes the relay job if he is nearer the
+/// spot than his partner, also on his partner's side; if his partner is nearer, he does not.
+#[test]
+fn the_man_who_is_out_takes_the_relay_job_when_he_is_nearer() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for (y, man) in [(50.0, SS), (28.0, B2)] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        sim.t = 6.0;
+        let what = Touch::Ground { x: 30.0, y: 70.0 };
+        sim.out.facts.push(Input::BallTouched { t: 3.0, what });
+        held_at(&mut sim, CF, Vec3::new(30.0, 95.0, 0.0));
+        out_for(&mut sim, SS, Role::Relay(3), 2.0, Vec3::new(0.0, y, 0.0));
+        sim.f[B2].pos = base_pos(2);
+        sim.settle_relay_man();
+        assert_eq!(sim.relay_man.1, man, "the shortstop {y} m out");
+    }
+}
+
 #[test]
 fn the_corner_man_who_is_out_first_keeps_the_cutoff_home() {
     let fx = fixture(&[]);
