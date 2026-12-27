@@ -3,7 +3,7 @@
 // distance, including a short trip that never reaches a cruise.
 import { CatmullRomCurve3 } from 'three'
 import { across, angle, clamp, ease, forward, lerp, point, turn } from './motion.js'
-import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.js'
+import { HIP_HALF, legTarget, soleHeight, studShift, TOE_TURN, withinReach } from './legs.js'
 import { PIT_STEPS, STEP_RISE, STEP_RUN, PIT_DEEP } from './dugouts.js'
 import { locomotion } from './locomotion.js'
 import { bounce, swingShoe } from './stride.js'
@@ -424,6 +424,8 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
       ankle.addScaledVector(forward(toe), studShift(heel))
       const clearance = 0.082 + (0.133 * run + 0.095 * weights.sprint) * (1.84 - 1.74 * u)
       ankle.z += soleHeight(heel) - 0.092 + arc * arc * clearance
+      // On the way down the stairs the shoe goes over the curb, it does not scrape along it.
+      ankle.z = Math.max(ankle.z, surface(ankle, toe) + soleHeight(heel) + 0.03 * arc)
     }
 
     // Replant the inside shoe first. Split a large reversal into two
@@ -445,6 +447,10 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
     return targets.map(({ ankle, heel, toe }, index) => {
       const side = index ? 1 : -1
       const hip = point(pelvis, hips, side * HIP_HALF * build, 0, side * 0.014 * balance)
+      // On a tight bend the hips take the back shoe round with them. It turns on its studs.
+      const far = turn(hips, toe, 1) - hips
+      const held = hips + clamp(far, -TOE_TURN, TOE_TURN)
+      if (Math.abs(far) > TOE_TURN) ankle.addScaledVector(forward(held).sub(forward(toe)), studShift(heel))
       withinReach(hip, ankle, 0.443 * stature, 1, 1)
       const floor = surface(ankle, toe)
       ankle.z = Math.max(ankle.z, floor + soleHeight(heel))

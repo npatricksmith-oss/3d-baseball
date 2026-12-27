@@ -248,6 +248,9 @@ table ScorerRuling {
   runner: ushort (id: 4);
   scorer_version: ushort (id: 5);
 }
+// Whether the batter bunted the ball, and what for (the official scorer sees which, OBR 9.08(a)).
+enum Bunt : ubyte { None = 0, Sacrifice = 1, ForHit = 2 }
+
 table ScorerEvidence {
   ruling_seq: uint (id: 0);          // legacy link; zero for raw evidence without a stored ruling
   clean_play_margin_s: double (id: 1);
@@ -270,6 +273,7 @@ table ScorerEvidence {
   has_batter_eta: bool (id: 18);   // the batter had not touched first when the play ended
   batter_eta_s: double (id: 19);   // when he would have, at his running speed then (world-side estimate)
   misplays: [ScorerMisplay] (id: 20); // absent in logs from before minor version 7
+  bunt: Bunt (id: 21);                // absent in logs from before minor version 9
 }
 
 // What one misplay (a ball a glove did not hold, or a throw that got away) cost, for one runner.

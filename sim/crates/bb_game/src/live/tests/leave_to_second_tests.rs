@@ -128,3 +128,71 @@ fn he_fields_a_ball_hit_to_him() {
     });
     assert_eq!(job, Role::Chase, "a ball a step from him is his");
 }
+
+/// The second baseman might get there, but with nothing in hand: the first baseman does not
+/// count on him and goes himself.
+#[test]
+fn he_goes_for_a_ball_that_the_second_baseman_only_just_reaches() {
+    let mut seen = 0;
+    for step in 20..85 {
+        let share = f64::from(step) / 100.0;
+        for pace in 24..50 {
+            let (just, job) = grounder(share, f64::from(pace), |sim| {
+                sim.first_read_alone(FIRST);
+                let fd = &sim.f[FIRST];
+                let pred = fd.belief.as_ref().unwrap();
+                let start = sim.t.max(sim.inp.t_contact + sim.f[SECOND].a.reaction);
+                let infield = |p: Vec3| m::hypot(p.x, p.y) < INFIELD_BREAK_R;
+                let gets = |t: f64| {
+                    let take = sim.scan_from(&sim.f[SECOND], t, pred).0;
+                    take.is_some_and(|(_, p)| infield(p))
+                };
+                let mine = fd.t_int.is_finite() && infield(fd.int_pt);
+                let just = mine && gets(start) && !gets(start + 0.2);
+                (just, fd.role)
+            });
+            if just {
+                seen += 1;
+                assert_eq!(job, Role::Chase, "{pace} m/s, {share} over");
+            }
+        }
+    }
+    assert!(seen > 0, "no ball that he only just reaches");
+}
+
+/// A hard low ball over the mound, down behind it: the middle infielder whose way it comes does
+/// not wait to see if the pitcher stops it.
+#[test]
+fn a_middle_infielder_does_not_wait_for_the_pitcher() {
+    let fx = fixture(&[]);
+    let runner = RunnerIn {
+        id: fx.st.batter,
+        base: 0,
+        speed: TYPICAL_RUNNER_SPEED,
+        tau_s: RUNNER_TAU,
+    };
+    let mut inp = input(&fx, vec![runner]);
+    let mut went = 0;
+    for (x, z) in [(1.0, 0.5), (1.5, 1.0), (2.0, 1.5), (2.5, 2.0)] {
+        inp.ball = BallState {
+            r: Vec3::new(0.0, 0.5, 0.8),
+            v: Vec3::new(x, 42.0, z),
+            w: Vec3::ZERO,
+        };
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        for f in sim.f.iter_mut() {
+            f.err = [0.0; 4];
+        }
+        sim.t = inp.t_contact + 0.2;
+        sim.read(0);
+        sim.first_read_alone(SECOND);
+        let fd = &sim.f[SECOND];
+        let pitcher = sim.seen_intercept(0, fd.belief.as_ref().unwrap()).0;
+        if fd.t_int < sim.t + 2.0 && pitcher < fd.t_int {
+            went += 1;
+            assert_eq!(fd.role, Role::Chase, "ball {x}, {z}");
+        }
+    }
+    assert!(went > 0, "no ball that both could get");
+}

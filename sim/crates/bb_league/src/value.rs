@@ -23,10 +23,10 @@ pub struct ValueModel {
     /// Which measurement the weights come from (0: the first judgment of 2026-12-14).
     pub version: u32,
     /// A hitter's measured runs count this much in his Value (his bat, legs and glove alike),
-    /// so a hitter's Value run is about 2.5 runs on the field [C]. In plain runs our hitters
+    /// so a hitter's Value run is about 2.3 runs on the field [C]. In plain runs our hitters
     /// differ so much more than our pitchers that no pitcher would be among the 375 best paid.
     /// This number keeps the spread of the regulars' Values, and so the pitchers' part of all
-    /// pay, as it was with the first weights.
+    /// pay, about as it was with the first weights.
     pub hitter_scale: f64,
     /// Runs per 10 grade points, what a hitter does at the plate.
     pub bat: Vec<(Attr, f64)>,
@@ -75,68 +75,64 @@ pub struct Evidence {
 }
 
 impl ValueModel {
-    /// The weights every league uses, as measured on 2026-12-26
+    /// The weights every league uses, as measured on 2026-12-27
     /// (docs/calibration/2026-12-25-value-weights.md): runs a season for ten grade points.
     /// Do not judge them by hand; run `analysis/league/value_weights.py`.
     pub fn first() -> Self {
         use Attr::*;
         let bat = vec![
-            (BatSpeed, 9.6),
-            (Vision, 7.6),
-            (Adjustability, 5.6),
-            (Timing, 4.6),
-            (Speed, 3.7),
-            (QuickHands, 2.8),
-            (Discipline, 1.7),
+            (BatSpeed, 9.8),
+            (Adjustability, 7.6),
+            (Vision, 6.7),
+            (Speed, 5.2),
+            (Timing, 3.9),
+            (QuickHands, 2.5),
             (BatControl, 1.6),
-            (SpinRecognition, 1.0),
-            (Acceleration, 0.4),
+            (SpinRecognition, 0.9),
         ];
-        let legs = [(Speed, 1.5), (JumpRead, 0.4), (Acceleration, 0.4)];
+        let legs = [(Speed, 1.6), (Acceleration, 0.3), (JumpRead, 0.3)];
         // The glove. A catcher's arm is the steals against him.
         let catcher = [
-            (ArmStrength, 7.2),
-            (Transfer, 4.6),
-            (Speed, 1.5),
-            (Reaction, 1.4),
-            (ArmAccuracy, 1.1),
-            (Acceleration, 0.9),
-            (Hands, 0.3),
-            (Anticipation, 0.3),
+            (ArmStrength, 7.9),
+            (Transfer, 6.1),
+            (Agility, 0.8),
+            (Reaction, 0.7),
+            (Hands, 0.6),
         ];
         let first_base = [
-            (Speed, 9.7),
-            (Acceleration, 6.0),
-            (Hands, 5.8),
-            (Reaction, 3.5),
-            (ArmStrength, 2.7),
-            (ReadSkill, 2.3),
-            (Transfer, 0.6),
-            (ArmAccuracy, 0.1),
+            (Speed, 7.8),
+            (Acceleration, 5.3),
+            (Reaction, 2.4),
+            (Agility, 2.3),
+            (ArmAccuracy, 2.3),
+            (Hands, 2.1),
+            (ArmStrength, 1.4),
+            (ReadSkill, 1.3),
+            (Anticipation, 1.1),
+            (Transfer, 0.3),
         ];
         // Second base, third base and shortstop share one measurement, and so do the three
         // outfielders: apart, they do not predict better.
         let infield = [
-            (Speed, 15.1),
-            (ArmStrength, 7.6),
-            (ArmAccuracy, 7.6),
-            (Hands, 5.9),
-            (Reaction, 4.7),
-            (ReadSkill, 4.5),
-            (Acceleration, 2.9),
-            (Transfer, 2.4),
-            (Anticipation, 0.2),
+            (Speed, 13.0),
+            (ArmStrength, 4.0),
+            (Acceleration, 3.4),
+            (Reaction, 2.5),
+            (ReadSkill, 2.0),
+            (Agility, 1.7),
+            (Hands, 1.7),
+            (Transfer, 1.5),
+            (ArmAccuracy, 1.4),
         ];
         let outfield = [
-            (Speed, 14.7),
-            (ReadSkill, 4.4),
-            (Reaction, 3.5),
-            (Hands, 3.4),
-            (Acceleration, 2.6),
-            (ArmStrength, 1.6),
-            (Agility, 0.9),
-            (ArmAccuracy, 0.6),
-            (Transfer, 0.6),
+            (Speed, 12.9),
+            (ReadSkill, 4.2),
+            (Acceleration, 3.7),
+            (Agility, 1.4),
+            (Anticipation, 1.3),
+            (Reaction, 0.6),
+            (Hands, 0.3),
+            (ArmAccuracy, 0.2),
         ];
         let hitter = Role::ALL.map(|role| {
             let glove: &[(Attr, f64)] = match role {
@@ -157,7 +153,7 @@ impl ValueModel {
         });
         Self {
             version: 1,
-            hitter_scale: 0.40,
+            hitter_scale: 0.44,
             bat,
             hitter,
             pitcher: vec![

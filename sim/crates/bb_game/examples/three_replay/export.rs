@@ -94,13 +94,27 @@ pub fn replay(
     }
     let mut actors = vec![];
     for actor in play.actors().unwrap() {
-        let track: Vec<_> = actor
+        let mut track: Vec<_> = actor
             .root()
             .unwrap()
             .iter()
             .map(|k| (k.t(), xyz(k.p()), k.yaw()))
             .collect();
         let id = actor.agent();
+        // The live play has the pitcher where his delivery leaves him. The pitch before it has
+        // him on the rubber, so he would jump there as the ball is hit. The viewer draws the
+        // delivery from the rubber to this place itself.
+        let jump = |w: &[(f32, [f32; 3], f32)]| {
+            let far = (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]);
+            f64::from(far) > 0.9 * bb_game::play::PITCHER_LANDS_M && w[1].0 - w[0].0 < 0.05
+        };
+        if id & 128 != 0
+            && id & 127 == 1
+            && let Some(i) = track.windows(2).position(jump)
+        {
+            let lands = track[i + 1].1;
+            track[..=i].iter_mut().for_each(|k| k.1 = lands);
+        }
         let player = rosters.player(id);
         let side = player.map(|p| {
             if p.throws == bb_observe::Hand::Left {
@@ -187,9 +201,11 @@ pub fn slides(step: &PitchStep) -> Value {
         .map(|s| {
             let mut slide = json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
                 "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
-                "end": s.t_end as f32, "up": s.t_up as f32});
+                "end": s.t_end as f32, "up": s.t_up as f32, "headFirst": s.head_first});
             if s.base == 4 && s.t_touch.is_finite() {
                 slide["to"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
+            } else if s.t_touch.is_finite() {
+                slide["spot"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
             }
             slide
         })
@@ -260,7 +276,7 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         // physical contest, including a glove arriving after the touch.
         let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
         for c in &step.viz.contests {
-            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
+            if c.tagged() && owns(c.cover, c.t_tag) {
                 tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
             }
         }
@@ -297,7 +313,10 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .dives
             .iter()
             .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
-        let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
+        let pitch = step.record.contact_state.is_none()
+            && !step.record.bounced
+            && step.viz.loose.is_none()
+            && id & 127 == 2;
         let mut catch = json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
             "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
             "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry});
@@ -306,6 +325,11 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         }
         if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
             catch["jump"] = json!(true);
+        }
+        let kinds = &step.viz.throw_kinds;
+        if let Some(k) = release.and_then(|(_, r)| kinds.iter().find(|k| (k.0, k.1) == (r.0, id))) {
+            catch["throw"] = json!(k.2.name());
+            catch["effort"] = json!((k.3 * 100.0).round() / 100.0);
         }
         catches.push(catch);
     }

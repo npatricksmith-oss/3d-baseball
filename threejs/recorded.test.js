@@ -251,16 +251,20 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         const { ankle } = leg
         const prev = previous[i]
         if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
-        // The ankle tips over the planted shoe as he leans, at 1.3 m/s at the most, and rises 4 mm with it.
-        // A swinging foot goes at 7 m/s and more.
-        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && Math.abs(ankle.z - 0.182) < 0.006 && prev?.distanceTo(ankle) < 2e-3) {
+        // His leg leans to one side and then to the other as he goes over the bag, and the shoe
+        // rolls from edge to edge with it: the ankle rises up to 25 mm on a planted shoe. So look
+        // at the studs, which stay on the bag. The ankle moves at 2 m/s at the most, and a
+        // swinging foot goes at 7 m/s and more.
+        const onBag = Math.hypot(ankle.x, ankle.y - y) < 0.36 && ankle.z > 0.17 &&
+          Math.abs(cleatRise(leg, bagOffset(ankle, park.base))) < 0.002
+        if (onBag && prev?.distanceTo(ankle) < 2e-3) {
           hold[i]++
           longest = Math.max(longest, hold[i])
         } else hold[i] = 0
         previous[i] = ankle
       }
     }
-    assert.ok(longest >= 80, `one print on second for at least 80 ms, play ${play.index} (${play.summary}): ${longest} ms`)
+    assert.ok(longest >= 100, `one print on second for at least 100 ms, play ${play.index} (${play.summary}): ${longest} ms`)
     checked++
   }
   assert.ok(checked, 'no home run trots')
@@ -333,8 +337,9 @@ checkEvents('underhand feeds on a running turn leave the palm facing up',
     assert.ok(sample(-0.035).hand.z < release.hand.z)
     // The hand goes on up a little after the ball. On film (a second baseman's toss, slow replay,
     // see "Underhand tosses" in MOTION-REFERENCES.md) it is hardly higher 0.05 s after it than at the release.
+    // On two others with a long swing it is 0.2 m higher by then.
     const rise = sample(0.055).hand.z - release.hand.z
-    assert.ok(rise > 0.02 && rise < 0.16, `hand rises ${rise.toFixed(3)} m`)
+    assert.ok(rise > 0.02 && rise < 0.26, `hand rises ${rise.toFixed(3)} m`)
     const side = pose(event, event.throwAt).gloveArm ? -1 : 1
     assert.ok(-side * release.palm.elements[10] > 0.83)
   },

@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import { across, angle, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 import { setForm } from './catch-form.js'
+import { chaseOf } from './chase.js'
 import { profile } from './profiles.js'
 
 // In older reels, infer possession from a ball following a player at
@@ -45,6 +46,7 @@ function addThrow(event, ball, i) {
   if (i < 0 || !ball[i + 1]) return
   event.throwAt = ball[i][0]
   const release = ballAt(ball, event.throwAt)
+  event.releasePoint = release
   event.releaseHeight = release.z
   event.releasePace = ballAt(ball, event.throwAt + 0.05).distanceTo(release) / 0.05
   event.target = ballAt(ball, ball[i + 1][0]).sub(release)
@@ -90,6 +92,9 @@ function recordedEvents(play, defenders) {
     event.bare = c.bare ?? false
     // He throws it in the air (jump-throw.js).
     event.jump = c.jump ?? false
+    // The throw he chose, and how much of his arm he puts into it (throw-kind in README.md).
+    event.kind = c.throw ?? null
+    event.share = c.effort ?? null
     // An outfielder's crow hop (crow-hop.js).
     event.hop = Boolean(c.hop)
     return event
@@ -140,6 +145,8 @@ export function poppedCatches(play) {
 // A throw that got by a man, or came off his glove (wide-throw.js). Like a dive
 // that missed, only his body needs it. The glove is at `point`.
 const LUNGE_TURN = 0.5
+// He keeps his body to a ball he knocked down if he has it again this soon, in seconds.
+const KNOCKED_S = 0.8
 const reached = new WeakMap()
 export function reachesFor(play) {
   if (!play.reaches) return []
@@ -296,7 +303,11 @@ export function fieldingEvents(play, contact) {
     e.throwingSide = e.actor.throwingSide ?? sides.get(e.actor)
     const first = poppedCatches(play).find((p) => p.actor === e.actor && p.at < e.at)
     if (first && e.caughtInAir) e.flight = first.form.from
+    // A throw he has just knocked down, too: he takes it facing the way he stood.
+    const down = reachesFor(play).find((r) => r.knocked && r.actor.id === e.actor.id && r.at < e.at && e.at - r.at < KNOCKED_S)
+    if (down) e.flight = down.form.from
     setForm(e)
+    e.chases = Boolean(chaseOf(play, e, d * Math.SQRT2))
   }
   return events
 }

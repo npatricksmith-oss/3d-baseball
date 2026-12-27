@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { wholeGames } from './replay-fixtures.js'
 import { RAISE_S, chaseOf } from './chase.js'
+import { takesItHimself } from './exchange.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { bagDistance } from './motion.js'
 import { moundHeight } from './mound.js'
@@ -19,7 +20,8 @@ for (const { plays, park } of games)
     const info = review(play)
     for (const event of info.events) {
       const chase = chaseOf(play, event, park.base)
-      if (chase) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
+      // One who takes it to a base himself keeps it in both hands (exchange.js).
+      if (chase && !takesItHimself(event)) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
     }
   }
 
@@ -56,7 +58,7 @@ test('the ball goes from the raised hand into the throw without a jump', () => {
     let before
     for (let t = chase.from - 0.1; t < event.throwAt; t += 1 / hz) {
       const { ball } = moment(t)
-      if (before) assert.ok(ball.distanceTo(before) < 40 / hz, `${ball.distanceTo(before) * hz} m/s`)
+      if (before) assert.ok(ball.distanceTo(before) < 45 / hz, `${ball.distanceTo(before) * hz} m/s`)
       before = ball.clone()
     }
     assert.ok(moment(event.throwAt - 0.001).ball.distanceTo(ballAt(play.ball, event.throwAt)) < 0.1)

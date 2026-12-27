@@ -10,7 +10,9 @@ export const between = (from, to) => turn(from, to, 1) - from
 // A person's eyes trail the ball a little. The mean heading over the last
 // `lag` seconds keeps his head from spinning when it flies right past him.
 const LAG_S = 0.35
-const LOOKS = 10
+// Close enough together that a ball straight over his head, which turns the
+// heading half round between two of them, does not jerk his head.
+const LOOKS = 40
 export function gazeAt(play, t, spot, rest, lag = LAG_S) {
   const track = play?.ball
   if (!track?.length) return { heading: angle(rest.clone().sub(spot)), point: rest.clone() }

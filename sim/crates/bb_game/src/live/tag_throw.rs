@@ -17,9 +17,10 @@ const LONG_HOP_FROM_M: f64 = 50.0;
 /// ... coming down this far before the bag, m [E]: far enough that a throw which carries a
 /// little more or less than he meant is still no short hop.
 pub(super) const LONG_HOP_OUT_M: f64 = 6.0;
-/// What the hop costs a throw, s for each metre of its length: 0.05 s at 60 m, 0.08 s at 88 m
-/// [E, from the same flights].
-const LONG_HOP_COST_S_PER_M: f64 = 0.0009;
+/// What the hop costs a throw of 60 m, s; it goes with the square of the length [E, from the same
+/// flights, again since the ground takes a fixed speed at each bounce (2026-12-27): 0.06 s at 52 m,
+/// 0.11 s at 75 m and 0.17 s at 88 m, the mean of third and home].
+const LONG_HOP_COST_60_M_S: f64 = 0.07;
 /// The tag goes down on the runner's foot or hand at the front of the bag: this far from its
 /// middle toward him, and this high, m (as on a steal, `steal::race`).
 const TAG_POINT_OUT_M: f64 = 0.2;
@@ -32,7 +33,7 @@ pub(super) fn long_hop_cost_s(d: f64, cut: Cut) -> f64 {
     if cut != Cut::No || d < LONG_HOP_FROM_M {
         0.0
     } else {
-        LONG_HOP_COST_S_PER_M * d
+        LONG_HOP_COST_60_M_S * (d / 60.0).powi(2)
     }
 }
 

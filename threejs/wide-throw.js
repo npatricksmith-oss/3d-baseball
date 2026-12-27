@@ -149,7 +149,10 @@ function knockedAt({ ball }, from, to) {
 function shortOf(spot, point) {
   const off = level(point).sub(spot)
   const reach = Math.max(0.35, Math.min(ARM_M, off.length() - SHORT_M))
-  return spot.add(off.setLength(reach)).setZ(clamp(point.z, 0.2, 2.3))
+  // A ball that goes by close to his body goes under his glove, or over it if it is high.
+  const near = Math.sqrt(Math.max(0, SHORT_M ** 2 - (off.length() - reach) ** 2))
+  const z = point.z + (point.z < 1.5 ? near : -near)
+  return spot.add(off.setLength(reach)).setZ(clamp(z, 0.2, 2.3))
 }
 
 function stepTo(play, actor, by, throwAt, at, home) {

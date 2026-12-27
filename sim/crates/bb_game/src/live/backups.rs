@@ -14,6 +14,12 @@ const BESIDE_M: f64 = 8.0;
 /// Behind a batter who goes for second, with somebody else behind the bag: this far short of
 /// it, m [E].
 const TRAIL_M: f64 = 8.0;
+/// How often a man looks again at a loose ball near him, s [E]: about a reaction time.
+const LOOK_AGAIN_S: f64 = 0.2;
+/// How near him the ball is then, m [E].
+const NEAR_BALL_M: f64 = 12.0;
+/// He takes it from a man who is going for it only if he has it this much sooner, s [E].
+const SOONER_S: f64 = 0.3;
 
 /// Where fielder `i` backs up a throw from `from` to `base`: on its line, an outfielder deeper.
 pub(super) fn backup_spot_of(i: usize, from: Vec3, base: u8) -> Vec3 {
@@ -89,6 +95,73 @@ impl Sim<'_> {
             fd.peel = None;
             fd.target = behind_his_base(i);
         }
+    }
+
+    /// The left fielder has come in behind third on a ball to right, and the throw goes to second:
+    /// a visible fact, and third is not the play now. The line of that throw goes on past second
+    /// to third, so he runs the shortest way into it, no nearer second than an outfielder stands.
+    /// He goes also when another man is behind second, who is nearer to it.
+    pub(super) fn left_fielder_leaves_third(&mut self, from: Vec3, base: u8) {
+        let fd = &mut self.f[6];
+        let behind_third = fd.role == Role::Backup && matches!(fd.backs, None | Some(3));
+        if base != 2 || from.x <= 0.0 || m::hypot(from.x, from.y) <= INFIELD_R || !behind_third {
+            return;
+        }
+        let second = base_pos(2);
+        let line = Vec3::new(second.x - from.x, second.y - from.y, 0.0).normalized();
+        let past = (fd.pos - second).dot(line).max(OF_BACKUP_M);
+        fd.target = second + line * past;
+        fd.backs = Some(2);
+        fd.peel = None;
+    }
+
+    /// A ball that has been handled is loose again: a throw that got by its man, or one he
+    /// dropped. Each man decided once whether to go, and a man who thought that the man at the
+    /// base would have it stayed out. He sees that it is still loose. So a man who is not on
+    /// another base looks again every [`LOOK_AGAIN_S`] while the ball is near him, and goes when
+    /// by his own read he has it [`SOONER_S`] before every teammate known to be going for it.
+    /// The man he beats stops by the common order (`Sim::ahead_of`) and takes the open base.
+    pub(super) fn near_men_look_again(&mut self) {
+        if !matches!(self.ball, Ball::Free { .. })
+            || self.out.first_handling.is_none()
+            || self.hop.is_some()
+            || self.t < self.ball_since + LOOK_AGAIN_S
+        {
+            return;
+        }
+        let ball = self.ball_at(self.t).0;
+        for i in 0..9 {
+            let fd = &self.f[i];
+            let free = matches!(fd.role, Role::Idle | Role::Backup | Role::Cover(2));
+            let near = m::hypot(ball.x - fd.pos.x, ball.y - fd.pos.y) < NEAR_BALL_M;
+            if !free || !near || self.t < fd.read_at + LOOK_AGAIN_S || self.has_given_way(i) {
+                continue;
+            }
+            self.read(i);
+            let Some(pred) = self.f[i].belief.as_ref() else {
+                continue;
+            };
+            let mine = self.f[i].t_int + SOONER_S;
+            let going = |j: usize| j != i && matches!(self.known(j), (true, _, true));
+            let first = (0..9)
+                .filter(|&j| going(j))
+                .all(|j| mine < self.has_it_at(j, pred));
+            // Nobody known to be going: the staff's own rule for that (`fallback_chaser`).
+            if first && (0..9).any(going) {
+                self.apply(i, Decision::Go);
+            }
+        }
+    }
+
+    /// When teammate `j` can put a hand on the ball, as a man who reads it as `pred` judges it. To a
+    /// ball that lies still `Sim::seen_intercept` counts the run until `j` stands on it, and a man
+    /// who runs at it a little off the line first goes past it and comes back: 3 s for 2.7 m. Two
+    /// outfielders took such a ball from each other for 35 s (game 1000003099, play 54).
+    fn has_it_at(&self, j: usize, pred: &BallPath) -> f64 {
+        let t_end = pred.t_end();
+        let rest = pred.at(t_end).0;
+        let at_rest = (self.t + self.eta(j, Vec3::new(rest.x, rest.y, 0.0))).max(t_end);
+        self.seen_intercept(j, pred).0.min(at_rest)
     }
 
     /// A batter who has hit the ball to the outfield and is plainly on his way to second leaves

@@ -1,7 +1,8 @@
-import { basis, sideOf } from './axes.js'
+import { basis } from './axes.js'
 import { GLOVED, gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
+import { backCurve } from './spine.js'
 
 const up = new V(0, 0, 1)
 const delta = (a, b) => new V().subVectors(b, a)
@@ -101,7 +102,7 @@ function fingers(bones, rest, side, suffix) {
   const bind = neutral.transpose()
   return (arm, cuff) => {
     const { release = 0, open = 0.35, ballGrip = 0 } = arm
-    const hold = arm.grip || arm.finishGrip ? 1 - release : 0
+    const hold = arm.grip || arm.finishGrip ? 1 - (arm.empty ?? release) : 0
     // A fist closes further than a relaxed hand and folds the thumb under.
     const { fist = 0 } = arm
     // Fingers that let go open from where they were on the handle.
@@ -186,38 +187,47 @@ export function retarget(skeleton, style, far) {
   // Halving is exact in binary. Inverting this parent frame must
   // give identical child joint positions at both camera distances.
   const seat = style.build * hips * (far ? 1 : 0.5)
+  const trunk = delta(rest.pelvis, rest.neck_01)
+  const long = trunk.length()
   const spine = [
-    ['spine_01', 0.72, new V(waist, 1, waist)],
-    ['spine_02', 0.34, new V((waist + chest) / 2, 1, (waist + depth) / 2)],
-    ['spine_03', 0, new V(chest, 1, depth)],
-  ]
-  const trunk = limb(rest, 'pelvis', 'neck_01', new V(1, 0, 0))
+    ['spine_01', new V(waist, 1, waist)],
+    ['spine_02', new V((waist + chest) / 2, 1, (waist + depth) / 2)],
+    ['spine_03', new V(chest, 1, depth)],
+  ].map(([key, shape]) => {
+    // Where the joint is on the line of the back, and how far beside it.
+    const offset = delta(rest.pelvis, rest[key])
+    const up = offset.dot(trunk) / long
+    return [key, up / long, offset.addScaledVector(trunk, -up / long), shape]
+  })
+  // The model's own line of the back leans a little; its joints do not.
+  const upright = basis(trunk, new V(1, 0, 0)).transpose()
+  const width = style.build * 0.91
+  // The model's frame at a place on the back, without the shape of the joint.
+  function frameOf({ up, right, stretch }) {
+    return basis(up, right.clone().negate())
+      .scale(new V(stretch / long, width, width))
+      .multiply(upright)
+  }
   const neck = limb(rest, 'neck_01', 'head', new V(1, 0, 0))
-  return (p, pivot, caps, cuffs, hipTilt, hipPitch) => {
+  return (p, pivot, caps, cuffs, hips) => {
     // Solve absolute frames first. The forearm and shin can change length
     // without passing nonuniform scale on to the hands, feet or equipment.
     pose.Root = facing(p.hips).setPosition(p.pelvis)
-    // Rolled over in a dive, his hips and ribs turn about the spine together.
-    const over = new M()
-    if (p.roll) over.makeRotationAxis(delta(p.pelvis, p.neck).normalize(), p.roll)
-    pose.pelvis = over.multiply(facing(p.hips))
-      .multiply(new M().makeRotationX(hipPitch))
-      .multiply(new M().makeRotationZ(-hipTilt))
+    // The pelvis's own frame has X at his back and Z up.
+    const [behind, right, top] = [0, 1, 2].map((i) => direction(new M().makeRotationFromQuaternion(hips), i))
+    pose.pelvis = new M().makeBasis(right.negate(), top, behind.negate())
       .scale(new V(seat, 1, seat))
       .setPosition(p.pelvis)
-    const torso = trunk(p.pelvis, p.neck, sideOf(p, p.chest).negate(), style.build * 0.91)
-    // Spread the twist along the lumbar and thoracic spine. Rotate
-    // around the actual spine axis so bends retain the solved length.
-    const axis = delta(p.pelvis, p.neck).normalize()
-    const twist = new Quaternion().setFromAxisAngle(axis, p.chest - p.hips)
-    for (const [key, weight, shape] of spine) {
-      const center = delta(rest.pelvis, rest[key]).applyMatrix4(torso)
-      const offset = new Quaternion().slerp(twist, weight)
-      const frame = new M().makeRotationFromQuaternion(offset).multiply(torso).setPosition(center)
+    const curve = backCurve(p, p.pelvis, hips)
+    for (const [key, u, beside, shape] of spine) {
+      const place = curve(u)
+      const frame = frameOf(place)
+      const centre = beside.clone().applyMatrix4(frame).add(place.point)
       // Scale the silhouette at each spine joint without translating
       // the joint itself or carrying its scale on to the next joint.
-      pose[key] = frame.scale(shape)
+      pose[key] = frame.setPosition(centre).scale(shape)
     }
+    const torso = frameOf(curve(1))
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
     pose.head = new M()

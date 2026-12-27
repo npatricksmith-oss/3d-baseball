@@ -19,6 +19,7 @@ import { TAG_UP } from './tag-up.js'
 import { locomotion } from './locomotion.js'
 import { phaseLag, weightShift } from './kinetics.js'
 import { bounce, strideBody, swingShoe } from './stride.js'
+import { pastBases, withoutReturn } from './past-base.js'
 import { approachTrack, groundDistance, poseAt } from './tracks.js'
 
 // One step is pi radians. Lead with the belt, then reverse the chest
@@ -44,6 +45,8 @@ function stroke(angle, run, beat, freeSwing = 0) {
 
 // How far the heel comes up (rad) as a man standing by a bag starts his next step.
 const HEEL_ROLL = 0.14
+// Beside a base the toe must also stay clear of its edge as the heel comes up this far.
+const ROLLS_OFF = [HEEL_ROLL, 0.3, 0.45]
 
 // A runner who has stopped on a base keeps the foot that is on it where it came
 // down (#247), if the print of his next step there is this near (m) and turned no
@@ -51,6 +54,8 @@ const HEEL_ROLL = 0.14
 const KEEP_NEAR = 0.45
 const KEEP_TURN = 0.35
 const KEEP_APART = 0.24
+// How far his body turns over a foot on the base before he turns the shoe, rad.
+const TURNS_OVER = 0.8
 
 const schedules = new WeakMap()
 const prints = new WeakMap()
@@ -188,8 +193,9 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
   }
 }
 
-function turnRate(track, t, cover) {
-  const facing = (at) => (cover ? cover.facing(at) : (course(track, at, 0.486)?.heading ?? 0))
+function turnRate(track, t, cover, base) {
+  const way = cover ? null : withoutReturn(track, base)
+  const facing = (at) => (cover ? cover.facing(at) : (course(way, at, 0.486)?.heading ?? 0))
   const delta = facing(t + 0.34) - facing(t)
   return ease(Math.abs(delta), 0.32, 1.3)
 }
@@ -275,17 +281,30 @@ const RUN_SPEED = 3.45
 // - open: how far the chest turns from square toward the next base, rad.
 // - sink: how far the hips drop from standing, as a share of stature.
 // - lean: how far the neck is ahead of the hips, as a share of stature.
-// - turn: how much farther he turns toward the next base while he moves
-//   off with the pitch, rad. His shoes turn half as far.
-// First is taut and square, ready to dive back. Second is the loosest and
-// tallest, with the chest opened to home. Third turns down the line as he
-// goes, then lands square.
+// First is taut and square, ready to dive back. Second is loose, with the
+// chest opened to home. Third is not held at all: he stands tall, half turned
+// to home, and drops into this crouch only as the pitch arrives (TALL_LEAD).
 export const LEADS = [
-  { open: 0, sink: 0.16, lean: 0.27, turn: 0 },
-  { open: 0.3, sink: 0.115, lean: 0.245, turn: 0 },
-  { open: 0.1, sink: 0.14, lean: 0.24, turn: 0.6 },
+  { open: 0, sink: 0.16, lean: 0.27 },
+  { open: 0.3, sink: 0.115, lean: 0.245 },
+  { open: 0.5, sink: 0.14, lean: 0.24 },
 ]
+const TALL_LEAD = { sink: 0.06, lean: 0.14 }
 const plans = new WeakMap()
+
+// A man on third does not shuffle with the pitch, he walks: one foot passes
+// the other, and he comes down wide and low as the pitch arrives (17 men on
+// MLB film, docs/calibration/2026-12-26-leads-off-third.md). How much he walks
+// at the time `at`: his chest stays STROLL_OPEN of the way between the lead
+// and the way he goes. A step of that walk takes STROLL_STEP seconds.
+const STROLL = 0.85
+const STROLL_OPEN = 0.2
+const STROLL_STEP = 0.55
+const lands = (plan, at) => ease(at, plan.leadUntil - 0.35, plan.leadUntil)
+const strolls = (plan, at) =>
+  plan.from === 3 && !plan.stealing
+    ? STROLL * ease(at, plan.goAt - 0.05, plan.goAt + 0.25) * (1 - lands(plan, at))
+    : 0
 
 // Where a runner leads from and when, if ever, he turns out of his lead.
 // The pitch reaches the plate at `leadUntil`. Until then he only shuffles
@@ -293,9 +312,9 @@ const plans = new WeakMap()
 // he brakes and returns, and turns only when the recording has him run or
 // set off again for the next base. `breakAt` is Infinity when he never
 // does, as on a pitch that is not hit.
-function leadPlan(track, base, leadUntil) {
+function leadPlan(track, base, leadUntil, turnsBack = null) {
   const cached = plans.get(track)
-  if (cached?.leadUntil === leadUntil && cached.base === base) return cached
+  if (cached?.leadUntil === leadUntil && cached.base === base && cached.turnsBack === turnsBack) return cached
   const d = base / Math.SQRT2
   const bags = [
     [d, d],
@@ -345,6 +364,8 @@ function leadPlan(track, base, leadUntil) {
     // Only a real retreat from the secondary lead, never a break up
     // the line, a stop on an award or a few cm of noise at the brake.
     if (Number.isFinite(breakAt) || peak - progress(end) < 0.5) backAt = null
+    // Nobody has hit it: he turns and walks to his base (back-to-base.js).
+    if (turnsBack != null) breakAt = turnsBack
   }
   // The course's heading is unwrapped and can be a whole turn away from
   // the line. Take the lead's facing on the same turn as the heading he
@@ -362,7 +383,7 @@ function leadPlan(track, base, leadUntil) {
   while (setAt > track[0][0] && speedAt(track, setAt) > 0.25) setAt -= 0.02
   while (setAt > track[0][0] && speedAt(track, setAt) <= 0.25) setAt -= 0.02
   const plan = {
-    leadUntil, base, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
+    leadUntil, base, turnsBack, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
     goAt, setAt, backAt, style: LEADS[from],
     // A dive back on a throw over starts as fast as a steal, but the other way.
     jumps: stealing && progress(breakAt + 0.4) > progress(goAt),
@@ -373,14 +394,18 @@ function leadPlan(track, base, leadUntil) {
 
 // A batter leaves the box with a crossover: the back foot comes through
 // and lands toward first while the front foot stays down and pushes.
-// That takes longer than a running step, so the front foot's own first
-// landing comes late, and he makes the time up with the next three quick
-// steps. BOX_LATE is how late each of those four landings is, in
-// seconds. BOX_HOLD is how long the crossover foot stays down, and
+// On film it lands 0.83 to 1.0 s after contact, when his hips have gone
+// about a step (CROSS_M, metres) or, for a slow start, CROSS_S seconds
+// after the bat has come round. That takes longer than a running step, so
+// the front foot's own first landing comes late too, and he makes the time
+// up with the next quick steps. BOX_LATE is how late each of these landings
+// is, in seconds. BOX_HOLD is how long the crossover foot stays down, and
 // BOX_SWING how long the front foot is then in the air.
-const BOX_LATE = [0.025, 0.015, 0.005]
+const BOX_LATE = [0.045, 0.02, 0.005]
 const BOX_HOLD = 0.21
-const BOX_SWING = 0.19
+const BOX_SWING = 0.36
+const CROSS_S = 0.34
+const CROSS_M = 0.95
 // From the +X box first base is behind the hitter's front shoulder, and
 // his front foot is planted in the lane the back foot needs. BOX_OPEN is
 // the angle that foot spins open to, a little short of the line to
@@ -405,7 +430,7 @@ function closeUp(steps, track, plan, rightFirst, until, landing = -1) {
   for (let j = 1; j < steps.length && even[j] < stop; j++) {
     const right = (j + Number(rightFirst)) % 2 === 1
     if (!right && j !== landing + 1 && !atBag(track, even[j], plan.base))
-      steps[j] -= CLOSE_UP * ease(speedAt(track, even[j]), 0.6, 1.8) * (even[j] - even[j - 1])
+      steps[j] -= (1 - strolls(plan, even[j])) * CLOSE_UP * ease(speedAt(track, even[j]), 0.6, 1.8) * (even[j] - even[j - 1])
   }
   return steps
 }
@@ -540,7 +565,7 @@ function jump(track, steps, plan, rightFirst, stature) {
   return next
 }
 
-function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false, stature = 1) {
+function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false, stature = 1, turnsBack = null) {
   const cached = schedules.get(track)
   if (
     cached?.first === first &&
@@ -548,6 +573,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     cached.easy === easy &&
     cached.base === base &&
     cached.leadUntil === leadUntil &&
+    cached.turnsBack === turnsBack &&
     cached.mirror === mirror &&
     cached.rightFirst === rightFirst
   )
@@ -560,8 +586,8 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
   let crossAt = first
   if (box) {
     const origin = poseAt(track, 0).position
-    const end = Math.min(first + 0.11, track.at(-1)[0])
-    while (crossAt < end && poseAt(track, crossAt).position.distanceTo(origin) < 0.32)
+    const end = Math.min(first + CROSS_S, track.at(-1)[0])
+    while (crossAt < end && poseAt(track, crossAt).position.distanceTo(origin) < CROSS_M)
       crossAt = Math.min(end, crossAt + 0.005)
   }
   // `sideUntil` is when the side steps of a lead end.
@@ -574,7 +600,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       // A runner losing speed still needs quick steps into the stop.
       const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
       // A check and turn needs quick little steps even at zero speed.
-      const pivot = base ? turnRate(track, t + 0.1) : 0
+      const pivot = base ? turnRate(track, t + 0.1, null, base) : 0
       const forwardStep = breakAt == null ? 1 : ease(t, breakAt + 0.05, breakAt + 0.48)
       const walk =
         walking(Math.max(speed, speedAt(track, t + 0.359))) *
@@ -589,7 +615,11 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       // shuffles, the quicker his feet have to be. A runner who steals
       // shuffles out to his lead in the same way.
       if (t < sideUntil)
-        beat = Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), atBag(track, t, base) ? BAG_STEP : QUICK_STEP, 0.4))
+        beat = lerp(
+          Math.min(beat, clamp((2 * leadStance(speed) - FEET_APART) / Math.max(speed, 0.5), atBag(track, t, base) ? BAG_STEP : QUICK_STEP, 0.4)),
+          STROLL_STEP,
+          strolls(plan, t) / STROLL,
+        )
       // A man jogging to a base he was given starts at his own pace.
       const launch = easy
         ? 1
@@ -601,7 +631,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     }
     return steps
   }
-  const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil, turnsBack) : null
   let steps
   if (!plan) steps = timed(-Infinity)
   else {
@@ -626,7 +656,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       if (k + 2 < steps.length) steps[k + 1] += late
     })
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
-  schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst, box, easy })
+  schedules.set(track, { first, steps, base, leadUntil, turnsBack, mirror, rightFirst, box, easy })
   return steps
 }
 
@@ -645,8 +675,10 @@ const STOP_LOW = 0.6
 // a man who trains his run, in this share.
 const TROT_BOUNCE = 0.7
 // How low he sits on the step he stops with, and how far his chest is over it.
-const SETTLE_SINK = 0.11
-const SETTLE_LEAN = 0.19
+const SETTLE_SINK = 0.21
+const SETTLE_LEAN = 0.2
+// His hips are then back behind his shoes, by this share of stature.
+export const SETTLE_BACK = 0.09
 // How far behind the hips the studs can still be on the ground, as a
 // share of stature: upright at speed, and low in the first hard steps.
 // PUSH_HEEL is the heel angle at toe-off, in radians.
@@ -705,6 +737,10 @@ function halfWidth(speed, gain) {
 const bankFor = (speed, omega) =>
   clamp(0.44 * Math.sin(Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)), -0.24, 0.24)
 
+// How much a man who has turned for his base after a pitch still watches the catcher.
+export const watchful = ({ turnsBack }, t) =>
+  turnsBack == null ? 0 : ease(t, turnsBack - 0.1, turnsBack + 0.3) * (1 - ease(t, turnsBack + 1.2, turnsBack + 1.9))
+
 export function gait(
   actor,
   t,
@@ -737,7 +773,7 @@ export function gait(
   // A runner taking a secondary lead shuffles sideways, then turns
   // up the line on contact. A runner stealing breaks smoothly as soon as
   // his sprint acceleration begins instead of shuffling sideways.
-  const plan = leadUntil != null && base && !cover && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  const plan = leadUntil != null && base && !cover && mirror === 1 ? leadPlan(track, base, leadUntil, actor.turnsBack ?? null) : null
   const breakAt = plan ? plan.breakAt : null
   const stealing = plan?.stealing
   const sideways = (at, speed) =>
@@ -745,7 +781,8 @@ export function gait(
       ? 0
       : stealing
         ? 1 - ease(at, breakAt - 0.18, breakAt + 0.18)
-        : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4))
+        : (1 - ease(at, breakAt - 0.14, breakAt + 0.2)) * (1 - ease(speed, RUN_SPEED, 4.4)) *
+          (1 - strolls(plan, at))
   const shuffle = sideways(t, speed)
   const gallop = (at) => plan != null && at < (plan.backAt ?? Infinity) && !atBag(track, at, base)
   // After an unhit pitch, rise out of the brake and settle back into
@@ -755,18 +792,14 @@ export function gait(
   const seed = retreat ? (actor.playerId ?? actor.id) * 2.4 + playIndex * 1.73 : null
   const easeBack = (at) => retreat
     ? ease(at - plan.backAt, 0, 0.46 + 0.12 * Math.sin(seed)) *
-      ease(track.at(-1)[0] - at, 0, 0.5 + 0.12 * Math.cos(seed))
+      ease(track.at(-1)[0] - at, 0, 0.5 + 0.12 * Math.cos(seed)) *
+      // Once he has turned for his base he walks like any other man.
+      (plan.turnsBack == null ? 1 : 1 - ease(at, plan.turnsBack - 0.1, plan.turnsBack + 0.35))
     : 0
   const back = easeBack(t)
-  const rise = back ? back * (0.74 + 0.26 * Math.cos(seed * 1.7)) : 0
-  // From third he turns partly down the line as the pitcher goes home,
-  // then lands wide and square as the pitch reaches the plate.
-  const turned = (at) =>
-    plan && !stealing && plan.style.turn
-      ? plan.style.turn *
-        ease(at, plan.goAt + 0.05, plan.goAt + 0.4) *
-        (1 - ease(at, leadUntil - 0.3, leadUntil - 0.04))
-      : 0
+  // Until he turns for his base he can still have to dive back, so he comes up slowly.
+  const wary = plan?.turnsBack == null ? 1 : ease(t, plan.backAt + 0.1, plan.turnsBack + 0.25)
+  const rise = back ? back * wary * (0.74 + 0.26 * Math.cos(seed * 1.7)) : 0
   // Once he has left his lead, on the pitch or after it, a runner who stops
   // between the bags to see whether a ball is caught or gets through waits
   // ready to go either way: feet apart, knees bent, chest toward the ball.
@@ -793,9 +826,18 @@ export function gait(
   const runOut = actor.runOut != null ? ease(t, actor.runOut - 0.32, actor.runOut) :
     base && pitch?.after?.bases?.[0] === actor.id && hit && !actor.fielding && leadUntil == null
       ? ease((root.x * mirror + root.y) / Math.SQRT2 - base, -0.5, 0.5) : 0
+  // One who goes back to the base he has stopped just past does not turn round.
+  const way = cover || actor.fielding ? track : withoutReturn(track, base)
+  const pastBase = cover || actor.fielding ? [] : pastBases(track, base)
   const direction = (at) => {
     if (cover) return cover.facing(at)
-    const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
+    const a = course(way, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
+    // The man who walks off third goes straight down the line, whatever he does next.
+    const walks = plan ? strolls(plan, at) / STROLL : 0
+    if (walks) return turn(plan.along, a, 1 - walks)
+    // Back on his base after a pitch he turns to the infield again.
+    if (plan && actor.backOn != null)
+      return lerp(a, turn(a, plan.face + plan.style.open, 1), ease(at, actor.backOn - 0.2, actor.backOn + 0.5))
     return mirror === 1 ? a : Math.PI - a
   }
   const heading = direction(t)
@@ -816,7 +858,7 @@ export function gait(
     leadUntil == null &&
     !actor.fielding &&
     speedAt(track, Math.min(first + 0.25, track.at(-1)[0] - 0.102)) > 0.8
-  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit, stature)
+  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit, stature, actor.turnsBack ?? null)
   const jumpAt = steps.jump ?? null
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
@@ -882,12 +924,18 @@ export function gait(
     : steps[j + 1] - steps[j] - spacedPrint(j, j === index ? side : -side).hold
   // To stop he sits down behind the feet that hold him, and comes up again
   // over the next quarter of a second. No man in a lead or beside a ball.
-  const braking = cover || plan ? 0 : Math.max(0, ...[0, 0.08, 0.16, 0.24, 0.32].map((late) =>
+  const free = cover ? 0 : plan ? ease(t, plan.breakAt + 0.8, plan.breakAt + 1.8) : 1
+  const braking = !free ? 0 : free * Math.max(0, ...[0, 0.08, 0.16, 0.24, 0.32].map((late) =>
     ease(-driveAt(t - late), 0.35, 1) * ease(velocity(t - late), 0.8, 2.6) * (1 - late / 0.4)))
-  // On his last step and for half a second after it he still sits over bent
-  // knees with his chest forward. One who jogs in stops upright.
-  const settle = cover || plan || actor.fielding ? 0
-    : ease(velocity(t - 0.7), 3.4, 5) * (1 - ease(speed, 0.8, 2.6)) * (1 - shuffle) * (1 - runOut)
+  // On his last step and for most of a second after it he still sits over bent
+  // knees with his chest forward. One who jogs in stops upright, and one who slides
+  // in has his own way to get up (field-slide.js). One who is caught between two bases
+  // stays on his feet.
+  const here = center(t)
+  const d = base / Math.SQRT2
+  const atBase = base ? ease(-Math.min(...[[0, 0], [d, d], [0, 2 * d], [-d, d]].map(([x, y]) => Math.hypot(here.x - x, here.y - y))), -2.5, -1.2) : 1
+  const settle = !free || down || actor.fielding ? 0
+    : atBase * free * ease(velocity(t - 1.3), 3.2, 4.8) * (1 - ease(speed, 0.5, 2.8)) * (1 - shuffle) * (1 - runOut)
   const sit = stature * Math.max(BRAKE_SINK * braking * (1 - runOut), SETTLE_SINK * settle)
   const bob = -sit + lerp(
     ease(speed, 0.8, 2) * lerp(TROT_BOUNCE, 1, ease(speed, 5, 7.5)) * (contact ? bounce(age, contact.hold, flight(index - 1), flight(index)) : 0),
@@ -908,7 +956,7 @@ export function gait(
   function footprint(j, side) {
     const at = steps[j]
     const speed = velocity(at)
-    const pivot = base || cover ? turnRate(track, at, cover) : 0
+    const pivot = base || cover ? turnRate(track, at, cover, base) : 0
     const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
     // The faster he goes over a base, the sooner his shoe has to leave it: held
     // down longer, the leg stretches straight behind him and then snaps.
@@ -1021,14 +1069,14 @@ export function gait(
     // In his lead the shoes stay square to the line whichever way he
     // moves along it, the one nearer the next base opened a little more.
     if (lead)
-      toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open + 0.5 * turned(mid), lead)
+      toe = lerp(toe, plan.face + LEAD_TOE + side * LEAD_TOE_OUT + 0.6 * plan.style.open, lead)
     // The step that brings him to a stop lands where he is going to wait.
     const waiting = watching(velocity(end) < 0.01 ? mid + 0.4 : mid)
     const width =
       lerp(halfWidth(settling, accel(mid) * possible(mid)), WATCH_STANCE * stature, waiting) +
       0.108 * pivot * clearOfBag
     const straighten = base
-      ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
+      ? 1 - Math.max(pivot, turnRate(track, mid, cover, base), turnRate(track, end, cover, base))
       : 1 - pivot
     const line = slow * straighten * ease(settling, 0.4, 0.97)
     // On a banked curve, shift off-bag footprints slightly toward the outside
@@ -1238,7 +1286,15 @@ export function gait(
   // steps up beside it. A second step on the spot would drag it over the bag.
   // A man who slid or dived onto it (`down`) gets up in his own way.
   function keepBase(print, j, side) {
-    if (j < 2 || cover || down || print.lead || velocity(steps[j]) > 0.25) return print
+    if (j < 2 || cover || down || print.lead) return print
+    // His body goes on past the base and comes back over the foot that is on it.
+    if (pastBase.some(({ over, back }) => steps[j] > over && steps[j] < back + 0.3)) {
+      const { ankle, toe } = spacedPrint(j - 2, side)
+      if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) >= 0.08)
+        // If he turns there, that shoe turns too, on the same spot.
+        return Math.abs(turn(toe, print.toe, 1) - toe) < TURNS_OVER ? { ...print, ankle, toe, stays: true } : { ...print, ankle }
+    }
+    if (velocity(steps[j]) > 0.25) return print
     const spot = center(steps[j])
     if (bagDistance(spot, base) > 0.1 || center(steps[j] + 0.3).distanceTo(spot) > 0.03) return print
     const { ankle, toe } = spacedPrint(j - 2, side)
@@ -1383,7 +1439,7 @@ export function gait(
         return cleatRise({ ankle, toe: print.toe, heel, bank: 0 }, bagOffset(ankle, base))
       }
       if (rise(0) <= 0)
-        for (let i = 0; i < 4 && rise(HEEL_ROLL) > 0; i++) print.ankle.addScaledVector(away, 0.006)
+        for (let i = 0; i < 6 && ROLLS_OFF.some((heel) => rise(heel) > 0); i++) print.ankle.addScaledVector(away, 0.006)
     }
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
@@ -1428,7 +1484,9 @@ export function gait(
     // heel comes up farther when the hips are farther past it.
     const behind = stays ? 0 : free * ease(past, -0.05, 0.25) * ease(support, 0.1, 0.5)
     if (behind) {
-      const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + (at === t ? bob : 0))
+      // Off a stand he is still low as this foot leaves the ground: the swing begins where it was.
+      const low = at === t ? bob : bob * (1 - ease(print.speed, 0.5, 1.5))
+      const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + low)
       for (let i = 0; i < 3 && heel < TOE_OFF; i++) {
         const over = ankle.distanceTo(hip) / stature - TOE_OFF_REACH
         heel = Math.min(TOE_OFF, heel + behind * excess(over, 0.024) * stature / 0.11)
@@ -1503,7 +1561,7 @@ export function gait(
     // turn too far over the supporting leg.
     const off = initial
       ? box && !lead
-        ? Math.max(first - 0.21, next - 0.27) - 0.107 * ease(-side * opening, 0.88, 2.79)
+        ? Math.max(first - 0.21, next - 0.23) - 0.107 * ease(-side * opening, 0.88, 2.79)
         : next - (box && lead ? BOX_SWING : hit ? 0.21 : EASY_SWING) - 0.107 * ease(-side * opening, 0.88, 2.79)
       : steps[i] + from.hold
     const u = clamp(initial ? (t - off) / (next - off) : progress(off, next, true), 0, 1)
@@ -1751,6 +1809,12 @@ export function gait(
       // extra room on the outside while the player pivots.
       const pivot = ease(Math.abs(to.toe - from.toe), 1.8, 2.9)
       ankle.addScaledVector(wide, side * 0.075 * pivot * passing)
+      // Where he turns round so quickly that it comes across the other shoe, it goes round that one.
+      const about = ease(Math.abs(to.toe - from.toe), 1.25, 1.8) * ease(lift, 0, 0.12)
+      if (about) {
+        const [way, gap] = betweenShoes({ ankle, toe }, support)
+        ankle.addScaledVector(way, about * Math.max(0, SHOE_WIDTH - gap))
+      }
       // Carry the swinging toes over a planted cleat on the restart.
       if (support.restart) {
         const close = 1 - ease(ankle.distanceTo(support.ankle), 0.28, 0.43)
@@ -1823,9 +1887,9 @@ export function gait(
   // Give the arms room for a checking step even when speed is zero
   // at the instant a runner changes direction. Stay low during acceleration
   // instead of popping upright out of a lead or ready stance.
-  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17, null, base) : 0)
   // Where the chest points in the lead.
-  const stance = plan ? plan.face + plan.style.open + turned(t) - 0.32 * rise : heading
+  const stance = plan ? plan.face + plan.style.open - 0.32 * rise : heading
   // He stands tall on his base until he goes, and sinks into the lead over his
   // first steps. The man who holds him has a foot at the same bag (#242).
   const leaves = plan && waitsOnBase(track, base) ? track[1][0] : -Infinity
@@ -1838,13 +1902,17 @@ export function gait(
   const fling = jumpAt == null ? 0 : ease(t, steps[jumpAt] - 0.2, steps[jumpAt]) * (1 - ease(t, steps[jumpAt] + 0.03, steps[jumpAt] + 0.24))
   // Soften the knees as each shoe takes the load. On the easiest
   // returns he straightens his back nearly all the way.
+  // The man who walks off third keeps his knees bent all the way.
+  const low = plan?.from === 3 && !stealing ? lands(plan, t) : 1
+  const strolling = plan ? strolls(plan, t) / STROLL : 0
+  const [squat, bow] = plan ? [lerp(TALL_LEAD.sink, plan.style.sink, low), lerp(TALL_LEAD.lean, plan.style.lean, low)] : []
   const lead = plan && {
-    ...plan.style, from: plan.from, breakAt, until: leadUntil, goAt: plan.goAt, setAt: plan.setAt,
+    ...plan.style, from: plan.from, strolling, breakAt, until: leadUntil, goAt: plan.goAt, setAt: plan.setAt,
     back,
     // His eyes come back to the catcher before his shoulders square.
     glance: back ? back * (0.25 + 0.08 * Math.sin(seed)) * ease(track.at(-1)[0] - t, 0.24, 0.86) : 0,
-    sink: lerp(lerp(plan.style.sink, JUMP_SINK, coil), 0.035, tall) + 0.012 * back * supportWave,
-    lean: lerp(lerp(plan.style.lean, JUMP_LEAN, coil), 0.016, tall) + 0.009 * back * supportWave,
+    sink: lerp(lerp(squat, JUMP_SINK, coil), 0.035, tall) + 0.012 * back * supportWave,
+    lean: lerp(lerp(bow, JUMP_LEAN, coil), 0.016, tall) + 0.009 * back * supportWave,
     coil,
   }
   const stand =
@@ -1868,13 +1936,16 @@ export function gait(
     root,
     heading,
     // Where the body faces: to the infield in a lead, up the line once he runs.
-    face: plan ? stance + (heading - stance) * (1 - shuffle) : heading,
+    // Walking back after a pitch he keeps his chest a little open to the catcher at first.
+    face: plan ? stance + (heading - stance) * (1 - shuffle) * lerp(1, STROLL_OPEN, strolling) * (1 - 0.3 * watchful(actor, t)) : heading,
     lead,
     // Low out of a steal, for as long as he drives hard.
     fling,
+    // Nothing is going on: his arms hang.
+    calm: plan?.turnsBack == null ? 0 : ease(t, plan.turnsBack - 0.1, plan.turnsBack + 0.4),
     // Until then the right arm hangs.
     hang: jumpAt == null ? 0 : 1 - ease(t, steps[jumpAt] - 0.18, steps[jumpAt] - 0.01),
-    low: jumpAt == null ? 0 : lerp(0.95, 0.65, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
+    low: jumpAt == null ? strolling : lerp(0.95, 0.65, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
     watch,
     speed,
     runOut,
@@ -1897,6 +1968,7 @@ export function gait(
     brake,
     braking,
     settle,
+    sit,
     foot,
     shuffle,
     // The times of his steps, the shoe of each one and where it lands.
@@ -1938,19 +2010,22 @@ const LEAD_ELBOW_MOVING = 0.42
 export function strideArm(shoulder, heading, side, run, style) {
   const { arm, out, elbow, fore } = side < 0 ? run.body : run.right
   // Standing, both arms hang.
-  const going = ease(run.armSpeed, 0.15, 1.3)
+  const going = ease(run.armSpeed, 0.15, 1.3) * (1 - 0.6 * (run.calm ?? 0))
   const braking = (run.braking ?? Math.max(0, -run.drive) * ease(run.speed, 1.5, 4)) * (1 - 0.7 * run.runOut)
-  const size = going * (1 - 0.35 * braking)
+  // As he slows down he swings them less, with the elbows still bent.
+  const size = going * (1 - 0.5 * braking)
   // He pumps them harder while he gains speed.
   const pump = 1 + 0.3 * ease(run.drive, 0.15, 0.6) * (1 - run.shuffle)
   const fling = run.fling ?? 0
   const hang = side < 0 ? 0 : (run.hang ?? 0)
   // On the step he stops with, one arm goes out in front of him for balance.
+  // It swings up from his side as he sinks, so it is never held still.
   const settled = 0.85 * (run.settle ?? 0)
-  const upper = lerp(lerp(lerp(lerp(0.02, arm * pump, size), side < 0 ? 1.0 : -0.6, settled), 0.1, hang), side < 0 ? -1.6 : 0.62, fling)
-  const bent = lerp(0.24, elbow, going) * (1 - 0.35 * braking)
-  const bend = lerp(lerp(lerp(bent, side < 0 ? 0.35 : 1.1, settled), 0.4, hang), side < 0 ? 0.35 : 2.3, fling)
-  const wide = lerp(0.13, out, going) + 0.5 * braking + 0.1 * Math.max(0, style.build - 1)
+  const swung = lerp(0.2, 1.08, (run.settle ?? 0) ** 3)
+  const upper = lerp(lerp(lerp(lerp(0.02, arm * pump, size), side < 0 ? swung : -0.6, settled), 0.1, hang), side < 0 ? -1.6 : 0.62, fling)
+  const bent = lerp(0.24, elbow, going) * (1 - 0.1 * braking)
+  const bend = lerp(lerp(lerp(bent, side < 0 ? 0.48 : 1.1, settled), 0.4, hang), side < 0 ? 0.35 : 2.3, fling)
+  const wide = lerp(0.13, out, going) + 0.25 * braking + 0.1 * Math.max(0, style.build - 1)
   const inward = lerp(0.06, fore, going) + 0.45 * braking
   // On a curve the arms hang along the leaning trunk, not straight down.
   const tilt = 1.9 * run.bank * (1 - run.shuffle)
@@ -2153,7 +2228,7 @@ export function besideShoe(ankle, toe, planted, wide, side) {
 // heel to its toe: its direction, toward the first, and its length (m),
 // less than nothing where they cross.
 const SHOE_WIDTH = 0.11
-function betweenShoes(...prints) {
+export function betweenShoes(...prints) {
   const [one, two] = prints.map(({ ankle, toe }) =>
     [-0.09, 0.2].map((ahead) => ankle.clone().addScaledVector(forward(toe), ahead).setZ(0)))
   const nearest = (p, [a, b]) => {
@@ -2203,7 +2278,9 @@ export const tipHips = (apart, roll) => {
 export function runningTorso(heading, run, stature) {
   const { speed, sprint, drive, shuffle, bank } = run
   // One who only speeds up again from a run leans less than one who starts.
-  const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8) * (1 - 0.55 * ease(speed, 3.5, 6.5))
+  const accel = Math.max(0, drive) * ease(speed, 0.25, 1.8) * (1 - (run.box ? 0 : 0.55) * ease(speed, 3.5, 6.5)) *
+    // Out of the box he stays bent over for his first five or six steps.
+    (1 + (run.box ? 0.25 : 0) * ease(speed, 4, 5.5))
   const decel = Math.max(0, -drive) * ease(speed, 0.5, 2.2) * (1 - 0.81 * run.runOut)
   // Keep the chest just ahead of the belt on a trot. The legs already
   // carry the hips forward. Add a little more lean at sprint speed.
@@ -2217,7 +2294,7 @@ export function runningTorso(heading, run, stature) {
   // up through the push. A trunk held at one angle reads as a plank.
   const nod = (0.014 * sprint + 0.009 * run.walk) * (1 - shuffle) * run.nod
   const lean = clamp(
-    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, shuffle) + WATCH_LEAN * (run.watch ?? 0) + TAG_UP.lean * (run.set ?? 0) + nod) * stature,
+    (lerp(forwardLean, run.lead ? run.lead.lean : 0.18, Math.max(shuffle, run.lead?.strolling ?? 0)) + WATCH_LEAN * (run.watch ?? 0) + TAG_UP.lean * (run.set ?? 0) + nod) * stature,
     -0.22 * stature,
     0.34 * stature,
   )

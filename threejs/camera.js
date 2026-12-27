@@ -9,7 +9,7 @@ import { overheadFrame } from './overhead.js'
 import { plateTimes, runnerWatch, watchRows } from './runner-watch.js'
 import { standOutline } from './stands.js'
 import { coachBox } from './third-coach.js'
-import { approachTrack, ballAt, poseAt } from './tracks.js'
+import { approachTrack, ballAt, pitchEnd, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
 
@@ -508,7 +508,8 @@ function batterShot({ walkUp, struck, specs }, since) {
     at: moverMotion(man, since).position,
   })
   if (!struck) return shot(walkUp, walkUp.to.x < 0 ? 1 : 0, 0)
-  const cut = Math.min(struck.arrive, Math.max(struck.depart + 1.6, walkUp.depart + .35))
+  // With a man on base he is on his way before this break starts. He still has his moment.
+  const cut = Math.min(struck.arrive, Math.max(1.2, struck.depart + 1.6, walkUp.depart + .35))
   return since < cut ? shot(struck, struck.team, 0) : shot(walkUp, 1 - struck.team, 1)
 }
 
@@ -539,10 +540,13 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
 
   // 2. Steal / pickoff tag play on a non-batted pitch: stay on Center Field until the
   //    pitch arrives, then show the throw and cut to the receiving base for the tag.
+  //    When the pitch gets away from the catcher, the high camera shows him go after it.
+  const away = play?.pitch?.loose?.at
   const stealPlay = !timing && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
-  if (stealPlay) {
-    if (t < events[0].at) return { mode: 'broadcast-pitch', index: 0 }
-    if (events.length === 1) return { mode: 'broadcast-base', index: 0 }
+  if (stealPlay || (away && events.length)) {
+    if (t < (away ? Math.min(away + 1, events[0].at) : events[0].at)) return { mode: 'broadcast-pitch', index: 0 }
+    if (away && t < events[0].at) return { mode: 'broadcast-high', index: 0 }
+    if (events.length === 1) return { mode: stealPlay ? 'broadcast-base' : 'broadcast-high', index: 0 }
     const next = events.findIndex((_, i) => i > 0 && t <= cutAt(events, i))
     const idx = next < 0 ? events.length - 1 : next
     const prev = events[idx - 1]
@@ -750,9 +754,11 @@ function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
   const values = watchRows(watch, planSteps(from, play.duration), ({ runner, points }, t) => {
     let { pan, nod, lens } = fit(points, limitAt(t))
     if (lens > most) {
-      // Too far apart for the widest lens, as on a phone held upright. Keep the runner.
+      // Too far apart for the widest lens, as on a phone held upright. Keep the runner,
+      // or the ball once a throw has got past everyone.
       const side = 0.84 * Math.atan(Math.tan(most) * aspect)
-      pan = clamp(pan, bearing(runner) - side, bearing(runner) + side)
+      const kept = lerp(bearing(runner), bearing(ballAt(play.ball, t)), looseThrow(events, t))
+      pan = clamp(pan, kept - side, kept + side)
       // The near ground at the bottom is stretched, so look a little lower than the middle.
       const high = 0.9 * most
       nod = clamp(nod - 0.05 * most, tilt(runner) - high, tilt(runner) + high)
@@ -1313,11 +1319,12 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const stealPlay =
-      analysis.contact == null && (events[0]?.throwAt != null || events[0]?.tags?.length > 0)
+      analysis.contact == null &&
+      (events[0]?.throwAt != null || events[0]?.tags?.length > 0 || play.pitch?.loose != null)
 
     // Before contact on batted balls, or on ordinary pitches with no steal: hold behind catcher.
     if (analysis.contact == null && !stealPlay) return start
-    const moveStart = stealPlay ? events[0].at : analysis.contact
+    const moveStart = stealPlay ? pitchEnd(play, events) : analysis.contact
     if (t <= moveStart) return start
 
     return movingPlan(play, events, 'action', aspect, base, metrics, planAction)(t)
@@ -1336,7 +1343,8 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
 
     const analysis = analyzePlay(play, events)
     const moveStart =
-      analysis.contact ?? (events[0]?.throwAt != null ? events[0].at : null)
+      analysis.contact ??
+      (events[0]?.throwAt != null || play.pitch?.loose ? pitchEnd(play, events) : null)
     if (play.ball?.length && moveStart != null && t > moveStart) {
       // Spectator stays in their seat and naturally turns their head to watch the play.
       const sb = smoothBall(play, t, 0.28, moveStart)

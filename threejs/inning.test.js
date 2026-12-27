@@ -101,8 +101,10 @@ for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
       const { timing, batting, events, cues, ballEnd } = review(play)
       assert.equal(timing, null)
       assert.ok(batting.finish <= play.duration)
-      // A checked swing that is called a ball still has a swing to hear.
-      assert.ok(cues.some((c) => c.name === (play.pitch.swing ? 'Swing' : 'Take')))
+      // A checked swing that is called a ball still has a swing to hear. He can
+      // also offer to bunt, and pull the bat back or miss.
+      const { swing, bunt } = play.pitch
+      assert.ok(cues.some((c) => c.name === (swing ? 'Swing' : bunt ? 'Bunt' : 'Take')))
       assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
       assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
       if (call === 'HitByPitch') {
@@ -205,7 +207,7 @@ function checkPossession(play, events, contact, event) {
   // for a ball on the ground lifts it that far as he takes it.
   // In the last moment before the release his hand moves as fast as the ball that
   // leaves it, 30 m/s and more, and no faster. The air has taken 1 or 2% of the
-  // ball's speed by the time it is measured here.
+  // ball's speed by the time it is measured here. From a low arm it is quick a little sooner.
   const thrown = event.throwAt == null ? 0
     : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
   const fastest = Math.max(0.18, 0.0051 * thrown)
@@ -215,10 +217,9 @@ function checkPossession(play, events, contact, event) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < (event.throwAt != null && end - t < (event.releaseHeight < 1.5 ? 0.07 : 0.06) ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
-    // At full stretch in a dive a shorter arm can stop up to 3 cm from the ball.
-    if (t === event.at) assert.ok(step < (event.diving ? 0.03 : 0.001), `play ${play.index}: the ball jumps ${step} m at the catch`)
+    if (t === event.at) assert.ok(step < 0.001, `play ${play.index}: the ball jumps ${step} m at the catch`)
     // His bare hand comes over a ball on the ground, so the ball is in his fingers (bare-hand.test.js).
     const near = event.bare && t < event.at + 0.1 ? 0.06 : 0.001
     assert.ok(move.pose.arms.some((arm) => arm.hand.distanceTo(ball) < near), `play ${play.index} at ${t} s: the ball is not in a hand`)
@@ -444,7 +445,8 @@ function inTheDirt(play) {
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
   for (const call of ['Ball', 'SwingingStrike']) {
     for (const { play } of matching(call + ' in the dirt',
-      (p) => p.pitch.call === call && inTheDirt(p) &&
+      // One that gets away from the catcher he runs after and picks up (loose-pitch.test.js).
+      (p) => p.pitch.call === call && inTheDirt(p) && !p.pitch.loose &&
         (call === 'Ball' || p.pitch.before.strikes === 2))) {
       if (call === 'SwingingStrike')
         assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)

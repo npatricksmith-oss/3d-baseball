@@ -904,7 +904,7 @@ async function start(initial = null) {
     // Reconsider an ordinary entrance while the play is still on screen.
     // Never rewind a walk that has started or shorten a change of sides.
     if (t <= play.duration && (!before || before.walkUp && !before.pitchers)) {
-      sideChange = everyPitch() ? breakAfter(data.plays, index - 1, play, data.park, { hitters: true }) : null
+      sideChange = everyPitch() ? breakAfter(data.plays, index - 1, play, data.park, { hitters: true, now: t - play.duration }) : null
       if (before !== sideChange) {
         readBanner()
         setRange()
@@ -1015,8 +1015,8 @@ async function start(initial = null) {
           let action = advancePitch(data.plays, index, elapsed)
           // Let a man who won the game walk away from the plate before the replay stops.
           if (action === 'stop' && t < maxTime) action = 'play'
-          // The next pitch waits until the pitcher has the ball back.
-          if (action !== 'play' && elapsed < play.returnThrow?.end) action = 'play'
+          // The next pitch waits until the pitcher has the ball back and the runners are on their bases.
+          if (action !== 'play' && elapsed < Math.max(play.returnThrow?.end ?? 0, play.walkedBack ?? 0)) action = 'play'
           if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
             card.show(play, gameNames, running)
             return dt

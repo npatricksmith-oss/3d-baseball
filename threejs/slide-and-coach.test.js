@@ -117,10 +117,13 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     const runner = { id: 3, fielding: false, track }
     const play = { ball: [[0, [0, 0, 0], [0, 0, 0]]], duration: end + 3, actors: [runner] }
     const pose = (t) => playerPose(play, runner, t, 0.3, [], base)
-    const [running, standing] = [pose(start - 0.5), pose(up + 0.4)]
+    // One who runs in on his feet sinks on his knees as he stops, and has come up again
+    // after 0.9 s. The one who slid is up at once.
+    const [running, standing] = [pose(start - 0.5), pose(up + 0.9)]
     play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
     assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
-    assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    assert.deepEqual(pose(up + 0.9), standing, 'he stands like any other runner')
+    assert.ok(Math.abs(pose(up + 0.4).pelvis.z - standing.pelvis.z) < 0.02, 'up when the simulation has him up')
     // The last running stride gives way to a raised leading heel.
     // Check the whole descent, including the part before he sits down.
     let extended = 0
@@ -183,7 +186,12 @@ test('every exported slide is drawn low at its touch and names a runner on his w
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue
         stopped++
-        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(rest) < 0.05)
+        const off = (t) => poseAt(runner.track, t).position.distanceTo(rest)
+        // Head first he slides on past second or third, no farther than the men on film, and
+        // comes back to it (docs/calibration/2026-12-27-past-the-base.md).
+        const past = slide.headFirst && slide.base < 4
+        assert.ok(off(slide.end + 0.1) < (past ? 1.65 : 0.05), `seed ${seed} play ${play.index}: ${off(slide.end + 0.1)} m from it`)
+        if (past && runner.track.at(-1)[0] > slide.end + 1.5) assert.ok(off(slide.end + 1.5) < 0.05, `seed ${seed} play ${play.index}: not back on it`)
       }
     }
   }

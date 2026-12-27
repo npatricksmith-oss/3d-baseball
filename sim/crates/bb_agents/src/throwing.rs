@@ -379,13 +379,13 @@ pub fn momentum_gain_mps(vel: Vec3, to_target: Vec3) -> f64 {
 }
 
 /// The double-play pivot's catch-to-release at a `Transfer` grade of 50, s (agent-models
-/// §5.5) [E, partly sourced]: the middle of five pivots timed on 2024 MLB video (0.32–0.6 s; the
-/// catch is often hidden, docs/calibration/2026-12-07-runner-race.md §9); Sports Illustrated's
-/// 1961 count was three to five tenths. With MLB's own throw speeds it gives MLB's rate of
-/// double plays (docs/calibration/2026-12-24-throw-speeds.md §5). It was 0.80 s, the middle of an
-/// unmeasured coaching norm, which passed only while the feeds were far too hard. No split by
-/// pivot man or feed type is known.
-pub const PIVOT_S_50: f64 = 0.45;
+/// §5.5) [E, partly sourced]: 13 pivots after an infielder's throw on 2022-2026 MLB video took
+/// 0.62 s in the middle, 0.50 to 0.77 s (docs/calibration/2026-12-26-first-base-double-plays.md
+/// §2). Clips show mostly plays that worked, so the middle of all pivots is slower; 0.70 s, inside
+/// that range, gives each infielder's rate of double plays (MLB 2024;
+/// docs/calibration/2026-12-27-quick-ground-ball.md). It was 0.45 s, which passed only while the
+/// ground ball, and so the feed, came too late. No split by pivot man is known.
+pub const PIVOT_S_50: f64 = 0.70;
 /// An infielder's quickest catch-to-release with his usual footwork at grade 50, s
 /// (`FielderAttrs::transfer_quick`): the quickest of Kita, Yamamoto & Maeda 2014 (0.640 s). The
 /// pivot, relay and flip times scale with his own quick exchange against this.
@@ -417,8 +417,8 @@ pub fn sliding_into_second(distance_m: f64, speed_mps: f64) -> bool {
 /// one way, 19 pivots after a first baseman's throw took 0.74 s in the middle and 13 after
 /// other infielders' throws 0.62 s (docs/calibration/2026-12-26-first-base-double-plays.md).
 /// The pivot man reaches toward first for the ball, with the runner between him and his target,
-/// and steps out of the lane before he throws back up it. Only the difference is used: by that
-/// clock [`PIVOT_S_50`] itself is short, and the game's feeds reach second late by as much.
+/// and steps out of the lane before he throws back up it. Only the difference is used, on top of
+/// [`PIVOT_S_50`].
 pub const LANE_PIVOT_EXTRA_S_50: f64 = 0.12;
 /// How far off the line from second to first a feed can come from and still come up the
 /// runner's lane, degrees [E]: a first baseman up to about 12 m from his bag; not a second
@@ -595,17 +595,18 @@ mod tests {
         assert!((pivot_s(0.65, true) - pivot_s(0.65, false) - LANE_PIVOT_EXTRA_S_50).abs() < 1e-12);
     }
 
-    /// agent-models §5.5: the pivot is 0.45 s at a grade-50 `Transfer` (0.65 s), scaled by the
-    /// grade; at grades 30 to 70 it stays inside the pivots timed on MLB video, 0.32–0.6 s.
+    /// agent-models §5.5: the pivot is 0.70 s at a grade-50 `Transfer` (0.65 s), scaled by the
+    /// grade. 13 pivots timed on MLB video took 0.50 to 0.77 s, and clips show few slow ones: at
+    /// grade 70 he is inside that range, at grade 30 not far out of it.
     #[test]
     fn pivot_time_by_transfer_grade() {
-        assert!((pivot_s(0.65, false) - 0.45).abs() < 1e-12);
+        assert!((pivot_s(0.65, false) - 0.70).abs() < 1e-12);
         let g70 = pivot_s(0.65 * transfer_scale(70.0), false);
         assert!(
-            (g70 - 0.45 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.32,
+            (g70 - 0.70 / (1.08f64 * 1.08)).abs() < 1e-9 && g70 > 0.50,
             "{g70}"
         );
-        assert!(pivot_s(0.65 * transfer_scale(30.0), false) < 0.6);
+        assert!(pivot_s(0.65 * transfer_scale(30.0), false) < 0.85);
     }
 
     /// agent-models §5.5, the relay man's exchange: 0.75 s at grade 50 (the analyst's figure for

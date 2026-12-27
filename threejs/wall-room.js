@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, angle, clamp, ease, forward } from './axes.js'
+import { across, angle, clamp, ease, forward, lerp } from './axes.js'
 import { walls } from './ease-down.js'
 import { solveLeg } from './legs.js'
 import { joint } from './motion.js'
@@ -17,6 +17,8 @@ import { handToTheWall, meetTheWall, wallPlan } from './wall-play.js'
 const NEAR_M = 1.9
 // Room for the flesh round each joint, in metres.
 const TRUNK_M = 0.17
+// More when he only stands there: room for the elbow, which else goes into his ribs.
+const ARM_ROOM_M = 0.1
 const HAND_M = 0.13
 const JOINT_M = 0.08
 const SHOE_M = 0.05
@@ -44,8 +46,8 @@ function near(park, root) {
 }
 
 // Move a point back in front of the walls, leaving `room`. A hand above the
-// top of the padding is free to reach over it.
-function clear(point, sides, room) {
+// top of the padding is free to reach over it: `reaches` is 1 as the glove meets the ball there.
+function clear(point, sides, room, reaches = 0) {
   let moved = 0
   for (const w of sides) {
     const x = point.x - w.from[0]
@@ -55,7 +57,8 @@ function clear(point, sides, room) {
     // Behind a bend in the wall a point lies past the end of both panels.
     const ends = 0.05 + Math.max(0, past)
     if (along < -ends || along > w.length + ends) continue
-    const over = (past + room) * (1 - ease(point.z, w.height - 0.1, w.height + 0.2))
+    const free = lerp(ease(point.z, w.height - 0.1, w.height + 0.2), 1, reaches * ease(point.z, w.height - 0.03, w.height + 0.05))
+    const over = (past + room) * (1 - free)
     if (over <= 0) continue
     point.x -= w.nx * over
     point.y -= w.ny * over
@@ -154,19 +157,22 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
   // He loads for a throw by leaning back over his rear leg. Here he has to
   // stay up over his feet, so bring the whole trunk forward. His hands come
   // with it, except where the ball is recorded as it meets or leaves them.
+  const own = events?.filter((e) => e.actor === actor) ?? []
+  const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
+  // From when he is through with the ball and the wall.
+  const through = Math.max(...[...own.flatMap((e) => [e.at, e.throwAt]), ...(plan?.bumps ?? []).map(({ at }) => at + 1), ...(plan?.feels ?? []).map(({ to }) => to)].filter(Number.isFinite))
+  const room = TRUNK_M + ARM_ROOM_M * ease(t - through, 0.4, 1)
   const shift = new Vector3()
   const trunk = [pose.neck, pose.pelvis, ...pose.arms.map((a) => a.shoulder), ...pose.legs.map((l) => l.hip)]
   for (let i = 0; i < 2; i++)
     for (const joint of trunk) {
       const at = joint.clone().add(shift)
       const start = at.clone()
-      clear(at, sides, TRUNK_M)
+      clear(at, sides, room)
       shift.add(at.sub(start))
     }
   const stepped = pose.legs.map((leg) => Boolean(leg.print) && clearShoe(leg, sides))
   if (shift.lengthSq() || stepped.some(Boolean)) shift.z -= overStride(pose.legs, shift)
-  const own = events?.filter((e) => e.actor === actor) ?? []
-  const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
   const meets = 1 - ease(apart, 0.03, 0.25)
   const thrown = own.find((e) => e.throwAt != null && e.target && Math.abs(t - e.throwAt) < 0.5)
   const lengths = pose.arms.map((a) => (a.shoulder.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand)) / 2)
@@ -204,7 +210,7 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
       hand.lerp(ear, share * (1 - ease(release, -0.13, -0.01)))
       bend.lerp(aside.setZ(-1 + ease(release, -0.13, -0.01)).normalize().multiplyScalar(bend.length()), share)
     }
-    const moved = clear(hand, sides, HAND_M)
+    const moved = clear(hand, sides, HAND_M, i === pose.gloveArm ? meets : 0)
     // Only as the ball meets or leaves it may the hand stay out of the trunk's reach.
     const span = hand.clone().sub(shoulder)
     const over = span.length() - 1.98 * length

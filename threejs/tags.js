@@ -1,6 +1,7 @@
-import { canGather, gatherBall } from './exchange.js'
+import { canGather, gatherBall, takesItHimself } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
+import { asDrawn } from './bat-hold.js'
 import { bodyTag, tagGlove } from './body-tag.js'
 import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
@@ -41,7 +42,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const taken = keepsInGlove(wallPlan(play, actor, park, events, contact), event)
   if (canGather(taken)) {
     const ball = gatherBall(pose, taken, t)
-    carryHigh(pose, play, event, t, base)
+    if (!takesItHimself(taken)) carryHigh(pose, play, event, t, base)
     return { actor, pose, ball }
   }
 
@@ -53,13 +54,33 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)
   const arm = pose.arms[1 - pose.gloveArm]
+  const turns = event.bag && !tags.length && !event.diving && !event.receive && (actor.id & 127) > 2
+  if (turns) meetAtChest(pose, t, at, transfer, profile(actor).stature)
   if (weight) {
     const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
+    // His elbow stays outside his shirt while the hand is in front of it.
+    if (turns) pole.normalize().lerp(point(new V(), pose.chest, pose.gloveArm ? -0.85 : 0.85, -0.35, -0.4), weight)
     arm.hand.lerp(glove, weight)
     arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * profile(actor).stature)
   }
   carryHigh(pose, play, event, t, base)
   return { actor, pose, ball: t < transfer ? glove : arm.hand }
+}
+
+// Turning at a base he brings the glove to the middle of his chest, a little to his throwing
+// side, and takes the ball there. The throw opens his glove arm only after that. Otherwise the
+// glove goes away across him, and the hand has to follow it through his chest.
+const AT_CHEST = [0.07, 0.29, -0.13] // from his neck: to the throwing side, ahead and up, by stature
+function meetAtChest(pose, t, at, transfer, stature) {
+  const weight = ease(t, at, transfer - 0.015) * (1 - ease(t, transfer + 0.005, transfer + 0.14))
+  if (!weight) return
+  const side = pose.gloveArm ? -1 : 1
+  const mitt = pose.arms[pose.gloveArm]
+  const [aside, ahead, up] = AT_CHEST.map((x) => x * stature)
+  const pole = mitt.elbow.clone().sub(mitt.shoulder.clone().lerp(mitt.hand, 0.5)).normalize()
+  pole.lerp(point(new V(), pose.chest, -side * 0.8, -0.35, -0.6), weight)
+  mitt.hand.lerp(point(pose.neck, pose.chest, side * aside, ahead, up), weight)
+  mitt.elbow = joint(mitt.shoulder, mitt.hand, pole, 0.343 * stature)
 }
 
 // TagContact supplies the time and runner, but no glove track. Sweep from
@@ -134,7 +155,7 @@ function tagAim(play, event, i, t, pose, base, contact, events) {
     divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
   const upright = !slide && !diving
   const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
-    body: playerPose(play, runner, at, contact, events, base),
+    body: asDrawn(playerPose(play, runner, at, contact, events, base)),
     fielder: playerPose(play, event.actor, at, contact, events, base),
   }))
   if (upright && !plan) return null
@@ -195,13 +216,16 @@ const TAG_OFF_STATURE = -0.015
 const TAG_FINGERS = 0.35
 
 function diveTag(play, runner, at, event, base, gloveArm) {
-  const dive = playerPose(play, runner, at, event.at, [event], base)
-  const arm = dive.arms[1]
+  const pose = playerPose(play, runner, at, event.at, [event], base)
+  const dive = asDrawn(pose)
+  // He reaches back with his right hand, or his left one if he is drawn turned over.
+  const side = pose.mirror < 0 ? -1 : 1
+  const arm = dive.arms[side < 0 ? 0 : 1]
   const { stature, build } = profile(runner)
   const sleeve = sleeveScale(build, fittedBody(runner)) / 0.92
   // The rig fits the wrist and moves the elbow away from the pose guide.
   const cap = shoulderCap(dive, arm)
-  solveArm(arm, cap, 1, stature)
+  solveArm(arm, cap, side, stature)
   const along = arm.elbow.clone().sub(cap).normalize()
   const across = along.clone().cross(new V(0, 0, 1)).normalize()
   const off = across.clone().cross(along)
@@ -326,6 +350,7 @@ function reach(pose, actor, point, weight, tag) {
 
 // Bend from the waist, keeping the spine the same length. Carry the
 // remaining reach through both hips and refit the knees over the prints.
+const LOWEST_HIPS = 0.42
 function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const stride = ease(offset.length() / stature, 1, 1.45)
   if (!stride && !lean.lengthSq()) return
@@ -333,9 +358,21 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const step = ease(out, 0, 0.94)
   lean.z -= 0.14 * stature * stride * step
   const spine = pose.neck.clone().sub(pose.pelvis)
-  const bend = lean.clone().clampLength(0, 0.32 * stature)
-  const tilted = spine.clone().add(bend).setLength(spine.length())
-  const shift = spine.add(lean).sub(tilted)
+  const shifted = (most) => {
+    const tilted = spine.clone().add(lean.clone().clampLength(0, most * stature)).setLength(spine.length())
+    return spine.clone().add(lean).sub(tilted)
+  }
+  let shift = shifted(0.32)
+  // He bends down farther before his hips go to the ground.
+  if (pose.pelvis.z + shift.z < LOWEST_HIPS * stature) {
+    let [less, most] = [0.32, 1.1]
+    for (let i = 0; i < 12; i++) {
+      const half = (less + most) / 2
+      if (pose.pelvis.z + shifted(half).z < LOWEST_HIPS * stature) less = half
+      else most = half
+    }
+    shift = shifted(most)
+  }
   pose.pelvis.add(shift)
 
   // Step under a long tag. Fix the landing relative to the tag instant,

@@ -49,8 +49,10 @@ const comesRound = ({ pose, toward, actor, e }) => {
 }
 
 test('most outfielders with time take a hop, and a man going away from his target does not', (ctx) => {
-  ctx.diagnostic(`${hops.length} hops in ${throws.length} throws`)
-  assert.ok(hops.length > 40, `only ${hops.length}`)
+  // With nobody to throw out he tosses it in, and walks into that throw.
+  const hard = throws.filter(({ e }) => (e.share ?? 1) >= 0.75)
+  ctx.diagnostic(`${hops.length} hops in ${hard.length} hard throws of ${throws.length}`)
+  assert.ok(hops.length > 20 && hops.length > 0.3 * hard.length, `only ${hops.length} of ${hard.length}`)
   for (const { hop, was, before, toward, label } of throws) {
     const at = before - 0.5
     const pace = poseAt(was.track, at + 0.05).position.sub(poseAt(was.track, at - 0.05).position).dot(toward) * 10
@@ -121,7 +123,7 @@ test('he goes at his target from the hop to the release', () => {
     if (back > 0.05) sways++
     const gone = along(0) - along(HOP.push)
     // One who stops and turns back at once after the throw goes a little less.
-    assert.ok(gone > 0.33, `${label}: goes ${gone.toFixed(2)} m`)
+    assert.ok(gone > 0.28, `${label}: goes ${gone.toFixed(2)} m`)
     if (gone < 0.4) short++
   }
   assert.ok(short < 0.05 * hops.length, `${short} hardly go anywhere`)

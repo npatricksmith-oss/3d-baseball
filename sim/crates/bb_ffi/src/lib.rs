@@ -1207,6 +1207,10 @@ mod tests {
             let mut f0 = BbFrame::default();
             unsafe { bb_timeline_sample(p, len, 0.0, &mut f0) };
             let t_decide = rec.t_decide as f32;
+            // A man who squares round to bunt does show it before the pitch, with a flat bat.
+            if rec.bunt.is_some() {
+                continue;
+            }
             let mut t = 0.0;
             while t <= t_decide {
                 let mut f = BbFrame::default();
@@ -1310,9 +1314,9 @@ mod tests {
     // ball in play the batter-runner goes somewhere.
     #[test]
     fn timelines_sample_to_plausible_frames() {
-        // Game 6: it has dives to sample (game 5 had none once the tracking read carried its
-        // persistent error as a state, 2026-11-17).
-        let g = bb_game_create(6);
+        // A game can have no dive to sample, so play on into the next one until there are some.
+        let mut seed = 6;
+        let mut g = bb_game_create(seed);
         let (mut plays, mut moved, mut contacts, mut awards) = (0, 0, 0, 0);
         let mut any_on = false;
         let (mut held, mut thrown, mut dives) = (0u32, 0u32, 0u32);
@@ -1322,7 +1326,14 @@ mod tests {
         loop {
             let (mut p, mut len) = (std::ptr::null_mut(), 0usize);
             if unsafe { bb_game_advance(g, &mut p, &mut len) } != 1 {
-                break;
+                if dives > 20 || seed == 12 {
+                    break;
+                }
+                unsafe { bb_game_free(g) };
+                seed += 1;
+                g = bb_game_create(seed);
+                (prev_half, prev_outs) = ((1, 1), 0);
+                continue;
             }
             let mut info = BbPlayInfo::default();
             assert_eq!(unsafe { bb_timeline_info(p, len, &mut info) }, 1);

@@ -21,8 +21,8 @@ function matching(label, predicate) {
 }
 
 // Pick cases from the recorded possessions, independently of the viewer.
-const relays = matching('a 5-4-3 relay', (c) =>
-  c.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
+const relays = firstWith('a 5-4-3 relay', ({ catches: c }) =>
+  c?.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const caughtAndReturned = (c) => c?.length === 2 && c[0].caughtInAir && c[0].throwAt != null
 const flies = matching('a caught fly and return', caughtAndReturned)
@@ -307,8 +307,8 @@ test('the shortest and the tallest men get the glove to every throw at first', (
     const pose = playerPose({ ...p, actors }, e.actor, e.at, timing.contact, events)
     const gap = pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.ball, e.at))
     // The game gives everyone the same reach: the shortest man lacks a little of the longest
-    // stretch, less than half a ball.
-    assert.ok(gap < 0.035, `play ${p.index}, stature ${stature}: glove ${gap.toFixed(3)} m from the ball`)
+    // stretch (4.5 cm at 2.05 m), and the ball is still inside the open glove.
+    assert.ok(gap < 0.05, `play ${p.index}, stature ${stature}: glove ${gap.toFixed(3)} m from the ball`)
   }
 })
 

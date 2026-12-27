@@ -19,15 +19,11 @@ const from = { 2: new V(d, d, 0), 3: new V(0, 2 * d, 0), 4: new V(-d, d, 0) }
 const flat = (v) => v.clone().setZ(0)
 
 const roster = Array.from({ length: 26 }, (_, slot) => [slot, 256 + slot]).flat()
-const man = (wanted, no) => {
-  const id = roster.find((i) => profile({ id: i }).sliding.headFirst.includes(no) === wanted)
-  assert.ok(id != null, `nobody goes in ${wanted ? 'head' : 'feet'} first at ${no}`)
-  return id
-}
 
 // Off his feet 3.4 m out at 8 m/s, his foot or hand there 0.43 s later. At
-// home he goes on over the plate. `fielder` stands at a base with the ball.
-function slidePlay(id, no, { fielder, next } = {}) {
+// home he goes on over the plate. `fielder` stands at a base with the ball. `past`: how far
+// he slides on past second or third before he comes back to it.
+function slidePlay(id, no, { headFirst = false, fielder, past = 0 } = {}) {
   const dir = bags[no].clone().sub(from[no]).normalize()
   const [start, at, end] = [3, 3.43, no === 4 ? 4.3 : 3.5]
   const point = (past) => bags[no].clone().addScaledVector(dir, past).toArray()
@@ -42,8 +38,8 @@ function slidePlay(id, no, { fielder, next } = {}) {
     for (let i = 0; i <= 10; i++) track.push([start + ((end - start) * i) / 10, point(-3.4 * (1 - i / 10) ** 1.5), 0])
   }
   const to = new V(...track.at(-1)[1])
-  if (next) track.push([next, to.toArray(), 0], [next + 0.1, to.clone().addScaledVector(dir, 0.6).toArray(), 0])
-  else track.push([end + 4, to.toArray(), 0])
+  if (past) for (let i = 1; i <= 20; i++) track.push([end + i / 10, point(past * Math.min(1, i / 2) * Math.min(1, (20 - i) / 10)), 0])
+  track.push([end + 4, to.toArray(), 0])
   const runner = { id, fielding: false, track }
   const actors = [runner]
   const catches = []
@@ -52,30 +48,23 @@ function slidePlay(id, no, { fielder, next } = {}) {
     actors.push({ id: 300, fielding: true, track: [[0, spot.toArray(), 0], [end + 4, spot.toArray(), 0]] })
     catches.push({ id: 300, at: at + 0.1, tags: [] })
   }
-  const slide = { runner: id, base: no, start, at, end, up: end + 0.6, ...(no === 4 && { to: to.toArray() }) }
+  const slide = { runner: id, base: no, start, at, end, up: end + 0.6, headFirst, ...(no === 4 ? { to: to.toArray() } : { spot: to.toArray() }) }
   const recorded = { ball: [[0, [0, 0, 0], [0, 0, 0]]], duration: end + 4, actors, catches, slides: [slide] }
   const play = chooseSlides(recorded)
   return { recorded, play, slide: play.slides[0], dir, runner, pose: (t) => playerPose(play, runner, t, 0.3, [], base) }
 }
 
-test('a man slides the same way each time, and a team has every kind', () => {
+test('a man puts the same leg out each time and lies back as far, and a team has every kind', () => {
   const ways = roster.map((id) => profile({ id }).sliding)
   for (const leg of [0, 1]) assert.ok(ways.some((w) => w.leg === leg), `leg ${leg} never leads`)
-  for (const id of roster) {
-    const { headFirst } = profile({ id }).sliding
-    assert.deepEqual(profile({ id }).sliding, profile({ id }).sliding)
-    // Third has the largest share, then home, then second.
-    assert.ok(headFirst.includes(3) || !headFirst.length)
-    assert.ok(headFirst.includes(4) || !headFirst.includes(2))
-  }
-  for (const no of [2, 3, 4]) for (const way of [true, false]) man(way, no)
+  for (const id of roster) assert.deepEqual(profile({ id }).sliding, profile({ id }).sliding)
+  assert.ok(ways.some((w) => w.back < 0.25) && ways.some((w) => w.back > 0.75))
 })
 
 test('head first, his hand is on the base at the touch and he is up again on time', () => {
   for (const no of [2, 3, 4]) {
-    const { recorded, slide, dir, pose } = slidePlay(man(true, no), no)
-    assert.ok(slide.headFirst)
-    assert.equal(recorded.slides[0].headFirst, undefined, 'the recording is left alone')
+    const { recorded, slide, dir, pose } = slidePlay(roster[no], no, { headFirst: true })
+    assert.ok(slide.headFirst && slide.up > recorded.slides[0].up, 'he needs longer to get up')
     const p = pose(slide.at)
     assert.ok(p.pelvis.z < 0.35 && p.neck.z < 0.7, 'he is flat')
     assert.ok(p.arms.some((a) => flat(a.hand).distanceTo(bags[no]) < 0.12), `no hand on ${no}`)
@@ -90,7 +79,7 @@ test('head first, his hand is on the base at the touch and he is up again on tim
 
 test('feet first, his own leg leads', () => {
   for (const lead of [0, 1]) {
-    const id = roster.find((i) => profile({ id: i }).sliding.leg === lead && !profile({ id: i }).sliding.headFirst.includes(2))
+    const id = roster.find((i) => profile({ id: i }).sliding.leg === lead )
     const { slide, dir, pose } = slidePlay(id, 2)
     assert.ok(!slide.headFirst)
     const { legs, arms, pelvis } = pose(slide.at)
@@ -105,7 +94,7 @@ test('feet first, his own leg leads', () => {
 test('he goes by on the far side from the man with the ball and reaches back with the near hand', () => {
   for (const no of [2, 3, 4]) {
     for (const side of [1, -1]) {
-      const { slide, dir, pose } = slidePlay(man(true, no), no, { fielder: 0.7 * side })
+      const { slide, dir, pose } = slidePlay(roster[no], no, { headFirst: true, fielder: 0.7 * side })
       assert.equal(slide.away, -side)
       const right = across(angle(dir))
       const p = pose(slide.at)
@@ -115,22 +104,36 @@ test('he goes by on the far side from the man with the ball and reaches back wit
       assert.ok(flat(near.hand).distanceTo(bags[no]) < 0.25, `${no}: ${flat(near.hand).distanceTo(bags[no])} m from it`)
     }
   }
-  assert.equal(slidePlay(man(true, 2), 2).slide.away, 0, 'nobody there: straight in')
+  assert.equal(slidePlay(roster[2], 2, { headFirst: true }).slide.away, 0, 'nobody there: straight in')
 })
 
-test('a runner who goes on at once, or has little time to dive, stays feet first', () => {
-  const id = man(true, 3)
-  assert.ok(!slidePlay(id, 3, { next: 4 }).slide.headFirst)
-  const { recorded } = slidePlay(id, 3)
-  const late = { ...recorded, slides: [{ ...recorded.slides[0], start: 3.2 }] }
-  assert.ok(!chooseSlides(late).slides[0].headFirst)
+test('he slides on past the base as far as the recording has him, over it and not through it', () => {
+  for (const no of [2, 3]) for (const past of [0.3, 0.8, 1.6]) {
+    const { slide, dir, pose } = slidePlay(roster[no], no, { headFirst: true, past })
+    // One who goes far turns back to the base as soon as he stops.
+    const hips = (t) => pose(t).pelvis.clone().sub(bags[no]).dot(dir)
+    const farthest = [0, 0.05, 0.1, 0.15, 0.21].map((dt) => slide.end + dt).reduce((a, b) => (hips(b) > hips(a) ? b : a))
+    const stopped = pose(farthest)
+    const beyond = hips(farthest)
+    assert.ok(Math.abs(beyond - (past - 0.9)) < 0.3, `${past}: hips ${beyond} m past it`)
+    // A hand or a foot is still on it.
+    const near = [...stopped.arms.map((a) => a.hand), ...stopped.legs.map((l) => l.toeEnd ?? l.ankle)]
+      .map((v) => flat(v).distanceTo(bags[no]))
+    assert.ok(Math.min(...near) < 0.5, `${past}: nothing of him within ${Math.min(...near)} m`)
+    for (let t = slide.at; t < slide.end + 0.8; t += 0.02) {
+      const p = pose(t)
+      for (const [name, part, r] of [['hips', p.pelvis, 0.1], ...p.legs.map((l) => ['knee', l.knee, 0.05])])
+        if (flat(part).distanceTo(bags[no]) < 0.19) assert.ok(part.z - r > 0.05, `${past}: his ${name} are in the base at ${t}, ${part.z}`)
+    }
+  }
 })
 
 // Whole games, found by what happens in them.
 const live = []
 const steals = []
+const feet = [] // steals with the feet first
 let seen = 0
-for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || seen === live.length); seed += 4) {
+for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || feet.length < 4 || seen === live.length); seed += 4) {
   for (const { plays, park } of await wholeGames([seed, seed + 1, seed + 2, seed + 3])) {
     for (const [i, raw] of plays.entries()) {
       const play = stagedPlay(raw, park, plays[i + 1])
@@ -148,6 +151,10 @@ for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || seen ==
         const runner = play.actors.find((a) => !a.fielding && a.id === id)
         const slide = runner && stealSlide(play, runner)
         if (slide) add(steals, runner, { ...slide, at: slide.end })
+      }
+      for (const runner of play.actors ?? []) {
+        const slide = stealSlide(play, runner)
+        if (slide && !slide.headFirst) add(feet, runner, slide)
       }
     }
   }
@@ -172,11 +179,23 @@ test('he is flat with a hand on the base, and no part of him jumps on the way do
     let last
     for (let t = slide.start; t <= Math.min(play.duration, slide.at + 3); t += 1 / hz) {
       const { pelvis, neck, legs, arms } = pose(t)
-      const now = [[pelvis, 12], [neck, 13], ...legs.map((l) => [l.ankle, 22]), ...arms.map((a) => [a.hand, 24])]
+      const now = [[pelvis, 12], [neck, 13], ...legs.map((l) => [l.ankle, 24]), ...arms.map((a) => [a.hand, 24])]
       if (last) now.forEach(([q, limit], i) => assert.ok(q.distanceTo(last[i][0]) < limit / hz,
         `${label}: part ${i} goes ${q.distanceTo(last[i][0]) * hz} m/s at ${t}`))
       last = now.map(([q]) => [q.clone()])
     }
+  }
+})
+
+test('every part of a man who steals feet first has a place, and he is down at the base', () => {
+  assert.ok(feet.length >= 4, `${feet.length} steals`)
+  for (const { slide, label, pose } of feet) {
+    for (let t = slide.start - 0.3; t < slide.end + 1.5; t += 0.05) {
+      const { pelvis, neck, legs, arms } = pose(t)
+      for (const p of [pelvis, neck, ...legs.flatMap((l) => [l.knee, l.ankle]), ...arms.flatMap((a) => [a.shoulder, a.elbow, a.hand])])
+        assert.ok(p.toArray().every(Number.isFinite), `${label}: no place at ${t}`)
+    }
+    assert.ok(pose(slide.end).pelvis.z < 0.35, label)
   }
 })
 

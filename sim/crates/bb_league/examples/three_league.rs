@@ -1281,7 +1281,7 @@ enum Auto {
 }
 
 /// Everything a manager can tell his players to try, as `(about, word, instruction)`.
-const TACTICS: [(&str, &str, Tactic); 18] = [
+const TACTICS: [(&str, &str, Tactic); 21] = [
     ("pitching", "normal", Tactic::Pitching(Pitching::Normal)),
     ("pitching", "attack", Tactic::Pitching(Pitching::Attack)),
     ("pitching", "around", Tactic::Pitching(Pitching::Around)),
@@ -1289,9 +1289,12 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
     ("batting", "take", Tactic::Batting(Batting::Take)),
     ("batting", "patient", Tactic::Batting(Batting::Patient)),
     ("batting", "protect", Tactic::Batting(Batting::Protect)),
+    ("batting", "sacrifice", Tactic::Batting(Batting::Sacrifice)),
+    ("batting", "bunt", Tactic::Batting(Batting::BuntForHit)),
     ("infield", "normal", Tactic::Infield(Infield::Auto)),
     ("infield", "in", Tactic::Infield(Infield::In)),
     ("infield", "corners", Tactic::Infield(Infield::Corners)),
+    ("infield", "bunt", Tactic::Infield(Infield::Bunt)),
     ("infield", "lines", Tactic::Infield(Infield::Lines)),
     ("infield", "shift", Tactic::Infield(Infield::Shift)),
     ("outfield", "normal", Tactic::Outfield(Outfield::Normal)),
@@ -1722,7 +1725,9 @@ fn practice(path: &Path, opponent: &str, place: &str, seed: &str) -> Result<(Liv
 /// the one it began with, there is no game, and the opening says only that (league-spec §9.7).
 fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), String> {
     let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
-    let (save, league, club) = open_my_club(path)?;
+    let (mut save, mut league, club) = open_my_club(path)?;
+    save.give_real_numbers(&mut league)
+        .map_err(|e| e.to_string())?;
     let next = league
         .next_game_of(club)
         .map_err(|e| format!("The day could not be played: {e:?}"))?

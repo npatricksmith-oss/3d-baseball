@@ -30,6 +30,7 @@ pub mod save;
 pub mod schedule;
 pub mod scout;
 pub mod season;
+pub mod shirts;
 pub mod signing;
 pub mod skipper;
 pub mod statbook;

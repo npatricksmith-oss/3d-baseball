@@ -9,6 +9,9 @@ import { carriedBat, swingBat, swingPose } from './swing.js'
 import { poseAt } from './tracks.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { reel, wholeGame } from './pool-games.js'
+import { batToss } from './bat-toss.js'
+import { onDeckCircle } from './dugouts.js'
+import { umpireSignals, umpireSpot } from './umpires.js'
 import { BOTTOM_GRIP } from './grips.js'
 
 const X_AXIS = new V(1, 0, 0)
@@ -41,12 +44,16 @@ function checkCarry(play, base, drop, label) {
     const barrel = bat.position.clone().addScaledVector(along, 0.2)
     const head = field(pose.neck).setZ(pose.neck.z + 0.17 * profile(hitter).stature)
     assert.ok(segmentDistance(barrel, tip, head, head) > 0.2, 'the bat goes through his head, ' + at)
-    assert.ok(segmentDistance(barrel, tip, field(pose.neck), field(pose.pelvis)) > 0.2, 'the bat goes through his chest, ' + at)
+    // A bunter has the bat across his chest, nearer to it than after a swing.
+    assert.ok(segmentDistance(barrel, tip, field(pose.neck), field(pose.pelvis)) > (batting.bunt ? 0.15 : 0.2), 'the bat goes through his chest, ' + at)
     for (const { hip, knee, ankle } of pose.legs)
       for (const [a, b] of [[hip, knee], [knee, ankle]])
         assert.ok(segmentDistance(barrel, tip, field(a), field(b)) > 0.1, 'the bat goes through a leg, ' + at)
     assert.ok(bat.position.distanceTo(previous.position) < 14 * step, 'the bat jumps, ' + at)
-    assert.ok(bat.rotation.angleTo(previous.rotation) < 20 * step + 1e-3, 'the bat jerks round, ' + at)
+    // On film the bat goes from over his shoulder to behind him in 0.17 s, 130 degrees.
+    // That is 14 radians a second on average and more at the fastest. Ours come to 23.3
+    // in the quickest of 689 swings.
+    assert.ok(bat.rotation.angleTo(previous.rotation) < 24 * step + 1e-3, 'the bat jerks round, ' + at)
     previous = bat
   }
   // It falls behind him: once it is on the dirt he has gone on past it.
@@ -58,7 +65,88 @@ function checkCarry(play, base, drop, label) {
   assert.ok(here.sub(batCenter(batPose(drop, down))).setZ(0).dot(way.normalize()) > 0.4, label + ' has the bat lying ahead of him')
 }
 
-function checkDrop(play, base, label) {
+// One who tried to stop and put the ball in play has the bat low in front of
+// him. He lets it go there, and it falls clear of his legs as he starts to run.
+function checkLetGo(play, base, drop, label) {
+  const { batting } = review(play)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  assert.equal(drop.at, batting.finish, label + ' lets go where the bat stopped')
+  for (let t = drop.at; t <= drop.at + drop.flightDuration; t += 1 / 120) {
+    const { legs, mirror } = swingPose(play, hitter, t, batting, base)
+    const field = (v) => new V(mirror * v.x, v.y, v.z)
+    const { position, rotation } = batPose(drop, t)
+    const along = X_AXIS.clone().applyQuaternion(rotation)
+    const [barrel, tip] = [0.2, 0.8636].map((d) => position.clone().addScaledVector(along, d))
+    for (const { hip, knee, ankle } of legs)
+      for (const [a, b] of [[hip, knee], [knee, ankle]])
+        assert.ok(segmentDistance(barrel, tip, field(a), field(b)) > 0.15, `${label}: the bat falls through a leg at ${(t - drop.at).toFixed(3)} s`)
+  }
+}
+
+// Given first base, he brings the bat down and tosses it underhand with his front
+// arm to his own dugout. It goes through nobody and lies clear of the men at the
+// plate and of the man on deck.
+function checkToss(play, park, drop, label) {
+  const { base } = park
+  const { batting, events } = review(play)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  const { stature } = profile(hitter)
+  const toss = batToss(play, hitter, batting)
+  const side = play.pitch.before.top ? -1 : 1
+  const step = 1 / 120
+  let previous = carriedBat(play, hitter, toss.from + 1e-6, batting, base)
+  for (let t = toss.from + step; t <= drop.at + drop.flightDuration; t += step) {
+    const at = label + ' at ' + (t - drop.at).toFixed(3) + ' s from the toss'
+    const held = t <= drop.at
+    const bat = held ? carriedBat(play, hitter, t, batting, base) : batPose(drop, t)
+    assert.ok(bat, 'no bat, ' + at)
+    const pose = swingPose(play, hitter, t, batting, base)
+    const field = (v) => new V(pose.mirror * v.x, v.y, v.z)
+    const along = X_AXIS.clone().applyQuaternion(bat.rotation)
+    if (held) {
+      assert.ok(field(pose.arms[1].hand).distanceTo(bat.position.clone().addScaledVector(along, BOTTOM_GRIP)) < 1e-6, 'the bat leaves his hand, ' + at)
+      assert.ok(lowestBatPoint(batCenter(bat), bat.rotation) > 0.05, 'the bat is in the dirt, ' + at)
+    }
+    const [barrel, tip] = [0.2, 0.8636].map((d) => bat.position.clone().addScaledVector(along, d))
+    assert.ok(segmentDistance(barrel, tip, field(pose.neck), field(pose.pelvis)) > 0.13, 'the bat goes through his chest, ' + at)
+    for (const { hip, knee, ankle } of pose.legs)
+      for (const [a, b] of [[hip, knee], [knee, ankle]])
+        assert.ok(segmentDistance(barrel, tip, field(a), field(b)) > 0.1, 'the bat goes through a leg, ' + at)
+    assert.ok(bat.position.distanceTo(previous.position) < 14 * step, 'the bat jumps, ' + at)
+    assert.ok(bat.rotation.angleTo(previous.rotation) < 23 * step + 1e-3, 'the bat jerks round, ' + at)
+    previous = bat
+  }
+  // One who runs on a foul needs no bat boy: he only lets it fall.
+  if (play.pitch.call === 'Foul') return
+  // Underhand: the hand is below his ribs as it opens, on its way up and to the dugout.
+  const hand = (t) => {
+    const { arms, mirror } = swingPose(play, hitter, t, batting, base)
+    return arms[1].hand.clone().multiply(new V(mirror, 1, 1))
+  }
+  const open = hand(drop.at)
+  assert.ok(open.z < 1.1 * stature, label + ' tosses it from ' + open.z.toFixed(2) + ' m up')
+  const moves = hand(drop.at + 0.02).sub(hand(drop.at - 0.02)).divideScalar(0.04)
+  assert.ok(moves.z > 0 && side * moves.x > 1, `${label} does not swing his arm up to the dugout: ${moves.toArray().map((x) => x.toFixed(1))}`)
+  const lies = batCenter(batPose(drop, drop.at + drop.restDuration))
+  assert.ok(side * (lies.x - open.x) > 1.8, `${label}: it lies only ${(side * (lies.x - open.x)).toFixed(1)} m from him`)
+  assert.ok(lies.distanceTo(onDeckCircle(play.pitch.before.top ? 0 : 1, park)) > 2, label + ' tosses it at the man on deck')
+  // Nobody at the plate is in its way.
+  const signals = umpireSignals(play, events, base)
+  for (let t = drop.at; t <= drop.at + drop.restDuration; t += 0.05) {
+    const { position, rotation } = batPose(drop, t)
+    const tip = X_AXIS.clone().applyQuaternion(rotation).multiplyScalar(0.8636).add(position)
+    const men = play.actors.filter((a) => a !== hitter).map((a) => poseAt(a.track, t).position)
+    men.push(umpireSpot(0, play, t, events, signals, base).position)
+    for (const man of men) {
+      const spot = man.clone().setZ(0)
+      const gap = segmentDistance(position.clone().setZ(0), tip.clone().setZ(0), spot, spot)
+      assert.ok(gap > 0.7, `${label}: the bat passes ${gap.toFixed(2)} m from a man at the plate`)
+    }
+  }
+}
+
+function checkDrop(play, park, label) {
+  const { base } = park
   const { batting } = review(play)
   assert.ok(batting, label + ' has batting timing')
   const hitter = play.actors.find((a) => a.id === play.batter)
@@ -66,8 +154,12 @@ function checkDrop(play, base, label) {
   assert.ok(drop, label + ' produces a bat drop')
 
   const swung = drop.kind === 'swing'
-  if (swung) checkCarry(play, base, drop, label)
-  const held = swung ? carriedBat(play, hitter, drop.at, batting, base) : swingBat(play, hitter, drop.sampleAt)
+  // A man who bunts has not swung either, but he takes his bat along as after a swing.
+  const stopped = swung && batting.stopped && !batting.bunt
+  if (stopped) checkLetGo(play, base, drop, label)
+  else if (swung) checkCarry(play, base, drop, label)
+  if (!swung) checkToss(play, park, drop, label)
+  const held = !stopped ? carriedBat(play, hitter, drop.at, batting, base) : swingBat(play, hitter, drop.sampleAt)
   assert.ok(held, label + ' has a valid bat at release')
   const atRelease = batPose(drop, drop.at)
   assert.ok(atRelease, label + ' returns a pose at drop.at')
@@ -84,7 +176,6 @@ function checkDrop(play, base, label) {
   if (drop.kind === 'walk') {
     const dugout = play.pitch.before.top ? -1 : 1
     assert.equal(Math.sign(drop.targetX), dugout, label + ' tosses toward the batting dugout')
-    assert.ok(drop.targetY > 0.432, label + ' toss clears home plate and the catcher')
   }
 
   let prev = atRelease
@@ -164,7 +255,7 @@ for (const [i, { park, plays }] of (await gamesUntil([1, 2, 3], [({ plays }) => 
         continue
       }
 
-      const drop = checkDrop(play, park.base, label)
+      const drop = checkDrop(play, park, label)
       if (play.pitch.call === 'InPlay') counts.inPlay++
       else if (play.pitch.call === 'Foul') counts.foulRun++
       else if (hitBatter(play)) counts.hbp++
@@ -181,8 +272,9 @@ for (const [i, { park, plays }] of (await gamesUntil([1, 2, 3], [({ plays }) => 
       // Check finger release opening and elbow continuity around drop.at.
       let peakOpen = 0
       const before = swingPose(play, hitter, drop.at, batting, park.base)
-      // After a swing the top hand has already let go.
-      const holding = drop.kind === 'swing' ? before.arms.slice(1) : before.arms
+      // The top hand has already let go, except of a bat that he tried to stop.
+      const holding = before.arms.filter((arm) => arm.grip)
+      assert.ok(holding.includes(before.arms[1]), label + ' has no hand on the bat')
       for (const arm of holding) assert.equal(arm.release, 0, label + ' released early')
       for (let dt = 0.01; dt <= 0.35; dt += 0.01) {
         const p = swingPose(play, hitter, drop.at + dt, batting, park.base)
@@ -199,7 +291,8 @@ for (const [i, { park, plays }] of (await gamesUntil([1, 2, 3], [({ plays }) => 
         }
       }
       assert.ok(peakOpen > 0.85, label + ' fingers did not open when releasing the bat')
-      const after = swingPose(play, hitter, drop.at + 0.4, batting, park.base)
+      // After a toss the hand floats up first.
+      const after = swingPose(play, hitter, drop.at + (drop.kind === 'walk' ? 0.8 : 0.4), batting, park.base)
       for (const arm of after.arms.slice(-holding.length))
         assert.ok(Math.abs(arm.open - 0.35) < 1e-6, label + ' fingers did not relax after release')
     }
@@ -255,7 +348,7 @@ test('dropped third strike where the batter runs drops the bat as a swing', () =
           },
     ),
   }
-  const drop = checkDrop(running, park.base, 'dropped third strike')
+  const drop = checkDrop(running, park, 'dropped third strike')
   assert.equal(drop.kind, 'swing')
 })
 

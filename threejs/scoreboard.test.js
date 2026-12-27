@@ -584,6 +584,7 @@ test('batterDay tracks real and edge-case game lines without spoiling the curren
     play(1, 'Slugger', 'InPlay', 'Slugger: Double play: ground out to short, 1 run scores', state(true, 7, 0, [3, 0]), state(true, 7, 2, [4, 0])),
     play(1, 'Slugger', 'InPlay', 'Slugger: Reached on an error (ball hit to short)', state(true, 8, 1, [4, 0]), state(true, 8, 1, [4, 0])),
     play(1, 'Slugger', 'InPlay', 'Slugger: Sacrifice fly to center, 1 run scores', state(true, 9, 0, [4, 0]), state(true, 9, 1, [5, 0])),
+    play(1, 'Slugger', 'InPlay', 'Slugger: Sacrifice bunt to third, 1 run scores', state(true, 9, 1, [5, 0]), state(true, 9, 2, [6, 0])),
     play(2, 'Rookie', 'Ball', 'Ball, stole second', state(true, 9, 1, [5, 0]), state(true, 9, 1, [5, 0])),
   ]
 
@@ -599,7 +600,8 @@ test('batterDay tracks real and edge-case game lines without spoiling the curren
   assert.equal(batterDay(plays, 6, true).text, '3-5, HR, 3B, 2B, 3 RBI, BB, HBP, K')
   assert.equal(batterDay(plays, 7, true).text, '3-6, HR, 3B, 2B, 3 RBI, BB, HBP, K')
   assert.equal(batterDay(plays, 8, true).text, '3-6, HR, 3B, 2B, 4 RBI, BB, HBP, K')
-  assert.equal(batterDay(plays, 9, true).text, 'first time up')
+  assert.equal(batterDay(plays, 9, true).text, '3-6, HR, 3B, 2B, 5 RBI, BB, HBP, K')
+  assert.equal(batterDay(plays, 10, true).text, 'first time up')
   assert.equal(batterDay(plays.slice(1), 0, false), null)
 
   // Real whole-game scan confirms batterDay stays non-null, monotonic in PA, and never spoils before done.

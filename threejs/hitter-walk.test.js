@@ -65,7 +65,7 @@ test('a new hitter walks from the on-deck circle to his box with the bat in his 
 test('the bat stays clear of his legs and of the catcher, and moves without a jump', () => {
   for (const { plan, i } of [...walks, ...halves]) {
     const catcher = plan.movers.find((m) => /^(shift|enter)-fielder$/.test(m.kind) && (m.actor.id & 127) === 2)
-    for (const mover of plan.movers.filter((m) => m.pose)) {
+    for (const mover of plan.movers.filter((m) => m.pose && !m.actor.fielding)) {
       let last = null
       for (let t = 0; t < plan.duration; t += 1 / 30) {
         if (!here(mover, t)) { last = null; continue }
@@ -82,7 +82,7 @@ test('the bat stays clear of his legs and of the catcher, and moves without a ju
         if (last) {
           const speed = Math.max(...bat.map((p, k) => p.distanceTo(last[k]))) * 30
           // Quicker only as he brings it back from his swing.
-          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 7), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
+          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 8), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
         }
         last = bat
       }

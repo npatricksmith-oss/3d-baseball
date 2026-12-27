@@ -8,6 +8,7 @@
 
 pub mod attributes;
 pub mod batter;
+pub mod bunt;
 pub mod count_swing;
 pub mod fatigue;
 pub mod motor;

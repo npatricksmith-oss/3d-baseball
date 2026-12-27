@@ -77,7 +77,7 @@ test('a man who stretches for a throw or covers a steal stands on legs of his ow
         if (!cover && !receivingStance(event)) continue
         if (cover) {
           seen.covers++
-          if (cover.step.length() > 0.9) seen.wide++
+          if (cover.step.length() > 0.5) seen.wide++
         } else seen[event.throwingSide > 0 ? 'right' : 'left']++
         const label = `play ${play.index} (${play.summary}) actor ${actor.id}`
         const [from, to] = cover ? [cover.rest - 0.4, cover.tag + 0.5] : [at - 0.5, at + 0.7]

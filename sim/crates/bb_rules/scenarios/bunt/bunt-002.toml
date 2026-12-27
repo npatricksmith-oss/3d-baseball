@@ -1,0 +1,39 @@
+id = "bunt-002"
+title = "A bunt that goes foul with no strikes is a strike"
+rules = ["OBR Definitions, Strike (b)", "rules-spec 4.4"]
+milestone = "M5"
+tags = ["bunt"]
+
+[initial]
+count = [0, 0]
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+
+[[step]]
+fact = "BuntOffered"
+t = 0.40
+
+[[step]]
+fact = "BatContact"
+t = 0.42
+
+[[step]]
+fact = "BallTouched"
+t = 0.9
+what = "Ground"
+pos = [-6.0, 1.0]
+
+[[step]]
+fact = "GloveSecured"
+t = 1.6
+fielder = "H.C"
+pos = [-7.0, 1.2]
+expect_events = [{ event = "PitchResult", call = "FoulBunt" }]
+expect_no_events = [{ event = "PlateAppearanceEnded" }]
+
+[expect]
+outs = 0
+strikes = 1

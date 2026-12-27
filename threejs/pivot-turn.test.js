@@ -9,7 +9,7 @@ import { review } from './review.js'
 // his neck to 18 m/s on a hurried double play. Nobody runs faster than about 10.
 test('a man who throws it on from a base turns without a leap of his body', async () => {
   let turns = 0
-  for (const { plays, park } of await wholeGames([1, 2, 3, 4, 6, 15, 16]))
+  for (const { plays, park } of await wholeGames([1, 8, 14, 16, 18, 26, 30]))
     for (const recorded of plays.filter((p) => p.pitch?.call === 'InPlay')) {
       const play = stagedPlay(recorded, park)
       const info = review(play)

@@ -1815,8 +1815,15 @@ mod tests {
                             b_gives: vec![pb],
                             ..Offer::default()
                         };
+                        // One whom his new club puts in its lineup, so that he bats there too.
+                        let plays = |l: &League| {
+                            let bats = |c: TeamId, id| l.lineups[c as usize].order.contains(&id);
+                            bats(b, pa) || bats(a, pb)
+                        };
+                        let mut after = league.clone();
                         if league.floor().answer(b, &o) == Verdict::Yes
-                            && league.clone().trade(&o).is_ok()
+                            && after.trade(&o).is_ok()
+                            && plays(&after)
                         {
                             picked = Some(o);
                             break 'find;

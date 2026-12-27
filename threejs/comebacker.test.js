@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { flips } from './flip-throw.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { angle, forward } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
-import { ballAt, poseAt } from './tracks.js'
+import { poseAt } from './tracks.js'
 
 // Pitchers who go toward first with a ball hit back to them, and then throw it there (#258).
 const cache = new WeakMap()
@@ -26,7 +27,8 @@ function comebackers(game) {
     if (at(e.throwAt - 0.2).sub(at(e.throwAt - 0.7)).dot(toward) / 0.5 < 3.4) continue
     found.push({
       e, toward,
-      toss: ballAt(play.ball, e.throwAt).z < 1.25,
+      // A hard throw from as low down is a sidearm one.
+      toss: flips(e),
       // As it is drawn: he can still be on the mound when he takes the ball.
       pose: (t) => momentAt(play, t, info, game.park).poseOf(e.actor),
       label: `play ${recorded.index}`,
@@ -46,7 +48,7 @@ test('a pitcher with time in hand turns and runs at first with the ball', () => 
   assert.ok(all.some(({ toss }) => !toss), 'no pitcher runs at first and throws it overhand')
   for (const { e, toward, toss, pose, label } of all) {
     // An overhand throw starts side-on, so there he is done running sooner.
-    for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.2 : 0.55); t += 0.05) {
+    for (let t = e.at + 0.7; t < e.throwAt - (toss ? 0.3 : 0.55); t += 0.05) {
       const { legs, arms } = pose(t)
       const hips = legs[1].hip.clone().sub(legs[0].hip).setZ(0).normalize()
       const chest = arms[1].shoulder.clone().sub(arms[0].shoulder).setZ(0).normalize()

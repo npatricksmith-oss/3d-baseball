@@ -136,11 +136,14 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
                 add(c.t_touch - 0.45, MarkerKind::SlideStart, c.runner, c.base, bag);
             }
         }
-        if c.t_tag.is_finite() {
+        if c.tagged() {
             add(c.t_tag, MarkerKind::Tag, c.cover, c.base, bag);
         }
         if c.t_touch <= c.t_tag {
             add(c.t_touch, MarkerKind::BaseTouch, c.runner, c.base, bag);
+        }
+        for &(runner, base, t) in &c.onward {
+            add(t, MarkerKind::BaseTouch, runner, base, base_pos(base));
         }
     }
 }
@@ -156,6 +159,9 @@ const COAST_MPS2: f64 = 4.0;
 /// the call and starts from rest. Faster, he is running and goes on.
 const RUNNING_MPS: f64 = 1.0;
 
+/// Between two bases, m.
+const BASE_L: f64 = 27.432;
+
 /// The least distance ahead at which a running man joins the base path, m [E]: about two
 /// running strides. Presentation only.
 const JOIN_M: f64 = 4.0;
@@ -165,8 +171,131 @@ const JOIN_M: f64 = 4.0;
 /// degrees, more on a tight turn; one who runs straight on through first is at 90 or more.
 const SAME_WAY: f64 = 0.3;
 
+/// How near a man on an awarded trot comes to the man ahead of him, along the base path, m
+/// [E]. He may not pass him (OBR 5.09(b)(9), also on a home run). Presentation only.
+const TROT_BEHIND_M: f64 = 3.0;
+
+/// An awarded jog as the part of a track from knot `first` on, which ends on base `to`.
+pub(super) struct Jog {
+    pub first: usize,
+    pub to: u8,
+}
+
+/// The way of a [`Jog`]: when he is how far along it, m, and where.
+struct Way {
+    knots: Vec<(f64, f64, Vec3)>,
+    /// Where on the base path it ends, m from home plate.
+    end_s: f64,
+}
+
+impl Way {
+    fn new(track: &[(f64, Vec3)], jog: &Jog) -> Self {
+        let part = &track[jog.first.min(track.len() - 1)..];
+        let mut along = 0.0;
+        let mut knots = vec![(part[0].0, 0.0, part[0].1)];
+        for w in part.windows(2) {
+            along += (w[1].1 - w[0].1).norm();
+            knots.push((w[1].0, along, w[1].1));
+        }
+        Self {
+            knots,
+            end_s: jog.to as f64 * BASE_L,
+        }
+    }
+    fn length(&self) -> f64 {
+        self.knots.last().unwrap().1
+    }
+    /// How far along he is at time `t`.
+    fn along(&self, t: f64) -> f64 {
+        let i = self.knots.partition_point(|k| k.0 <= t);
+        match (i.checked_sub(1).map(|j| self.knots[j]), self.knots.get(i)) {
+            (Some(a), Some(b)) => a.1 + (b.1 - a.1) * (t - a.0) / (b.0 - a.0),
+            (Some(a), None) => a.1,
+            _ => 0.0,
+        }
+    }
+    /// The same on the base path, m from home plate.
+    fn s(&self, along: f64) -> f64 {
+        self.end_s - self.length() + along
+    }
+    fn at(&self, along: f64) -> Vec3 {
+        let i = self
+            .knots
+            .partition_point(|k| k.1 < along)
+            .clamp(1, self.knots.len() - 1);
+        let (a, b) = (self.knots[i - 1], self.knots[i]);
+        if b.1 - a.1 < 1e-9 {
+            return b.2;
+        }
+        a.2 + (b.2 - a.2) * ((along - a.1) / (b.1 - a.1)).clamp(0.0, 1.0)
+    }
+}
+
+/// Slow a man's awarded jog down where he would come nearer than `TROT_BEHIND_M` to the man
+/// `ahead` of him, or pass him: the hitter is at a run when his home run leaves, and a runner
+/// who was tagging up starts from rest. His way stays the same.
+pub(super) fn trot_behind(ahead: (&[(f64, Vec3)], &Jog), track: &mut Vec<(f64, Vec3)>, jog: &Jog) {
+    const DT: f64 = 0.05;
+    let own = Way::new(track, jog);
+    let lead = Way::new(ahead.0, ahead.1);
+    if own.knots.len() < 2 || lead.knots.len() < 2 {
+        return;
+    }
+    // The man ahead is off the bases when he has come home.
+    let lead_end = lead.knots.last().unwrap().0;
+    let (start, end) = (own.knots[0].0, own.knots.last().unwrap().0);
+    let steps = |to: f64| {
+        (0..)
+            .map(|k| start + DT * k as f64)
+            .take_while(move |&t| t < to)
+    };
+    if steps(end.min(lead_end))
+        .all(|t| lead.s(lead.along(t)) - own.s(own.along(t)) >= TROT_BEHIND_M)
+    {
+        return;
+    }
+    let pace = own
+        .knots
+        .windows(2)
+        .map(|w| (w[1].1 - w[0].1) / (w[1].0 - w[0].0).max(1e-6))
+        .fold(0.0, f64::max);
+    let length = own.length();
+    // The bases he passes: a knot on each, so that no straight line cuts a corner.
+    let bases: Vec<f64> = (1..jog.to)
+        .map(|b| b as f64 * BASE_L - own.s(0.0))
+        .filter(|&d| d > 0.0 && d < length)
+        .collect();
+    let mut v = own.along(start + DT) / DT;
+    let mut x = 0.0;
+    let mut knots = vec![(start, own.at(0.0))];
+    for k in 1..20 * crate::live::MAX_TRACK_SAMPLES {
+        let t = start + DT * k as f64;
+        let mut wanted = pace.min(bb_math::m::sqrt(2.0 * JOG_ACCEL * (length - x)));
+        if t < lead_end {
+            let gap = lead.s(lead.along(t)) - own.s(x);
+            let pace_ahead = (lead.along(t) - lead.along(t - DT)) / DT;
+            wanted = wanted.min((pace_ahead + gap - TROT_BEHIND_M).max(0.0));
+        }
+        v = wanted.clamp((v - COAST_MPS2 * DT).max(0.0), v + JOG_ACCEL * DT);
+        // Never sooner than he would have gone with nobody there.
+        let next = (x + v * DT).min(own.along(t)).max(x);
+        for &base in bases.iter().filter(|&&b| x < b && b < next) {
+            knots.push((t - DT * (next - base) / (next - x), own.at(base)));
+        }
+        x = next;
+        if length - x < 0.02 {
+            knots.push((t, own.at(length)));
+            break;
+        }
+        if k % 2 == 0 {
+            knots.push((t, own.at(x)));
+        }
+    }
+    track.truncate(jog.first);
+    track.extend(knots);
+}
+
 pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f64, pace: f64) {
-    const BASE_L: f64 = 27.432;
     // Never before his own take has stopped (his shuffle's braking can outlast the call).
     let t_jog = t_jog.max(track.last().unwrap().0);
     let (s_lo, s_hi) = (from as f64 * BASE_L, to as f64 * BASE_L);
@@ -383,6 +512,9 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
         marker(t, MarkerKind::Catch, c.cover, at, 0.0);
         end = end.max(c.t_tag + 0.3);
     }
+    if let Some((by, t)) = c.picked_up {
+        marker(t, MarkerKind::Catch, by, c.ball.last().unwrap().1, 0.0);
+    }
     for d in &p.viz.runner_dives {
         marker(d.t_leave, MarkerKind::Dive, d.agent, d.hand_leave, 0.0);
         marker(
@@ -404,9 +536,12 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
             margin,
         );
     }
+    // On a ball still in play they have run already.
+    end = c.onward.iter().fold(end, |end, o| end.max(o.2 + 0.6));
+    let awards = if c.out_of_play { &p.awards[..] } else { &[] };
     // Let the diving runner get back on his feet before taking the award.
     let start = end;
-    for &(runner, from, to) in &p.awards {
+    for &(runner, from, to) in awards {
         let Some((_, track)) = tracks.iter_mut().find(|a| a.0 == runner) else { continue };
         award_jog(track, from, to, start, 6.0);
         let (t, at) = *track.last().unwrap();
@@ -444,6 +579,9 @@ pub fn encode_pickoff(p: &Pickoff, st: &RulesState, rosters: &crate::roster::Ros
         "Picked off".to_string()
     } else if p.awards.iter().any(|a| a.2 == 4) {
         format!("Throwing error{by} on pickoff — run scores")
+    } else if let Some(&(_, base, _)) = c.onward.first() {
+        let base = if base == 2 { "second" } else { "third" };
+        format!("Throwing error{by} on pickoff — runner goes to {base}")
     } else if !p.awards.is_empty() {
         format!("Throwing error{by} on pickoff — one base awarded")
     } else if c.throwing_error() {

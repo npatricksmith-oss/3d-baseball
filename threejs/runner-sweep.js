@@ -13,6 +13,7 @@ import { stealSlide } from './field-slide.js'
 import { playerRig } from './rig.js'
 import { wholeGame } from './replay-fixtures.js'
 import { playStart } from './swing.js'
+import { pitchEnd } from './tracks.js'
 
 // Run both viewers on the very same tracks. A supplied snapshot also
 // works in an archive or shallow checkout without origin/main.
@@ -114,6 +115,12 @@ function passes(actor, bx, by) {
   return false
 }
 
+// Whether the recording goes on for a step after he is over that bag.
+const goesPast = (actor, bx, by) => {
+  const [, [x, y]] = actor.track.at(-1)
+  return passes(actor, bx, by) && Math.hypot(x - bx, y - by) > 0.6
+}
+
 // Scoreboard advances require every intervening bag, even if both
 // viewers used to miss it. Include scoring runs, returns and crossings
 // before an out (the next half's scoreboard can already be empty).
@@ -160,18 +167,30 @@ function movement(play, actor, base) {
   }
 }
 
-// A man who steals head first touches the bag with his hand, not a shoe.
+// A man who goes in head first touches the bag with his hand, not a shoe.
 // The open hand is laid on top of the 9 cm bag, inside its edge. Tagged out
 // just short of it, he touches nothing.
+// The game says when his hand meets the bag (`at`). Then he slides on past it, up to half a
+// metre by the end of the slide, so look at that moment and just after it.
 function handTouch(play, actor, base) {
+  const own = play.slides?.find((s) => s.runner === actor.id && s.headFirst && s.at != null && s.base < 4)
+  if (own) {
+    const on = [0, 0.03, 0.06].some((late) => handOn(play, actor, base, { ...own, end: own.at + late }))
+    return { bag: own.base, on }
+  }
   const slide = stealSlide(play, actor)
   if (!slide?.headFirst) return null
   const bag = slide.from ? 3 : 2
   if (!slide.touched) return { bag, on: !play.pitch.after.bases.includes(actor.id) }
+  return { bag, on: handOn(play, actor, base, slide) }
+}
+
+function handOn(play, actor, base, { base: bag, from, end }) {
   const { timing, events } = current.review(play)
-  const { arms } = current.playerPose(play, actor, slide.end, timing?.contact ?? events[0].at, events, base)
-  const on = arms.some(({ hand }) => Math.hypot(hand.x - slide.spot.x, hand.y - slide.spot.y) < 0.23 && hand.z < 0.16)
-  return { bag, on }
+  const { arms } = current.playerPose(play, actor, Math.min(end, play.duration), timing?.contact ?? pitchEnd(play, events), events, base)
+  const d = base / Math.SQRT2
+  const [x, y] = (bag ?? (from ? 3 : 2)) === 3 ? [-d, d] : [0, 2 * d]
+  return arms.some(({ hand }) => Math.hypot(hand.x - x, hand.y - y) < 0.23 && hand.z < 0.16)
 }
 
 function measure(view, play, actor, base, route) {
@@ -179,7 +198,7 @@ function measure(view, play, actor, base, route) {
   // clock with them while still measuring each viewer's own footwork.
   const clock = play.pitch.call === 'Pickoff' ? current : view
   const { batting, timing, events, ballEnd, fieldEnd } = clock.review(play)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const batter = actor.id === play.batter
   const d = base / Math.SQRT2
   const toes = [new V(), new V()]
@@ -430,7 +449,9 @@ export function checkClips(t, source, clips, base, checked) {
       if (hand) assert.ok(hand.on, `${label} has no hand on base ${hand.bag}`)
       for (const bag of required) if (bag !== hand?.bag)
         assert.ok(now.bags60.has(bag), `${label} missed required base ${bag}`)
-      assert.ok(now.jump < 0.002, `${label} ankle/foot jump ${now.jump} m`)
+      // In a ten-thousandth of a second. A shoe that slips down the round side of a bag as he
+      // steps off it goes a little farther than one in a fast stride.
+      assert.ok(now.jump < 0.004, `${label} ankle/foot jump ${now.jump} m`)
       // The fastest a foot rises or falls in one 120 Hz frame. A sprinter's
       // heel comes up toward his seat at 8 to 9 m/s straight after the
       // push (MOTION-REFERENCES.md, Running at full speed), about 7.5 cm
@@ -441,8 +462,8 @@ export function checkClips(t, source, clips, base, checked) {
         for (const bag of before[key]) {
           if (bag === hand?.bag) continue
           // A hitter who runs out a foul can be a stride short of first when the
-          // recording stops. Which foot is down by then is chance.
-          if (!required.has(bag) && !passes(actor, ...bagAt(bag, base))) continue
+          // recording stops, or just over it. Which foot is down by then is chance.
+          if (!required.has(bag) && !goesPast(actor, ...bagAt(bag, base))) continue
           // A recording can stop with a foot still coming down onto a bag
           // the runner does not have to touch: a hitter running out a foul,
           // say. Whether the studs have met it on that very last frame is

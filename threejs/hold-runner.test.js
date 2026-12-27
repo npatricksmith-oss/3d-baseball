@@ -48,10 +48,14 @@ for (let seed = 1; seed <= 48 && (overs < 3 || seed < 9); seed += 4) {
   }
 }
 const pitches = held.filter((p) => !p.throwOver)
-const throws = held.filter((p) => p.throwOver && p.info.events.some((e) => e.actor === p.actor))
-const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
 const flat = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+// The throw that he takes at the bag. One that gets away he runs after.
+const taken = (p) => p.info.events.find((e) => e.actor === p.actor && flat(poseAt(p.actor.track, e.at).position, p.bag) < 1.2)
+const throws = held.filter((p) => p.throwOver && taken(p))
+const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
 const off = (a, b) => Math.abs(turn(0, a - b, 1))
+// The corner infielders run in from this moment on when the hitter turns to bunt, s.
+const CHARGES = -0.45
 const leaves = ({ play, throwOver }) => throwOver ? 0 : play.deliveryCommit
 
 test('the games have held runners, throws over, and first basemen who throw with either hand', () => {
@@ -116,6 +120,8 @@ test('he goes to his fielding spot with his face to the hitter and is set for th
       const pose = p.pose(t)
       assert.ok(off(pose.chest, home(pose)) < 0.85, `${p.label}: he turns away from the hitter at ${t.toFixed(2)}`)
     }
+    // When the hitter turns to bunt he does not stay there: he runs in at once.
+    if (p.play.pitch.bunt) continue
     const pose = p.pose(Math.min(p.contact, 0.3))
     const spot = poseAt(p.actor.track, 0.1).position
     assert.ok(off(pose.chest, home(pose)) < 0.25, p.label + ': he is not square to the hitter')
@@ -131,7 +137,7 @@ const studs = (leg) => leg.ankle.clone().addScaledVector(forward(leg.toe), -stud
 
 test('on a throw over he takes the ball and tags with both shoes where they were', () => {
   for (const p of some(throws, 'a throw over')) {
-    const event = p.info.events.find((e) => e.actor === p.actor)
+    const event = taken(p)
     const before = p.pose(-0.1).legs.map(studs)
     const [tag] = event.tags
     // He steps out to a man he cannot reach from his spot, once he has the ball.
@@ -153,8 +159,9 @@ test('he moves smoothly, his limbs keep their length, and he keeps clear of the 
   const LOW = { ...LIMIT, neck: 5 }
   let nearest = Infinity, where
   for (const p of some(held, 'a held runner')) {
-    const event = p.info.events.find((e) => e.actor === p.actor)
-    const until = p.throwOver ? event?.at ?? 0.5 : p.contact
+    const event = p.throwOver && taken(p)
+    // On a bunt the arms of a run take over as he charges from his spot.
+    const until = p.throwOver ? event?.at ?? 0 : p.play.pitch.bunt ? CHARGES : p.contact
     let before = null
     for (let t = setTime(p.play) - 0.7; t < until; t += step) {
       // Nothing moves while he waits for the pitcher.
@@ -167,7 +174,9 @@ test('he moves smoothly, his limbs keep their length, and he keeps clear of the 
         assert.ok(leg.hip.distanceTo(leg.ankle) < 2.04 * leg.length, at + `leg ${i} is stretched`)
       })
       const back = pose.neck.distanceTo(pose.pelvis) / p.scale
-      assert.ok(back > 0.42 && back < 0.6, at + `his back is ${back.toFixed(2)} long`)
+      // He folds a little more for a throw in the dirt.
+      const dirt = event && ballAt(p.play.ball, event.at).z < 0.2
+      assert.ok(back > (dirt ? 0.4 : 0.42) && back < 0.6, at + `his back is ${back.toFixed(2)} long`)
       if (before) for (const key in points) {
         const speed = points[key].distanceTo(before.points[key]) / (t - before.t)
         assert.ok(speed < (p.throwOver ? LOW : LIMIT)[key.split(' ')[0]], at + `${key} goes ${speed.toFixed(1)} m/s`)

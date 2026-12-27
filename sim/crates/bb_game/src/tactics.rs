@@ -6,6 +6,7 @@
 //! The other club is not told: a batter who is pitched around does not know it.
 
 use crate::game::Game;
+use bb_agents::bunt::BuntKind;
 use bb_agents::runners_swing::Situation;
 use bb_agents::running::AdvanceParams;
 use bb_math::Vec3;
@@ -60,6 +61,10 @@ pub enum Batting {
     Patient,
     /// He swings at close pitches so as not to strike out looking.
     Protect,
+    /// He bunts to move the runners on.
+    Sacrifice,
+    /// He bunts to reach first himself.
+    BuntForHit,
 }
 
 /// Runs of expected value a swing must be worth beyond a take (agent-models §3.5) [E].
@@ -75,6 +80,8 @@ pub enum SwingCall {
     Protect,
     /// The hit-and-run: he swings at whatever comes, to protect the runner.
     Always,
+    /// He bunts at a strike.
+    Bunt(BuntKind),
 }
 
 impl SwingCall {
@@ -105,6 +112,8 @@ pub enum Infield {
     In,
     /// The first and third basemen only.
     Corners,
+    /// The first and third basemen closer still, for a bunt.
+    Bunt,
     /// The first and third basemen near the foul lines, against a double.
     Lines,
     /// Three men on the side the batter pulls to (allowed here, PLAN D16).
@@ -147,6 +156,10 @@ pub const SAVANT_SHIFT_RHB: [(f64, f64); 4] =
 /// responsible fielder started; `analysis/statcast/infield_in.py`; 1,269 men) [S]. Each keeps
 /// his usual direction.
 const IN_DEPTH_FT: [f64; 4] = [93.0, 109.0, 95.0, 108.0];
+/// How far from home the first and third basemen stand when they look for a bunt, ft: the median
+/// of those who fielded a bunt in 2025 with runners on first and second and none out (Savant,
+/// 5 and 18 men; `analysis/statcast/bunt_fielders.py`) [S].
+const BUNT_DEPTH_FT: f64 = 75.0;
 /// How far from the foul line a man who guards it stands, m [E].
 const GUARD_LINE_M: f64 = 2.0;
 /// How much shallower or deeper than usual the outfield stands when told to, ft [E]. Regular
@@ -165,9 +178,10 @@ impl FieldCall {
     /// The spots this call gives in place of the usual `home` (`play::home_positions_for`).
     /// `holds_first`: the first baseman plays by the bag for a runner, and stays there.
     pub(crate) fn place(self, home: &mut [Vec3; 9], bats: Hand, holds_first: bool) {
-        let come_in = |home: &mut [Vec3; 9], i: usize| {
-            home[i] *= (IN_DEPTH_FT[i - 2] * 0.3048 / home[i].norm()).min(1.0);
+        let stand_at = |home: &mut [Vec3; 9], i: usize, depth_ft: f64| {
+            home[i] *= (depth_ft * 0.3048 / home[i].norm()).min(1.0);
         };
+        let come_in = |home: &mut [Vec3; 9], i| stand_at(home, i, IN_DEPTH_FT[i - 2]);
         let by_line = |p: Vec3| {
             let r = p.norm();
             let a = core::f64::consts::FRAC_PI_4 - GUARD_LINE_M / r;
@@ -181,6 +195,12 @@ impl FieldCall {
                 come_in(home, 4);
                 if !holds_first {
                     come_in(home, 2);
+                }
+            }
+            Infield::Bunt => {
+                stand_at(home, 4, BUNT_DEPTH_FT);
+                if !holds_first {
+                    stand_at(home, 2, BUNT_DEPTH_FT);
                 }
             }
             Infield::Lines => {
@@ -396,6 +416,8 @@ impl Game {
                 Batting::Take => SwingCall::Never,
                 Batting::Patient => SwingCall::Patient,
                 Batting::Protect => SwingCall::Protect,
+                Batting::Sacrifice => SwingCall::Bunt(BuntKind::Sacrifice),
+                Batting::BuntForHit => SwingCall::Bunt(BuntKind::ForHit),
             }
         };
         PitchCall {

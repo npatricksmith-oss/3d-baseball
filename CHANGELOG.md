@@ -2,6 +2,19 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1014 · Fielders taking a force out themselves now run through the base and slow down beyond it when they have no throw to make.
+- 2026-12-27 · #1016 · None. Records only.
+- 2026-12-27 · #1013 · Hitters bunt and chase some bad pitches, ground balls slow down as on MLB video, fielders choose between a soft toss and a full throw, and batters, runners and fielders behave better after fly balls, home runs and wild throws.
+- 2026-12-27 · #1015 · The metrics ledger now has the numbers for the cutoff jobs and the other game changes of PR #1012.
+- 2026-12-27 · #998 · A hitter who walks now tosses his bat underhand toward his own dugout for the bat boy, instead of dropping it at the plate.
+- 2026-12-27 · #1012 · Cutoff men trade jobs less in the middle of a play, two fielders no longer stand on one base, and the infield lines up for the throw that is really coming when a runner on third scores on a single. In the viewer, hitters who walk toss the bat to the bat boy, catchers throw back to the pitcher from their knees, the first baseman holds his arm out level to say "I got it", and soft tosses and hard throws look different.
+- 2026-12-27 · #1010 · Clubs no longer pay too much for a fielder's good hands and good aim in trades, line-ups and contracts.
+- 2026-12-27 · #993 · Pitchers step straight to a ball hit back at them, fielders reach lower and longer for a backhand, the catcher tags with his body over the runner, hitters leave the box with the short front step of real ones, every fielder hops into his stance before each pitch, a first baseman runs on over the base after he takes the ball there himself, and a runner walks back to his base after a pitch that nobody hits.
+- 2026-12-27 · #1011 · The metrics ledger now has the numbers for wild pitches, the lead off third and the other game changes of PR #991.
+- 2026-12-27 · #992 · Players wear numbers like real major leaguers of their position, so there are far fewer high numbers.
+- 2026-12-27 · #1007 · Second basemen and shortstops keep running for a close grounder when an early look makes it seem just out of reach.
+- 2026-12-27 · #1006 · The checks on a proposed change share the work across more computers and reuse matching viewer games within a run.
+- 2026-12-27 · #991 · Pitches can now get past the catcher and runners move up on them, the runner on third walks off his base with the pitch, infielders let ground balls come to them, errors fall to the fielders who make them in the majors, pitchers field from where they land, and hitters can stop a swing late.
 - 2026-12-27 · #1002 · Computer clubs now draft the players they would pay the most for, so you can no longer gain by trading away a first-round pick when scouting is off.
 - 2026-12-27 · #1000 · The score box clears the previous batter, and a card shows the next hitter’s name, number, statistics and a fact as he walks up.
 - 2026-12-27 · #982 · Music plays at every change of sides, with “Take Me Out to the Ball Game” in the middle of the seventh, a new country song between innings and a country-pop walk-up for a home hitter.

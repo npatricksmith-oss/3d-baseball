@@ -4,6 +4,7 @@ import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
 import { HIP_HALF, legTarget } from './legs.js'
 import { profile } from './profiles.js'
 import { gazeAt, neckTurn } from './crew-look.js'
+import { pitchEnd } from './tracks.js'
 
 // Dugout architecture, bench rosters (9 starters + 4 reserves + manager per side),
 // and live play-following / reaction poses (player-visuals.md §12, #263).
@@ -586,14 +587,14 @@ export function turningPoint(play, team, events = [], signals = []) {
         : Math.min(contact + 1.1, play.duration ?? contact + 1.1)
     moment = { at: hitAt, kind: isBatting ? 'cheer' : 'deflate' }
   } else if (pitch?.call === 'Ball' && before?.balls === 3) {
-    const callAt = events[0]?.at ?? 0.48
+    const callAt = pitchEnd(play, events) ?? 0.48
     moment = { at: callAt + 0.1, kind: isBatting ? 'cheer' : 'deflate' }
   } else if (pitch?.hitBatter || pitch?.call === 'HitByPitch') {
     const callAt = ballTrack.at(-1)?.[0] ?? 0.45
     moment = { at: callAt + 0.08, kind: isBatting ? 'cheer' : 'deflate' }
   }
 
-  return moment && { ...moment, isHit }
+  return moment && { ...moment, isHit, runs: runsScored }
 }
 
 // Compute seek-safe reaction weights for a team's dugout at replay time `t`.
@@ -613,7 +614,7 @@ export function benchReaction(play, team, t, events = [], signals = []) {
     const env = ease(reactElapsed, 0, 0.4) * (1 - 0.25 * ease(reactElapsed, 3.2, 5.5))
     if (moment.kind === 'celebrate') celebrate = env
     else if (moment.kind === 'cheer') cheer = env
-    else if (moment.kind === 'deflate') deflate = moment.isHit ? env * 0.45 : env
+    else if (moment.kind === 'deflate') deflate = moment.isHit && !moment.runs ? env * 0.45 : env
   }
 
   // Anticipation: both benches lean forward intently while a batted ball is in play.

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, clamp, ease, forward, turn } from './axes.js'
+import { across, angle, clamp, ease, forward, turn } from './axes.js'
 
 // Half the distance between the centres of the hip joints, in metres.
 export const HIP_HALF = 0.092
@@ -73,6 +73,17 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
   const over = (span.length() - (2.015 + 0.085 * slack) * length) * share
   if (over > 0) ankle.addScaledVector(span.normalize(), -over)
   return Math.max(0, over)
+}
+
+// A leg in the air that gets near its full length does so more and more slowly. The
+// knee would otherwise open or fold by half a turn in one picture there.
+export function trails(hip, ankle, length, share = 1) {
+  const span = ankle.clone().sub(hip)
+  const [from, most] = [1.7 * length, 1.99 * length]
+  const over = span.length() - from
+  if (over <= 0) return
+  const kept = from + (most - from) * Math.tanh(over / (most - from))
+  ankle.addScaledVector(span.normalize(), (kept - from - over) * share)
 }
 
 // A planted foot cannot come to the hips, so the hips have to go to it.
@@ -158,6 +169,17 @@ export function solveLeg(leg, ground = 0) {
   return leg
 }
 
+// The toe of a shoe in the air points no farther from the way of its knee than an ankle
+// and a hip let it. `share` is how much of it that is.
+const TOE_OFF_KNEE = 0.4
+export function toeWithKnee(leg, share) {
+  // Across the plane that the thigh and the shin bend in.
+  const hinge = leg.knee.clone().sub(leg.hip).cross(leg.ankle.clone().sub(leg.knee)).divideScalar(leg.length ** 2)
+  const way = new Vector3(hinge.y, -hinge.x, 0)
+  const off = turn(0, leg.toe - angle(way), 1)
+  leg.toe += (clamp(off, -TOE_OFF_KNEE, TOE_OFF_KNEE) - off) * share * ease(way.length(), 0.05, 0.15)
+}
+
 // The other end of `withinReach`: a knee bends only so far. Hips that sink
 // low over a back foot whose heel comes up would have the thigh and shin
 // drawn shorter than they are, so that foot goes out along the ground.
@@ -174,10 +196,12 @@ function outFromUnder(leg) {
   leg.knee = kneeAt(hip, ankle, toe, length, opening)
 }
 
+// How far a shoe turns from the hips, rad.
+export const TOE_TURN = 1.28
+
 export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0, guide = 1) {
   const delta = turn(hips, toe, 1) - hips
-  const maxAngle = 1.28
-  if (Math.abs(delta) > maxAngle) toe = hips + clamp(delta, -maxAngle, maxAngle)
+  if (Math.abs(delta) > TOE_TURN) toe = hips + clamp(delta, -TOE_TURN, TOE_TURN)
   const hipSide = across(hips)
   // Guide the knee back under the hip on a cross-step. A fixed out-toed
   // pole can put a raised thigh almost parallel to the belt.

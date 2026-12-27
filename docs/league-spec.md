@@ -187,7 +187,7 @@ Truth is stored in physical units (m/s, mrad, s, cm, rpm, kg). A grade is a disp
 6. **Archetype.** About half lean to a type (slugger, contact hitter, burner, glove man, power arm, command lefty, sinkerballer) by half a grade step.
 7. **Arsenal and stance.** Everyone has a fastball suited to his arm slot. Starters get 3 to 5 pitches, relievers 2 or 3. No two-way players. `StanceStyle` (D23) comes from frame and archetype.
 8. **Traits (L13).** 0 to 2 of Winner, Loyal, Starter (section 6.6): 35% none, 45% one, 20% two [E].
-9. **Names and number** from the pools, unique league-wide, enough for 1,550 live players and 20 or more classes.
+9. **Names and number** from the pools, unique league-wide, enough for 1,550 live players and 20 or more classes. *Shirt numbers since 2026-12-27 (`shirts.rs`):* each player asks for a number that real men of his position wear, counted on MLB's 26-man rosters of 10 August 2022 to 2026 (`analysis/league/jersey_numbers.py`). Tables: pitchers, catchers, corner infielders, middle infielders, outfielders. If a teammate has it, he gets the nearest free one. Nobody wears 42. The player's stored byte is still the even draw from 1 to 99, so old saves read as before; a league from before this gets the new numbers once, before its next game or offseason (`Save::give_real_numbers`). The last day played still replays with the old ones, and a managed game that waits keeps them until it is over.
 
 ### 4.2 The potential blueprint (L9)
 
@@ -353,7 +353,7 @@ The starting league is the year after a history nobody watched, built with the s
 
 1. **Value is fitted from the sim's own results.** Nobody can know in advance what a point of bat speed is worth against a point of vision. The weights are measured: 3,124 games of three leagues, run value against the exact grades the players had ([the note](calibration/2026-12-25-value-weights.md)). They were measured again on 2026-12-26, after fast fielders stopped gaining too much ([#801](calibration/2026-12-26-fielders-speed.md)), and again the same day, after a hard swing began to cost contact ([#909](calibration/2026-12-26-hitters-apart.md)). A hitter has a bat, legs and a glove **at his position**: the same skill counts more at shortstop than at first base. An attribute the sim ignores gets no weight, so a dead attribute earns no salary.
    - *Build rule [C], 2026-12-25 (#317):* the weights are **not** refit in each league at O1, as this section first said. A fit to one league predicts another league no better than the fit to all of them, and the game is the same in every league. They are measured again when a change to the game changes what a skill is worth.
-   - *Build rule [C], 2026-12-25 (#317):* a hitter's runs count 0.40 in his Value (0.30 before #909, which brought hitters closer together). In plain runs our hitters differ about three times more than our pitchers, and no pitcher would be among the 375 best paid. With this scale the pitchers keep about the part of all asking prices that they had (about a third).
+   - *Build rule [C], 2026-12-25 (#317):* a hitter's runs count 0.44 in his Value (0.30 before #909 and 0.40 before #976, which brought hitters closer together). In plain runs our hitters differ about three times more than our pitchers, and no pitcher would be among the 375 best paid. With this scale the pitchers keep about the part of all asking prices that they had (about a third).
    - The two clubs of a practice game still go by the first weights (`ValueModel::practice`), because a saved play opens its game again from its seed.
 2. Value includes a position adjustment (a hitting shortstop beats a hitting first baseman). Park fit is later.
 3. Weights are league-wide facts, the same for every club. A GM applies them to a player only through a scouting view.
@@ -863,7 +863,7 @@ B7 results (2026-12-14):
 
 - Tests: the truth is inside every range, for 5 views of every player; a report is fixed (same question, same answer; two clubs differ); more playing time narrows the range and moves the center toward the truth; **a reload changes no report**; the general managers' source names no true attribute. All 64 league tests pass. The 50-offseason test of B5 now runs with the fog on and passes: every club is under the cap with 46 contracts in every year.
 - **The greedy trader with the fog on (7.6 item 2), without games,** in four 12-club leagues, three weeks each. With his own club's scouting he lost in all four ($0.3M to $11.8M). A trader who knows the truth made 2 trades in the four leagues and gained $1.0M in all.
-- **With full care on both sides, CPU clubs make no trade with each other.** 30 clubs, seed 7, three weeks before opening day (in this table the trader gets the same pricing as the CPU clubs):
+- **With full care on both sides, CPU clubs make no trade with each other.** (Measured again on 2026-12-27, with the drafts before #967: 3 trades in the first week of 6 leagues, against 27 with 0.05 of the care.) 30 clubs, seed 7, three weeks before opening day (in this table the trader gets the same pricing as the CPU clubs):
 
 | A club prices a player it buys / a player of its own | CPU trades | Trader with his own scouting | Trader who knows the truth |
 |---|---|---|---|

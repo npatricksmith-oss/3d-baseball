@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { wholeGames } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
+import { staysBent } from './fielding-body.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { Vector3 } from 'three'
 import { fitMound } from './mound.js'
@@ -24,7 +25,7 @@ const pitchesOf = (games) => games.flatMap(({ plays, park }) =>
     const hand = pitcher.throwingSide
     const front = hand > 0 ? 0 : 1
     return {
-      play, pitcher, hand, front, back: 1 - front, events,
+      play, pitcher, hand, front, back: 1 - front, events, contact: timing?.contact ?? 0.45,
       height: HEIGHT_M * profile(pitcher).stature,
       pose(t) {
         const pose = playerPose(play, pitcher, t, timing?.contact ?? 0.45, events, park.base)
@@ -48,7 +49,7 @@ const TURNED = 0.04
 
 function backFootDown(p) {
   let t = 0.4
-  while (off(p.pose(t).legs[p.back]) > 0.005 && t < 1.1) t += 0.01
+  while (off(p.pose(t).legs[p.back]) > 0.005 && t < 1.3) t += 0.01
   return t
 }
 // A pitcher with a ball to field or a base to cover comes out of it sooner.
@@ -130,7 +131,30 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   // A ball in play cannot wait for that.
   for (const p of busy) {
     const lands = backFootDown(p)
-    assert.ok(lands < 0.85, `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
+    // With the ball right back at him the leg comes through late, into his step to the ball.
+    // On film that foot is up for 0.7 s after the release and down just before the ball.
+    const right = p.events.find((e) => e.actor === p.pitcher && staysBent(e, p.contact) > 0.5)
+    assert.ok(lands < (right ? right.at - 0.03 : 0.85), `his back foot lands ${lands.toFixed(2)} s after release` + where(p, lands))
+  }
+})
+
+test('on a ball in play he goes on from where the pitch leaves him, and not back up the mound', () => {
+  const RUBBER_M = 60 * 0.3048
+  const played = pitches.filter((p) => p.pitcher.track[0][1][1] < RUBBER_M - 0.6)
+  assert.ok(played.length, 'no ball in play')
+  for (const p of played) {
+    // He still throws from the rubber.
+    assert.ok(Math.abs(p.pose(-0.8).legs[p.back].ankle.y - RUBBER_M) < 0.25, 'he does not throw from the rubber' + where(p, -0.8))
+    let prior = p.pose(0.3).pelvis
+    const far = prior.y
+    // After that he can have a reason to go anywhere.
+    for (let t = 0.32; t <= 0.64; t += 0.02) {
+      const { pelvis } = p.pose(t)
+      const pace = Math.hypot(pelvis.x - prior.x, pelvis.y - prior.y) / 0.02
+      assert.ok(pace < 3, `his hips move at ${pace.toFixed(1)} m/s` + where(p, t))
+      assert.ok(pelvis.y < far + 0.25, 'he goes back up the mound' + where(p, t))
+      prior = pelvis
+    }
   }
 })
 

@@ -19,7 +19,7 @@ fn main() {
         ("grass MLB", GRASS, 0.4303),
         ("grass OF all", GRASS, 0.4738),
     ] {
-        let (mut lo, mut hi) = (0.0, 0.05);
+        let (mut lo, mut hi) = (0.0, 2.0);
         for _ in 0..60 {
             let mid = 0.5 * (lo + hi);
             let s = Surface {
