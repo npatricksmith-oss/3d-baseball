@@ -24,6 +24,7 @@ pub mod runner_trace;
 mod arm_slot;
 mod back_to_first;
 mod backups;
+mod bag_first;
 mod bag_throw;
 mod close_in;
 mod come_in;
@@ -7606,10 +7607,14 @@ impl<'a> Sim<'a> {
         let mut best: Option<(f64, Vec3, f64, f64, Option<Vec3>)> = None;
         // The rounded takes (ready, take point, ball time, arrival speed, way).
         let mut rounded: Vec<(f64, Vec3, f64, f64, Vec3, bool)> = Vec::new();
+        // The first baseman's other double play, first base first (`bag_first`).
+        let for_bag = self.plans_for_his_bag(i);
+        let mut bag: Option<bag_first::BagTake> = None;
         let mut first = true;
         let mut t = fd.t_int;
         while t <= t_last + 1e-9 {
-            let settled = controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest;
+            let settled =
+                !for_bag && (controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest);
             if settled && best.is_some_and(|b| t >= b.0) {
                 break;
             }
@@ -7617,7 +7622,10 @@ impl<'a> Sim<'a> {
             let p = Vec3::new(b.x, b.y, 0.0);
             let each = (1..=4u8).filter(|&k| bases & 1 << k != 0);
             let passed = !first && coming && ball_passed_him(st.pos, p, bv);
-            let ok = !passed && catch_limit(field, b).is_some_and(|limit| b.z <= limit);
+            let low = catch_limit(field, b).is_some_and(|limit| b.z <= limit);
+            // On his way to the bag he may take it beside it, a ball that goes by him there too.
+            let beside_bag = for_bag && passed && low && self.beside_his_bag(&st, p, bv);
+            let ok = !passed && low;
             // No take here can beat the best so far if even arriving set it would not (the throw's
             // length alone): skip the reach estimate.
             let hopeless = settled
@@ -7629,7 +7637,7 @@ impl<'a> Sim<'a> {
                         .fold(f64::INFINITY, f64::min)
                         >= bb.0 - APPROACH_GAIN_S
                 });
-            if ok && !hopeless {
+            if (ok && !hopeless) || beside_bag {
                 let g = run_gap(field, &st, p, (t - start - wall_delay(field, &st, p, REACH * 0.7)).max(0.0), REACH * 0.7);
                 if g <= 0.0 {
                     let to = p - st.pos;
@@ -7654,6 +7662,22 @@ impl<'a> Sim<'a> {
                     };
                     // Past his intercept he brakes with his time in hand (`braked_take`).
                     let vc = if first { Some(v) } else { braked_take(&st, p, v, slack) };
+                    if let Some(vc) = vc.filter(|_| for_bag) {
+                        let value = self.bag_first_value(i, &st, p, t, along * vc);
+                        if bag.is_none_or(|b| value > b.value + holder::NEAR_TIE_VALUE) {
+                            let arrive = if first { f64::INFINITY } else { vc };
+                            bag = Some(bag_first::BagTake {
+                                at: p,
+                                t_ball: t,
+                                arrive,
+                                value,
+                            });
+                        }
+                    }
+                    if beside_bag {
+                        t += APPROACH_STEP_S;
+                        continue;
+                    }
                     let straight = vc.map_or(f64::INFINITY, |vc| t + each.clone().map(|k| at_base(p, along * vc, k)).fold(f64::INFINITY, f64::min));
                     // Under control: the first take down to `CONTROL_MPS` that leaves a set throw its
                     // margin; with none, the slowest that does. (Down to it he brakes no further.)
@@ -7736,6 +7760,14 @@ impl<'a> Sim<'a> {
             rounding.is_none() && best.is_none_or(|b| b.2 < c.2 && b.3 > c.3 + CONTROL_STEP_MPS)
         }) {
             best = Some((c.0, c.1, c.2, c.3, None));
+            unpaced = false;
+        }
+        if let Some(b) = bag.filter(|b| {
+            best.is_none_or(|a| {
+                b.value > self.second_first_value(i, &st, a.0) + holder::NEAR_TIE_VALUE
+            })
+        }) {
+            best = Some((b.t_ball, b.at, b.t_ball, b.arrive, None));
             unpaced = false;
         }
         best.filter(|b| b.3.is_finite() || b.4.is_some()).map(|b| Approach { at: b.1, t_ball: b.2, arrive: b.3, round: b.4, through: false, unpaced })
@@ -14090,7 +14122,6 @@ impl<'a> Sim<'a> {
         if let Some((k, lo, value, _)) = rundown
             && best.is_none_or(|i| options[i].value < value)
         {
-            self.f[by].carry_touch = None;
             self.f[by].rundown_value = Some((k, value));
             self.rundown_act(by, k, lo);
             return;
@@ -14111,7 +14142,6 @@ impl<'a> Sim<'a> {
                     {
                         self.out.first_base_call = Some((self.t, fd.id, fd.pos));
                     }
-                    self.f[by].carry_touch = None;
                     // Scorer evidence (rules-spec §10.2): he is carrying the ball to put a runner out.
                     if !self.out.scorer_carries.iter().any(|c| c.fielder == fd.id && c.base == o.base && c.runner == self.r[o.runner].id) {
                         let batter_goal = self.r.iter().find(|r| r.start == 0).map(|r| r.goal).unwrap_or(0);
@@ -14146,11 +14176,8 @@ impl<'a> Sim<'a> {
             // so a runner who breaks gives him a play. He takes it toward the mound, where the
             // pitcher goes back to (not after a pitcher still out backing up a base).
             self.abandon_carry(by);
-            // A marginal throw can disappear for one tick and come back.
-            // The carrier still owes his plant and turn through the slide.
-            if self.current_slide(by).is_none() {
-                self.f[by].carry_touch = None;
-            }
+            // (A marginal throw can disappear for one tick and come back. A man who has just
+            // touched a bag still owes his step, plant and turn then: `carry_touch` stays.)
             if fd.pivot_wait_bag {
                 end_pivot_wait(&mut self.f[by]);
             }
@@ -14173,7 +14200,6 @@ impl<'a> Sim<'a> {
             (2, self.throw_race(by, 2).through, None, 0)
         } else {
             self.abandon_carry(by);
-            self.f[by].carry_touch = None;
             return;
         };
         // A pivot man who took the feed off the bag and now throws rather than carry it to the
@@ -14195,7 +14221,10 @@ impl<'a> Sim<'a> {
         {
             self.f[by].target = base_pos(b);
             self.f[by].step_in = Some(pace);
-        } else if let Some(pace) = self.throws_on_the_run(by, b, margins).or_else(|| self.runs_into_jump(by, b, margins)) {
+        } else if let Some(pace) = self
+            .throws_on_the_run(by, b, margins)
+            .or_else(|| self.runs_into_jump(by, b, margins))
+        {
             // Straight on: a spot he does not get to before the ball is gone.
             self.f[by].target = fd.pos + fd.vel * 2.0;
             self.f[by].step_in = Some(pace);
@@ -14981,7 +15010,11 @@ impl<'a> Sim<'a> {
             SetUp::new(throwing::base_throw_s(fd.a.transfer_quick), turn, footwork)
                 .with_drift(drift)
         } else {
-            self.jump_set_up(by, tgt, SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift))
+            self.jump_set_up(
+                by,
+                tgt,
+                SetUp::routine(fd.set_base, fd.set_quick, turn, footwork).with_drift(drift),
+            )
         }
     }
 
@@ -15193,7 +15226,15 @@ impl<'a> Sim<'a> {
         let (reach, z) = match (relay, hop) {
             (true, _) => (d, THROW_CATCH_Z),
             (false, Some(hop)) => (d - hop, self.inp.env.ball.radius),
-            (false, None) => (d, self.bag_aim_z(b) - if slot && b == 1 { arm_slot::long_lower_m(d) } else { 0.0 }),
+            (false, None) => (
+                d,
+                self.bag_aim_z(b)
+                    - if slot && b == 1 {
+                        arm_slot::long_lower_m(d)
+                    } else {
+                        0.0
+                    },
+            ),
         };
         let elev = match cut {
             Some(out) => cut_elev(&aim_env, release_z, z, CUT_HEIGHT_M, reach, out, v_aim),
@@ -15202,18 +15243,36 @@ impl<'a> Sim<'a> {
         .unwrap_or(THROW_MAX_ELEV);
         // His arm slot makes the ball run and drop: he aims off by as much.
         let h = Vec3::new(tgt.x - r0.x, tgt.y - r0.y, 0.0).normalized();
-        let arm = if fd.a.throws == bb_observe::Hand::Right { 1.0 } else { -1.0 };
+        let arm = if fd.a.throws == bb_observe::Hand::Right {
+            1.0
+        } else {
+            -1.0
+        };
         let spin = |v: Vec3| arm_slot::slot_spin(v, release_z, len, arm);
         let (h, elev) = if slot {
-            let v = arm_slot::aim_with_spin(self.inp.env, throw_state(r0, h, v_aim, elev), r0 + h * reach + Vec3::Z * (z - release_z), spin).v;
-            (Vec3::new(v.x, v.y, 0.0).normalized(), m::asin(v.z / v.norm()))
+            let v = arm_slot::aim_with_spin(
+                self.inp.env,
+                throw_state(r0, h, v_aim, elev),
+                r0 + h * reach + Vec3::Z * (z - release_z),
+                spin,
+            )
+            .v;
+            (
+                Vec3::new(v.x, v.y, 0.0).normalized(),
+                m::asin(v.z / v.norm()),
+            )
         } else {
             (h, elev)
         };
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
         let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
-        let mut s0 = throw_state(r0, h.rotate(Vec3::Z, ex.yaw_err), ex.speed, elev + ex.pitch_err);
+        let mut s0 = throw_state(
+            r0,
+            h.rotate(Vec3::Z, ex.yaw_err),
+            ex.speed,
+            elev + ex.pitch_err,
+        );
         if slot {
             s0.w = spin(s0.v);
         }
@@ -16385,12 +16444,12 @@ mod tests {
     mod give_way_tests;
     mod ground_cue_tests;
     mod infield_reach_tests;
+    mod jump_throw_tests;
     mod keep_after_tests;
     mod leave_to_second_tests;
     mod left_fly_tests;
     mod liner_freeze_tests;
     mod no_hurry_tests;
-    mod jump_throw_tests;
     mod on_the_run_tests;
     mod out_at_first_tests;
     mod overthrow_tests;
@@ -28506,7 +28565,14 @@ mod tests {
         let d = (base_pos(1) - Vec3::new(-8.0, 38.0, 0.0)).norm();
         // The shortstop's arm (agent-models §10). Hurried, he loses more than the few percent he
         // has in reserve over this length (`throwing::infield_share`).
-        let v = 35.131 * (1.0 - throwing::RUSH_SPEED_LOSS - if off_balance { throwing::OFF_SPEED_LOSS } else { 0.0 });
+        let v = 35.131
+            * (1.0
+                - throwing::RUSH_SPEED_LOSS
+                - if off_balance {
+                    throwing::OFF_SPEED_LOSS
+                } else {
+                    0.0
+                });
         throwing::RUSH_MIN_FRAC * 0.65 + throw_time(v, d) + 0.05 + margin_s
     }
 
@@ -28592,11 +28658,17 @@ mod tests {
             (hurry, v.norm())
         };
         let ((h_on, v_on), (h_off, v_off)) = (thrown(false), thrown(true));
-        assert!(h_on > 0.9 && h_off > 0.9, "hurried {h_on:.2} and {h_off:.2}");
+        assert!(
+            h_on > 0.9 && h_off > 0.9,
+            "hurried {h_on:.2} and {h_off:.2}"
+        );
         // Off balance he let go on the first tick after his earliest, a shade under full hurry.
         // (The hurry on balance costs less than the few percent of his arm he has in reserve over
         // this length, so that throw keeps its usual speed.)
-        assert!(v_off < v_on && v_off > 0.94 * v_on, "speeds {v_on:.2} and {v_off:.2}");
+        assert!(
+            v_off < v_on && v_off > 0.94 * v_on,
+            "speeds {v_on:.2} and {v_off:.2}"
+        );
     }
 
     // The glove hand (agent-models §5.5): a first baseman who fields a grounder facing the
@@ -28766,8 +28838,14 @@ mod tests {
             path.at(sim.t).0
         };
         let (r, l) = (release(Hand::Right), release(Hand::Left));
-        assert!((r - Vec3::new(-8.19661, 37.71043, r.z)).norm() < 2e-5, "right-hander {r:?}");
-        assert!((l - Vec3::new(-7.80339, 38.28957, l.z)).norm() < 2e-5, "left-hander {l:?}");
+        assert!(
+            (r - Vec3::new(-8.19661, 37.71043, r.z)).norm() < 2e-5,
+            "right-hander {r:?}"
+        );
+        assert!(
+            (l - Vec3::new(-7.80339, 38.28957, l.z)).norm() < 2e-5,
+            "left-hander {l:?}"
+        );
         // Mirrored about his centre, each 0.35 m out.
         assert!(((r + l) * 0.5 - Vec3::new(ss.x, ss.y, 0.5 * (r.z + l.z))).norm() < 1e-9);
         assert!((m::hypot(r.x - ss.x, r.y - ss.y) - 0.35).abs() < 1e-9);
@@ -32814,7 +32892,11 @@ mod tests {
             if flip {
                 assert!(s0.r.z < 1.2 && v < 20.0, "a low soft flip: {:.2} m, {v:.1} m/s", s0.r.z);
             } else {
-                assert!(s0.r.z != FLIP_RELEASE_Z && v > 25.0, "a throw: {:.2} m, {v:.1} m/s", s0.r.z);
+                assert!(
+                    s0.r.z != FLIP_RELEASE_Z && v > 25.0,
+                    "a throw: {:.2} m, {v:.1} m/s",
+                    s0.r.z
+                );
             }
         }
     }

@@ -809,15 +809,24 @@ mod tests {
         assert!(close(s.earliest_s, 0.572) && close(s.set_s, 0.85) && s.off_balance);
         assert!(close(s.hurry(0.572), 1.0) && close(s.hurry(0.85), 0.0) && close(s.hurry(0.711), 0.5));
         assert!(close(s.hurry(0.1), 1.0) && close(s.hurry(2.0), 0.0));
-        assert!(close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF) && close(s.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS));
+        assert!(
+            close(s.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF)
+                && close(s.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS)
+        );
         assert!(
             close(s.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
-                && close(s.speed_mult(0.5), 1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS))
+                && close(
+                    s.speed_mult(0.5),
+                    1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS)
+                )
         );
         // On balance: only the rush terms.
         let b = SetUp::new(0.65, 0.0, 0.0);
         assert!(close(b.set_s, 0.65) && !b.off_balance);
-        assert!(close(b.sigma_mult(1.0), 1.0 + K_RUSH) && close(b.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS));
+        assert!(
+            close(b.sigma_mult(1.0), 1.0 + K_RUSH)
+                && close(b.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS)
+        );
         assert!(close(b.sigma_mult(0.0), 1.0) && close(b.speed_mult(0.0), 1.0));
     }
 
@@ -838,7 +847,10 @@ mod tests {
         assert!(slow.off_balance && (w - 0.557).abs() < 0.01, "{w}");
         assert!(
             close(slow.sigma_mult(1.0), 1.0 + K_RUSH + K_OFF * w)
-                && close(slow.speed_mult(1.0), 1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS * w)
+                && close(
+                    slow.speed_mult(1.0),
+                    1.0 - RUSH_SPEED_LOSS - OFF_SPEED_LOSS * w
+                )
         );
         assert_eq!((slow.off_weight(0.0), fast.off_weight(0.0)), (0.0, 0.0));
         let dive = SetUp::new(0.65, 0.0, footwork_s(Vec3::ZERO, to, true));
@@ -859,7 +871,10 @@ mod tests {
             let vel = to.normalized() * -away;
             let su = SetUp::new(base, 0.0, footwork_s(vel, to, false)).with_drift(off_line_mps(vel, to));
             let kept = su.speed_mult(su.hurry(0.60));
-            assert!(kept > 81.0 / 88.3 && kept < 1.0, "moving away at {away} m/s he keeps {kept:.3} of his arm");
+            assert!(
+                kept > 81.0 / 88.3 && kept < 1.0,
+                "moving away at {away} m/s he keeps {kept:.3} of his arm"
+            );
         }
     }
 
@@ -885,7 +900,10 @@ mod tests {
         let mid = 0.5 * (0.4664 + 0.83);
         assert!(
             close(b.hurry(mid), 0.5)
-                && close(b.speed_mult(0.5), 1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS))
+                && close(
+                    b.speed_mult(0.5),
+                    1.0 - 0.5 * (RUSH_SPEED_LOSS + OFF_SPEED_LOSS)
+                )
                 && close(b.sigma_mult(0.5), 1.0 + 0.5 * (K_RUSH + K_OFF))
         );
         assert_eq!(b.across, 0.0);
