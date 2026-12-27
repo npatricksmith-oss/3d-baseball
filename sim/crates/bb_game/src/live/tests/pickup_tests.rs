@@ -144,13 +144,25 @@ fn a_ball_that_gets_by_the_glove_hits_the_man_behind_it() {
 /// Whether a third baseman at a dying ball moving at `ball` m/s uses his bare hand, when he
 /// runs at `speed` and the batter has gone `gone` m.
 fn bare(ball: f64, speed: f64, gone: f64) -> bool {
-    let fx = fixture(&[]);
-    let inp = input(&fx, vec![batter(&fx)]);
+    bare_at(Vec3::new(-10.0, 14.0, 0.0), ball, speed, gone, None)
+}
+
+/// The same with him and the ball at `me`, and with a runner from first who has gone `from_first`
+/// m toward second.
+fn bare_at(me: Vec3, ball: f64, speed: f64, gone: f64, from_first: Option<f64>) -> bool {
+    let on: Vec<(AgentId, u8)> = from_first.iter().map(|_| (0x21, 1)).collect();
+    let fx = fixture(&on);
+    let mut all = vec![batter(&fx)];
+    all.extend(on.iter().map(|&(id, base)| RunnerIn {
+        id,
+        base,
+        ..batter(&fx)
+    }));
+    let inp = input(&fx, all);
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.start_runners();
     sim.t = 3.0;
-    let me = Vec3::new(-10.0, 14.0, 0.0);
     sim.set_free(BallState {
         r: me + Vec3::new(0.0, 0.0, 0.037),
         v: Vec3::new(-0.7, 0.7, 0.0) * ball,
@@ -159,18 +171,40 @@ fn bare(ball: f64, speed: f64, gone: f64) -> bool {
     sim.t += 0.05;
     (sim.f[4].pos, sim.f[4].vel) = (me, Vec3::new(0.7, -0.7, 0.0) * speed);
     (sim.r[0].s, sim.r[0].v) = (gone, 8.0);
+    if let Some(way) = from_first {
+        (sim.r[1].s, sim.r[1].v) = (BASE_L + way, 8.0);
+    }
     sim.pickup(4).0
 }
 
 #[test]
 fn the_bare_hand_is_for_a_dying_ball_with_no_time_left() {
-    assert!(bare(3.0, 5.0, 18.0), "a slow roller and a fast runner");
+    assert!(bare(3.0, 5.0, 14.0), "a slow roller and a fast runner");
     assert!(
         !bare(3.0, 5.0, 2.0),
         "the runner is far away: with the glove"
     );
-    assert!(!bare(15.0, 5.0, 18.0), "a hard ball: with the glove");
-    assert!(!bare(3.0, 1.0, 18.0), "he is there in time: with the glove");
+    assert!(!bare(15.0, 5.0, 14.0), "a hard ball: with the glove");
+    assert!(!bare(3.0, 1.0, 14.0), "he is there in time: with the glove");
+}
+
+#[test]
+fn with_no_out_left_to_get_he_uses_his_glove() {
+    assert!(!bare(3.0, 5.0, BASE_L - 1.0), "the batter is almost there");
+    assert!(!bare(3.0, 5.0, BASE_L + 5.0), "the batter is past first");
+}
+
+#[test]
+fn a_ball_that_he_makes_foul_he_picks_up_with_his_glove() {
+    let hurries = |x: f64| bare_at(Vec3::new(x, 12.0, 0.0), 3.0, 5.0, 14.0, None);
+    assert!(hurries(-11.0), "in fair ground");
+    assert!(!hurries(-12.5), "outside the line");
+}
+
+#[test]
+fn with_a_sure_out_at_first_he_does_not_hurry_for_second() {
+    let me = Vec3::new(-10.0, 14.0, 0.0);
+    assert!(!bare_at(me, 3.0, 5.0, 4.0, Some(20.0)));
 }
 
 #[test]
