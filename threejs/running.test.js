@@ -148,7 +148,8 @@ test('sprint lean is deepest while gaining speed, stays forward at top speed and
         if (r.speed > (batter ? 7.2 : 7) && Math.abs(r.drive) < 0.2) top.push(lean)
         if (r.speed > 2.2 && r.drive < -0.45) decel.push(lean)
       }
-      if (!top.length) continue
+      // A few frames at the end of a short run are not a man at top speed.
+      if (top.length < 12) continue
       // The owner found runners at 11° "quite upright" next to real ones.
       // A runner at full speed keeps his chest well ahead of his hips.
       assert.ok(avg(top) > 17 && avg(top) < 26, `${who}: top lean ${avg(top)}`)
@@ -341,7 +342,8 @@ test('per-frame arm-leg opposition holds across sprinting batters, baserunners a
           leadUntil: actor.fielding || isBatter ? undefined : timing.contact,
           stature: profile(actor).stature,
         })
-        if (r.speed < 4.5 || r.shuffle > 0.05) continue
+        // A man who checks his run has his arms out of step for a moment.
+        if (r.speed < 4.5 || r.shuffle > 0.05 || r.drive < -0.1) continue
         const p = isBatter
           ? swingPose(play, actor, t, timing, park.base)
           : playerPose(play, actor, t, timing.contact, events, park.base)

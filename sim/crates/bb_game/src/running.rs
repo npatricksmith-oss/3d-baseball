@@ -2,7 +2,7 @@
 //! Rules source: docs/research/obr-2026-steals-pickoffs-extracts.md.
 use crate::{
     game::Game,
-    live,
+    live, loose,
     play::{base_pos, positions_called, run_time},
     steal,
 };
@@ -384,18 +384,39 @@ pub struct Contest {
     pub choice: bool,
     pub pickoff: bool,
     pub uncaught_third: bool,
+    /// He went on a pitch that got away: a wild pitch or a passed ball, not a steal.
+    pub loose: bool,
     pub wild: bool,
+    /// The throw got away and stayed in play: who picked it up, and when.
+    pub picked_up: Option<(u16, f64)>,
+    /// The runners who took bases more on it: who, to which base, and when he got there.
+    pub onward: Vec<(u16, u8, f64)>,
     /// He slides in head first (a steal only, `steal::StealRace::head_first`).
     pub head_first: bool,
     pub ball: Vec<(f64, Vec3)>,
 }
 
 impl Contest {
-    /// OBR 9.07(b), 9.12(a)(5,6),(b),(d)(1,2). A wild steal throw
-    /// costs an error only with extra advancement. The only extra
-    /// advance generated here is an award on a dead ball.
+    /// OBR 9.07(b), 9.12(a)(1,5,6),(b),(d)(1,2). A wild throw after a runner who steals costs an
+    /// error only when somebody takes a base more on it. On a pickoff, and on the throw to first
+    /// after an uncaught third strike, it does too when a good throw would have been an out.
     pub fn throwing_error(&self) -> bool {
-        self.out_of_play || (self.pickoff && self.wild && self.good_throw_out)
+        self.out_of_play
+            || !self.onward.is_empty()
+            || ((self.pickoff || self.uncaught_third) && self.wild && self.good_throw_out)
+    }
+}
+
+/// A base stealer who has been safe for longer than this is not tagged any more, s [E]: the
+/// umpire has called him, and the man at the bag, who had to pick the ball up first, only holds it.
+const LATE_TAG_S: f64 = 0.6;
+
+impl Contest {
+    /// The man at the bag puts the tag on him, in time or not. On an easy throw to hold a
+    /// runner he always does. At first after an uncaught third strike the ball at the bag is
+    /// enough: no tag.
+    pub fn tagged(&self) -> bool {
+        !self.uncaught_third && self.t_tag.is_finite() && (self.pickoff || self.t_tag <= self.t_touch + LATE_TAG_S)
     }
 }
 
@@ -429,14 +450,16 @@ pub enum Action {
 }
 
 // Pitcher's estimate [E], in metres. A moving runner continues through the
-// read and must brake before reversing. The middle infielder's approach
-// gives the runner on second more warning.
+// read and must brake before reversing. A usual lead tells him nothing: he
+// looks for one that is longer, by a little more off second and third, where
+// the infielder's approach gives the runner more warning.
 fn exposure(base: u8, lead: f64, velocity: f64, early: bool) -> f64 {
-    let alert = match base {
-        1 => 4.34,
-        2 => 5.30,
-        _ => 3.48,
+    let beyond = match base {
+        1 => 1.24,
+        2 => 1.45,
+        _ => 1.38,
     };
+    let alert = run::PRIMARY_LEAD_M[(base as usize).min(3)] + beyond;
     lead + velocity.max(0.0) * 0.55 + if early { 1.4 } else { 0.0 } - alert
 }
 
@@ -544,19 +567,36 @@ impl Game {
         // before releasing. Clock zero is the start of the step.
         let plant = home[0] + (bag - home[0]).normalized() * 0.65;
         let release = (move_s + 0.025 * rng.truncated_normal(bb_agents::motor::TRUNC_SIGMA)).max(0.4);
-        let tr = steal::tag_throw(
-            &env,
-            &self.field,
-            plant,
-            pa,
-            // On his feet, not up from a ground ball.
-            pa.release_z(0, false),
-            bag,
-            base_pos(base + 1),
-            home[pos],
-            ca,
-            go,
-            release,
+        let others: Vec<loose::Chaser> = (0..9)
+            .filter(|&i| i != pos)
+            .map(|i| loose::Chaser {
+                id: fid(field, i),
+                spot: if i == 0 { plant } else { home[i] },
+                from: 0.0,
+                attrs: weather.fielder(self.fattrs[field][i]),
+            })
+            .collect();
+        let tr = steal::base_throw(
+            &steal::BaseThrow {
+                env: &env,
+                field: &self.field,
+                origin: plant,
+                thrower: pa,
+                // On his feet, not up from a ground ball.
+                release_z: pa.release_z(0, false),
+                bag,
+                approach: base_pos(base + 1),
+                cover: loose::Chaser {
+                    id: cover,
+                    spot: home[pos],
+                    from: go,
+                    attrs: ca,
+                },
+                others: &others,
+                t_release: release,
+                aim_z: steal::STEAL_THROW_Z,
+                tag_floor_s: Some(steal::TAG_FLOOR_S),
+            },
             &mut rng,
         );
         let speed = self.runner_speed.speed(id);
@@ -601,6 +641,31 @@ impl Game {
         if tr.out_of_play {
             ev.extend(bb_rules::running_overthrow(&mut self.st));
         }
+        let mut onward = Vec::new();
+        if let Some(ball) = &tr.loose {
+            let men: Vec<_> = (0..3)
+                .filter_map(|i| {
+                    let (b, r) = (i as u8 + 1, self.st.bases[i]?);
+                    let caught_off = b == base;
+                    Some(loose::OnBase {
+                        id: r,
+                        base: b,
+                        lead: if caught_off { 0.0 } else { plan.lead_m(b) },
+                        ready: if caught_off {
+                            t + live::DIVE_BACK_UP_S
+                        } else {
+                            0.0
+                        },
+                        speed: self.runner_speed.speed(r),
+                        tau: self.runner_speed.tau(r) * weather.start_factor(),
+                    })
+                })
+                .collect();
+            onward = loose::onward(ball, &men);
+            if !onward.is_empty() {
+                ev.extend(bb_rules::loose_throw(&mut self.st, &loose::moves(&onward)));
+            }
+        }
         let out = matches!(ev.first(), Some(bb_rules::Event::Pickoff { out: true, .. }));
         let wild = !tr.t_tag.is_finite();
         let contest = Contest {
@@ -616,6 +681,8 @@ impl Game {
             wild,
             out_of_play: tr.out_of_play,
             good_throw_out: tr.clean_tag < t,
+            picked_up: tr.loose.as_ref().map(|l| (l.by, l.t)),
+            onward: onward.iter().map(loose::Onward::reached).collect(),
             ball: tr.ball,
             ..Default::default()
         };
@@ -647,7 +714,13 @@ impl Game {
             viz.standing.push((batter, Vec3::new(pivot.x, pivot.y, 0.0)));
             viz.standing.extend((0..9).map(|i| (fid(field, i), home[i])));
             viz.actors.push((cover, tr.cover_track));
-            viz.actors.push((pitcher, vec![(0.0, home[0]), (0.32, plant), (release, plant)]));
+            let mut step = vec![(0.0, home[0]), (0.32, plant), (release, plant)];
+            match tr.loose {
+                Some(l) if l.by == pitcher => step.extend(l.track),
+                Some(l) if l.by != cover => viz.actors.push((l.by, l.track)),
+                _ => {}
+            }
+            viz.actors.push((pitcher, step));
             // The dive ends at the tag on an out. Keep the unimpeded
             // arrival time in the contest for review of the margin.
             let end = tag.min(t);
@@ -659,6 +732,15 @@ impl Game {
                 let (t1, p1) = track[i];
                 track.truncate(i);
                 track.push((end, p0 + (p1 - p0) * ((end - t0) / (t1 - t0))));
+            }
+            for go in &onward {
+                if go.runner == id {
+                    go.extend(&mut track);
+                } else if let Some(&(_, spot)) = viz.standing.iter().find(|s| s.0 == go.runner) {
+                    let mut run = vec![(0.0, spot)];
+                    go.extend(&mut run);
+                    viz.actors.push((go.runner, run));
+                }
             }
             viz.actors.push((id, track));
             if let Some((t_leave, hand_leave)) = leave.filter(|&(at, _)| at <= end) {
@@ -932,6 +1014,10 @@ mod tests {
                 let Some(d) = pick.viz.runner_dives.first() else {
                     continue;
                 };
+                // After a throw that got away he is up again and running.
+                if pick.contest.onward.iter().any(|o| o.0 == d.agent) {
+                    continue;
+                }
                 let track = &pick.viz.actors.iter().find(|a| a.0 == d.agent).unwrap().1;
                 let &(end, body) = track.last().unwrap();
                 assert_eq!(end, d.t_end);
@@ -1038,6 +1124,68 @@ mod tests {
         assert_finishes_at(&clip, 2, 2);
         assert_finishes_at(&clip, 3, 4);
         assert_eq!(g.st.score()[0], 1);
+    }
+
+    /// A loose throw in play: the error, the runner's extra base, and a clip in which he is there.
+    #[test]
+    fn a_loose_throw_on_a_steal_or_a_pickoff_gives_a_base_and_the_clip_shows_it() {
+        use bb_rules::{AdvanceCause, Event};
+        let (mut steals, mut pickoffs) = (0, 0);
+        for seed in 0..60 {
+            let mut g = Game::new(seed, true).with_runner_speed(|_| 9.5);
+            g.st.bases = [Some(2), None, None];
+            g.fattrs[1][0].arm_sigma = 0.12;
+            g.fattrs[1][1].arm_sigma = 0.08;
+            for _ in 0..8 {
+                let Some(action) = g.step_action() else { break };
+                let (contest, events, clip) = match &action {
+                    Action::Pitch(s) => {
+                        let Some(c) = s.viz.contests.first() else {
+                            continue;
+                        };
+                        (
+                            c.clone(),
+                            s.rules_events.clone(),
+                            crate::timeline::encode(s, &g.st, &g.rosters),
+                        )
+                    }
+                    Action::ThrowOver(p) => (
+                        p.contest.clone(),
+                        vec![],
+                        crate::timeline::encode_pickoff(p, &g.st, &g.rosters),
+                    ),
+                };
+                let Some(&(runner, base, t)) = contest.onward.first() else {
+                    continue;
+                };
+                assert!(contest.throwing_error() && contest.wild && !contest.out_of_play);
+                let (_, picked) = contest.picked_up.unwrap();
+                assert!(picked > contest.t_release && t > contest.t_touch);
+                let clip = flatbuffers::root::<PlayTimeline>(&clip).unwrap();
+                assert_finishes_at(&clip, runner, base);
+                let marks = clip.markers().unwrap();
+                assert!(marks.iter().any(|m| m.kind() == MarkerKind::BaseTouch
+                    && m.agent() == runner
+                    && m.base() == base));
+                assert!(
+                    clip.summary()
+                        .unwrap()
+                        .to_lowercase()
+                        .contains("throwing error")
+                );
+                if contest.pickoff {
+                    pickoffs += 1;
+                } else {
+                    assert!(events.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner: r, cause: AdvanceCause::Error, .. } if *r == runner)));
+                    steals += 1;
+                }
+                break;
+            }
+        }
+        assert!(
+            steals > 2 && pickoffs > 2,
+            "{steals} steals, {pickoffs} pickoffs"
+        );
     }
 
     #[test]

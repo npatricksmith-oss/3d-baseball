@@ -134,3 +134,6 @@ export function groundDistance(track, t) {
   const [a, b, u] = interval(track, t)
   return metres.get(a) + u * (metres.get(b) - metres.get(a))
 }
+
+// When a pitch that nobody hit came to the catcher, or got away from him.
+export const pitchEnd = (play, events) => play.pitch?.loose?.at ?? events[0]?.at

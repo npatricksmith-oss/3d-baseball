@@ -15,6 +15,13 @@ pub fn base_pos(b: u8) -> Vec3 {
     }
 }
 
+/// The share of a pitcher's throws to a base that slip. He makes few of them, off his follow-through
+/// or on the run, and throws worse than the infielders: in MLB in 2023 and 2024 he threw 3.1% of
+/// his ground balls away, over half the length of a shortstop's throw (2.2%); the second baseman,
+/// at about the same length, 1.1%. On 17,029 throws to first with a runner there, 0.85% cost an
+/// error (`analysis/retrosheet/errors_by_kind.py`). Fitted to both.
+const PITCHER_SLIP: f64 = 0.07;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FielderAttrs {
     /// Standing height, m: how high he lets a throw go ([`FielderAttrs::release_z`]).
@@ -28,6 +35,8 @@ pub struct FielderAttrs {
     pub arm: f64,
     /// Throw direction σ, rad.
     pub arm_sigma: f64,
+    /// The share of his throws to a base that slip ([`bb_agents::motor::ThrowNoise::slip`]).
+    pub slip: f64,
     /// Catch to release of a throw made with time in hand, before turn and footwork, s
     /// (agent-models §5.5): his ordinary game exchange.
     pub transfer: f64,
@@ -231,6 +240,7 @@ impl FielderAttrs {
             hands: 0.0165,
             arm: arm_strength_50_mps(pos),
             arm_sigma: 1.2f64.to_radians(),
+            slip: if pos == 0 { PITCHER_SLIP } else { 0.0 },
             transfer: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_SET_TRANSFER_50_S },
             transfer_quick: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_TRANSFER_50_S },
             tau_read: 0.6,
@@ -479,6 +489,20 @@ pub fn positions_called(
 ) -> [Vec3; 9] {
     let mut home = home_positions_for(bats, runner_on_first, runner_on_second, outs);
     call.place(&mut home, bats, runner_on_first && !runner_on_second);
+    home
+}
+
+/// How far in front of his place on the rubber the pitcher is when his delivery is over, m [E]:
+/// his front foot lands 82-85% of his height in front of the rubber (Oi et al. 2019, US
+/// professionals; Kageyama et al. 2014, college pitchers), 1.5-1.6 m for a man of 1.88 m, and
+/// with his trunk bent forward his hips stay a little behind that foot (agent-models §5.9).
+pub const PITCHER_LANDS_M: f64 = 1.25;
+
+/// The fielders once the pitch is on its way: as they stood for it ([`positions_called`]), but
+/// the pitcher is where his delivery leaves him, [`PITCHER_LANDS_M`] nearer home. Everything he
+/// does on a ball in play or a pitch that gets away starts here, not from the rubber.
+pub fn after_the_pitch(mut home: [Vec3; 9]) -> [Vec3; 9] {
+    home[0] = home[0] - home[0].normalized() * PITCHER_LANDS_M;
     home
 }
 

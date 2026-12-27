@@ -10,7 +10,7 @@ import { nextSetup, settle } from './return-throw.js'
 import { review } from './review.js'
 import { walkOff } from './scorer-finish.js'
 import { fieldingAt } from './tags.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 
 // The recording of a steal stops half a second after the slide. In the
@@ -95,7 +95,7 @@ function tossPlan(play, park, nextPlay) {
   const pitcher = play.actors.find((a) => role(a) === 1)
   if (!tag || last.throwAt != null || !last.actor.fielding || !pitcher || last.actor === pitcher || role(last.actor) === 2) return null
   const catcher = play.actors.find((a) => role(a) === 2)
-  const contact = seen.timing?.contact ?? seen.events[0].at
+  const contact = seen.timing?.contact ?? pitchEnd(play, seen.events)
   const body = (actor, t) => fieldingAt(play, seen.events.filter((e) => e.actor === actor), t, contact, park.base, park)?.pose ??
     playerPose(play, actor, t, contact, seen.events, park.base)
 

@@ -71,7 +71,11 @@ fn saved_first_base_plays() {
         inp.bat_yaw = Some(yaw);
         inp.swing_lead = Some(lead);
         job_trace::ON.set(true);
+        // In play 159 the first baseman takes the ball where he did then, with time to call for it
+        // and touch first himself. Letting it come, he feeds the pitcher.
+        let_it_come::NO_WAIT.set(play == 159);
         let out = simulate_live(&inp, &mut st);
+        let_it_come::NO_WAIT.set(false);
         job_trace::ON.set(false);
         let ticks = job_trace::take();
         let first = inp.fielders[2];

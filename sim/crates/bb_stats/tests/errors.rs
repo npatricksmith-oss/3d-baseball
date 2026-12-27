@@ -120,6 +120,23 @@ fn an_easy_ball_fumbled_is_an_error_and_not_a_hit() {
     assert_eq!(outcome, Outcome::ReachedOnError);
 }
 
+/// MLB's scorers give the batter a hit when even a good throw would have made it close
+/// (docs/calibration/2026-12-26-who-makes-the-errors.md).
+#[test]
+fn a_wild_throw_on_a_close_play_is_a_hit() {
+    let mut close = wild_throw();
+    close.clean_margin_s = 0.2;
+    assert_eq!(read(&play(1, &[close])), (vec![], Outcome::Hit(1)));
+    let mut easy = wild_throw();
+    easy.clean_margin_s = 0.4;
+    assert_eq!(read(&play(1, &[easy])).1, Outcome::ReachedOnError);
+    // A base it gave away needs no more than the usual step.
+    let mut base = wild_throw();
+    base.clean_margin_s = 0.2;
+    (base.lost_out, base.from_base, base.base) = (false, 1, 2);
+    assert_eq!(read(&play(2, &[base])).0.len(), 1);
+}
+
 /// OBR Definitions, ordinary effort; 9.05(a)(1) and (3).
 #[test]
 fn a_hard_chance_missed_is_a_hit() {

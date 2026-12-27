@@ -292,11 +292,13 @@ test('he sticks the catch: mitt, head and shoulders hold dead still', () => {
   }
 })
 
-test('he blocks a ball in the dirt on both knees with the mitt closing the gap', () => {
+test('he blocks a ball in the dirt on his knees with the mitt closing the gap', () => {
   for (const { play, event, contact, pose, read, name } of some(blocked, 'pitch in the dirt')) {
     const p = pose(read.at)
     const hand = mitt(p).hand
-    for (const leg of p.legs) assert.ok(leg.knee.z < 0.15, `${name}: knee ${leg.knee.z}`)
+    // One who slides across to it comes down on one knee, with the other leg still out behind him.
+    const [low, other] = p.legs.map((leg) => leg.knee.z).sort((m, n) => m - n)
+    assert.ok(low < 0.15 && other < (read.slides ? 0.35 : 0.15), `${name}: knees ${low} and ${other}`)
     assert.ok(hand.z < 0.2, `${name}: mitt ${hand.z}`)
     assert.ok(bare(p).hand.y < hand.y - 0.05 && bare(p).fist === 1, `${name}: bare hand in front`)
     assert.ok(p.look < -0.5, `${name}: chin up`)

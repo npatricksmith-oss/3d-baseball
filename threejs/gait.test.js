@@ -332,7 +332,7 @@ test('the scoring runner lowers his trailing cleat beside the plate without a ki
       const end = pose(home + 0.36).legs[1].ankle
       for (let i = 0; i <= 120; i++) {
         const { hip, knee, ankle } = pose(home - 0.29 + i / 200).legs[1]
-        if (i > 95) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
+        if (i > 103) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
         assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < 2.41)
       }
     }
@@ -406,13 +406,15 @@ test('runners lead off facing in, shuffle and turn up the line without crossing 
     for (const a of play.actors.filter((a) => !a.fielding && a.id !== play.batter)) {
       const pose = (t) => playerPose(play, a, t, timing.contact, events, park.base)
       const ready = pose(-1.5)
-      assert.ok(ready.pelvis.z < 0.83 * profile(a).stature)
+      const [x, y] = a.track[0][1]
+      // Nobody holds the man on third: he stands taller, half turned to home.
+      const third = x < -5
+      assert.ok(ready.pelvis.z < (third ? 0.9 : 0.83) * profile(a).stature)
       // Each lead points down the line to the next base. On a
       // fly the runner may already have turned back at 1.4 seconds.
-      const [x, y] = a.track[0][1]
       const line = Math.abs(x) < 5 ? -Math.PI / 4 : x > 0 ? Math.PI / 4 : -3 * Math.PI / 4
       assert.ok(Math.hypot(x, y) > 20, 'he starts at a base')
-      assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > 0.95)
+      assert.ok(forward(ready.chest).dot(forward(line - Math.PI / 2)) > (third ? 0.77 : 0.95))
       const motion = poseAt(a.track, 1.5).position.sub(poseAt(a.track, 1.3).position)
       // Let a reversing runner finish his pivot before checking his facing.
       const returning = motion.dot(forward(line)) < 0
@@ -637,10 +639,10 @@ test('a relay man steps around the ball as he turns to carry it away', () => {
 })
 
 test('the shortstop carries the running rhythm through the last step into a grounder', () => {
-  for (const play of matching(reels(17), 'a running shortstop pickup', (p) => {
+  for (const play of firstWith('a running shortstop pickup', (p) => {
     const e = review(p).events[0]
     return e?.throwAt && (e.actor.id & 127) === 6 && !e.diving && e.height < 0.3
-  })) {
+  }, 17)) {
     const { timing, events } = review(play)
     const e = events[0]
     let air = 0

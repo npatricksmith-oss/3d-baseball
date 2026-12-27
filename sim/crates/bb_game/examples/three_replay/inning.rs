@@ -261,6 +261,10 @@ fn pickoff_replay(
             "tags": [{"at": c.t_tag as f32, "runner": c.runner}]
         }));
     }
+    if let Some((by, at)) = c.picked_up {
+        let up = c.ball.last().unwrap().1.z > 0.05;
+        catches.push(json!({"id": by, "at": at as f32, "caughtInAir": up, "tags": []}));
+    }
     let mut p = replay(play, catches, ball_spin(play, None), &game.rosters, None);
     // The root stops behind the reaching hand. Keep the actual end of the
     // glide, including a tag that cut it short, on the replay clock.
@@ -328,6 +332,10 @@ fn pitch_replay(
         "contact": rec.contact_state.map(|c| c.0 as f32),
         "pitchType": format!("{:?}", rec.ty)
     });
+    // The pitch got away from the catcher: when it left him, and when he went after it.
+    if let Some(l) = &step.viz.loose {
+        p["pitch"]["loose"] = json!({"at": l.t_loose as f32, "go": l.track[1].0 as f32, "byHim": l.by_him});
+    }
     // When an umpire called an infield fly, whether or not the ball was then caught.
     if let Some(at) = step.rules_events.iter().find_map(|e| match e {
         Event::InfieldFly { t } => Some(*t),
@@ -392,12 +400,7 @@ mod tests {
                 let Action::Pitch(mut step) = action else {
                     continue;
                 };
-                let tagged: Vec<_> = step
-                    .viz
-                    .contests
-                    .iter()
-                    .filter(|c| c.t_tag.is_finite())
-                    .collect();
+                let tagged: Vec<_> = step.viz.contests.iter().filter(|c| c.tagged()).collect();
                 if tagged.is_empty() {
                     continue;
                 }
