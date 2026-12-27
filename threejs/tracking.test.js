@@ -7,7 +7,7 @@ import { pitchLocation } from './pitch-marker.js'
 import { wholeGame } from './replay-fixtures.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import {
-  INCHES, MPH, clockText, hitNumbers, pitchBefore, pitchNumbers, pitchPath, pitchesSoFar, routeNumbers,
+  INCHES, MPH, clockText, firstTouch, hitNumbers, pitchBefore, pitchNumbers, pitchPath, pitchesSoFar, routeNumbers,
   runnerSpeeds, spinOf, swingNumbers, swingRibbon, throwNumbers, tunnel,
 } from './tracking.js'
 import { ballAt } from './tracks.js'
@@ -103,6 +103,16 @@ test('a pitch hit in front of the plate is timed to the plate, not to the bat', 
     assert.ok(line.at > line.end)
     assert.ok(Math.abs(line.point(line.at).y - STRIKE_ZONE.plateY) < 1e-6)
   })
+})
+
+test('an older recording shows a shallow bounce even if the ball barely slows', () => {
+  const ball = [
+    [0, [0, 0, 0.09], [0, 30, -1]],
+    [0.03, [0, 0.9, 0.06], [0, 30, 0]],
+    [0.06, [0, 1.8, 0.07], [0, 30, 0.3]],
+  ]
+  assert.ok(firstTouch(ball, 0) <= 0.06)
+  assert.equal(firstTouch(ball.slice(0, 2), 0), Infinity)
 })
 
 test('an older recording, with no spin, still shows where a hit first came down', () => {

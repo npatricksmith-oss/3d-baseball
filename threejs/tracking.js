@@ -5,6 +5,7 @@
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
 import { pitchLocation } from './pitch-marker.js'
+import { STOPPED_S } from './review.js'
 import { contactTime, exitMetrics, homeRunCallAt, homeRunDistanceFt } from './scoreboard.js'
 import { STRIKE_ZONE } from './strike-zone.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
@@ -171,7 +172,7 @@ const batPoint = ({ position, rotation }, along) =>
 export const swingNumbers = once((play) => {
   const [start, planned] = play.pitch?.swing ?? []
   const track = play.bat
-  if (!isPitch(play) || start == null || !track?.length || track.at(-1)[0] < planned) return null
+  if (!isPitch(play) || start == null || !track?.length || track.at(-1)[0] < (play.pitch.contact ?? planned) + STOPPED_S) return null
   const line = path(play)
   let at = play.pitch.contact
   if (at == null) {
@@ -228,7 +229,10 @@ export function firstTouch(ball, after) {
   for (let i = ball.findIndex(([t]) => t > after + 1e-6) + 1; i > 0 && i < ball.length; i++) {
     const [from, p, v] = ball[i - 1]
     const [to, , next] = ball[i]
-    if (Math.hypot(...next.map((n, k) => n - v[k])) <= 1 + 40 * (to - from)) continue
+    // A glancing bounce may barely slow the ball. Its vertical speed still
+    // changes from downward to level or upward, even on the raised mound.
+    const rebounds = v[2] <= 0 && next[2] >= 0 && next[2] > v[2]
+    if (!rebounds && Math.hypot(...next.map((n, k) => n - v[k])) <= 1 + 40 * (to - from)) continue
     // Between two points: where it falls to the ground, if it does.
     const fall = v[2] < 0 ? (p[2] - BALL_RADIUS) / -v[2] : Infinity
     return Math.min(to, from + Math.max(0, fall))
