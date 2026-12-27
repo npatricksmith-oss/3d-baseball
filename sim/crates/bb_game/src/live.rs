@@ -5209,6 +5209,12 @@ fn as_at_shoulder(h: f64, z: f64) -> f64 {
     h * (REACH + STRETCH) / feet_reach(z)
 }
 
+/// How far a ball `h` m from his body at height `z` is from where he likes to take a fly, at his
+/// eyes ([`PLAN_CATCH_Z`]).
+fn from_his_eyes(h: f64, z: f64) -> f64 {
+    m::hypot(h, z - PLAN_CATCH_Z)
+}
+
 /// How the glove gets to the ball (agent-models §5.3–5.4): within his reach, on his feet
 /// leaning past it (`STRETCH`), or off his feet (`DIVE`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10592,8 +10598,14 @@ impl<'a> Sim<'a> {
                 } else {
                     zmax_at(bn)
                 };
+                // (A fly he takes at his eyes, and one that falls steeply is soon past them.)
+                let closer = if fly {
+                    from_his_eyes(hn, bn.z) < from_his_eyes(horiz, b.z)
+                } else {
+                    hn < horiz
+                };
                 if (!boundary || in_front.is_some())
-                    && hn < horiz
+                    && closer
                     && near(hn, bn)
                     && !must_go_down(bn, vn)
                     && bn.z <= zmax_next

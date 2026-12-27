@@ -569,6 +569,8 @@ The glove moves toward the predicted ball position at capture time, limited by a
 
 **Ground pickups at the feet (2026-12-22).** A slow rebound can roll along with the outfielder after he brakes. Once he is gathering it and both the horizontal distance and ball height are within one glove radius (12 cm), he tries to field it instead of waiting another tick for it to get closer. The closing speed and glove placement checks still apply. This keeps a carom from running under his shoes. Replays using the legacy ground keep the previous timing.
 
+**How high he takes a fly (2026-12-27; [note](calibration/2026-12-27-fly-at-the-eyes.md)).** A batted ball that has not come down he takes on his feet where it passes nearest to his eyes: at the tick when √(h² + (z − `PLAN_CATCH_Z`)²) is least, h its distance from his body on the ground plan and z its height. So he does as he planned (§5.2). Before, only h counted. A steep ball falls 0.3 to 0.5 m in a tick and comes a little nearer on the plan in each one, so he let it go past his face and took it at his chest. A ball on the ground, a throw, a dive and a stretch are as before.
+
 At the capture instant, the glove pocket center has a Gaussian error in the plane perpendicular to the ball's velocity (purpose `GlovePlacement`):
 
 ```
