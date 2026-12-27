@@ -6,6 +6,8 @@ import { battingArms } from './bat-arm.js'
 import { loading, strideClock, trunkTurn } from './batting-form.js'
 import { batReleaseTime, bodyClock, broughtBack, CHECK, CHECK_S, leaves, swingClock } from './bat-drop.js'
 import { goesDown } from './field-slide.js'
+import { batHold, holdBat } from './bat-hold.js'
+import { ARM_DOWN_S, OPEN, batToss, foldArm, heldAt, planToss, tossArm, tossChest, tossHead } from './bat-toss.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.js'
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
@@ -326,12 +328,19 @@ function partKnees([a, b], apart) {
 // `back` is a hitter who brings his bat back to his stance after the pitch: `t`
 // then runs backward from the end of his swing.
 export function swingPose(play, actor, t, timing, base, back = false) {
-  const dropAt = batReleaseTime(timing, actor.track) ?? timing.finish
-  const opens = timing.take || timing.checked ? dropAt : timing.finish
+  // One who was given his base tosses the bat away with that hand (bat-toss.js).
+  const toss = batToss(play, actor, timing)
+  const dropAt = toss?.until ?? batReleaseTime(play, actor, timing) ?? timing.finish
+  const opens = toss?.from ?? timing.finish
+  const free = toss ? ARM_DOWN_S : releaseEnd
   const last =
-    t > opens && t < Math.max(opens + handover, dropAt + releaseEnd) ? pose(play, actor, opens, timing, base) : null
+    t > opens && t < Math.max(opens + handover, dropAt + free) ? pose(play, actor, opens, timing, base) : null
+  if (toss && last) {
+    planLetDown(play, actor, timing, base, toss, last)
+    if (t <= toss.opens) return lowered(play, actor, t, timing, base, toss, last)
+  }
   // The bottom hand lets go later, from where it has carried the bat.
-  const carried = dropAt > opens && t > dropAt && t < dropAt + releaseEnd
+  const carried = dropAt > opens && t > dropAt && t < dropAt + free
     ? pose(play, actor, dropAt, timing, base, last, null, dropAt)
     : null
   // Some take the top hand off the bat before the end of the swing.
@@ -343,15 +352,43 @@ export function swingPose(play, actor, t, timing, base, back = false) {
   return pose(play, actor, t, timing, base, last, carried, dropAt, false, back, top)
 }
 
-// Where the bat is while the bottom hand takes it up the line: null before
-// the end of his swing and once he has let it go.
+// A hitter with his base brings the bat down in both hands, then in one (bat-toss.js).
+const lowered = (play, actor, t, timing, base, toss, last) =>
+  holdBat(pose(play, actor, t, timing, base, last), toss.hold, heldAt(toss, t))
+function planLetDown(play, actor, timing, base, toss, last) {
+  if (toss.plan) return
+  const { stature } = profile(actor)
+  const info = hbpInfo(play, actor, timing)
+  toss.bat = applyHbpBat(swingBat(play, actor, swingClock(timing, toss.from)) ?? batAt(drawnBat(play), timing.finish), hbpMotion(info, toss.from), actor, last.mirror)
+  if (toss.opens > toss.from) toss.hold = batHold(last, toss.bat, stature)
+  const at = (t) => lowered(play, actor, t, timing, base, toss, last)
+  const s = 0.005
+  toss.opened = toss.hold ? at(toss.opens) : last
+  toss.plan = planToss(toss, toss.opened, toss.hold && { pose: at(toss.opens - s), s },
+    (t) => bodyAt(pose(play, actor, t, timing, base, last, null, null, true)), stature)
+}
+
+// The parts of his body that carry the arm with the bat.
+const bodyAt = ({ neck, pelvis, chest, arms }) => ({ neck, pelvis, chest, shoulder: arms[1].shoulder })
+
+// Where the bat is while only the bottom hand has it, up the line or on its way
+// down to a toss: null before that and once he has let it go.
 export function carriedBat(play, actor, t, timing, base) {
-  const { arms, mirror } = swingPose(play, actor, t, timing, base)
+  const { arms, mirror, carriedBat: both } = swingPose(play, actor, t, timing, base)
   const { turned, hand, grip } = arms[1]
-  if (!turned) return null
+  if (!turned && !both) return null
+  const toss = batToss(play, actor, timing)
+  const from = toss ? toss.bat.rotation : batAt(drawnBat(play), timing.finish).rotation
+  // In both hands it goes the short way from where it was. One hand turns it with it.
+  const tipped = (pose) => {
+    if (!pose.carriedBat) return from
+    const [a, b] = [from, pose.carriedBat.rotation].map((turn) => new V(1, 0, 0).applyQuaternion(turn))
+    return new Quaternion().setFromUnitVectors(a, b).multiply(from).normalize()
+  }
+  if (both) return { position: both.position, rotation: tipped({ carriedBat: both }).clone() }
   const knob = hand.clone().addScaledVector(grip, -BOTTOM_GRIP)
   const rotation = new Quaternion(turned.x, mirror * turned.y, mirror * turned.z, turned.w)
-    .multiply(batAt(drawnBat(play), timing.finish).rotation).normalize()
+    .multiply(toss ? tipped(toss.opened) : from).normalize()
   return { position: new V(mirror * knob.x, knob.y, knob.z), rotation }
 }
 
@@ -393,7 +430,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   // After a miss or a foul he stays too. He finishes his swing over both feet
   // and does not start for first.
   const stays = leavesAt == null
-  const dropAt = kept && went != null ? Math.max(finish, went) : finish
+  const toss = batToss(play, actor, timing)
+  const dropAt = toss?.from ?? finish
   const now = t
   const held = swingClock(timing, t)
   // Every hitter loads and strides as the pitch comes, the same way whether
@@ -452,7 +490,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     : 0
   const crouch = went == null ? 1 - stood
     : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : Math.max(brought, stood))
-  const hipTurn = angleMix(
+  const hipsTo = angleMix(
     trunk.hips,
     heading + run.body.hips * pace,
     exit,
@@ -471,11 +509,14 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const low = 1 - ease(knobHeight / stature, 1.02, 1.32)
   const stepIn =
     ease(t, contact - 0.145, contact - 0.028) * (1 - ease(t, contact + 0.023, contact + 0.19))
-  const chest = angleMix(
+  const turnsTo = angleMix(
     trunk.chest + (0.105 * high - 0.255 * low) * stepIn,
     heading + run.body.chest * pace + bank * 0.48,
     kept || stays ? exit : ease(t, finish - 0.04, finish + 0.5),
   )
+  const chest = toss ? tossChest(toss, turnsTo, now) : turnsTo
+  // His hips go half of the way with his chest as he turns it to toss the bat.
+  const hipTurn = hipsTo + 0.5 * (chest - turnsTo)
   const coil = angleMix(chest, hipTurn, 1) - chest
   const hbp = hbpMotion(hbpInfo(play, actor, timing), now)
   const hips =
@@ -827,6 +868,14 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
 
     const shoulder = neck.clone().addScaledVector(across(shoulderTurn), side * 0.201 * build)
     shoulder.z -= side * ((0.015 + 0.013 * run.sprint) * run.balance + 0.201 * build * shoulderTip(run)) * exit
+    if (!bat && lead && toss && planning) {
+      arms.push({ shoulder })
+      continue
+    }
+    if (!bat && lead && last && toss?.plan && now <= letsGo) {
+      arms.push(tossArm(toss.plan, { neck, pelvis, chest: torsoTurn, shoulder }, now))
+      continue
+    }
     if (!bat && lead && last && letsGo > dropAt && now <= letsGo) {
       arms.push(carryArm(last, { neck, pelvis, chest: torsoTurn, heading, shoulder, stature }, now - dropAt))
       continue
@@ -837,15 +886,21 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       continue
     }
     if (!bat) {
-      const from = lead && carried ? carried : last
-      const freed = lead && letsGo > dropAt ? letsGo : dropAt
+      const from = lead && carried ? carried : toss?.opened ?? last
+      const freed = lead && letsGo > dropAt ? letsGo : toss?.opens ?? dropAt
       const arm = runningArm(shoulder, heading, side, run, style)
+      if (toss && !lead) foldArm(arm, neck, torsoTurn, stature, toss, now)
       // The upper hand leaves first. Let the lower hand trail the finish.
-      const release = spring(now - freed, lead ? 0.6 * phaseLag() : 0, (lead ? releaseEnd : 0.35) + (kept ? EASY_RELEASE : 0))
+      const release = spring(now - freed, lead ? 0.6 * phaseLag() : 0, lead && toss ? ARM_DOWN_S : (lead ? releaseEnd : 0.35) + (kept ? EASY_RELEASE : 0))
       arm.release = release
       // Open the fingers as the bat leaves the palm, then relax into the run.
       arm.open = MathUtils.lerp(0.35, arm.open, ease(now - freed, 0.4, 0.76) * ease(run.speed, 4.8, 7.6)) +
         0.585 * Math.sin(Math.PI * ease(release, 0, 0.85))
+      if (lead && toss) {
+        // The bat has gone: this hand is open and only relaxes.
+        arm.empty = 1
+        arm.open = MathUtils.lerp(OPEN, 0.35, ease(now - freed, 0.05, 0.4))
+      }
       if (from && release < 1) letGo(from, torsoTurn, neck, arm, side)
       arms.push(passThigh(arm, leg, hips, side, style, from ? ease(release, 0.15, 0.6) : 1))
       continue
@@ -914,6 +969,8 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       }
   // Once he runs his eyes have their own plan. It is made on the field, and
   // this pose may be its mirror image.
+  // He looks up as he goes, and toward the bat as he tosses it.
+  const lifts = kept && went != null ? 1 - ease(now, went - 0.35, went + 0.05) : 1
   const seen = exit && !kept ? eyesAt(play, actor, now, contact, base) : null
   const eyes = seen && (mirror === 1 ? seen
     : { ...seen, facing: Math.PI - seen.facing, turned: -seen.turned, heading: Math.PI - seen.heading })
@@ -922,6 +979,20 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const most = Math.max(0, HEAD_BACK - neck.clone().sub(pelvis).angleTo(new V(0, 0, 1)))
   const wish = eyes ? eyes.ball * (eyes.up + 0.08) - eyes.down : 0
   const raise = exit * (wish > 0 ? most * Math.tanh(wish / Math.max(0.01, most)) : wish)
+  const facing = angleMix(
+    Math.min(
+      torsoTurn + 1.426,
+      1.27 - 0.81 * checkPlate + 0.037 * settle - gaze.yaw,
+    ),
+    // His shoulders swing against his hips as he runs. His neck reaches
+    // no farther for it.
+    eyes ? torsoTurn + MathUtils.clamp(angleTo(torsoTurn, look), -NECK, NECK) : look,
+    stays
+      ? 0
+      : !kept
+        ? ease(t, finish + 0.04, finish + 0.38)
+        : ease(now, went - 0.3, went + 0.15),
+  )
   return {
     mirror,
     pelvis,
@@ -935,26 +1006,12 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     batYaw: hbp?.batYaw,
     legs,
     arms,
-    head:
-      angleMix(
-        Math.min(
-          torsoTurn + 1.426,
-          1.27 - 0.81 * checkPlate + 0.037 * settle - gaze.yaw,
-        ),
-        // His shoulders swing against his hips as he runs. His neck reaches
-        // no farther for it.
-        eyes ? torsoTurn + MathUtils.clamp(angleTo(torsoTurn, look), -NECK, NECK) : look,
-        stays
-          ? 0
-          : !kept
-            ? ease(t, finish + 0.04, finish + 0.38)
-            : ease(now, went - 0.3, went + 0.15),
-      ) + (hbp?.headYaw ?? 0),
+    head: (toss ? tossHead(toss, facing, torsoTurn, now) : facing) + (hbp?.headYaw ?? 0),
     look:
       -0.065 -
       checkPlate +
       0.025 * settle -
-      gaze.down -
+      gaze.down * lifts -
       0.1 * drive +
       raise +
       (hbp?.look ?? 0),

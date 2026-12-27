@@ -48,7 +48,7 @@ function hittingForm(id) {
     const draw = (salt, [low, high] = [0, 1]) => low + (high - low) * share(id, salt)
     let pick = draw(0x51ed)
     const kind = strides.find((s) => (pick -= s.share) < 0) ?? strides[1]
-    const form = { oneHand: draw(0x2f1b) < ONE_HAND, letsGo: draw(0x6d2b, [0.15, 0.19]) }
+    const form = { oneHand: draw(0x2f1b) < ONE_HAND, letsGo: draw(0x6d2b, [0.15, 0.19]), far: draw(0x7a31), spin: draw(0x44c7), floats: draw(0x2b9d) }
     for (const [i, key] of ['lift', 'gather', 'stride', 'width', 'coil'].entries()) form[key] = draw(0x1009 * (i + 1), kind[key])
     for (const [i, key] of Object.keys(setups).entries()) form[key] = draw(0x3d4d * (i + 1), setups[key])
     forms.set(id, form)
