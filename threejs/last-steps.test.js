@@ -145,15 +145,17 @@ test('steals slide to the recorded stop and the receiver clears the lead leg aft
       const atTag = field(tag.at)
       for (const hz of rates) {
         let previous
-        // On a quick tag he has had the ball for less than that.
-        for (let j = -Math.floor(Math.min(0.15, tag.at - event.at) * hz); j <= Math.min(0.4, play.duration - tag.at) * hz; j++) {
+        for (let j = -Math.floor(0.15 * hz); j <= Math.min(0.4, play.duration - tag.at) * hz; j++) {
           const at = tag.at + j / hz
           const s = slide(at)
           const { pose, ball } = field(at)
           assert.ok(s.pelvis.distanceTo(pose.pelvis) > 0.44)
-          assert.deepEqual(ball, pose.arms[pose.gloveArm].hand)
-          if (previous) assert.ok(ball.distanceTo(previous) < 20 / hz)
-          previous = ball
+          // On a quick tag the first frames can still be before the catch.
+          // The glove must move smoothly even while the ball is in flight.
+          const glove = pose.arms[pose.gloveArm].hand
+          assert.deepEqual(ball, at < event.at ? undefined : glove)
+          if (previous) assert.ok(glove.distanceTo(previous) < 20 / hz)
+          previous = glove
         }
         assert.deepEqual(field(tag.at), atTag)
         assert.deepEqual(slide(end), low)
