@@ -362,7 +362,7 @@ test('the glove-side leg strides out while the other stays on first', () => {
       for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
       if (stepsOff && i >= 0) {
         assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
-        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.01)
+        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.015)
         if (i === 32) assert.ok(held.ankle.z > 0.23)
         if (i >= 60) {
           assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.8)

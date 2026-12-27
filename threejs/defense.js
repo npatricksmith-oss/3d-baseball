@@ -1120,6 +1120,9 @@ function throughCut(actor) {
   return continuations.get(actor)
 }
 
+// The longest his back is drawn, from hips to neck, by stature.
+const LONGEST_BACK = 0.595
+
 // A back bends, so belt to neck can be a little shorter than when he stands,
 // but it hardly stretches. Shares of stature: 0.51 is standing. First his hips
 // follow his neck. Once they are set over his feet, his neck comes to them.
@@ -1850,10 +1853,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       overTheEdge()
       // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))
-      const leave = gatherLow * ease(dt, 0.003 + 0.06 * deep, 0.15 + 0.2 * deep)
       // He takes a low ball well away from him with a nearly straight arm.
       const arm = 0.686 + 0.026 * low * ease(event.offset ?? 0, 0.5, 0.65) * (event.bag || event.diving ? 0 : 1)
-      const lean = Math.max(0, need.length() - arm * style.stature) * field * (1 - leave)
+      const beyond = Math.max(0, need.length() - arm * style.stature)
+      // Stretched far out for a throw before a tag, he needs longer to come back over his feet.
+      const longer = tag ? 0.35 * ease(event.offset ?? 0, 1.2, 1.7) : 0
+      const leave = gatherLow * ease(dt, 0.003 + 0.06 * deep, 0.15 + 0.2 * deep + longer)
+      const lean = beyond * field * (1 - leave)
       neck.addScaledVector(need.normalize(), lean)
       // Far across his body at shoulder height, he brings that shoulder
       // round in front of him, so that the arm passes clear of his chin.
@@ -2510,6 +2516,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       for (const leg of legs) {
         leg.hip.add(spine)
         solveLeg(leg)
+      }
+      // With that leg at its full length his chest goes out no farther. The arm does the rest.
+      if (past) {
+        const back = neck.clone().sub(pelvis).clampLength(0, LONGEST_BACK * style.stature)
+        neck.copy(pelvis).add(back)
       }
     }
   }

@@ -143,7 +143,7 @@ pub(super) fn go_past(out: &mut LiveOutput, seed: u64, play: u32) {
                 Some(stopped) => past * near * still_past(*t - stopped),
                 None => past * near * (1.0 - smooth(since, STAND_BACK_S)),
             };
-            *p = *p + along * on;
+            *p += along * on;
         }
     }
 }
