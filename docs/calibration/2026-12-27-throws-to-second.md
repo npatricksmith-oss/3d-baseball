@@ -49,9 +49,9 @@ Both standard runs, 300 games each, on PR 985 (`ef9ea937`):
 | | Seeds 0–299 | Seeds 1000–1299 |
 | --- | --- | --- |
 | Runs a team-game | 4.80 → 4.81 | 4.83 → 4.83 |
-| Hits on ground balls | .246 → .247 | same |
+| Hits on ground balls | .246 → .247 | .242 → .242 |
 | Hits on line drives | .678 → .677 | .684 → .685 |
-| Hits on fly balls | .113 → .114 | same |
+| Hits on fly balls | .113 → .114 | .093 → .093 |
 
 ## 5. Still open
 
