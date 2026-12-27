@@ -5,11 +5,12 @@ import { shoulderCap, solveArm } from './arms.js'
 import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
-import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
+import { Group, Matrix4, Vector3 as V } from 'three'
 import { across, sideOf } from './axes.js'
 import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
-import { cloth, kits, pinColor, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
+import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
+import { backCurve, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
@@ -312,16 +313,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
       return arm.wrist
     })
     if (glove) glove(p, p.arms[gloveArm])
-    const belt = p.legs[1].hip.clone().sub(p.legs[0].hip)
-    // (In a dive the roll of the whole body has that.)
-    const hipTilt = Math.atan2(belt.z, Math.hypot(belt.x, belt.y)) * (1 - (p.prone ?? 0))
-    // Carry some of the runner's forward lean through the pelvis. Both
-    // levels of detail and the tucked uniform follow the same pitch.
-    const hipPitch = p.hipPitch ?? 0.15 * (p.stride ?? 0)
-    const wrists = applyPose(p, pivot, caps, cuffs, hipTilt, hipPitch)
+    // Both levels of detail and the tucked uniform follow the same back.
+    const hips = pelvisTurn(p)
+    const wrists = applyPose(p, pivot, caps, cuffs, hips)
     if (wear) {
       detail(t, pixelsPerMetre)
-      wear(p, pivot, caps, wrists, hipTilt, hipPitch, t)
+      wear(p, pivot, caps, wrists, hips, t)
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -339,26 +336,30 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
 }
 
 function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm) {
-  const { hem, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
+  const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
   const head = headgear(rig, style, kit, hitter, catcher, mirror)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter))
   const arms = [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hipTilt, hipPitch, t) => {
+  return (p, pivot, caps, wrists, hips, t) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
     waist.position.copy(p.pelvis)
-    waist.position.z += 0.035 * Math.min(1.4, hipPitch / 0.15) * style.stature
-    waist.rotation.set(hipTilt, -hipPitch, -p.hips, 'ZYX')
-    if (p.roll) waist.quaternion.premultiply(
-      new Quaternion().setFromAxisAngle(p.neck.clone().sub(p.pelvis).normalize(), p.roll))
+    waist.position.z += 0.035 * Math.max(-0.6, Math.min(1.4, pelvisPitch(p) / 0.15)) * style.stature
+    waist.quaternion.copy(hips)
     const girth = style.build * style.body.waist
-    waist.scale.set(girth, girth * 0.96, 1)
+    waist.scale.set(girth * BELT.deep, girth * BELT.wide, 1)
     hem.position.copy(waist.position)
     hem.quaternion.copy(waist.quaternion)
     hem.scale.copy(waist.scale)
-    align(body, p.pelvis, p.neck, sideOf(p, p.chest), 0.52, style.build)
+    const curve = backCurve(p, p.pelvis, hips)
+    for (const [bone, z] of back) {
+      const { point, up, right, back, stretch } = curve(z / SHIRT)
+      bone.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(back, right, up))
+      bone.scale.set(style.build, style.build, stretch / SHIRT)
+      bone.position.copy(point).addScaledVector(up, -z * bone.scale.z)
+    }
     // Inhale through the ribs without pulling on the belt or changing
     // the grip. The panels still meet the solved shoulder caps below.
     const { breath } = restMotion(style.number ?? style.face, t)

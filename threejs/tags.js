@@ -53,13 +53,33 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)
   const arm = pose.arms[1 - pose.gloveArm]
+  const turns = event.bag && !tags.length && !event.diving && !event.receive && (actor.id & 127) > 2
+  if (turns) meetAtChest(pose, t, at, transfer, profile(actor).stature)
   if (weight) {
     const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
+    // His elbow stays outside his shirt while the hand is in front of it.
+    if (turns) pole.normalize().lerp(point(new V(), pose.chest, pose.gloveArm ? -0.85 : 0.85, -0.35, -0.4), weight)
     arm.hand.lerp(glove, weight)
     arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * profile(actor).stature)
   }
   carryHigh(pose, play, event, t, base)
   return { actor, pose, ball: t < transfer ? glove : arm.hand }
+}
+
+// Turning at a base he brings the glove to the middle of his chest, a little to his throwing
+// side, and takes the ball there. The throw opens his glove arm only after that. Otherwise the
+// glove goes away across him, and the hand has to follow it through his chest.
+const AT_CHEST = [0.07, 0.29, -0.13] // from his neck: to the throwing side, ahead and up, by stature
+function meetAtChest(pose, t, at, transfer, stature) {
+  const weight = ease(t, at, transfer - 0.015) * (1 - ease(t, transfer + 0.005, transfer + 0.14))
+  if (!weight) return
+  const side = pose.gloveArm ? -1 : 1
+  const mitt = pose.arms[pose.gloveArm]
+  const [aside, ahead, up] = AT_CHEST.map((x) => x * stature)
+  const pole = mitt.elbow.clone().sub(mitt.shoulder.clone().lerp(mitt.hand, 0.5)).normalize()
+  pole.lerp(point(new V(), pose.chest, -side * 0.8, -0.35, -0.6), weight)
+  mitt.hand.lerp(point(pose.neck, pose.chest, side * aside, ahead, up), weight)
+  mitt.elbow = joint(mitt.shoulder, mitt.hand, pole, 0.343 * stature)
 }
 
 // TagContact supplies the time and runner, but no glove track. Sweep from

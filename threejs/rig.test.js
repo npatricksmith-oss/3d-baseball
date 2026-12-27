@@ -12,6 +12,7 @@ import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
+import { pelvisPitch } from './spine.js'
 import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 import { onTheRun } from './run-throw.js'
@@ -68,13 +69,7 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
     const world = new Group()
     const move = playerRig(world, athlete, actor, 1, pose(0).gloveArm)
-    let jersey
-    world.traverse((m) => {
-      if (m.isSkinnedMesh && m.skeleton.bones.length === 4) {
-        m.geometry.computeBoundingBox()
-        if (m.geometry.boundingBox.min.z > 0) jersey = m
-      }
-    })
+    const jersey = world.getObjectByName('jersey')
     const { position } = jersey.geometry.attributes
     const v = new Vector3()
     for (const t of [-1.8, -0.78, -0.13, 0, 0.08, 0.29, 0.74, 0]) {
@@ -84,7 +79,7 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
       const nearest = [Infinity, Infinity]
       // His belt tips with his trunk, and the shirt goes with it.
       const side = p.legs[1].hip.clone().sub(p.legs[0].hip).normalize()
-      const belt = forward(p.hips).multiplyScalar(Math.tan(p.hipPitch ?? 0)).add(new Vector3(0, 0, 1))
+      const belt = forward(p.hips).multiplyScalar(Math.tan(pelvisPitch(p))).add(new Vector3(0, 0, 1))
       belt.addScaledVector(side, -belt.dot(side)).normalize()
       for (let i = 0; i < position.count; i++) {
         jersey.getVertexPosition(i, v)
@@ -559,7 +554,9 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(outfielder ? load.separation > (hurry > 0.9 ? 0.55 : 0.65) : load.separation < lift.separation)
       // The hand lies back behind the elbow until the last few hundredths.
       assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > -0.02)
-      assert.ok(lift.bend > 80 && lift.bend < 122)
+      // Turning two he keeps the ball by his ear with the arm folded, as a catcher does.
+      const turningTwo = event.bag && throwAt - event.at < 0.5
+      assert.ok(lift.bend > 80 && lift.bend < (turningTwo ? 130 : 122))
       // From a low arm an infielder's elbow is bent a little more as he lets go.
       const low = !outfielder && ballAt(play.ball, throwAt).z < 1.6
       assert.ok(release.bend > 14 && release.bend < (low ? 55 : 48))

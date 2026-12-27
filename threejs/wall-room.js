@@ -17,6 +17,8 @@ import { handToTheWall, meetTheWall, wallPlan } from './wall-play.js'
 const NEAR_M = 1.9
 // Room for the flesh round each joint, in metres.
 const TRUNK_M = 0.17
+// More when he only stands there: room for the elbow, which else goes into his ribs.
+const ARM_ROOM_M = 0.1
 const HAND_M = 0.13
 const JOINT_M = 0.08
 const SHOE_M = 0.05
@@ -154,19 +156,22 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
   // He loads for a throw by leaning back over his rear leg. Here he has to
   // stay up over his feet, so bring the whole trunk forward. His hands come
   // with it, except where the ball is recorded as it meets or leaves them.
+  const own = events?.filter((e) => e.actor === actor) ?? []
+  const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
+  // From when he is through with the ball and the wall.
+  const through = Math.max(...[...own.flatMap((e) => [e.at, e.throwAt]), ...(plan?.bumps ?? []).map(({ at }) => at + 1), ...(plan?.feels ?? []).map(({ to }) => to)].filter(Number.isFinite))
+  const room = TRUNK_M + ARM_ROOM_M * ease(t - through, 0.4, 1)
   const shift = new Vector3()
   const trunk = [pose.neck, pose.pelvis, ...pose.arms.map((a) => a.shoulder), ...pose.legs.map((l) => l.hip)]
   for (let i = 0; i < 2; i++)
     for (const joint of trunk) {
       const at = joint.clone().add(shift)
       const start = at.clone()
-      clear(at, sides, TRUNK_M)
+      clear(at, sides, room)
       shift.add(at.sub(start))
     }
   const stepped = pose.legs.map((leg) => Boolean(leg.print) && clearShoe(leg, sides))
   if (shift.lengthSq() || stepped.some(Boolean)) shift.z -= overStride(pose.legs, shift)
-  const own = events?.filter((e) => e.actor === actor) ?? []
-  const apart = Math.min(1, ...own.flatMap((e) => [e.at, e.throwAt]).filter(Number.isFinite).map((at) => Math.abs(t - at)))
   const meets = 1 - ease(apart, 0.03, 0.25)
   const thrown = own.find((e) => e.throwAt != null && e.target && Math.abs(t - e.throwAt) < 0.5)
   const lengths = pose.arms.map((a) => (a.shoulder.distanceTo(a.elbow) + a.elbow.distanceTo(a.hand)) / 2)
