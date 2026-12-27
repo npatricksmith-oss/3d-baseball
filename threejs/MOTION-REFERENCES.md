@@ -1454,8 +1454,8 @@ arms go little by little from that throw to the full one. A checker who saw four
 them in the right order. An older recording does not have the two values. The speed and the height of the ball then
 stand for them.
 
-After the ball the finish grows with the effort as well. Read from the Morrell and Bullock films above and from three more
-(Santana, De La Torre, Rollins): after a hard throw from a stand the chest bows over the front leg and turns on past the
+After the ball the finish grows with the effort as well. Read from the infield films under
+[Throws next to film](#throws-next-to-film), two of them side by side with ours: after a hard throw from a stand the chest bows over the front leg and turns on past the
 target, the arm sweeps down past the other knee and the elbow then bends again, and the back leg rises late, long and high.
 The front foot stays down until the other one lands. After a soft throw he stays upright and his feet stay near the ground.
 `DEEPER` in `fielding-body.js`, `goesOn` in `defense.js`, `PAST` in `throw-arm.js` and `braced` in `field-steps.js` hold this.
