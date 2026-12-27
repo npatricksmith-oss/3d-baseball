@@ -104,3 +104,8 @@ export const fullDive = JSON.parse(brotliDecompressSync(readFileSync('fixtures/f
 // whole games 13, 25, 29 and 57 at `8d763f2e`. Now that he steps to the ball (#155)
 // more than a hundred games in a row can go by without one.
 export const letBy = JSON.parse(brotliDecompressSync(readFileSync('fixtures/let-by-8d763f2e.json.br')))
+
+// Fourteen bunts from whole games 1 to 46 at `d3b920c7`, one of each kind: for each side of the
+// plate, to move a runner and for a hit, in play, foul, missed and pulled back. About one game
+// in two has a bunt in play.
+export const bunts = JSON.parse(brotliDecompressSync(readFileSync('fixtures/bunts-d3b920c7.json.br')))

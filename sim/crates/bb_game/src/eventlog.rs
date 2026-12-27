@@ -136,6 +136,8 @@ fn call(c: PitchCall) -> ev::PitchOutcome {
         PitchCall::CalledStrike => ev::PitchOutcome::CalledStrike,
         PitchCall::SwingingStrike => ev::PitchOutcome::SwingingStrike,
         PitchCall::Foul => ev::PitchOutcome::Foul,
+        PitchCall::FoulBunt => ev::PitchOutcome::FoulBunt,
+        PitchCall::MissedBunt => ev::PitchOutcome::MissedBunt,
         PitchCall::InPlay => ev::PitchOutcome::InPlay,
         PitchCall::HitByPitch => ev::PitchOutcome::HitByPitch,
     }
@@ -165,6 +167,7 @@ pub struct ScorerPlayEvidence {
     pub carries: Vec<crate::live::ScorerCarryFact>,
     pub touches: Vec<(u16, u8, f64)>,
     pub batter_eta: Option<f64>,
+    pub bunt: Option<bb_agents::bunt::BuntKind>,
     /// Who made each out, in order.
     pub credits: Vec<crate::scorekeeping::OutCredit>,
     pub misplays: Vec<crate::scorekeeping::Misplay>,
@@ -306,7 +309,13 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 has_handling: sc.first_handling.is_some(), first_handler: sc.first_handling.map(|x| x.1).unwrap_or_default(), handling_s: sc.first_handling.map(|x| x.0).unwrap_or_default(),
                 has_secured: sc.secured.is_some(), reference_fielder: sc.secured.map(|x| x.1).unwrap_or_default(), secured_s: sc.secured.map(|x| x.0).unwrap_or_default(), secured_at: secured_at.as_ref(),
                 has_margin: sc.margin.is_some(), clean_play_margin_s: sc.margin.unwrap_or_default(), throws: Some(throws), carries: Some(carries), touches: Some(touches),
-                has_batter_eta: sc.batter_eta.is_some(), batter_eta_s: sc.batter_eta.unwrap_or_default(), misplays: Some(misplays), ..Default::default()
+                has_batter_eta: sc.batter_eta.is_some(), batter_eta_s: sc.batter_eta.unwrap_or_default(), misplays: Some(misplays),
+                bunt: match sc.bunt {
+                    None => ev::Bunt::None,
+                    Some(bb_agents::bunt::BuntKind::Sacrifice) => ev::Bunt::Sacrifice,
+                    Some(bb_agents::bunt::BuntKind::ForHit) => ev::Bunt::ForHit,
+                },
+                ..Default::default()
             });
             items.push((0.0, EventBody::ScorerEvidence, x.as_union_value()));
         }

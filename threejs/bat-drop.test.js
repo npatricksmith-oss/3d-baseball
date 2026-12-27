@@ -44,7 +44,8 @@ function checkCarry(play, base, drop, label) {
     const barrel = bat.position.clone().addScaledVector(along, 0.2)
     const head = field(pose.neck).setZ(pose.neck.z + 0.17 * profile(hitter).stature)
     assert.ok(segmentDistance(barrel, tip, head, head) > 0.2, 'the bat goes through his head, ' + at)
-    assert.ok(segmentDistance(barrel, tip, field(pose.neck), field(pose.pelvis)) > 0.2, 'the bat goes through his chest, ' + at)
+    // A bunter has the bat across his chest, nearer to it than after a swing.
+    assert.ok(segmentDistance(barrel, tip, field(pose.neck), field(pose.pelvis)) > (batting.bunt ? 0.15 : 0.2), 'the bat goes through his chest, ' + at)
     for (const { hip, knee, ankle } of pose.legs)
       for (const [a, b] of [[hip, knee], [knee, ankle]])
         assert.ok(segmentDistance(barrel, tip, field(a), field(b)) > 0.1, 'the bat goes through a leg, ' + at)
@@ -152,7 +153,8 @@ function checkDrop(play, park, label) {
   assert.ok(drop, label + ' produces a bat drop')
 
   const swung = drop.kind === 'swing'
-  const stopped = swung && batting.stopped
+  // A man who bunts has not swung either, but he takes his bat along as after a swing.
+  const stopped = swung && batting.stopped && !batting.bunt
   if (stopped) checkLetGo(play, base, drop, label)
   else if (swung) checkCarry(play, base, drop, label)
   if (!swung) checkToss(play, park, drop, label)

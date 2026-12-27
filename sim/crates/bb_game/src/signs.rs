@@ -1,7 +1,7 @@
 //! The signs a club's own manager gives before each pitch (agent-models §7, #776), through the
 //! same instructions a person has (`crate::orders`, `crate::tactics`). He reads the score, the
 //! inning, the bases, the count and his players. Only a manager with [`crate::style::Habits::signs`] gives any,
-//! so exhibitions and farm games have none.
+//! so exhibitions and farm games have only the bunt.
 //!
 //! **At bat**
 //! 1. **Hold.** Nobody steals when one run changes little ([`one_run_is_little`]): far behind, or
@@ -12,10 +12,13 @@
 //! 3. **Hit and run.** One man on, on first, fewer than two out, a close game, a count on which the
 //!    pitcher wants a strike, and a batter who nearly always meets the ball. Few managers do it.
 //!
+//! 4. **Bunt.** A weak or fast hitter moves a runner over with none out, or bunts for a hit, as
+//!    often as big leaguers do ([`crate::bunt`]). Every club's computer does this one.
+//!
 //! **In the field**
-//! 4. **Pitch around** a batter whose bat is clearly faster than the next one's, with first base
+//! 5. **Pitch around** a batter whose bat is clearly faster than the next one's, with first base
 //!    open and a runner in scoring position.
-//! 5. **No doubles.** Late with a lead of one, the outfield plays deep against the tying run.
+//! 6. **No doubles.** Late with a lead of one, the outfield plays deep against the tying run.
 //!
 //! The big leagues' numbers (Retrosheet 2024) and what these rules give are in
 //! docs/calibration/2026-12-26-manager-signs.md.
@@ -25,6 +28,7 @@ use crate::manager::lead;
 use crate::orders::StealSign;
 use crate::running::{choice, fid};
 use crate::tactics::{Batting, Outfield, Pitching};
+use bb_agents::bunt::BuntKind;
 use bb_agents::running::OnThePitch;
 
 /// The share of plate appearances in which a runner is kept on first although the other club
@@ -45,6 +49,7 @@ const AVERAGE_BAT_CONTROL_M: f64 = 0.012;
 // Which question a draw answers. Below 100 are other choices made with `Purpose::AgentPolicy`.
 const KEEP_DRAW: u32 = 120;
 const TAKE_DRAW: u32 = 121;
+const BUNT_DRAW: u32 = 122;
 
 /// Both managers' signs for the next pitch.
 pub(crate) fn give(g: &mut Game) {
@@ -53,10 +58,15 @@ pub(crate) fn give(g: &mut Game) {
     }
     let batting = g.st.half.batting();
     let fielding = 1 - batting;
-    if !g.person[batting] && g.habits[batting].signs {
+    if !g.person[batting] {
         g.board.sides[batting].batting = Batting::Normal;
         g.signs[batting] = StealSign::Free;
-        let (sign, swing) = at_bat(g, batting);
+        let (sign, swing) = match bunt(g, batting) {
+            // The runners wait for the ball on the ground.
+            Some(kind) => (StealSign::Hold, kind),
+            None if g.habits[batting].signs => at_bat(g, batting),
+            None => (StealSign::Free, Batting::Normal),
+        };
         g.signs[batting] = sign;
         g.board.sides[batting].batting = swing;
     }
@@ -64,6 +74,31 @@ pub(crate) fn give(g: &mut Game) {
         g.board.sides[fielding].pitching = pitching(g, fielding);
         g.board.sides[fielding].field.outfield = outfield(g, fielding);
     }
+}
+
+/// How likely the man at bat is to bunt, and what for.
+pub(crate) fn bunt_chance(g: &Game, side: usize) -> (f64, BuntKind) {
+    let speeds = |side: usize, slot: usize| {
+        let bat = g.mus[g.mu_ix[side][slot]].batter.bat_speed;
+        [bat, g.runner_speed.speed(g.st.lineup[side][slot])]
+    };
+    let own = speeds(side, g.st.next_up[side]);
+    let sum = (0..18)
+        .map(|i| speeds(i / 9, i % 9))
+        .fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
+    let [bat, run] = [0, 1].map(|i| own[i] - sum[i] / 18.0);
+    crate::bunt::chance(&g.st, lead(g, side), g.habits[side].bunt_odds, bat, run)
+}
+
+fn bunt(g: &Game, side: usize) -> Option<Batting> {
+    let (p, kind) = bunt_chance(g, side);
+    // The same answer for the whole plate appearance.
+    let half = u32::from(g.st.inning) * 2 + side as u32;
+    let draws = [BUNT_DRAW, BUNT_DRAW + 1].map(|sub| choice(g.seed, half, g.st.batter, sub));
+    crate::bunt::sign(p, g.st.strikes, draws).then_some(match kind {
+        BuntKind::Sacrifice => Batting::Sacrifice,
+        BuntKind::ForHit => Batting::BuntForHit,
+    })
 }
 
 /// With this lead the run of a man who steals hardly changes who wins. In 2024 runners all but

@@ -38,6 +38,7 @@ fn fact_time(input: &Input) -> Option<f64> {
         Input::PitchDelivered { t }
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
+        | Input::BuntOffered { t }
         | Input::BatContact { t }
         | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
@@ -358,6 +359,11 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 p.bounced = bounced;
             }
         }
+        Input::BuntOffered { .. } => {
+            if let PlayState::Pitch(p) = &mut st.play {
+                p.bunt = true;
+            }
+        }
         Input::SwingMeasured { swung, .. } => {
             let PlayState::Pitch(mut p) = st.play else { return ev };
             if p.contact {
@@ -380,8 +386,13 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             }
         }
         Input::BatContact { .. } => {
-            let PlayState::Pitch(_) = st.play else { return ev };
-            st.play = PlayState::Live(new_live_play(st));
+            let PlayState::Pitch(p) = st.play else {
+                return ev;
+            };
+            st.play = PlayState::Live(LivePlay {
+                bunt: p.bunt,
+                ..new_live_play(st)
+            });
         }
         Input::InfieldFlyJudged { t } => infield_fly_judged(st, t, &mut ev),
         Input::BallTouched { t, what } => live_touch(st, t, what, &mut ev),
@@ -710,16 +721,21 @@ fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> V
 fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     st.play = PlayState::Dead;
     let swung = p.swung == Some(true);
+    let miss = if p.bunt {
+        PitchCall::MissedBunt
+    } else {
+        PitchCall::SwingingStrike
+    };
     let call = if p.hit_body {
         if swung {
-            PitchCall::SwingingStrike
+            miss
         } else if p.in_zone == Some(true) {
             PitchCall::CalledStrike
         } else {
             PitchCall::HitByPitch
         }
     } else if swung {
-        PitchCall::SwingingStrike
+        miss
     } else if p.in_zone == Some(true) && !p.bounced {
         PitchCall::CalledStrike
     } else {
@@ -742,7 +758,10 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     }
     let uncaught_third = !p.hit_body
         && (p.bounced || p.loose.is_some())
-        && matches!(call, PitchCall::SwingingStrike | PitchCall::CalledStrike)
+        && matches!(
+            call,
+            PitchCall::SwingingStrike | PitchCall::MissedBunt | PitchCall::CalledStrike
+        )
         && st.strikes == 2
         && (st.bases[0].is_none() || st.outs >= 2);
     if uncaught_third {
@@ -1052,7 +1071,10 @@ fn score_run(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
 fn apply_call(st: &mut RulesState, call: PitchCall, ev: &mut Vec<Event>) {
     match call {
         PitchCall::Ball => st.balls += 1,
-        PitchCall::CalledStrike | PitchCall::SwingingStrike => st.strikes += 1,
+        PitchCall::CalledStrike
+        | PitchCall::SwingingStrike
+        | PitchCall::MissedBunt
+        | PitchCall::FoulBunt => st.strikes += 1,
         PitchCall::Foul => {
             if st.strikes < 2 {
                 st.strikes += 1
@@ -1148,6 +1170,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         }
     }
     LivePlay {
+        bunt: false,
         fair: FairFoul::Pending,
         grounded: false,
         first_touch: None,
@@ -1187,8 +1210,13 @@ fn decide(st: &mut RulesState, fair: bool, ev: &mut Vec<Event>) {
             return;
         }
         // Uncaught foul: dead ball, runners return (rules-spec §7.4).
+        let call = if lp.bunt {
+            PitchCall::FoulBunt
+        } else {
+            PitchCall::Foul
+        };
         st.play = PlayState::Dead;
-        apply_call(st, PitchCall::Foul, ev);
+        apply_call(st, call, ev);
     }
 }
 
@@ -1204,7 +1232,12 @@ fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = &mut st.play else {
         return;
     };
-    if situation && lp.fair == FairFoul::Pending && !lp.grounded && lp.infield_fly.is_none() {
+    if situation
+        && !lp.bunt
+        && lp.fair == FairFoul::Pending
+        && !lp.grounded
+        && lp.infield_fly.is_none()
+    {
         lp.infield_fly = Some(t);
         ev.push(Event::InfieldFly { t });
     }

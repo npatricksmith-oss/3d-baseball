@@ -68,6 +68,7 @@ fn told(
         outcome,
         choice_base: base,
         sacrifice_fly: false,
+        sacrifice_bunt: false,
         rbi: 0,
         ground_double_play: false,
     };

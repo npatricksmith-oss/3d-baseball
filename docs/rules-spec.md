@@ -51,7 +51,8 @@ The complete vocabulary `bb_game` may send. Each is a plain record; positions in
 | :--- | :--- | :--- |
 | `PitchDelivered` | pitcher, t_release | Release |
 | `PitchCrossed` | t, ball center at the judgment plane (x, z), zone top/bottom, `bounced_before_plane` | Physics spec §10 |
-| `SwingMeasured` | max bat-yaw angle reached, t_contact or none, `offered_bunt` | End of swing (agent-models §3.6) |
+| `SwingMeasured` | max bat-yaw angle reached, t_contact or none | End of swing (agent-models §3.6) |
+| `BuntOffered` | t | The batter holds the bat in the way of the pitch to bunt it (agent-models §3.9). Before `BatContact` or `SwingMeasured`. A bat pulled back in time is no bunt |
 | `BatContact` | t, contact point | Physics spec §7 |
 | `BallTouched` | t, what (`Ground{surface}`, `Wall{segment}`, `FoulPole`, `Base{n}`, `Body{agent}`, `Glove{agent}`, `Umpire`, `OutOfPlay{area}`), ball position, ball radius-edge distance to each foul line | `Wall`: any wall of the playing-field boundary below its top, the backstop and foul-territory walls included. `OutOfPlay`: the ball crossed the boundary over a wall's top or into a dugout (physics-spec §9.5), with the exit point (x, y, and its height z for presentation) and `in_flight` (no ground touch since the bat or the last throw's release). It is sent when the ball is dead: over the fence as it clears; a throw as it crosses; a batted ball over a foul-territory wall when it comes down in the seats, since a fielder may reach over the rail for it until then (§5.3) | Every ball contact |
 | `BallPassedBase` | t, base (1 or 3), side (fair/foul) | Ball center crosses the line through 1B or 3B perpendicular to the foul line, while on or near the ground |
@@ -132,7 +133,7 @@ Facts for one pitch are judged in this order. The first rule that applies decide
 2. **Bat contact** (`BatContact`):
    - **Foul tip** if the first touch after the bat is the catcher's glove, the catcher secures it (`GloveSecured`), and the bat-to-glove time is ≤ `t_tip` = 0.12 s [E] ("sharp and direct", OBR definitions). A foul tip is a **strike** and the ball stays live (runners may steal).
    - Otherwise the ball is **batted**: enter the live-ball play (§5). The pitch result (fair, foul, in play) is recorded when §5.2 decides it.
-3. **Swing and miss:** **strike**. The ball stays live.
+3. **Swing and miss**, or a bunt offer that misses: **strike**. The ball stays live. A missed bunt has its own call (`MissedBunt`).
 4. **No swing:** **called strike** if the zone test passes and the pitch did not bounce before the plane; otherwise **ball**. A pitch that hits the plate or ground before the plane is always a ball when taken [S].
 5. **Pitch touches the umpire:** no special effect; the ball stays live.
 
@@ -145,7 +146,8 @@ Facts for one pitch are judged in this order. The first rule that applies decide
 | Strike three, not caught (bounced first, or not secured), and (first base unoccupied **or** two outs) | **Uncaught third strike**: batter becomes a runner; ball live. The batter is out if tagged or if first base is touched by a fielder holding the ball before the batter reaches it [S: OBR 5.05(a)(2), 5.09(a)(3)] |
 | Strike three, not caught, first base occupied, fewer than two outs | **Strikeout**, batter out; ball live for runners |
 | Foul with fewer than two strikes | Strike |
-| Foul with two strikes | No change (a foul bunt with two strikes is a strikeout, M5) |
+| Foul with two strikes | No change |
+| Foul bunt (`FoulBunt`) | Strike at any count, so with two strikes a strikeout [S: OBR 5.09(a)(4)] |
 | Foul tip with two strikes | Strikeout (caught by definition); ball live |
 
 ### 4.5 Check swing
@@ -515,6 +517,7 @@ A misplay that is ordinary and lets any runner (including the batter-runner afte
 - **Uncontrolled pitches are deferred.** A bounce or difficult reception costs transfer time but the catcher still controls the pitch. There is no wild pitch or passed ball advance. If added, apply OBR 9.13 and 9.12(f), including the out-before-advance comment, and 9.07(a),(h) for steals begun before delivery versus advances on a loose pitch.
 - **OBR 9.07(d),(g),(h).** Credit the unaided steal or charge caught stealing on the tag. If the lead runner is out on a double steal, the trailing advance is a fielder’s choice. A runner diving back on a pickoff is not trying to advance. For defensive indifference the infield keeps its unguarded alignment through contact. The defense deliberately declines to hold, cover or throw, with no earlier check on this look (lone runner on first, ninth or later and defense ahead by at least three [C]). Record the runner’s advance as a fielder’s choice outside the batter’s FC total. Merely failing to throw is insufficient.
 - **OBR 9.07(b), 9.12(a)(5)–(6),(b),(d)(1)–(2).** On a wild catcher throw still credit the steal. Charge one error only if the throw allows more advancement. On a wild pickoff charge the pitcher if a good throw would have retired the runner or the throw awards bases. A late clean play is no error. A throw that gets past the man at the bag stays in play (2026-12-26); each base a runner takes on it is the thrower's error, and an out that a good throw on a pickoff would have made is too. This model has no error for a man at the bag who drops a catchable throw, and no overslide. On a tag out give the putout to the tagger and the assist to the thrower, excluding the pitcher on a catcher throw (9.09(a)(3), 9.10(a)(1),(b)(2)).
+- **Sacrifice bunt (9.08(a)–(c))** *(built 2026-12-27)*: fewer than two outs, the batter bunted to move a runner (`ScorerEvidence.bunt`), at least one runner moved up, no runner was put out, and the batter was put out at first or would have been without an error or a play at a runner who beat it. No time at bat. A bunt that he beats out is a hit. A bunt for his own hit is no sacrifice.
 - **Sacrifice fly (9.08(d)):** fewer than two outs, a fly or line drive caught (or dropped on error) by an outfielder, or by an infielder running in the outfield, in fair or foul territory, and a runner scores without the help of an error (a run given by a throw out of play does not count). The current reference park's outfield boundary is the 47.40 m [E] radial infield limit used by the live-play settle rule (§5.8); the scorer exposes it as a configurable option. A future park-specific boundary can replace this approximation. **Sacrifice bunt** (M5).
 - **GIDP:** ground ball, two outs recorded on force or batter outs on the play.
 
@@ -690,7 +693,7 @@ With physics and agents connected, `sim-cli game` runs assert after every play t
 | Milestone | Rules |
 | :--- | :--- |
 | **M4** | §4 (all, IBB command included); §5 except out-of-base-path; §6; §7 except balk and catcher's interference; §9.1 lineup validity; §10 hits/errors/FC, WP/PB, RBI, earned runs, W/L/S; §11; §12 corpus ≥ 150 |
-| **M5** | Infield fly (§5.9, built 2026-12-26); steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
+| **M5** | Infield fly (§5.9, built 2026-12-26); steals, pickoffs, balks (§8); out of base path; bunts (foul bunt with two strikes, sacrifice scoring: built 2026-12-27); catcher's interference (bat contacts catcher's glove capsule); basic obstruction (fielder without the ball contacting a runner's path: runner awarded the base they would have reached, v1 = next base) |
 | **M6** | §9.2–9.6 substitutions, D17, mound visits, mid-PA charging, legal-command set in `ViewState`. Built 2026-12-15: §9.1–§9.5 and the scorer's side (§10.6–§10.7). Not yet: mound visits, the command API and the legal-command set |
 | **Deferred** | Other appeals (batting out of order), manager challenges, pitch clock (pacing is presentation, PLAN §9), runner's lane interference, spectator interference, ejections, protests, suspended games, two-way players, DH-loss substitutions, human-umpire mode |
 

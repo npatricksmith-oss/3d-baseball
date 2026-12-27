@@ -39,3 +39,5 @@ Attack direction's CSV sign is taken as negative = pulled (inside pitches and ou
 - `count_table.py`: strikes thrown, swings, contact and fouls by count, MLB beside our `count_table_probe`, and which part makes the walks and strikeouts (same note as the next one).
 - `swing_area_by_movement.py`: how the area where MLB hitters swing moves with the way the pitch bends; the sim's pitches come from the `count_table_probe` example (`docs/calibration/2026-12-27-the-curve-still-to-come.md`).
 - `situation_swing.py`: how the same hitter's swing changes with the runners and the outs, against the bases empty, with the direction of the bat and of the ball (the method of `count_swing.py`); beside the sim's `runners_swing_probe` example (`docs/calibration/2026-12-26-hitting-for-the-runners.md`).
+- `bunts.py`: how often big leaguers bunt, in which spots and who, how the ball leaves the bat and what becomes of it; the fit behind the managers' bunt sign (`docs/calibration/2026-12-27-bunts.md`).
+- `bunt_fielders.py`: where the first and third basemen start on a bunt, how far they run and where they pick it up, from the tracked spots (same note).

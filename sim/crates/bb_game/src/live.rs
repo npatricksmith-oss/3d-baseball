@@ -295,6 +295,8 @@ const BASE_L: f64 = 27.432;
 /// `pivot_y = -0.05`, D23) the straight-line distances to first are 28.16 m RHB and 26.89 m
 /// LHB (~+0.02–0.04 s longer, `docs/calibration/2026-11-29-swing-v3-geometry.md`).
 const BATTER_START: f64 = 0.20;
+/// The same after a sacrifice bunt: he has no swing to finish [E: four bunts on video, June 2026].
+const SACRIFICE_START: f64 = 0.05;
 /// The league-typical time constant of a runner's acceleration, s: what a fielder assumes of
 /// a runner (he does not know the runner's own). A runner's legs and his own judgment use
 /// his own `Runner::tau`.
@@ -1170,6 +1172,10 @@ pub struct RunnerStartParams {
     pub hold_first: Option<bool>,
     /// Breaks chosen before pitch release, indexed by starting base minus one.
     pub covers: [Option<crate::steal::CoverRun>; 2],
+    /// The batter bunted.
+    pub bunt: Option<bb_agents::bunt::BuntKind>,
+    /// The corner infielders running in on a batter who turned to bunt ([`crate::bunt::charge`]).
+    pub charge: [Option<crate::steal::CoverRun>; 2],
     /// Each base's runner's primary lead; `None`: each runner chooses his own before the pitch
     /// (`lead_sizes`).
     pub sizes: Option<[bb_agents::running::LeadSize; 4]>,
@@ -3608,6 +3614,7 @@ fn fact_time(f: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::InfieldFlyJudged { t }
+        | Input::BuntOffered { t }
         | Input::BatContact { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
@@ -6925,7 +6932,8 @@ impl<'a> Sim<'a> {
             self.r[k].fly_look = Some((self.t + RUNNER_FLY_LOOK_S, 0));
         } else {
             let pred = look.project(self.inp.field, [0.0; 4]);
-            if self.contact_play(k, Some(&pred)).is_none()
+            if !self.goes_on_bunt(k, self.r[k].start)
+                && self.contact_play(k, Some(&pred)).is_none()
                 && !self.tag_up_worth_leaving(k, score, &paths, &pred)
             {
                 // He reads it dropping, but the tag-up he would give up is worth more than going
@@ -8043,9 +8051,19 @@ impl<'a> Sim<'a> {
     fn beats_by_own_estimate(&self, i: usize, j: usize) -> bool {
         let fd = &self.f[i];
         let Some(pred) = fd.belief.as_ref() else { return false };
-        let bias = |k: usize| if k >= 6 { -0.15 } else { 0.0 };
+        let bias = |k: usize| if k >= 6 { -0.15 } else { self.leaves_bunt_s(k) };
         let (mine, theirs) = (fd.t_int + bias(i), self.seen_intercept(j, pred).0 + bias(j));
         theirs < mine || (theirs == mine && j < i)
+    }
+
+    /// How much sooner than a teammate fielder `k` must be at a bunt to keep it, s: the pitcher
+    /// leaves it to a corner man who comes in facing the play (agent-models §5.11).
+    fn leaves_bunt_s(&self, k: usize) -> f64 {
+        if k == 0 && self.inp.runner_start.bunt.is_some() {
+            crate::bunt::PITCHER_LEAVES_S
+        } else {
+            0.0
+        }
     }
 
     /// Fielder `j`, known to be going for this ball, has it ahead of chaser `i` by an order
@@ -8074,7 +8092,8 @@ impl<'a> Sim<'a> {
             }
         }
         let path = self.public_path();
-        let r: [f64; 9] = core::array::from_fn(|k| self.seen_intercept(k, &path).0);
+        let r: [f64; 9] =
+            core::array::from_fn(|k| self.seen_intercept(k, &path).0 + self.leaves_bunt_s(k));
         *self.rank_cache.borrow_mut() = Some((self.t, self.ball_gen, pos, vel, r));
         r[j]
     }
@@ -8266,7 +8285,7 @@ impl<'a> Sim<'a> {
     fn first_by_own_estimate(&self, i: usize) -> bool {
         let fd = &self.f[i];
         let Some(pred) = fd.belief.as_ref() else { return false };
-        let bias = |j: usize| if j >= 6 { -0.15 } else { 0.0 };
+        let bias = |j: usize| if j >= 6 { -0.15 } else { self.leaves_bunt_s(j) };
         let mine = fd.t_int + bias(i);
         (0..9).filter(|&j| j != i && (i < 6 || j >= 6) && !(j == 0 && (3..=5).contains(&i))).all(|j| {
             let (chasing, _, this_ball) = self.known(j);
@@ -12596,7 +12615,10 @@ impl<'a> Sim<'a> {
         } else {
             None
         };
-        let own_go = !blocked && (must || play.unwrap_or_else(|| adv.goes(margin, &values)));
+        let own_go = !blocked
+            && (must
+                || self.goes_on_bunt(k, at_base)
+                || play.unwrap_or_else(|| adv.goes(margin, &values)));
         // A discretionary look approaching or holding third. Leave contact reads,
         // tag-ups, mandatory advances and between-base reversals alone.
         let advice = (next == 4 && !blocked && !must && contact.is_none() && play.is_none()
@@ -12627,6 +12649,28 @@ impl<'a> Sim<'a> {
         } else {
             r.goal = at_base;
         }
+    }
+
+    /// How long after the contact the batter's first step out of the box comes, s. Bunting for a
+    /// hit he steps toward first as he meets the ball (agent-models §3.9).
+    fn batter_starts_s(&self) -> f64 {
+        match self.inp.runner_start.bunt {
+            Some(bb_agents::bunt::BuntKind::ForHit) => 0.0,
+            Some(bb_agents::bunt::BuntKind::Sacrifice) => SACRIFICE_START,
+            None => BATTER_START,
+        }
+    }
+
+    /// Whether runner `k` on first or second goes because the sacrifice is on: he goes as he
+    /// sees the ball on its way to the ground, and leaves the race to the bunt (agent-models
+    /// §6.3). A runner on third goes home by his own read: the safety squeeze.
+    fn goes_on_bunt(&self, k: usize, at_base: u8) -> bool {
+        let r = &self.r[k];
+        self.inp.runner_start.bunt == Some(bb_agents::bunt::BuntKind::Sacrifice)
+            && at_base == r.start
+            && (1..=2).contains(&r.start)
+            && !r.catch_seen
+            && self.runner_outs(k) < 2
     }
 
     /// The tag runner `k` must beat, as he believes it, going on from `at_base`: none on a
@@ -13131,7 +13175,11 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let start_t = if self.r[k].start == 0 { self.inp.t_contact + BATTER_START } else { self.inp.t_contact };
+            let start_t = if self.r[k].start == 0 {
+                self.inp.t_contact + self.batter_starts_s()
+            } else {
+                self.inp.t_contact
+            };
             if self.t < start_t {
                 continue;
             }
@@ -16395,7 +16443,12 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
     let t_c = inp.t_contact;
     let mut sim = new_sim(inp, st);
     sim.start_runners();
-    for run in inp.runner_start.covers.into_iter().flatten().filter(|r| r.go < t_c) {
+    let runs = inp
+        .runner_start
+        .covers
+        .into_iter()
+        .chain(inp.runner_start.charge);
+    for run in runs.flatten().filter(|r| r.go < t_c) {
         let fd = &mut sim.f[run.index];
         let (mut track, velocity) = run.motion(fd.pos, fd.a, t_c);
         fd.pos = track.last().unwrap().1;

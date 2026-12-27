@@ -306,9 +306,9 @@ logit(P̃) = c_D · logit(P) + b_D
 | Protect | θ = −0.02 runs [E]; swing-value table uses "avoid strikeout" weighting |
 | Ambush | prior sharpening (§3.1); θ = −0.01 [E] when the dominant type is the sat-on type |
 | Elevate | aim point shifted below the ball's predicted center by δ_elev = 1.0 cm [E] (undercut → lift) |
-| Bunt, HitAndRun | separate behaviors: bunt template (M5); hit-and-run forces a swing and favors contact |
+| Bunt, HitAndRun | separate behaviors: he bunts (§3.9); hit-and-run forces a swing and favors contact |
 
-*Built 2026-12-24 (`bb_game::tactics::SwingCall`):* Normal, Take, Patient, Protect and HitAndRun. Protect is the threshold alone. On the hit-and-run he swings his ordinary swing at every pitch. Ambush, Elevate and Bunt are not built.
+*Built 2026-12-24 (`bb_game::tactics::SwingCall`):* Normal, Take, Patient, Protect and HitAndRun. Protect is the threshold alone. On the hit-and-run he swings his ordinary swing at every pitch. Ambush and Elevate are not built. Bunt (2026-12-27): §3.9.
 
 ### 3.6 Swing model
 
@@ -407,7 +407,7 @@ He knows that he can still stop, so he starts a little more easily: at commit he
 
 Whether it counts as a swing is judged by the rules engine from the bat's pose (`rules-spec.md` §4.5). A slowed bat can still meet the ball. *Check:* in the cage of Petrich & Clark 2018 (one hitter, 77 stop lights) every stop with 380 ms left worked and half of them near 280 ms; ours all work at 340 ms, and half near 247 ms. *Until 2026-12-26* he could stop only up to 0.28 s before contact and always within 40 ms, so the bat never got near the plate.
 
-**Bunt** (M5): a separate near-static template; the batter positions the bat on the predicted path and applies the bunt-grip COR multiplier (physics spec §8.4).
+**Bunt:** §3.9.
 
 ### 3.7 Body and hit-by-pitch evasion
 
@@ -425,6 +425,19 @@ Each batter keeps a memory per opposing pitcher and pitch type: `n_k`, the numbe
 - **Model correction:** the batter's expected spin for type k moves toward the observed spin cue of each pitch seen: learning rate η / (1 + n_k).
 - This is the mechanism for the times-through-the-order penalty (PLAN §8.6). Nothing scripts it.
 - Memory is part of `SaveState` ([data-formats §7.1](data-formats.md)).
+
+### 3.9 Bunt
+
+*Built 2026-12-27 (`bb_agents::bunt`, #899; [note](calibration/2026-12-27-bunts.md)).* He turns to the pitcher, holds the bat across the front of the plate and lets the pitch come to it. The world resolves the contact as for any swing.
+
+- **When he turns.** On a sacrifice he starts 0.60 s before the release and is ready before the ball leaves the hand. For a hit he starts 0.10 s before the release [E: video]. The turn takes 0.24 s.
+- **How he waits.** The barrel is over the middle of the plate, 8 cm above the top of the zone, 22° above his hands [S: coaching, "start at the top of the zone, barrel above the hands"; numbers E: video].
+- **Whether he offers.** He watches the pitch with the same eyes as a hitter (§3.2). He offers when he gives it at least 0.20 to be a strike [D: 30% of the pitches that big leaguers bunted at were outside the zone]. If not, he pulls the bat back.
+- **How he meets it.** He takes the barrel to the ball's height and follows the ball until 0.11 s before it arrives [S: Brenner & Smeets 1997, the time a hand needs to answer a target that moves]. In the last 0.12 s he pushes the barrel at the ball, to 3.6 m/s [D: exit speed]. He aims the middle of the bat 1.2 cm above the middle of the ball [D: launch angle]. The meeting point is 0.65 m in front of the back point of the plate.
+- **How well.** The height of the bat is off by an SD of 1.4 cm and its direction by 9°, for an average `BatControl` [D: 8% of the offers missed; the spread of the directions].
+- **Where to.** Along a line, 35° from the middle. Toward third with a runner on second (70% of the times), toward first a little more often with a runner on first or third [S: Statcast]. Left-handed hitters with nobody on: 60% toward third. Others: 70%.
+- **After it.** For a hit he goes at the contact. After a sacrifice bunt he goes 0.05 s later (`SACRIFICE_START`), sooner than after a swing (0.20 s), because he has no swing to finish [E: four bunts on video].
+- Not built: a bluff (he shows a bunt and swings), a drag bunt on the run, a push bunt past the pitcher, the suicide squeeze.
 
 ---
 
@@ -919,6 +932,15 @@ The owner asked that fielders get a jump on the ball, anticipating where it will
 
 Pitch type (the called pitch) was assessed as a cue on 2026-11-13 and carries no spray information in the sim (type means within 1.3°; see the cue measurements in this section).
 
+### 5.11 Fielding a bunt
+
+*Built 2026-12-27 (`bb_game::bunt`, `tactics::Infield::Bunt`; [note](calibration/2026-12-27-bunts.md)).*
+
+- **They look for one.** With a sacrifice in order and a chance of at least 0.10 (§7), the first and third basemen stand 75 ft from home [S: Savant's tracked start spots, runners on first and second, none out]. The first baseman stays at the bag when he holds a runner on it.
+- **They charge.** Each corner man who has no base to cover on the pitch runs in `IF_REACTION_S` after the batter begins to turn. He does not know that a bunt comes until he sees that.
+- **The pitcher leaves it to them.** He keeps a bunt only when he gets there at least 0.6 s before a teammate (`PITCHER_LEAVES_S`): the corner men come in with their faces to the play [S: UNC baseball camp, "Third base", the third baseman has priority over the pitcher; time D: who fielded 294 bunts].
+- All else is ordinary fielding: who covers which base, which out to take, the throw.
+
 ---
 
 ## 6. Runners and Base Coaches
@@ -1030,6 +1052,7 @@ advance if  P̂(safe) · ΔRE_safe + (1 − P̂(safe)) · ΔRE_out  >  ΔRE_hold
   - **A tag that cannot gain the base goes partway (Proposed, 2026-11-30).** A runner on first or second who reads a catch at or above his tag-up cut-off, but believes a tag-up could not take the next base (his chance at his caution, set on the bag and leaving on the likeliest catch against a typical transfer and throw from there, below `TAG_HOPELESS_P` = 0.1 [E]), goes partway as far as he can get back from instead of standing on the bag: if it is caught he gives up nothing, if it drops he is that much farther along (saved play 100). With no recoverable hold he tags up as before. From third he tags up as before: the tag is his way home.
 - **An infield fly (2026-12-26, #352; rules-spec §5.9, [note](calibration/2026-12-26-infield-fly.md)).** `RUNNER_CATCH_CALL_REACT_S` after the umpire's call, every runner counts the batter as out and knows that he is not forced (`Sim::forced`, `runner_sees_out`), and so does every fielder. A runner is already back near his bag by then, because he reads the high fly as a catch; when it drops he stays, and the fielders have no force to throw for.
 - The public `Catch` ruling or the no-catch ruling from a recorded ground or wall touch resolves the read. The runner carries his intended movement for `RUNNER_CATCH_CALL_REACT_S` = 0.25 s [E: the same quarter second as the two-out runner's contact cue, `RUNNER_CONTACT_REACT_S`] after that fact, then heads back or makes the advance decision. The rules record the batter’s out, remove the force and judge retouch at the actual catch time. Until the runner sees the call, traffic and race estimates use his previous force and out count, and a new advance decision waits. The wait starts from what he sees, not from the ruling: any glove possession with no ground or wall touch seen before it holds his new decisions and relooks for the same reaction interval, whether or not the rules record a catch; a possession that is not a catch is then a new thing to look at (catch-read fixes review P1-3). A runner already planted and anticipating a tag-up keeps his set-start reaction in §6.4.
+- **A sacrifice bunt (2026-12-27; [note](calibration/2026-12-27-bunts.md); `goes_on_bunt`).** With the sacrifice on and fewer than two outs, a runner on first or second goes for the next base as soon as he reads that the ball goes to the ground, and does not weigh the race. A bunt in the air holds him, as any fly does. A runner on third goes home by his own read (the safety squeeze).
 - **Not built:** advice at second (owner’s Q10 (a)), the turn decision a stride before the base, per-runner caution.
 
 ### 6.4 Tag-ups and tags (2026-11-14; values from docs/calibration/2026-11-14-tag-ups.md)
@@ -1105,6 +1128,8 @@ advance if  P̂(safe) · ΔRE_safe + (1 − P̂(safe)) · ΔRE_out  >  ΔRE_hold
 **The infield comes in (2026-12-26, `bb_game::infield_in`, #910; [note](calibration/2026-12-26-infield-in.md)).** With a runner on third, fewer than two outs and a lead of two runs at most, every computer manager brings the infield in, or only the corners (35% of the times), as often as big-league managers do by inning, lead, outs and the other runners [S]. One draw for each plate appearance. A style moves the odds: By the numbers 0.4 times, Old school 2.5 times. (Before, only clubs' managers did it, late in games within a run.)
 
 **He gives signs before each pitch (2026-12-26, `bb_game::signs`, #776; [note](calibration/2026-12-26-manager-signs.md)).** They use a person's own orders. **Hold:** nobody steals when one run changes little (behind by four from the fourth inning, by three from the seventh, by two from the ninth, or ahead by five from the seventh); on defensive indifference he keeps the runner on first in 80% of plate appearances. **Take:** with a runner going and fewer than two strikes the batter takes a quarter of the pitches. **Pitch around:** first base open, a runner in scoring position, and a bat 1.8 m/s faster than the next batter's (2.2 with fewer than two out). **Outfield deep:** from the ninth with a lead of one and the tying run at bat, or on first with two out. **Hit and run:** only the styles Bold on the bases and Old school, at 1-0, 1-1 or 2-1 with a lone runner on first, fewer than two out, a close score and a hitter who controls his bat 1.6 times better than average. All but the outfield are fitted to Retrosheet 2024.
+
+**Bunt (2026-12-27, `bb_game::bunt`, #899; [note](calibration/2026-12-27-bunts.md)).** Every computer manager gives the bunt sign as often as big-league hitters try one. The chance for a plate appearance comes from the runners and outs, the score and the inning, and from how much slower the hitter's bat is and how much faster he runs than the average hitter of the two lineups [S: a fit to the plate appearances of 570 games of 2025, `analysis/statcast/bunts.py`]. A slow bat and a quick runner bunt most. With nobody on he bunts for a hit. The sign stays on until he has offered at a pitch once; 12% try again. With two strikes he swings. By the numbers bunts 0.4 times as often, Old school 2.5 times [E].
 
 Uses the identical command API (data-formats §6). v1 policy, detailed in M6:
 - **Win expectancy and leverage** from the learned tables (§8).

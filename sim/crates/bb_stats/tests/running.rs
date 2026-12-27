@@ -87,6 +87,7 @@ fn ran(
         outcome,
         choice_base: None,
         sacrifice_fly: false,
+        sacrifice_bunt: false,
         rbi: 0,
         ground_double_play: outcome == Outcome::Out
             && outs.len() == 2

@@ -7,6 +7,7 @@ use bb_math::KeyedRng;
 use bb_physics::BallState;
 use bb_physics::pitch::{PitchShape, launch};
 
+use crate::bunt;
 use crate::pitcher::IntendedRelease;
 
 /// Truncation of all execution and perception noise, in σ (agent-models §1.3).
@@ -135,6 +136,16 @@ pub fn execute_swing(intended: &IntendedSwing, noise: &SwingNoise, rng: &mut Key
     let effort = noise.effort * effort_rng.truncated_normal(TRUNC_SIGMA);
     let placement = Placement { plane_tilt, v_offset, reach, t_shift, effort };
     ExecutedSwing { swing: apply_placement(intended, &placement), placement }
+}
+
+/// How far off a batter holds the bat on one bunt (agent-models §3.9). It grows with his `BatControl`, and
+/// `k_miss` scales it as in [`SwingNoise`].
+pub fn execute_bunt(b: &BatterAttrs, k_miss: f64, rng: &mut KeyedRng) -> bunt::Hold {
+    let hands = b.bat_control * k_miss / BatterAttrs::average_rhb().bat_control;
+    bunt::Hold {
+        height: bunt::HOLD_SIGMA_M * hands * rng.truncated_normal(TRUNC_SIGMA),
+        turn: bunt::TURN_SIGMA_RAD * hands * rng.truncated_normal(TRUNC_SIGMA),
+    }
 }
 
 /// Execution noise of a throw (agent-models §5.5).

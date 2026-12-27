@@ -1,0 +1,37 @@
+id = "bunt-001"
+title = "A bunt that goes foul with two strikes is strike three"
+rules = ["OBR 5.09(a)(4)", "rules-spec 4.4"]
+milestone = "M5"
+tags = ["bunt"]
+
+[initial]
+count = [0, 2]
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+
+[[step]]
+fact = "BuntOffered"
+t = 0.40
+
+[[step]]
+fact = "BatContact"
+t = 0.42
+
+[[step]]
+fact = "BallTouched"
+t = 0.9
+what = "Ground"
+pos = [-6.0, 1.0]
+
+[[step]]
+fact = "GloveSecured"
+t = 1.6
+fielder = "H.C"
+pos = [-7.0, 1.2]
+expect_events = [{ event = "PitchResult", call = "FoulBunt" }, { event = "PlateAppearanceEnded", batter = "A.4", result = "Strikeout" }]
+
+[expect]
+outs = 1
