@@ -185,10 +185,12 @@ function outFromUnder(leg) {
   leg.knee = kneeAt(hip, ankle, toe, length, opening)
 }
 
+// How far a shoe turns from the hips, rad.
+export const TOE_TURN = 1.28
+
 export function legTarget(hip, ankle, toe, heel, hips, length, opening, clear = 0, guide = 1) {
   const delta = turn(hips, toe, 1) - hips
-  const maxAngle = 1.28
-  if (Math.abs(delta) > maxAngle) toe = hips + clamp(delta, -maxAngle, maxAngle)
+  if (Math.abs(delta) > TOE_TURN) toe = hips + clamp(delta, -TOE_TURN, TOE_TURN)
   const hipSide = across(hips)
   // Guide the knee back under the hip on a cross-step. A fixed out-toed
   // pole can put a raised thigh almost parallel to the belt.

@@ -1835,6 +1835,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     else {
       // At a base, or on a slide, the ball stays where the recording leaves it.
       if (!event.terminal || dt < 0 || keepsGoing(event)) pocket.add(root).sub(poseAt(actor.track, event.at).position)
+      // But one who runs on over the base with it (ease-down.js) does not leave his hands behind.
+      else if (event.bag && !event.tags?.length && !event.diving && !event.riseAt) {
+        const on = root.clone().sub(poseAt(actor.track, event.at).position)
+        pocket.addScaledVector(on, ease(on.length(), 0.12, 0.4))
+      }
       pocket.z = Math.max(0.131, pocket.z)
       // Many intercepts are recorded at or just behind the player's
       // centre. Set the body behind the web instead of reaching between
@@ -2829,7 +2834,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     if (recover) {
       const tuck = glove
-        ? point(neck, chest, side * 0.126, 0.324, -0.23)
+        // Turned to the mound over open hips he keeps that elbow out of his side.
+        ? point(neck, chest, side * (0.126 + 0.05 * Math.abs(reset)), 0.324, -0.23)
         : facing(neck, side * 0.236, 0.187, -0.415)
       hand.lerp(tuck, recover)
     }

@@ -532,9 +532,9 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   const coil = angleMix(chest, hipTurn, 1) - chest
   const hbp = hbpMotion(hbpInfo(play, actor, timing), now)
   const hips =
-    (Math.abs(coil) <= 0.83
+    (Math.abs(coil) <= 0.79
       ? hipTurn
-      : chest + Math.sign(coil) * (0.83 + 0.21 * Math.tanh((Math.abs(coil) - 0.83) / 0.21))) +
+      : chest + Math.sign(coil) * (0.79 + 0.17 * Math.tanh((Math.abs(coil) - 0.79) / 0.17))) +
     // Hips already coiled for the swing have less room to turn away.
     (hbp?.hipYaw ?? 0) * (1 - 0.35 * load)
   const torsoTurn = chest + (hbp?.chestYaw ?? 0)

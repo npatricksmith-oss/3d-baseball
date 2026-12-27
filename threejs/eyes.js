@@ -16,6 +16,8 @@ const NECK_RUNNING = 1.05
 // The quickest a head turns, rad/s. Healthy people average about 348 degrees
 // a second in a fast turn, and nobody needs all of it here.
 const NECK_SPEED = 5.2
+// A fielder who turns to go back for a ball does need it, or he loses the ball.
+const NECK_BACK = 6
 const FOLLOW = 11
 const STEP_S = 1 / 30
 // A fielder running with the ball behind him, or a runner with it far to one
@@ -126,7 +128,8 @@ function plan(play, actor, contact, base, facing) {
     }
     const last = out.at(-1)
     if (last) {
-      at += clamp((to - at) * FOLLOW * STEP_S, -NECK_SPEED * STEP_S, NECK_SPEED * STEP_S)
+      const most = STEP_S * (actor.fielding && t - contact < FIRST_LOOK_S ? NECK_BACK : NECK_SPEED)
+      at += clamp((to - at) * FOLLOW * STEP_S, -most, most)
       onBall = lerp(last[3], onBall, Math.min(1, FOLLOW * STEP_S))
       down = lerp(last[5], down, Math.min(1, FOLLOW * STEP_S))
     } else at = to
