@@ -720,7 +720,7 @@ export function delivery(play, actor, now, style, pose, weight,
   }
   // So does a man with the ball coming right back at him: he goes from there to the ball.
   if (oneLeg && t > 0.3) {
-    const there = b.pelvis.clone().sub(pose.pelvis).setZ(0).multiplyScalar(1 - ease(t, Math.min(lands - 0.06, oneLeg.over - 0.5), oneLeg.over))
+    const there = b.pelvis.clone().sub(pose.pelvis).setZ(0).multiplyScalar(1 - ease(t, Math.min(lands - 0.06, oneLeg.over - 0.36), oneLeg.over))
     for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
   }
   const fieldNeck = pose.neck.clone()
@@ -870,7 +870,7 @@ export function delivery(play, actor, now, style, pose, weight,
     // picks it up, then does the same with the back one.
     const lets = back ? 1 - ease(t, resetAt - 0.1, resetAt + 0.05) : 1 - ease(t, 0.515 - 0.185 * hurry, 0.555 + 0.045 * hurry)
     const goes = back ? ease(t, resetAt, resetAt + 0.05) : ease(t, 0.54 - 0.2 * hurry, 0.57 + 0.04 * hurry)
-    const off = back ? 0 : ease(t, lands - 0.02, lands + 0.05)
+    const off = back ? 0 : ease(t, lands - 0.1, lands + 0.06)
     const grip = walk ? walk.grip : oneLeg ? Number(!back) - off : lets
     const lifted = walk ? 1 - grip : oneLeg ? off : goes
     const swinging = !back && t < PLANT ? 1 : airborne(leg.ankle, leg.heel)
