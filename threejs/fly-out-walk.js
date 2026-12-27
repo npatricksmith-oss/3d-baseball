@@ -9,7 +9,7 @@ import { poseAt } from './tracks.js'
 // through him (Nathan, 96951/23). In MLB clips the batter keeps on at a jog, clear
 // of that runner, and leaves for his dugout. Only the viewer's copy changes.
 // The times and speeds are estimates.
-export const FLY_JOG_MPS = 2.9
+export const FLY_JOG_MPS = 3.2
 const LEAST_JOG_M = 6
 // He sees the catch before he does anything about it.
 const SEES_S = 0.25
@@ -21,7 +21,7 @@ const STRAIGHT = [0, 1.5, 3, 5, 8]
 // And how far he bears off to the side on it to get round a man, in radians.
 const VEER = [0, -0.35, 0.35, -0.8, 0.8, -1.3, 1.3]
 // So much more room than others get he leaves to a runner who goes back, in metres.
-const WIDE_M = 0.8
+const WIDE_M = 1.6
 // How long he may stand and let the runner go by, in seconds.
 const WAIT = [0.7, 1.4, 2.1, 3]
 const LAST_WAIT_S = 2.4
