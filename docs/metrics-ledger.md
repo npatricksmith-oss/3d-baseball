@@ -408,6 +408,28 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-27 (four changes in one merge, PR #1012)
+
+[Cutoff jobs and two men on a bag](calibration/2026-12-27-cutoff-jobs.md) (part of #161, #162, #163), [throws to second with a runner on second or third](calibration/2026-12-27-throws-to-second.md), and two repairs: a runner takes his turn at second when the runner ahead comes back to third, and a pitch that gets away is charged when only the batter reaches first on it (records only). The drawing changes in the same merge (#998, #1003, #1004) change no game. Before is the row of PR #991; after is the game code of `2071c1dd`, which also holds PR #1007 (row below). 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.84 → 4.82 | 4.81 → 4.82 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.5 → 11.5 | 11.5 → 11.5 |
+| HR/PA | 2.59 → 2.58 | 2.73 → 2.73 |
+| Reached on BIP | 31.6 → 31.5 | 30.8 → 30.9 |
+| GB hit | .249 → .247 | .236 → .238 |
+| LD hit | .689 → .690 | .686 → .688 |
+| FB hit | .111 → .112 | .112 → .109 |
+| PU hit | .003 → .004 | .003 → .003 |
+| GB fielder's choice | .033 → .032 | .037 → .037 |
+| GB with 2+ outs | .060 → .061 | .064 → .063 |
+| Steal attempts/game | 1.84 → 1.84 | 1.87 → 1.85 |
+| Safe steals | 85.4% → 85.0% | 84.3% → 84.5% |
+
+Nothing moves beyond chance. What changed is who does a job. In 100 games, against main `aecc353c`: balls on which the middle infielders trade a cutoff job 183 → 146, trades after a run of 5 m or more 113 → 88, plays with two men on one bag for more than half a second 20 → 5. The trades that are left are mostly singles that turn into deep balls (#161 stays open). The change at second base alone (300 games per set, on `ef9ea937`): runs 4.80 → 4.81 [4.83 → 4.83]; of throws to second with a runner on second or third, a man can stop 65% → 67% (400 games).
+
 ### 2026-12-27 (middle infielders before the first hop, PR #1007)
 
 The second baseman and shortstop already running to a grounder allow more room for error in their estimate before the bounce ([agent models §5.3](agent-models.md#53-movement)). Before is the PR #985 row below (`c9620683`, identical simulator sources to base `93294fd0`). After is `672b701e`, 300 games per set, with the optional Rerun visualizer disabled. No rules warnings.
