@@ -43,20 +43,36 @@ test('the first baseman who calls the pitcher off has the ball and waves', () =>
   for (const side of [-1, 1]) assert.ok(waves.some((w) => w.actor.throwingSide === side), `no thrower on side ${side}`)
 })
 
-test('he shows the pitcher the open palm of his free hand, above his shoulder', () => {
-  for (const { wave, pose, pitcher, actor, where } of waves) {
-    const t = (wave.up + Math.max(wave.up, wave.lower)) / 2
-    const p = pose(t)
-    const bare = 1 - p.gloveArm
-    const arm = p.arms[bare]
-    const { stature } = profile(actor)
-    assert.ok(arm.hand.z > p.neck.z + 0.15 * stature, `${where}: his hand is at ${arm.hand.z}`)
-    assert.ok(arm.open > 0.8, `${where}: his hand is closed`)
-    solveArm(arm, shoulderCap(p, arm), bare ? 1 : -1, stature)
-    const palm = new Vector3(0, 0, bare ? -1 : 1).applyMatrix4(arm.palm)
-    const toward = poseAt(pitcher.track, t).position.sub(p.pelvis).setZ(0).normalize()
-    assert.ok(palm.dot(toward) > 0.75, `${where}: his palm is ${palm.dot(toward)} to the pitcher`)
-    assert.ok(new Vector3(1, 0, 0).applyMatrix4(arm.palm).z > 0.8, `${where}: his fingers do not point up`)
+test('he holds his free arm out level and shows the pitcher the open palm', () => {
+  for (const { wave, pose, pitcher, actor, where } of waves)
+    for (let t = wave.up; t <= Math.max(wave.up, wave.lower); t += 0.05) {
+      const p = pose(t)
+      const bare = 1 - p.gloveArm
+      const arm = p.arms[bare]
+      const { stature } = profile(actor)
+      const reach = arm.hand.clone().sub(arm.shoulder)
+      const rise = Math.asin(reach.z / reach.length()) * 180 / Math.PI
+      assert.ok(Math.abs(rise) < 15, `${where}: his arm is ${rise} degrees from level at ${t}`)
+      assert.ok(arm.hand.z < p.neck.z + 0.05 * stature, `${where}: his hand is up at ${arm.hand.z}`)
+      assert.ok(arm.open > 0.8, `${where}: his hand is closed`)
+      const cap = shoulderCap(p, arm)
+      solveArm(arm, cap, bare ? 1 : -1, stature)
+      const elbow = cap.sub(arm.elbow).angleTo(arm.wrist.clone().sub(arm.elbow)) * 180 / Math.PI
+      assert.ok(elbow > 130, `${where}: his elbow is bent to ${elbow} degrees`)
+      const palm = new Vector3(0, 0, bare ? -1 : 1).applyMatrix4(arm.palm)
+      const toward = poseAt(pitcher.track, t).position.sub(p.pelvis).setZ(0).normalize()
+      assert.ok(palm.dot(toward) > 0.75, `${where}: his palm is ${palm.dot(toward)} to the pitcher`)
+      assert.ok(new Vector3(1, 0, 0).applyMatrix4(arm.palm).z > 0.75, `${where}: his fingers do not point up`)
+    }
+})
+
+test('the pitcher slows down and stops short of the bag when he sees it', () => {
+  for (const { park, pitcher, at, where } of waves) {
+    const first = new Vector3(park.base / Math.SQRT2, park.base / Math.SQRT2, 0)
+    const spot = (t) => poseAt(pitcher.track, t).position
+    const speed = (t) => spot(t + 0.1).distanceTo(spot(t)) / 0.1
+    assert.ok(speed(at + 1.2) < 0.6 * speed(at), `${where}: he runs on at ${speed(at + 1.2)} m/s`)
+    assert.ok(spot(at + 2.5).distanceTo(first) > 3, `${where}: he goes on to the bag`)
   }
 })
 
@@ -72,7 +88,7 @@ test('the wave changes only the free arm and the head', () => {
     }
 })
 
-test('his hand goes up and down smoothly, clear of his face, and is down for the bag', () => {
+test('his hand goes out and back smoothly, clear of his face, and is down for the bag', () => {
   let fastest = 0, nearest = Infinity
   for (const { wave, pose, event, actor, where } of waves) {
     const { stature } = profile(actor)
