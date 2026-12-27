@@ -2577,7 +2577,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (!glove) {
         if (form?.kind === 'two') target = coverHand(pocket, heading, side, low)
         else if (form?.kind === 'one' && !event.bag && !event.tags?.length)
-          target = facing(neck, side * lerp(0.4, 0.3, form.backhand), lerp(0.06 + 0.16 * low, -0.66, form.backhand), lerp(-0.33, 0.1, form.backhand))
+          target = facing(neck, side * lerp(0.4, 0.42, form.backhand), lerp(0.06 + 0.16 * low, -0.7, form.backhand), lerp(-0.33, 0.24, form.backhand))
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       }
       hand.lerp(target, field)
@@ -2854,7 +2854,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       body.add(overThigh(body)).add(facing(new V(), side * 0.056, 0, 0))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
       // On a backhand the bare hand stays behind him until he has the ball.
-      hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.04, 0.24))))
+      hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.1, 0.34))))
     }
     const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
     // The elbow of the bare arm goes up and out as the ball comes to his hip, so
