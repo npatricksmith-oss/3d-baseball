@@ -349,12 +349,13 @@ export function struckOut(play) {
 }
 
 // After strike three he has time to bring the bat back. He goes the way he came,
-// but slower through the middle, where his swing was fast.
+// but slower through the middle, where his swing was fast. `start` is where the
+// bat left his stance.
 const UP = new V(0, 0, 1)
 const BACK_S = 1.75
 const BACK_STEPS = 120
 const BODY_SHARE = 12 // m of the bat's way for each second of the swing
-function bringBack(play, finish, time = BACK_S) {
+function bringBack(play, finish, time = BACK_S, start = 0) {
   const tip = (t) => {
     const { position, rotation } = batAt(drawnBat(play), t)
     return new V(0.86, 0, 0).applyQuaternion(rotation).add(position)
@@ -362,9 +363,9 @@ function bringBack(play, finish, time = BACK_S) {
   const marks = [{ t: finish, way: 0 }]
   let last = tip(finish)
   for (let i = 1; i <= BACK_STEPS; i++) {
-    const t = lerp(finish, 0, i / BACK_STEPS)
+    const t = lerp(finish, start, i / BACK_STEPS)
     const next = tip(t)
-    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * finish / BACK_STEPS })
+    marks.push({ t, way: marks[i - 1].way + next.distanceTo(last) + BODY_SHARE * (finish - start) / BACK_STEPS })
     last = next
   }
   return (t) => {
@@ -496,10 +497,11 @@ function planWait(play, base) {
   const mirror = sideOf(actor)
   const { contact, finish } = batting
   const home = finish + RETURN.follow + BACK_S
-  const clock = bringBack(play, finish)
+  // He squares round to bunt while the pitcher still has the ball.
+  const clock = bringBack(play, finish, BACK_S, batting.bunt ? batting.launch : 0)
   const heldBat = (t) => swingBat(play, actor, clock(t))
   const swinging = (t) =>
-    easeShoulders(swingPose(play, actor, clock(t), batting, base, true), profile(actor).stature, ease(t, finish, finish + 0.2))
+    easeShoulders(swingPose(play, actor, clock(t), batting, base, !batting.bunt), profile(actor).stature, ease(t, finish, finish + 0.2))
   const up = swinging(home)
   const spot = spotOf(actor)
   // Where the ball is, also after the recording has let go of it.

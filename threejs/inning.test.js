@@ -101,8 +101,10 @@ for (const call of ['SwingingStrike', 'CalledStrike', 'Ball', 'HitByPitch']) {
       const { timing, batting, events, cues, ballEnd } = review(play)
       assert.equal(timing, null)
       assert.ok(batting.finish <= play.duration)
-      // A checked swing that is called a ball still has a swing to hear.
-      assert.ok(cues.some((c) => c.name === (play.pitch.swing ? 'Swing' : 'Take')))
+      // A checked swing that is called a ball still has a swing to hear. He can
+      // also offer to bunt, and pull the bat back or miss.
+      const { swing, bunt } = play.pitch
+      assert.ok(cues.some((c) => c.name === (swing ? 'Swing' : bunt ? 'Bunt' : 'Take')))
       assert.ok(ballEnd > 0 && ballEnd <= play.ball.at(-1)[0])
       assert.equal(shotAt('broadcast', play.duration, timing, events, play).mode, 'broadcast-pitch')
       if (call === 'HitByPitch') {
