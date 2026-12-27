@@ -115,6 +115,12 @@ function passes(actor, bx, by) {
   return false
 }
 
+// Whether the recording goes on for a step after he is over that bag.
+const goesPast = (actor, bx, by) => {
+  const [, [x, y]] = actor.track.at(-1)
+  return passes(actor, bx, by) && Math.hypot(x - bx, y - by) > 0.6
+}
+
 // Scoreboard advances require every intervening bag, even if both
 // viewers used to miss it. Include scoring runs, returns and crossings
 // before an out (the next half's scoreboard can already be empty).
@@ -442,8 +448,8 @@ export function checkClips(t, source, clips, base, checked) {
         for (const bag of before[key]) {
           if (bag === hand?.bag) continue
           // A hitter who runs out a foul can be a stride short of first when the
-          // recording stops. Which foot is down by then is chance.
-          if (!required.has(bag) && !passes(actor, ...bagAt(bag, base))) continue
+          // recording stops, or just over it. Which foot is down by then is chance.
+          if (!required.has(bag) && !goesPast(actor, ...bagAt(bag, base))) continue
           // A recording can stop with a foot still coming down onto a bag
           // the runner does not have to touch: a hitter running out a foul,
           // say. Whether the studs have met it on that very last frame is

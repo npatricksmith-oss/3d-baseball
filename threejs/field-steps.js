@@ -51,7 +51,7 @@ function footfalls(event, sample) {
   const { throwingSide, stature } = sample(at)
   const keys = [event, ...touches]
   if (!event.bag && touches.length && touches[0].at - at < 0.108) keys.shift()
-  const stop = throwAt == null && keys.length > 1
+  const stop = throwAt == null && keys.length > 1 && event.actor.runOut == null
   const beats = []
   for (const key of keys) {
     const { plantSide, anchor } = key.bag ? sample(key.at) : {}
@@ -734,6 +734,9 @@ export function pickupSteps(event, t, sample, split, base) {
       if (!pickup) return glove || event.bag ? weight : ease(step, 0.165, 0.342)
       return ease(t - switchAt[side > 0 ? 1 : 0], -0.105, 0.105)
     },
+    // His last footprint on that side by a time, or the first that he still stands on after it.
+    landed: (side, by) => steps[side > 0 ? 1 : 0].findLast((s) => s.land <= by),
+    standsAfter: (side, at) => steps[side > 0 ? 1 : 0].find((s) => s.off > at),
     foot(side, pelvis, hips) {
       const own = this.ownFoot(side, pelvis, hips)
       const { from, to, plain, roll } = own

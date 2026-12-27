@@ -10,8 +10,8 @@ import { BOTTOM_GRIP, batDepth, batReach, batSlant } from './grips.js'
 // shoulder to his side, barrel behind, and opens a step or two up the line,
 // so that it falls behind him (#204). These times are estimates, in seconds
 // from the end of the swing: when he lets go, and when the bat is down.
-export const CARRY_S = 0.42
-const LOWER_S = 0.4
+export const CARRY_S = 0.36
+const LOWER_S = 0.356
 
 const UP = new V(0, 0, 1)
 // The bat's handle in the frame of the hand that holds it (bat-arm.js).
@@ -21,19 +21,16 @@ function handle(slide) {
 }
 // At his side the arm hangs a little behind the hip and clear of it: out,
 // forward and up from the shoulder, then the share of the arm's length.
-const HANG = [0.3, -0.24, -0.92, 0.54]
+const HANG = [0.4, -0.6, -0.7, 0.565]
+// On the way there his arm opens wide, long and out to his side, and on behind him.
+const WIDE = [0.8, -0.55, 0.05, 0.58]
+// The bat then trails: where the barrel points, out, forward and up.
+const TRAILS = [0.42, -0.9, -0.08]
 // The hand hangs palm out, with the thumb turned back and away from his leg:
 // how far the forearm turns the palm up, the wrist bends to the palm, and then
 // to the thumb, in radians.
 const HANGS = new Quaternion().setFromEuler(new Euler(1.45, 0, 0.1, 'XYZ'))
-// Which way the elbow bends then: out from his side and forward. On the way
-// down it swings out by this much more.
-const POLE = [-0.3, -1]
-const ROUND = 0.35
-
-const swing = (from, to, u) =>
-  new V(1, 0, 0).applyQuaternion(new Quaternion().slerp(new Quaternion().setFromUnitVectors(from, to), u)
-    .multiply(new Quaternion().setFromUnitVectors(new V(1, 0, 0), from)))
+const swing = (from, to, u) => new Quaternion().slerp(new Quaternion().setFromUnitVectors(from, to), u)
 
 // Which way his forearm points and where its elbow's hinge is.
 const forearm = ({ cap, elbow, wrist }) => new Quaternion().setFromRotationMatrix(
@@ -67,13 +64,19 @@ export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature
   const reach = from.wrist.clone().sub(from.cap).applyQuaternion(turned)
   const hang = out.clone().multiplyScalar(HANG[0]).addScaledVector(ahead, HANG[1])
     .addScaledVector(UP, HANG[2]).normalize()
-  const wrist = swing(reach.clone().normalize(), hang, u)
-    .multiplyScalar(lerp(reach.length(), HANG[3] * stature, u)).add(cap)
+  const wide = out.clone().multiplyScalar(WIDE[0]).addScaledVector(ahead, WIDE[1])
+    .addScaledVector(UP, WIDE[2]).normalize()
+  // Round to the side first, then down: one smooth curve between the two.
+  const from0 = reach.clone().normalize()
+  const over = swing(from0, wide, ease(u, 0, 0.75))
+  const way = from0.clone().applyQuaternion(over)
+  over.premultiply(swing(way, hang, ease(u, 0.3, 1)))
+  const long = lerp(lerp(reach.length(), WIDE[3] * stature, ease(u, 0, 0.6)), HANG[3] * stature, ease(u, 0.5, 1))
+  const wrist = from0.clone().applyQuaternion(over).multiplyScalar(long).add(cap)
   const pole = from.elbow.clone().sub(from.cap).applyQuaternion(turned)
   pole.addScaledVector(reach, -pole.dot(reach) / reach.lengthSq()).normalize()
-  pole.lerp(out.clone().multiplyScalar(POLE[0]).addScaledVector(ahead, POLE[1]).normalize(), u)
-    // On the way down it goes round his ribs, not through them.
-    .addScaledVector(out, ROUND * Math.sin(Math.PI * u))
+  // The elbow stays on the same side of the arm as it swings round. So the arm does not twist.
+  pole.applyQuaternion(over)
 
   // The bones go back to their own lengths (arms.js) after the swing's stretch.
   const elbow = bendElbow(cap, wrist, pole,
@@ -84,6 +87,11 @@ export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature
   // farther round than it can (#228).
   const held = forearm({ cap, elbow, wrist }).multiply(
     forearm(from).invert().multiply(new Quaternion().setFromRotationMatrix(from.palm)).slerp(HANGS, u))
+  // The barrel stays behind him all the way down.
+  const trails = out.clone().multiplyScalar(TRAILS[0]).addScaledVector(ahead, TRAILS[1])
+    .addScaledVector(UP, TRAILS[2]).normalize()
+  held.premultiply(new Quaternion().slerp(
+    new Quaternion().setFromUnitVectors(handle(slide).applyQuaternion(held), trails), u ** 0.7))
   const grip = handle(slide).applyQuaternion(held)
   const hand = new V(lerp(...batReach, slide), 0, -batDepth).applyQuaternion(held).add(wrist)
   // The same arm as the rest of the pose has it, from shoulder joint to palm.

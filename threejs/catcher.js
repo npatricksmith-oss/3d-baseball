@@ -509,7 +509,8 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     0.44,
     Math.min(clamp(goal.z - 0.02, STRIKE_ZONE.bottom + 0.09, STRIKE_ZONE.top - 0.14), chin),
   )
-  const rest = at(out * 0.17, 0.27, 0.34)
+  // Waiting, his forearm lies on his thigh and the mitt hangs between his legs.
+  const rest = at(out * 0.1, 0.35, 0.335)
   const shown = mix(rest, target, show)
   const mid = STRIKE_ZONE.bottom + 0.5 * STRIKE_ZONE.height
   // For the sign the mitt hangs in front of his belly, across his body.

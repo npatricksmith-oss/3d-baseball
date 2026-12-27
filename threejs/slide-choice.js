@@ -1,5 +1,5 @@
 import { Vector3 as V } from 'three'
-import { HEAD_FIRST_UP_S, slideIn } from './field-slide.js'
+import { FEET_FIRST_UP_S, HEAD_FIRST_UP_S, slideIn } from './field-slide.js'
 import { across } from './motion.js'
 import { profile } from './profiles.js'
 import { poseAt } from './tracks.js'
@@ -39,6 +39,22 @@ function awayFrom(play, slide, heading, spot) {
   // He slides on over the plate, so a man who stands there is in his way too.
   const inWay = slide.base === 4 && play.actors.find((a) => a.fielding && from(a).length() < IN_WAY_M)
   return inWay ? side(inWay) : 0
+}
+
+// The recording ends the slide of a man who is put out at the out. He is still going then,
+// 5 to 8 m/s, and slides on until he stops, as anybody does.
+const RESTS_MPS = 0.6
+const LONGEST_S = 1.2
+export function slidesOut(play) {
+  if (!play.slides?.some((s) => s.at == null)) return play
+  return { ...play, slides: play.slides.map((slide) => {
+    const actor = play.actors.find((a) => !a.fielding && a.id === slide.runner)
+    if (slide.at != null || !actor) return slide
+    const pace = (t) => poseAt(actor.track, t + 0.05).position.distanceTo(poseAt(actor.track, t - 0.05).position) / 0.1
+    let end = slide.end
+    while (pace(end) > RESTS_MPS && end < slide.end + LONGEST_S) end += 0.02
+    return end > slide.end ? { ...slide, end, up: end + FEET_FIRST_UP_S } : slide
+  }) }
 }
 
 export function chooseSlides(play) {

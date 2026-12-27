@@ -17,11 +17,12 @@ import { roundBases } from './bag-turn.js'
 import { finishScorers } from './scorer-finish.js'
 import { finishSteals, tossAt } from './steal-finish.js'
 import { stopOnBases } from './base-stop.js'
-import { chooseSlides } from './slide-choice.js'
+import { chooseSlides, slidesOut } from './slide-choice.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
+import { backToBase } from './back-to-base.js'
 import { ballAt, pitchEnd } from './tracks.js'
 import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
@@ -40,7 +41,7 @@ import { goToThrows } from './wide-throw.js'
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(roundHitter(recorded), park.base)))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = passBehind(goToThrows(leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park), park), park)
+  const roomy = passBehind(goToThrows(leaveRoom(finishScorers(slidesOut(backToBase(easeDown(finished, park, next), park.base)), park, next), park), park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf

@@ -397,6 +397,7 @@ not say how he slides, so the viewer gives each man a way of his own
 
 - feet first on his own leading leg, left or right. As he drops, he lifts that
   heel clear of the dirt and reaches forward with the opposite arm for balance.
+  Out on the way in, he slides on until his recorded path stops (`slidesOut`).
 - head first, for about 30% of the men at second, 48% at third and 38% at home.
   His hand is on the base at the recorded touch. Then he gets to his hands and
   knees and stands up, about 1.75 s after he stops.
@@ -656,7 +657,8 @@ at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
 tag.
 If the runner slides and the throw is low, or there is time, the fielder goes down on his
-glove-side knee for it (`low-tag.js`). On a steal he goes down on the other one.
+glove-side knee for it (`low-tag.js`). The glove rides up the leg that slides in under it, and the
+runner takes him along, up on both knees with an arm round him. On a steal he goes down on the other one.
 
 The game lets the two men run through each other, because it only knows how near
 they are. In the viewer's copy the fielder steps out of the runner's lane as he
@@ -849,6 +851,8 @@ and runners turn and walk back, or jog if they are more than four metres away. T
 route is unchanged, but for one sample. A recording that ends between two samples
 repeats the last place of everyone, so men on the run seemed to stop for a moment.
 `keepRunning` leaves that sample out (#247).
+A fielder who takes the ball to a base himself, as a first baseman does on a ground
+ball, steps on it with one foot and runs on over it for a few steps (`stepsOn`).
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
@@ -932,6 +936,19 @@ swing and shifts his weight with each step, keeping his chest toward the
 infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
+
+After a pitch that nobody hits, a runner comes back a step or two sideways, turns,
+walks to his base and stands on it (`back-to-base.js`). The next pitch waits for
+him, about 2.4 seconds with a runner on.
+
+Before each pitch the fielders wait, each in his own way: hands on his knees, at ease,
+or with the bare hand in the glove (`prep-step.js`). As the pitcher starts home they bend at
+the hips, and some infielders sit right down first. As his arm comes forward they take a short
+step with the foot of the throwing arm and hop into a wide stance, which they land in just
+before the ball gets to the bat. When nobody hits it they come up and step back to where they
+wait for the next one. Some infielders stay tall with their hands at the belt. A
+man's habits stay with him. Nothing in it depends on where the ball goes. The first baseman
+who holds a runner, and a man on his way to a base, have their own moves.
 
 When a runner on first can steal second, the first baseman holds him at the bag
 (`hold-runner.js`). His right shoe is against the bag and he faces the pitcher.
@@ -1031,6 +1048,9 @@ A man with time in hand who runs at his target with the ball before he lets it g
 such as a pitcher with a ball hit back to him, turns and runs that way
 (`runsAtTarget` in `defense.js`, `comebacker.test.js`). For what MLB pitchers do see
 [the note](../docs/calibration/2026-12-26-pitcher-comebacker.md).
+
+A pitcher with a ball right back at him takes it out of his finish: the back leg stays up behind him
+and comes down in one long step to the ball (`freeLeg` in `delivery.js`).
 
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
