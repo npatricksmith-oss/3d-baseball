@@ -764,8 +764,11 @@ hand off once the bat has come round. The others keep both hands on it. A
 hitter who runs then lets go with his top hand, if it is still there. His bottom hand brings
 the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
 estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
-both hands keep the bat until he leaves the box, and he tosses it gently
-toward the batting team's dugout. On a hit-by-pitch the batter flinches,
+both hands bring the bat down in front of his belt. The top hand lets go, and
+the bottom hand swings the bat low and tosses it underhand toward his own
+dugout for the bat boy (`bat-toss.js`). It turns end over end, lands 3 to 5 m
+from him and slides to a stop. His hand stops low or floats up beside his face,
+drawn from his player ID. On a hit-by-pitch the batter flinches,
 pulls away from the plate, turns his back toward the incoming ball and
 reacts to the height of the hit (ducking on a high pitch, turning on a
 mid-body hit, glancing down on a low hit) while keeping his hands on the bat
