@@ -68,7 +68,7 @@ const rubberSide = (s) => (SHOE_SIDE_M - TO_RUBBER_M) / s
 // Where he stands to throw. Once the ball is hit or a runner goes, the recording
 // has him where the pitch leaves him: 1.25 m nearer home (#984).
 const RUBBER = new V(0, 60 * 0.3048, 0)
-const past = ({ track: [[, [x, y]]] }) => Math.hypot(x, y) < RUBBER.y - 0.6
+const past = ({ track: [[, [x, y]]] }) => Math.abs(Math.hypot(x, y - RUBBER.y) - 1.25) < 0.4
 export const pitchesFrom = (actor) => (past(actor) ? RUBBER.clone() : poseAt(actor.track, 0).position)
 
 // From the end of the balance point to the finish, shared by every kind.
