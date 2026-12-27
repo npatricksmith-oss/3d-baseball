@@ -396,12 +396,7 @@ mod tests {
                 let Action::Pitch(mut step) = action else {
                     continue;
                 };
-                let tagged: Vec<_> = step
-                    .viz
-                    .contests
-                    .iter()
-                    .filter(|c| c.tagged())
-                    .collect();
+                let tagged: Vec<_> = step.viz.contests.iter().filter(|c| c.tagged()).collect();
                 if tagged.is_empty() {
                     continue;
                 }
