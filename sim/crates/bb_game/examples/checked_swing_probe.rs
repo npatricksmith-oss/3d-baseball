@@ -84,12 +84,30 @@ fn main() {
     });
     let sum = |k: usize| parts.iter().map(|p| p.0[k]).sum::<f64>();
     let g = (4 * per) as f64;
-    println!("per game: tries to stop {:.2} (MLB checked swings 4.6), held {:.2} (barrel past 90 deg short of the front {:.2}), ruled a swing {:.2} (under 50 mph {:.2}, MLB 2.7; under 40 mph {:.2}, MLB 1.6), met the ball {:.2} (in play {:.2})",
-        sum(13) / g, sum(19) / g, sum(20) / g, sum(16) / g, sum(17) / g, sum(18) / g, sum(14) / g, sum(15) / g);
-    println!("swings % of pitches {:.1}, whiffs a game {:.1}", 100.0 * sum(1) / sum(0), sum(12) / g);
+    println!(
+        "per game: tries to stop {:.2} (MLB checked swings 4.6), held {:.2} (barrel past 90 deg short of the front {:.2}), ruled a swing {:.2} (under 50 mph {:.2}, MLB 2.7; under 40 mph {:.2}, MLB 1.6), met the ball {:.2} (in play {:.2})",
+        sum(13) / g,
+        sum(19) / g,
+        sum(20) / g,
+        sum(16) / g,
+        sum(17) / g,
+        sum(18) / g,
+        sum(14) / g,
+        sum(15) / g
+    );
+    println!(
+        "swings % of pitches {:.1}, whiffs a game {:.1}",
+        100.0 * sum(1) / sum(0),
+        sum(12) / g
+    );
     let bands = ["heart", "shadow in", "shadow out", "chase", "waste"];
     let mlb = [73.0, 59.9, 43.6, 23.0, 5.0];
     for k in 0..5 {
-        println!("{:11} {:5.1}  (MLB {})", bands[k], 100.0 * sum(7 + k) / sum(2 + k), mlb[k]);
+        println!(
+            "{:11} {:5.1}  (MLB {})",
+            bands[k],
+            100.0 * sum(7 + k) / sum(2 + k),
+            mlb[k]
+        );
     }
 }
