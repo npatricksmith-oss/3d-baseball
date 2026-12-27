@@ -1,3 +1,4 @@
+import { atEase } from './at-ease.js'
 import { leaveRoom } from './bag-room.js'
 import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
@@ -75,6 +76,12 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
       fielding = { ...fielding, ball }
     }
   }
+  // With the play over he stands up, and the ball goes down with his glove.
+  if (fielding) {
+    const pose = atEase(play, fielding.actor, fielding.pose, t, events)
+    if (pose !== fielding.pose) fielding = { ...fielding, pose, ball: fielding.ball && pose.arms[pose.gloveArm].hand.clone().setZ(
+      pose.arms[pose.gloveArm].hand.z + fielding.ball.z - fielding.pose.arms[fielding.pose.gloveArm].hand.z) }
+  }
   const dirtBall = changing || events.length ? null : dirtBallAt(play, null, contact, mittTime)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
@@ -98,8 +105,8 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // The body of one of the play's own actors.
   const mask = maskPlan(play, events, contact)
   function poseOf(actor) {
-    if (actor !== mask?.catcher) return bodyOf(actor)
-    return withoutMask(bodyOf(actor))
+    const body = actor === fielding?.actor ? bodyOf(actor) : atEase(play, actor, bodyOf(actor), t, events)
+    return actor === mask?.catcher ? withoutMask(body) : body
   }
   // He takes his mask off under a pop-up, and it stays where it falls.
   const withoutMask = (pose) =>

@@ -1482,6 +1482,14 @@ arms go little by little from that throw to the full one. A checker who saw four
 them in the right order. An older recording does not have the two values. The speed and the height of the ball then
 stand for them.
 
+After the ball the finish grows with the effort as well. Read from the infield films under
+[Throws next to film](#throws-next-to-film), two of them side by side with ours: after a hard throw from a stand the chest bows over the front leg and turns on past the
+target, the arm sweeps down past the other knee and the elbow then bends again, and the back leg rises late, long and high.
+The front foot stays down until the other one lands. After a soft throw he stays upright and his feet stay near the ground.
+`DEEPER` in `fielding-body.js`, `goesOn` in `defense.js`, `PAST` in `throw-arm.js` and `braced` in `field-steps.js` hold this.
+Moving, he runs on through the throw and the leg does not go up. **Still different:** on the films he goes on one or two
+steps toward the target. The recording stops him where he throws. The amounts are **by eye**.
+
 **An infielder who takes the ball to the base himself.** [Chisholm](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-04/17/61f94f2e-55c8c9ee-62c190ec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, release at
 20.8 s), [Albies](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-08/20/b58ad384-98f0659e-5d11f937-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, 23.0 s), [Winn](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/15/8b83fbaa-11dd32c1-cdefce0e-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and
 [Volpe](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-08/20/aada4404-5ad7b4f5-93e97adc-csvm-diamondx64-asset_1280x720_59_4000K.mp4) all run with both hands on the ball at the chest. The hands part about 0.3 s before the release, as the foot
@@ -1643,6 +1651,7 @@ with a smaller step and hop, which is **an estimate**.
 | --- | --- | --- |
 | [Alonso, 2024-06-05](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/8954961d-90a62560-a8d71d1c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Santana, 2024-06-13](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/13/fde4b232-33618888-7b8a80d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He runs with his hips over his steps, bent a little forward, with the glove in front of his ribs and the other arm swinging. He looks down at the base, steps on it with one foot and runs on for some steps | `runsWithIt`, `findsBag` in `defense.js`; `stepsOn`, `OVER_BAG` in `ease-down.js` |
 | The owner's reference film of a pitcher who covers first, not in the repository | He takes the toss at his chest, holds it there in both hands, bent forward, with his eyes down on the base. He steps on it with his right foot and walks on for some steps before he lets go of the ball with his bare hand | `tossOnTheWay` in `defense.js`; `past`, `ROUND` in `ease-down.js`; `WALKS_ON` in `defense.js` |
+| The owner's reference films of a double play and of a pitcher's throw to first, not in the repository | The first baseman is upright about 0.7 s after the catch and takes a step into the infield about a second after that. The pitcher walks on with loose arms as soon as he has thrown. Nobody stands bent and still, as ours did after a play (`at-ease.js`). |
 
 How far he leans, how far he looks down and how he slows down after the base are **by eye**. That a pitcher comes
 round to the infield as he slows down is **an estimate**. In the game he can reach the base with either foot.

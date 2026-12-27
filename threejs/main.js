@@ -904,7 +904,7 @@ async function start(initial = null) {
     // Reconsider an ordinary entrance while the play is still on screen.
     // Never rewind a walk that has started or shorten a change of sides.
     if (t <= play.duration && (!before || before.walkUp && !before.pitchers)) {
-      sideChange = everyPitch() ? breakAfter(data.plays, index - 1, play, data.park, { hitters: true }) : null
+      sideChange = everyPitch() ? breakAfter(data.plays, index - 1, play, data.park, { hitters: true, now: t - play.duration }) : null
       if (before !== sideChange) {
         readBanner()
         setRange()

@@ -864,6 +864,14 @@ down and comes round to the infield (`past`, `ROUND`, `WALKS_ON`). He runs with 
 way while he takes the toss, bent over the ball with both hands at his chest, and looks
 down for the base (`tossOnTheWay`, `ON_THE_WAY`, `TOSS_BEHIND`).
 
+When the play is over each fielder brings his feet under him, stands up and lets his arms
+hang (`at-ease.js`). If the next play is known he turns to his place, or to his dugout after
+the third out, with a step or two and walks there from the body the play left him in, also
+while the last runner still slows down. A man with the ball waits for the end of the play.
+Before the next pitch he takes up the pose in which that pitch begins, so that no fielder
+jumps from one play to the next. The times are estimates. `at-ease.test.js` checks the pose,
+the speed of his joints as he sets off, and both ends of the break.
+
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
 his own dugout. The home club turns toward first base. The visitors walk in a

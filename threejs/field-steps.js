@@ -108,6 +108,11 @@ function footfalls(event, sample, sooner = 0) {
   const first = prints[0]
   first.side ??= -throwingSide
   const last = prints.at(-1)
+  // After a hard throw across the infield he stays on the front foot until the other one is
+  // down again, and does not hop: the harder he throws, the longer the free leg is behind him.
+  const thrown = last.release && !jumps(event) && !event.bag && !touches.length && !event.pickoff && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? sample(throwAt) : null
+  const goes = thrown ? sample(throwAt + 0.25).pelvis.distanceTo(thrown.pelvis) / 0.25 : 0
+  const braced = thrown && !thrown.flip ? (1 - ease(goes, 1.7, 3.2)) * (thrown.sideOn ?? 0) * (thrown.planted ?? 0) * (thrown.effort ?? 0) * (1 - (thrown.soft ?? 0)) : 0
   const end = Math.max(last.at + 0.92, event.actor.track.at(-1)[0] + 0.67)
   // Match the approach to the foot already in support. Blend in
   // phase, or a handoff between opposite strides lifts both boots.
@@ -134,7 +139,7 @@ function footfalls(event, sample, sooner = 0) {
     const relax = ease(prev.at - resume, 0.24, 0.72)
     const time = relax
       ? prev.at + lerp(0.225, returnBeat(event.actor.track, prev.at), relax)
-      : last.at + i * 0.225
+      : last.at + i * 0.225 + (i > 1 ? 0.26 * braced : 0)
     prints.push({ at: time, side: -prev.side, returning: ease(time - resume, 0.32, 0.94) })
   }
   // Previous landing for both feet before the approach blends in.
@@ -142,6 +147,7 @@ function footfalls(event, sample, sooner = 0) {
     prints.unshift({ at: first.at - i * interval, side: i % 2 ? -first.side : first.side })
   return {
     prints,
+    braced,
     join,
     releaseIndex: throwAt == null || runs ? Infinity : endIndex,
     finalPlant: stop ? endIndex : Infinity,
@@ -266,7 +272,7 @@ function unhurried(plan, { at, throwAt }) {
 }
 function footwork(event, pose, base, own = null) {
   const { throwAt } = event
-  const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose, own?.sooner)
+  const { prints, braced, releaseIndex, finalPlant, join } = footfalls(event, pose, own?.sooner)
   const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
   // Film of throws from well below the shoulder and from far above the cap: the front foot is
@@ -506,7 +512,7 @@ function footwork(event, pose, base, own = null) {
       land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14 + sooner), set)
     }
     if (throwStep && i === releaseIndex + 1) {
-      land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4), plant)
+      land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4 + 0.12 * braced), plant)
       off = Math.max(off, land + 0.082)
       // It comes down later than the beat. A man who is off to somewhere else
       // by then puts it down under himself, not where he was.
@@ -523,6 +529,25 @@ function footwork(event, pose, base, own = null) {
       off = Math.max(off, land + 0.08)
     }
     // The front foot that held through a toss needs its time to come through.
+    const infielder = throwStep && !anchor && !outfield && (event.actor.id & 127) !== 2
+    if (infielder && i === releaseIndex) {
+      const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
+      let until = off
+      while (until < throwAt + lerp(0.26, 0.54, braced) && far(until + 0.02) < 0.6 * release.stature) until += 0.01
+      off = until
+    }
+    // Moving faster, he is on the other foot at once.
+    if (infielder && i === releaseIndex + 1) {
+      const sooner = Math.max(throwAt + 0.17, Math.min(land, steps[side > 0 ? 0 : 1].at(-1).off + 0.05))
+      ankle.add(sample(sooner).pelvis.sub(sample(land).pelvis).setZ(0))
+      land = sooner
+    }
+    // The next steps wait for each other.
+    if (braced && !anchor && i === releaseIndex + 1) off = lerp(off, Math.max(off, prints[i + 1].at + 0.03), braced)
+    if (braced && !anchor && i === releaseIndex + 3) {
+      land = Math.max(land, steps[side > 0 ? 1 : 0].at(-1).off + 0.18)
+      off = Math.max(off, land + 0.08)
+    }
     if (tossStep && !anchor && i === releaseIndex + 2) {
       const left = steps[side > 0 ? 1 : 0].at(-1).off
       land = Math.max(land, lerp(land, left + 0.24, tossStep))
@@ -633,6 +658,9 @@ function footwork(event, pose, base, own = null) {
       flies: prints[i].lands ? HANGS : event.jump && prints[i - 2]?.runs ? KICKS : null,
       stature: frame.stature,
       ownSlot,
+      braced,
+      // After a soft throw his feet stay near the ground.
+      quiet: release && !outfield && i === releaseIndex ? release.soft ?? 0 : 0,
       hops: prints[i].hops,
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
@@ -816,7 +844,7 @@ export function pickupSteps(event, t, sample, split, base) {
       const swung = swingShoe(u, plain.time, plain.pace, plain.stature, plain.hip, { ...last, velocity },
         { ankle: end, heel: strike, velocity: forward(to.toe).multiplyScalar(0.16 * plain.pace).setZ(down) },
         // The foot he threw from comes after him low.
-        from.runs ? 0.35 : from.glides)
+        from.runs ? 0.35 : Math.max(from.glides, 0.6 * from.quiet))
       own.ankle.lerp(swung.ankle, plain.weight)
       own.heel = lerp(own.heel, swung.heel, plain.weight)
       const gap = (print) => Math.hypot(own.ankle.x - print.ankle.x, own.ankle.y - print.ankle.y)
@@ -991,18 +1019,20 @@ export function pickupSteps(event, t, sample, split, base) {
       // it along the ground at a run reads as sliding.
       // The stride into a throw reaches out low.
       const reaching = (1 - 0.55 * b.stride * ease(u, 0.28, 0.7)) * (1 - 0.95 * reaches) * (b.turns ? 0.35 : 1)
-      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
+      // After a hard throw that shoe drags off the ground late, and goes up with the leg.
+      const drags = a.drive ? 1 - 0.75 * a.braced * (1 - ease(t - event.throwAt, 0.02, 0.2)) : 1
+      ankle.z += drags * (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (b.hop) ankle.z += 0.15 * lift ** 2
-      if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
+      if (a.drive) ankle.z += drags * (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       // After a set throw the trailing leg counterbalances the trunk. The heel
       // follows the throw, then swings out and down to the original print. On film the knee
       // comes up beside the front one before the shoe kicks up behind it.
       // Leave running feeds and bags alone.
       const finish = a.push && !a.runs && !event.pickoff
         ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
-          ease(t - event.throwAt, -0.02 - 0.08 * (a.ownSlot ?? 0), 0.2 - 0.08 * (a.ownSlot ?? 0)) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22), b.land)) *
+          ease(t - event.throwAt, -0.02 + 0.05 * a.braced - 0.08 * (a.ownSlot ?? 0), 0.2 + 0.08 * a.braced - 0.08 * (a.ownSlot ?? 0)) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22 + 0.11 * a.braced), b.land)) *
           ease(u, 0, 0.29)
         : 0
       if (a.runs) {
@@ -1011,9 +1041,9 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       if (finish) {
         const aim = angle(event.target)
-        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0)) * finish)
+        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0) - 0.42 * a.braced) * finish)
         ankle.addScaledVector(across(aim), side * 0.096 * finish)
-        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0)) * finish
+        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0) + 0.3 * a.braced) * finish
       }
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel = 0.264 * finish - 0.4 * reaches * ease(u, 0.3, 0.6) * (1 - ease(u, 0.86, 1)) +
