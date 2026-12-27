@@ -35,7 +35,10 @@ const stealsIn = ({ plays, park }) =>
   })
 // The glove is down and waits for him. This is rare.
 const outOnSlide = ({ plan }) => plan.tag <= plan.slide.end + 0.001
-const steals = (await gamesUntil([1, 2, 3, 7, 42], [(game) => stealsIn(game).some(outOnSlide)])).flatMap(stealsIn)
+const steals = (await gamesUntil([1, 2, 3, 7, 42], [
+  (game) => stealsIn(game).some(outOnSlide),
+  (game) => stealsIn(game).some(({ plan }) => plan.step.length() > 0.4),
+])).flatMap(stealsIn)
 const some = (list) => (assert.ok(list.length, 'no examples'), list)
 
 test('the man covering a steal shuffles square to the hitter until the pitch is by', () => {

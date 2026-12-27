@@ -52,3 +52,12 @@ test('safe advances and recorded slides retain their tracks', () => {
   p.pivotSlide = { runner: 1, at: 2.1, end: 2.4 }
   assert.deepEqual(finishRunners(p, base), p)
 })
+
+test('a runner already across first keeps going past the bag', () => {
+  const play = relay()
+  const hitter = play.actors[1]
+  hitter.track = [[3.4, [d - 0.4, d - 0.4, 0], 0], [3.5, [d + 0.1, d + 0.1, 0], 0]]
+  const { track } = finishRunners(play, base).actors[1]
+  assert.deepEqual(track.slice(0, 2), hitter.track)
+  assert.ok(poseAt(track, 3.7).position.x > d + 0.5)
+})

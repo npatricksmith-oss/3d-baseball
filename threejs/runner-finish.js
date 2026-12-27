@@ -84,7 +84,9 @@ function finishFirst(route, origin, velocity, at, base, yaw, fielders) {
     p.addScaledVector(foul, dt * now * Math.sin(turn))
     route.push([t + i * dt, p.toArray(), yaw])
   }
-  if (!through) return
+  // If his recording already carries him over first, keep the run-out
+  // above. There is no approach left on which to move him sideways.
+  if (!through || left <= 0) return
   const from = route.findLastIndex(([when]) => when <= last) + 1
   const beside = (side) => route.slice(from).map(([when, xyz, turned]) => {
     const spot = new Vector3(...xyz)

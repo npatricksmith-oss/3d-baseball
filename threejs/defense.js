@@ -768,9 +768,6 @@ export function handOver(from, to, k, way, first = to.gloveArm) {
     arm.elbow = bend(arm.shoulder, arm.hand, mix(a.elbow, b.elbow), length)
     return arm
   })
-  // Which way a knee points, seen from his hips. The middle between the two knees on the
-  // field is off to one side of a foot that is still planted, and turned the knee that way.
-  const kneeOut = (leg, frame) => local(leg.knee.clone().sub(leg.hip.clone().lerp(leg.ankle, 0.5)).add(frame.pelvis), frame)
   pose.legs = to.legs.map((b, i) => {
     const a = from.legs[i]
     const step = i === first ? ease(k, 0, 0.48) : ease(k, 0.45, 1)
@@ -789,9 +786,10 @@ export function handOver(from, to, k, way, first = to.gloveArm) {
       leg.print = a.print.clone().lerp(b.print, step).add(leg.ankle).sub(reached)
       leg.print.z += 0.13 * lift
     }
-    const out = kneeOut(a, from).lerp(kneeOut(b, to), u)
-    const pole = across(pose.hips).multiplyScalar(out.x).addScaledVector(forward(pose.hips), out.y).setZ(out.z)
-    leg.knee = joint(leg.hip, leg.ankle, pole, lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
+    // The knee points between the hips, which turn all the time, and the shoe.
+    const out = ({ hip, knee, ankle }) => knee.clone().sub(hip.clone().lerp(ankle, 0.5))
+    const pole = out(a).lerp(out(b), (u + step) / 2).add(leg.hip.clone().lerp(leg.ankle, 0.5))
+    leg.knee = bend(leg.hip, leg.ankle, pole, lerp(a.hip.distanceTo(a.knee), b.hip.distanceTo(b.knee), u))
     // The heel comes up as the shin leans over the shoe. A flat one would bend the ankle too far.
     const shin = leg.knee.clone().sub(leg.ankle)
     leg.heel = Math.max(leg.heel, Math.atan2(shin.dot(forward(leg.toe)), shin.z) - ANKLE_FLEX)
