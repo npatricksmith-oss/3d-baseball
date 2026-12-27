@@ -32,13 +32,18 @@ const RUNNER_GOES_S = [0.25, 0.75]
 // Two hops to his right. Both feet are off the ground for part of each hop.
 // Every step is when it starts and lands, as shares of the time that the
 // recording gives him, and how much of the way the foot has then done.
-const LEAD = [[0.01, 0.33, 0.5], [0.5, 0.82, 1]]
+const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
 const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
 const HOP_M = 0.1
+// He goes no faster than this from the bag, m/s. When a quick pitcher leaves him too little time
+// before he charges a bunt, he runs in from where he has got to.
+const HOPS_MPS = 2.6
 const LOW_M = 0.07
 // He gives up the target for the ball over this time before he catches it. In
 // less time the mitt has to rush down to a low throw on the far side of the bag.
 const CATCH = [-0.6, 0]
+// A throw he does not take at the bag has him off it after this long.
+const OFF_S = 0.45
 // To a ball this far to the side of the bag the mitt goes straight and starts at once. The body
 // alone would bring it there in the last instant.
 const WIDE_M = [0.35, 0.6]
@@ -87,7 +92,8 @@ function layOut(play, actor, base) {
       const wide = ease(spot.clone().setZ(0).distanceTo(bag), ...WIDE_M)
       return { ...plan, ball: { at: mine.at, spot, wide }, track: [track[0]] }
     }
-    return { ...plan, go: 0, track }
+    // The way he faces once he is off. He turns to it by one side all the way.
+    return { ...plan, go: 0, track, faces: poseAt(track, OFF_S).yaw }
   }
   // The recording has him on his fielding spot when the pitch is let go.
   const there = track.findIndex(([, p]) => new V(...p).setZ(0).distanceTo(spot) > 0.3)
@@ -95,7 +101,9 @@ function layOut(play, actor, base) {
   // The rest of the play is that of a man who has stood there all along,
   // square to the hitter like the other infielders.
   const [arrive, at, yaw] = track[there]
-  return { ...plan, go: play.deliveryCommit ?? track[there - 1][0], arrive, track: [[track[0][0], at, yaw], ...track.slice(there)] }
+  const go = play.deliveryCommit ?? track[there - 1][0]
+  const hops = go + new V(...at).setZ(0).distanceTo(plan.right) / HOPS_MPS
+  return { ...plan, go, arrive: Math.max(arrive, hops), track: [[track[0][0], at, yaw], ...track.slice(there)] }
 }
 
 // What he does with the ball on this play, for the man in `plan.stand`.
@@ -238,7 +246,10 @@ export function holdRunner(pose, plan, t, style, blend) {
     return body
   }
   if (t <= go) return hold
-  if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
+  if (arrive == null) {
+    const round = turn(0, plan.faces - hold.hips, 1)
+    return blend(hold, pose, t / OFF_S, turn(round, pose.hips - hold.hips, 1))
+  }
   const u = (t - go) / (arrive - go)
   const body = blend(hold, pose, evenly(u), turn(0, pose.hips - hold.hips, 1))
   const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))
