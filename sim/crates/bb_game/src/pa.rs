@@ -60,7 +60,13 @@ pub struct Knobs {
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { perception: 1.0, command: 1.0, swing_miss: 1.0, swing_effort: 1.0, late_curve: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 1.0,
+            swing_miss: 1.0,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -71,7 +77,13 @@ impl Knobs {
     /// who decided and corrected his bat on what he saw too late in the pitch; with the sourced
     /// 0.15 s delay (agent-models §3.4) it is not needed (plate-discipline note §29).
     pub fn calibrated_m3() -> Self {
-        Self { perception: 1.0, command: 0.8, swing_miss: 1.4, swing_effort: 1.0, late_curve: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 0.8,
+            swing_miss: 1.4,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -829,7 +841,8 @@ pub fn simulate_pitch_called(
         (dv.x / t_cross_true, dv.z / t_cross_true)
     };
     let judged = |of: &[batter::Component], t: f64| -> Vec<batter::Component> {
-        let miss = batter::late_curve_miss(accel, t_cross_true - t).map(|m| m * mu.knobs.late_curve);
+        let miss =
+            batter::late_curve_miss(accel, t_cross_true - t).map(|m| m * mu.knobs.late_curve);
         of.iter().map(|c| c.moved(miss)).collect()
     };
     let edge = call.swing.threshold();

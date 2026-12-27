@@ -29,7 +29,10 @@ fn main() {
             .unwrap_or(or)
     };
     let (games, seed0) = (arg(1, 200), arg(2, 0));
-    let late = std::env::args().nth(3).and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let late = std::env::args()
+        .nth(3)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1.0);
     let per = games.div_ceil(4);
     let parts: Vec<String> = std::thread::scope(|s| {
         let jobs: Vec<_> = (0..4)
