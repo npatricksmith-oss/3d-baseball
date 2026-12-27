@@ -3,9 +3,9 @@
 // He waits at ease. As the pitcher starts home he bends at the hips and takes
 // his glove off his body. As the pitcher's arm comes forward he takes a short
 // step with the foot of his throwing arm, and then both feet go apart in a low
-// hop that lands as the ball gets to the hitting zone. Perry Hill, who taught
-// infielders of five major league clubs, gives that order and that clock, and
-// he keeps the step to half a shoe. Sources: MOTION-REFERENCES.md, "Before the
+// hop that lands as the ball gets to the hitting zone. Perry Hill, who has
+// taught big league infielders for over 25 years, gives that order and that
+// clock, and he keeps the step to half a shoe. Sources: MOTION-REFERENCES.md, "Before the
 // pitch". How he waits, and the sizes in metres here, are by eye from film.
 //
 // Everything is done at contact: from then on he stands as he always did.
