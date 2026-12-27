@@ -1,11 +1,23 @@
 import { Vector3 } from 'three'
+import { PART as APART, softness } from './easy-throw.js'
 import { jumps } from './jump-throw.js'
 import { across, angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
 import { profile } from './profiles.js'
 
+// An infielder who takes the ball to a base himself and throws it on from there. He runs with
+// both hands on it at his chest, and they part only as his foot comes to the base. Read frame
+// by frame from film: see MOTION-REFERENCES.md.
+export function takesItHimself(event) {
+  const role = event.actor.id & 127
+  return role > 2 && role < 7 && Boolean(event.target) && event.touches?.length > 0 && !event.bag && !event.tags?.length &&
+    !event.receive && !event.diving && !event.riseAt && !event.reachOnly && event.throwAt - event.at >= 0.6 &&
+    event.touches[0].at - event.at > 0.3 && event.touches.at(-1).at < event.throwAt
+}
+
 // A clean pickup allows both hands to travel with the chest. A tag,
 // dive, force, catcher exchange or rushed feed has a different constraint.
 export function canGather(event) {
+  if (takesItHimself(event)) return true
   return (event.actor.id & 127) > 2 && event.throwAt - event.at >= 0.42 &&
     event.releaseHeight >= 1.25 && !!event.target && !event.receive && !event.diving && !event.riseAt &&
     !event.bag && !event.tags?.length && !event.touches?.length
@@ -38,10 +50,12 @@ export function gatherBall(pose, event, t) {
   const split = meet + Math.min(0.046, span * 0.055)
   // An infielder who takes it at his throwing-side foot has his own way up with it.
   const own = pose.funnel ?? 0
-  const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : 0.25)))
+  const himself = takesItHimself(event)
+  const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : himself ? 0.17 : 0.25)))
   // In a jump throw both hands go up to that shoulder, and part as he leaves the ground.
   const leaps = jumps(event)
-  const separate = leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - 0.245), leave)
+  const parts = leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - (himself ? 0.13 : 0.245)), leave)
+  const separate = lerp(parts, ease(dt, Math.max(split, span + APART[0]), Math.max(split + 0.1, span + APART[1])), softness(event))
   // Pick up the target before the shoulders finish coming around. Use
   // the same signed turn from the incoming direction through the pivot.
   if (event.facing) {

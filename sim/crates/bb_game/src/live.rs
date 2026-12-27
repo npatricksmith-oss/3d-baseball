@@ -42,12 +42,14 @@ mod hop;
 mod infield_fly;
 mod jump_throw;
 mod keep_after;
+mod keep_the_cut;
 mod leave_to_second;
 mod let_it_come;
 mod misplay;
 mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod on_the_run;
+mod one_to_a_bag;
 mod overthrow;
 mod pickup;
 mod pivot_slide;
@@ -55,6 +57,7 @@ mod relay_depth;
 mod round_path;
 mod rounding;
 mod rundown_behind;
+mod run_from_third;
 mod step_to_cut;
 mod sun_glare;
 mod tag_throw;
@@ -5802,6 +5805,8 @@ struct Sim<'a> {
     /// `ball_gen + 1` once a ball hit on the ground has been judged deep (`deep_ball`): it stays
     /// deep through the outfielder's pickup to his throw (agent-models §5.7; `latch_deep`).
     deep_gen: u64,
+    /// Who has the relay job on that ball: `ball_gen + 1` and the man (`settle_relay_man`).
+    relay_man: (u64, usize),
     /// `public_rank` for all nine at (time, ball, positions).
     rank_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
     /// `public_call_eta` for all nine at (time, ball, positions).
@@ -8783,28 +8788,26 @@ impl<'a> Sim<'a> {
     /// from third scoring does not send back while the runner from first is still coming; or a
     /// third baseman still known out on a single's cutoff home as the ball turns deep, until he is
     /// known back (the double cut then follows).
+    /// A runner from third who scores on the hit without a play is not counted (`scores_anyway`).
     fn relay_base(&self, deep: bool, viewer: usize) -> u8 {
         let moving = self.f[viewer].a.throw_choice.moving_mps;
         let at = |r: &Runner| {
             let reached = (r.s / BASE_L + 1e-6).floor() as u8;
             if deep || (reached == 3 && r.direction * r.v <= moving) { reached } else { r.start }
         };
-        let on = |b: u8| self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored && at(r) == b);
+        let counts = |r: &&Runner| !r.out && !r.scored && !self.scores_anyway(r, viewer);
+        let on = |b: u8| {
+            let mut on_base = self.r.iter().filter(counts);
+            on_base.any(|r| r.start > 0 && at(r) == b)
+        };
         let held_home = || [2, 4].iter().any(|&j| self.seen(viewer, j).0 == Role::Relay(4)) && self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored);
         let mut b = if on(2) || on(3) || held_home() { 4 } else if on(1) || deep { 3 } else { 2 };
-        for r in self.r.iter().filter(|r| !r.out && !r.scored) {
+        for r in self.r.iter().filter(counts) {
             if let Some(target) = visible_target(r, self.f[viewer].a.throw_choice) {
                 b = b.max(target);
             }
         }
         b
-    }
-
-    /// The deep ball's relay man (agent-models §5.7): the middle infielder whose pre-pitch spot is
-    /// nearer the relay spot for a ball fielded at `from` thrown toward base `b`.
-    fn deep_relay_man(&self, from: Vec3, b: u8) -> usize {
-        let spot = Self::relay_spot(from, b, true);
-        if (self.home[5] - spot).norm() <= (self.home[3] - spot).norm() { 5 } else { 3 }
     }
 
     /// A deep ball's relay as everyone works it out (agent-models §5.7, the double cut): the
@@ -9162,18 +9165,24 @@ impl<'a> Sim<'a> {
         // partner are known to be doing since (2026-11-21: on a blooper up the middle whose side
         // changed, seed 6 play 233, each in turn saw the other out 0.3 s late and handed it back,
         // every 0.3 s for 1.9 s).
-        match (self.known_first_out(partner, 2), self.known_first_out(side, 2)) {
+        match (self.known_first_out(partner, Some(2)), self.known_first_out(side, Some(2))) {
             (Some(p), Some(o)) if p < o => partner,
             (Some(_), None) => partner,
             _ => side,
         }
     }
 
-    /// When fielder `j` was first known to be out on the cutoff toward base `b` on this ball (his
-    /// shown jobs, `CALL_HEARD_S` ago and before); `None` if he has not been.
-    fn known_first_out(&self, j: usize, b: u8) -> Option<f64> {
+    /// When fielder `j` was first known to be out on a cutoff or relay on this ball, toward base
+    /// `b` or, for `None`, toward any (his shown jobs, `CALL_HEARD_S` ago and before), whatever
+    /// he has done since; `None` if he has not been.
+    fn known_first_out(&self, j: usize, b: Option<u8>) -> Option<f64> {
         let horizon = self.t - CALL_HEARD_S + 1e-9;
-        self.f[j].shown.iter().find(|e| e.at + 1e-9 >= self.ball_since && e.at <= horizon && e.role == Role::Relay(b)).map(|e| e.at)
+        let out = |r: Role| matches!(r, Role::Relay(x) if b.is_none_or(|b| b == x));
+        let shown = self.f[j].shown.iter();
+        shown
+            .filter(|e| e.at + 1e-9 >= self.ball_since && e.at <= horizon)
+            .find(|e| out(e.role))
+            .map(|e| e.at)
     }
 
     /// The cutoff man for the throw home from outfielder `of` (agent-models §5.7, the standard
@@ -9182,23 +9191,23 @@ impl<'a> Sim<'a> {
     /// on the cutoff keeps it, so the job does not change hands when another outfielder takes
     /// the ball over (as `second_cutoff_man`). (Before 2026-11-21 the side was where the ball
     /// was being fielded, x < −15 m; on a ball the centre fielder fielded near that line the
-    /// job changed hands every 0.3 s.) Once that man too is known to be out, the job is his.
-    /// All from what everyone has seen; a man out on the job keeps it by `stays_home`.
+    /// job changed hands every 0.3 s.) When both are known to be out, the one who went first
+    /// has it (#161). All from what everyone has seen; a man out on the job keeps it by
+    /// `stays_home`.
     fn home_cutoff_man(&self, of: usize) -> usize {
         let side = if of == 6 { 4 } else { 2 };
         let other = 6 - side;
-        let out = |j: usize| self.known_job(j).0 == Role::Relay(4);
-        if out(other) && !out(side) {
-            other
-        } else {
-            side
+        match (self.first_out(other, Some(4)), self.first_out(side, Some(4))) {
+            (Some(o), Some(s)) if o < s => other,
+            (Some(_), None) => other,
+            _ => side,
         }
     }
 
     /// Whether corner man `i`, out on the cutoff home, stays out by his own judgment, and his
     /// spot: the job would be his (`cutoff_job_as`), and he does not know the other corner man to
-    /// be out too; if he does, the man for the fielding outfielder (`home_cutoff_man`) stays and
-    /// the other goes in. (Until 2026-12-25 each went in for the other's call of 0.3 s before,
+    /// be out too; if he does, the man whose job it is by `home_cutoff_man` stays and the other
+    /// goes in. (Until 2026-12-25 each went in for the other's call of 0.3 s before,
     /// and the two traded the job every 0.3 s after a third baseman's missed dive at a ball that
     /// the centre fielder took: play 102 turned 28°.)
     fn stays_home(&self, i: usize) -> Option<Vec3> {
@@ -9209,8 +9218,7 @@ impl<'a> Sim<'a> {
             Ball::Held { by } => by,
             _ => self.lead().filter(|&l| l >= 6).unwrap_or_else(|| self.through_point().0),
         };
-        let side = if of == 6 { 4 } else { 2 };
-        if i != side && self.known_job(side).0 == Role::Relay(4) {
+        if self.known_job(6 - i).0 == Role::Relay(4) && self.home_cutoff_man(of) != i {
             return None;
         }
         self.cutoff_job_as(Some(i)).filter(|&(who, b, _)| who == i && b == 4).map(|(_, _, spot)| spot)
@@ -9777,6 +9785,7 @@ impl<'a> Sim<'a> {
     /// Teammates update their jobs when they learn of the change (`hear`).
     fn update_relay(&mut self) {
         self.latch_deep();
+        self.settle_relay_man();
         if matches!(self.ball, Ball::Free { .. }) {
             for o in 0..6 {
                 if let Some(c) = self.single_cutoff_man(o) {
@@ -9954,7 +9963,11 @@ impl<'a> Sim<'a> {
             // On a ball to the right side with a play at third to come, the left fielder comes in
             // behind third (#939): in the line of the throw if the pitcher is needed at home,
             // else as the pitcher's help, for a throw from the infield.
-            let risp = on(2) || on(3);
+            // (A run from third that scores without a play has no throw home: `scores_anyway`, #162.)
+            let past_third = |r: &Runner| (r.s / BASE_L + 1e-6).floor() as u8 == 3;
+            let no_play = |r: &Runner| r.out || r.scored || self.scores_anyway(r, o);
+            let on_third = self.r.iter().any(|r| past_third(r) && !no_play(r));
+            let risp = on(2) || on_third;
             let deep = self.deep_ball(from);
             if far_of == 6 && !risp && (on(1) || deep) && free.contains(&6) {
                 if o == 6 {
@@ -10059,6 +10072,7 @@ impl<'a> Sim<'a> {
             self.f[i].backs = Some(base);
             self.f[i].peel = None;
         }
+        self.left_fielder_leaves_third(from, base);
     }
 
     /// Whether fielder `o`, working out the tables, counts `j` as going for the ball: a
@@ -10334,6 +10348,7 @@ impl<'a> Sim<'a> {
     fn move_fielders(&mut self) {
         self.heed_first_base_call();
         self.back_to_first();
+        self.one_to_a_bag();
         self.cover_feeds();
         // Once the ball is down he sees where it is and runs flat out to it.
         if !self.ball_still_up() {
@@ -13608,6 +13623,14 @@ impl<'a> Sim<'a> {
                         m::hypot(p.x, p.y) > INFIELD_BREAK_R
                     } || self.play_at_third_or_home(k);
                     self.runner_decide(k, b);
+                    // He does not set off for a base that he sees a runner ahead come back to: he
+                    // takes his turn. (He was sent back at once, on the bag, and stopped dead.)
+                    if self.r[k].goal == b + 1
+                        && coming_in == Some(ComeIn::Turn)
+                        && self.base_held_ahead(k, b + 1)
+                    {
+                        self.r[k].goal = b;
+                    }
                     // Coming round second or third on his turn (`ComeIn::Turn`), told no, he
                     // takes it: he cannot stop on the bag. If the ball has beaten what he saw
                     // on the way in, only as far as his legs need to stop.
@@ -15919,6 +15942,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         ball_since: t_c,
         ball_gen: 0,
         deep_gen: 0,
+        relay_man: (0, 5),
         rank_cache: Default::default(),
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
@@ -16024,6 +16048,7 @@ impl<'a> Sim<'a> {
             ball_since: self.ball_since,
             ball_gen: self.ball_gen,
             deep_gen: self.deep_gen,
+            relay_man: self.relay_man,
             rank_cache: Default::default(),
             call_eta_cache: Default::default(),
             last_known: self.last_known.clone(),
@@ -16099,6 +16124,7 @@ impl<'a> Sim<'a> {
             "deep_jobs" => self.deep_jobs(),
             "rundown_jobs" => self.rundown_jobs(),
             "outfielders_come_in" => self.outfielders_come_in(),
+            "near_men_look_again" => self.near_men_look_again(),
             "first_baseman_trails" => self.first_baseman_trails(),
             _ if let Some(i) = FIRST_READ_ALONE_STEPS.iter().position(|&n| n == step) => self.first_read_alone(i),
             _ => unreachable!("{step}"),
@@ -16221,6 +16247,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             }
         }
         if assigned {
+            sim.settle_relay_man();
             #[cfg(test)]
             iso_check(&sim, "expire_peels");
             sim.expire_peels();
@@ -16233,6 +16260,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "outfielders_come_in");
             sim.outfielders_come_in();
+            #[cfg(test)]
+            iso_check(&sim, "near_men_look_again");
+            sim.near_men_look_again();
         }
         sim.update_thrown();
         sim.try_captures();
@@ -16471,6 +16501,7 @@ mod tests {
     mod carry_tests;
     mod close_in_tests;
     mod contact_play_tests;
+    mod cutoff_jobs_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod easy_fly_tests;

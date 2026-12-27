@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isFlip } from './defense.js'
+import { flips } from './flip-throw.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { angle, forward } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -28,7 +28,7 @@ function comebackers(game) {
     found.push({
       e, toward,
       // A hard throw from as low down is a sidearm one.
-      toss: isFlip(play, e),
+      toss: flips(e),
       // As it is drawn: he can still be on the mound when he takes the ball.
       pose: (t) => momentAt(play, t, info, game.park).poseOf(e.actor),
       label: `play ${recorded.index}`,

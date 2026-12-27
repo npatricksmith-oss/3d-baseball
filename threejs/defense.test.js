@@ -11,7 +11,9 @@ import { studShift } from './legs.js'
 import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
 import { fieldingWindow, playerPose } from './defense.js'
 import { swingTiming, swingPose } from './swing.js'
+import { softness } from './easy-throw.js'
 import { review } from './review.js'
+import { sideArm, slotOf } from './throw-arm.js'
 import { ballAt, poseAt } from './tracks.js'
 import { fieldingAt } from './tags.js'
 import { receivingStance } from './footwork.js'
@@ -144,7 +146,8 @@ test('fielders stay over the glove through the gather and tip into an overhand r
     for (const e of events) {
       if (!e.target || e.throwAt == null || e.throwAt - e.at < 0.73 ||
           e.height > 0.35 || e.diving || e.bag || e.tags?.length || e.touches?.length ||
-          ballAt(play.ball, e.throwAt).z < 1.25) continue
+          // An easy one is a motion of its own (throw-range.test.js).
+          ballAt(play.ball, e.throwAt).z < 1.25 || softness(e) > 0.3) continue
       const pose = t => playerPose(play, e.actor, t, timing.contact, events, park.base)
       const gather = pose(e.at + 0.25)
       const spine = gather.neck.clone().sub(gather.pelvis)
@@ -152,14 +155,16 @@ test('fielders stay over the glove through the gather and tip into an overhand r
       assert.ok(gather.arms[gather.gloveArm].hand.z < gather.neck.z - 0.15)
       const release = pose(e.throwAt)
       const finish = pose(e.throwAt + 0.17)
-      assert.ok(release.neck.clone().sub(release.pelvis).dot(forward(release.head)) > 0.04)
+      // For a ball from below his shoulder an infielder stands up as he lets go (arm-slot.test.js).
+      const low = (e.actor.id & 127) <= 6 && sideArm(slotOf(e.releaseHeight, profile(e.actor).stature)) > 0.5
+      assert.ok(release.neck.clone().sub(release.pelvis).dot(forward(release.head)) > (low ? -0.02 : 0.04))
       const arm = release.arms[1 - release.gloveArm]
       assert.ok(arm.shoulder.distanceTo(arm.hand) > 0.57 * profile(e.actor).stature)
       // An outfielder bows deep after his throw. An infielder stays more upright. On film the
       // front leg straightens under him at the same time, so that his head stays as high.
       const infield = (e.actor.id & 127) <= 6
       assert.ok(finish.neck.z < release.neck.z + 0.05)
-      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > (infield ? 0.15 : 0.25))
+      assert.ok(finish.neck.clone().sub(finish.pelvis).dot(forward(finish.head)) > (low ? 0.12 : infield ? 0.15 : 0.25))
       assert.deepEqual(pose(e.at + 0.25), gather)
       checked++
     }
@@ -237,6 +242,8 @@ test('a waist-high feed stays underhand through release', () => {
     point: ballAt(ball, at),
     facing: new Vector3(-0.185, 0.178, 0),
     target: new Vector3(-0.394, 0.297, 0.092),
+    releaseHeight: 0.95,
+    releasePace: 8.9,
   }
   const hand = (dt) => playerPose({ ball }, actor, throwAt + dt, 0.409, event).arms[1].hand
   assert.ok(hand(-0.09).z < 1.2)
@@ -388,7 +395,7 @@ test('a set throw gathers over the back leg and drives onto the front', () => {
       const at = e.throwAt
       const [before, after] = [at - 0.1, at + 0.1].map((t) => poseAt(e.actor.track, t).position)
       // Not a throw on the run, and not an underhand flip.
-      if (before.distanceTo(after) / 0.2 > 0.75 || ballAt(play.ball, at).z < 1.25) continue
+      if (before.distanceTo(after) / 0.2 > 0.75 || ballAt(play.ball, at).z < 1.25 || softness(e) > 0.3) continue
       throws++
       const pose = (t) => playerPose(play, e.actor, t, timing.contact, events, park.base)
       const toward = ballAt(play.ball, at + 0.12).sub(ballAt(play.ball, at + 0.02)).setZ(0).normalize()
@@ -397,7 +404,7 @@ test('a set throw gathers over the back leg and drives onto the front', () => {
       const lowest = Math.min(...[-0.23, -0.18, -0.14].map((dt) => pose(at + dt).pelvis.z))
       const driven = pose(at - 0.02).pelvis
       const label = `play ${play.index} fielder ${e.actor.id}`
-      assert.ok(driven.clone().sub(gathered).dot(toward) > 0.3, label + ' hips toward the target')
+      assert.ok(driven.clone().sub(gathered).dot(toward) > 0.3 * (1 - softness(e)), label + ' hips toward the target')
       assert.ok(driven.z - lowest > 0.06, label + ' hips up onto the front leg')
     }
   }

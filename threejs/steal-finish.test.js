@@ -44,7 +44,7 @@ const some = (has) => {
 }
 const step = 1 / 60
 
-test('he stands still, turns on his right foot and the left one crosses over it', () => {
+test('he turns on his right foot and the left one crosses over it', () => {
   let checked = 0
   for (const { raw, at, runner, slide, name } of some(({ slide }) => slide)) {
     // Up the line, how far each shoe and his hips are from where they were.
@@ -62,9 +62,12 @@ test('he stands still, turns on his right foot and the left one crosses over it'
     let crossed = go - 0.9
     while (crossed < go + 1 && along(look(crossed)) < 0.2) crossed += step
     assert.ok(crossed < go + 1, `${name}: no crossover`)
-    // Until then the right shoe turns, but does not go anywhere.
-    const early = look(crossed - 0.3).shoes[1]
-    assert.ok(look(crossed).shoes[1].distanceTo(early) < 0.25, `${name}: right shoe left before the crossover`)
+    // Until then the right shoe turns, but does not go anywhere. A man who goes out of a walking
+    // lead off second ends the step he is in first, and turns on that foot as soon as it is down.
+    const [early, late] = [go - 0.9, go - 0.6].map((t) => poseAt(runner.track, t).position)
+    const walks = late.distanceTo(early) / 0.3 > 0.3
+    const planted = look(crossed - (walks ? 0.15 : 0.3)).shoes[1]
+    assert.ok(look(crossed).shoes[1].distanceTo(planted) < 0.25, `${name}: right shoe left before the crossover`)
     // He sinks before he goes, and does not stand up out of the lead he waited in.
     const lead = look(crossed - 1.3).hips
     assert.ok(look(crossed - 0.45).hips < lead - 0.02, `${name}: does not sink before he goes`)

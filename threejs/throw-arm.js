@@ -7,6 +7,7 @@
 import { Vector3 as V } from 'three'
 import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
+import { ARM as SOFT, GLOVE as SOFT_GLOVE } from './easy-throw.js'
 import { ARM as IN_THE_AIR, FOLLOW, GLOVE as OFF_GLOVE } from './jump-throw.js'
 import { ARM, GLOVE, lowArm } from './run-throw.js'
 
@@ -148,8 +149,10 @@ const HIGH = [
 ]
 // The lowest ones leave at his belt: the elbow comes down closer to his ribs.
 const LOWEST = [-20, 0, -24, 0]
+// From a little below the shoulder the elbow is as high as the shoulder, not under it.
+const HIGHEST = [22, 0, 8, 0]
 // How much of a throw that is, from its slot: all of it below about 1.2 m.
-export const sideArm = (slot) => ease(slot, 0.3, 0.65)
+export const sideArm = (slot) => ease(slot, 0.12, 0.42)
 
 // A softer throw is slower through the ball. The way up to it takes as long as ever.
 const paced = (release, hard) => {
@@ -157,7 +160,7 @@ const paced = (release, hard) => {
   return release < JOIN[1] * slow ? release - JOIN[1] * (slow - 1) : release / slow
 }
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
+function reach(release, { shoulder, spine, chest, side, length, soft = 0, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
   const at = paced(release, hard) * (1 - 0.58 * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
@@ -182,10 +185,12 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
   const made = [raise, ahead, back, bend]
+  // The softer the throw, the more his arm goes the short way.
+  if (soft) curve(release, SOFT).forEach((a, i) => (made[i] = lerp(made[i], a, soft)))
   const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28)
   if (beside) {
-    const share = ease(slot, 0.65, 1) * ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
-    const low = LOWEST.map((a) => a * share)
+    const near = ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
+    const low = LOWEST.map((a, i) => near * (a * ease(slot, 0.65, 1) + HIGHEST[i] * (1 - ease(slot, 0.3, 0.65))))
     curve(at, SIDE).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], beside)))
   }
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
@@ -206,7 +211,7 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
 }
 
 // An arm from its four angles in degrees, on the side of the chest that `side` gives.
-function placed({ shoulder, spine, chest, side, length }, angles) {
+export function placed({ shoulder, spine, chest, side, length }, angles) {
   const [raise, ahead, laid, bend] = angles.map((a) => a * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)
@@ -317,6 +322,7 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
   angles[3] += 16 * up
+  if (body.soft) curve(release, SOFT_GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.soft)))
   if (body.leaps) curve(release, OFF_GLOVE).forEach((a, i) => (angles[i] = a))
   if (body.runs) curve(release, GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.runs)))
   const { hand, elbow } = placed(body, angles)
