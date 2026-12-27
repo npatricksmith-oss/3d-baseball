@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1007 · Second basemen and shortstops keep running for a close grounder when an early look makes it seem just out of reach.
+- 2026-12-27 · #1006 · The checks on a proposed change share the work across more computers and reuse matching viewer games within a run.
 - 2026-12-27 · #991 · Pitches can now get past the catcher and runners move up on them, the runner on third walks off his base with the pitch, infielders let ground balls come to them, errors fall to the fielders who make them in the majors, pitchers field from where they land, and hitters can stop a swing late.
 - 2026-12-27 · #1002 · Computer clubs now draft the players they would pay the most for, so you can no longer gain by trading away a first-round pick when scouting is off.
 - 2026-12-27 · #1000 · The score box clears the previous batter, and a card shows the next hitter’s name, number, statistics and a fact as he walks up.
