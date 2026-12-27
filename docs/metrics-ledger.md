@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-27, six changes in one merge (PR #985, `c9620683`):** [arm slots and long throws to first](calibration/2026-12-26-arm-slot.md), [the jump throw](calibration/2026-12-26-jump-throw.md), [the first baseman and a ball near his bag](calibration/2026-12-26-on-his-way-to-first.md) (follow-up of #159), [hitting for the runners](calibration/2026-12-26-hitting-for-the-runners.md), [the hands' path in the swing](calibration/2026-12-26-hand-path.md) (#971) and [Denver's damp baseballs](calibration/2026-12-26-damp-baseballs-in-denver.md). Runs per team-game 4.76 → 4.80 [4.70 → 4.83], K 20.3% [20.1%], BB 12.6% [12.3%], HR/PA 2.61% [2.68%], reached on BIP 31.6% [31.3%], GB hit .246 [.242] (MLB .242), LD hit .678 [.684] (MLB .68), FB hit .113 [.093] (MLB .129), PU hit .006 [.004], PA/team-game 39.5 [39.4], pitches/game 299 [298], steal attempts a game 1.86 [1.89], 85% safe. Before is the third shared run (`9423fbd0`, in main with PR #983). Each part alone: the throws 4.79 [4.69], the first baseman 4.78 [4.71], hitting for the runners 4.73 [4.77]; the hand path changes no result, and the damp ball changes games in Denver only. The two sets differ by up to 0.2 by chance, so no change of runs is shown. Jump throws: 1 in 19 games (MLB 1 in 20). Throws to first from 38 m or more that come in high: third base 22 → 9%, shortstop 16 → 1% (MLB 8%). No rules warnings. See §3.
+
 **2026-12-26, eight changes in one merge (PR #983, `334a6d34`; built in PR #980):** [how fielders take a ball on the ground](calibration/2026-12-26-fielding-techniques.md), [backups on hits](calibration/2026-12-26-backups-on-hits.md) (#939, PR #941), [throws on the run](calibration/2026-12-26-throw-on-the-run.md), [the infield in, and outs at home](calibration/2026-12-26-infield-in.md) (part of #910 and #490), [steals of third, and with a man on third](calibration/2026-12-26-steals-with-a-man-on-third.md), [the swing with two strikes](calibration/2026-12-26-count-swing.md), [first base, then second](calibration/2026-12-26-first-then-second.md), and [outfielders deeper in Denver](calibration/2026-12-26-outfield-depth-by-park.md) (PR #978). Runs per team-game 4.58 → 4.76 [4.65 → 4.70], K 20.4% [20.1%], BB 12.6% [12.6%], HR/PA 2.63% [2.55%], reached on BIP 31.2% [30.5%], GB hit .242 [.236] (MLB .242), LD hit .681 [.672], FB hit .115 [.094] (MLB .129), steal attempts 1.86 [1.85] a game, 85.9% [84.7%] safe. Before is PR #972 (`57400079`). No rules warnings. See §3.
 
 **2026-12-26, five changes in one merge (PR #972, `b1d94fb5`):** [throws low for a tag, and on one hop from far](calibration/2026-12-26-low-throws-for-tags.md) (#337), [the height a throw leaves the hand](calibration/2026-12-26-throw-release-height.md), [fewer errors for clubs](calibration/2026-12-26-club-errors.md) (#908, PR #915), [wider turns round the bases](calibration/2026-12-26-wider-turns.md) (#397), and [star hitters at MLB's level](calibration/2026-12-26-hitters-apart.md) (#909, PR #916). Runs per team-game 4.65 → 4.58 [4.57 → 4.65], K 20.8% [20.6%], BB 12.2% [12.4%], HR/PA 2.39% [2.50%], reached on BIP 31.3% [30.7%], GB hit .243 [.237] (MLB .242), LD hit .687 [.669], FB hit .107 [.110] (MLB .129), steal attempts 1.51 [1.50] a game, 83.4% [86.0%] safe. Before is PR #926 (`2d34892a`). No rules warnings. See §3.
@@ -399,6 +401,36 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-27 (six changes in one merge, PR #985)
+
+[arm slots and long throws to first](calibration/2026-12-26-arm-slot.md), [the jump throw](calibration/2026-12-26-jump-throw.md), [the first baseman and a ball near his bag](calibration/2026-12-26-on-his-way-to-first.md) (follow-up of #159), [hitting for the runners](calibration/2026-12-26-hitting-for-the-runners.md), [the hands' path in the swing](calibration/2026-12-26-hand-path.md) (#971) and [Denver's damp baseballs](calibration/2026-12-26-damp-baseballs-in-denver.md). The league part of the same merge (#964, #966) changes no practice game. Before is the row of PR #983; after is the joined version, whose game code is that of the merge `c9620683`; 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.76 → 4.80 | 4.70 → 4.83 |
+| K% | 20.4 → 20.3 | 20.1 → 20.1 |
+| BB% | 12.6 → 12.6 | 12.6 → 12.3 |
+| HR/PA | 2.63 → 2.61 | 2.55 → 2.68 |
+| Reached on BIP | 31.2 → 31.6 | 30.5 → 31.3 |
+| GB hit | .242 → .246 | .236 → .242 |
+| LD hit | .681 → .678 | .672 → .684 |
+| FB hit | .115 → .113 | .094 → .093 |
+| PU hit | .007 → .006 | .003 → .004 |
+| GB fielder's choice | .032 → .035 | .032 → .033 |
+| GB with 2+ outs | .065 → .065 | .062 → .060 |
+| Steal attempts/game | 1.86 → 1.86 | 1.85 → 1.89 |
+| Safe steals | 85.9% → 85.1% | 84.7% → 85.0% |
+| Pickoff outs/game | 0.077 → 0.067 | 0.090 → 0.103 |
+| Pickoff throws/game | 3.72 → 3.63 | 3.62 → 3.54 |
+| PA/team-game | 39.4 → 39.5 | 39.3 → 39.4 |
+| Pitches/game | 299 → 299 | 298 → 298 |
+
+Each part alone, runs on the same base: arm slots, jump throw and long throws 4.79 [4.69]; the first baseman 4.78 [4.71]; hitting for the runners 4.73 [4.77]. The hand path changes no result. The damp ball changes games in Denver only (runs there 1.33 → 1.23 times normal; Coors Field 1.25).
+
+Throws to first from 38 m or more that come in high: third base 22% → 9%, shortstop 16% → 1% (MLB 8%). Jump throws: 1 in 19 games (MLB 1 in 20). On MLB's own ground balls with a runner on first (2,188), first base and then the tag at second: 14 → 21 double plays (MLB 47).
+
+Open: balls in play that reach base rise in both sets (31.2 → 31.6 and 30.5 → 31.3), more than any part gives alone; not explained. Shortstops' long throws now come in high less often than MLB's.
 
 ### 2026-12-26 (eight changes in one merge, PR #983)
 
