@@ -25,6 +25,7 @@ const d = 27.432 / Math.SQRT2
 export const bases = [null, new Vector3(d, d), new Vector3(0, 2 * d), new Vector3(-d, d), new Vector3()]
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const root = (actor, at) => poseAt(actor.track, at).position
+const TAG_REACH_M = 3
 
 // From a foot on the bag to the ball: his leg, his back and his arm in one line, by stature.
 const FROM_THE_BAG = 2.1
@@ -58,7 +59,12 @@ function recordedEvents(play, defenders) {
     const actor = defenders.find((a) => a.id === c.id)
     const event = reception(ball, actor, c.at, c.base)
     event.diving = c.diving
-    event.tags = c.tags ?? []
+    // The recording also lists a tag when the batter is forced at first on a third strike that
+    // got away. He can be far short of the bag then: only a man within reach is tagged.
+    event.tags = (c.tags ?? []).filter((tag) => {
+      const runner = play.actors.find((a) => a.id === tag.runner)
+      return !runner || distance(root(runner, tag.at), root(actor, tag.at)) < TAG_REACH_M
+    })
     // Where the runner is when he is tagged, seen from the man with the ball.
     const tag = event.tags[0]
     const tagged = tag && play.actors.find((a) => a.id === tag.runner)

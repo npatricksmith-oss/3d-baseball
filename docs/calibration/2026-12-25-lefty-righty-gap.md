@@ -1,5 +1,7 @@
 # The lefty/righty gap, measured again
 
+*Later (#831): the strikeouts are fixed and the batted balls counted, in [this note](2026-12-25-same-side-reads.md). It also corrects cause 2 below: more ground balls against his own hand is right.*
+
 **In short.** A big-league hitter does clearly better against a pitcher of the other hand. In our
 game he gains almost nothing on average (#818): 3 points of wOBA, give or take 4, where the majors have 29. Mistakes hide
 each other. Against his own hand he strikes out more often, as he should, but by two and a half times the

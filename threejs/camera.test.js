@@ -144,7 +144,10 @@ test('Broadcast does not cut to a runner or coach close-up when there is no play
 test('Broadcast skips base cut on throws to an empty bag while keeping contested base plays', (t) => {
   let emptyThrows = 0
   let contestedThrows = 0
-  for (const { plays } of [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]) {
+  // A throw to an empty bag is rare. Keep looking until both kinds have occurred.
+  const games = [...sample, wholeGame(1), wholeGame(2), wholeGame(3)]
+  for (let i = 0; i < games.length || ((!emptyThrows || !contestedThrows) && i < sample.length + 40); i++) {
+    const { plays } = games[i] ?? wholeGame(i - sample.length + 1)
     for (const play of plays) {
       const { timing, events } = review(play)
       if (!timing) continue
@@ -184,7 +187,11 @@ test('Broadcast base and pickoff cameras stay on the home side without flipping 
   const counts = { '1b': 0, '2b': 0, '3b': 0, 'dp-pivot': 0 }
   let minFy = Infinity
   const thirdBase = { park: defaultReel.park, plays: fieldPlays.third }
-  const atSecond = firstWith('a throw to second with no double play', (p) => p.catches?.length > 1 && p.catches.at(-1).base === 2 && !p.pivotSlide)
+  const atSecond = firstWith('a contested throw to second with no double play', (p) => {
+    if (!(p.catches?.length > 1 && p.catches.at(-1).base === 2 && !p.pivotSlide)) return false
+    const { timing, events } = review(p)
+    return shotAt('broadcast', events.at(-1).at, timing, events, p).mode === 'broadcast-base'
+  })
   for (const { plays, park } of [...sample, thirdBase, { park: defaultReel.park, plays: atSecond }]) {
     for (const play of plays) {
       const { timing, events } = review(play)

@@ -99,7 +99,8 @@ function findPlan(play, actor, park, events, contact) {
   for (const [i, [t, gap]] of gaps.entries()) {
     if (gap < FEEL_M) near ??= t
     if (near != null && (gap >= FEEL_M || i === gaps.length - 1)) {
-      const to = Math.min(t, until - 0.12)
+      // He stays at the wall after his route ends there.
+      const to = Math.min(gap < FEEL_M ? Infinity : t, until - 0.12)
       if (to - near > FEEL_LEAST_S) feels.push({ from: near, to })
       near = null
     }
@@ -224,6 +225,11 @@ function braking(track, t) {
 
 // Move the trunk, his arms with it, over feet that stay where they are.
 function shiftTrunk(pose, hips, neck) {
+  const back = pose.neck.distanceTo(pose.pelvis)
+  // His hips go along for what his back would have to stretch.
+  const spine = pose.neck.clone().add(neck).sub(pose.pelvis).sub(hips)
+  const over = spine.length() - back
+  if (over > 0) hips = hips.clone().add(spine.setLength(over))
   pose.pelvis.add(hips)
   pose.neck.add(neck)
   for (const arm of pose.arms) for (const key of ['shoulder', 'elbow', 'hand']) arm[key].add(neck)
@@ -310,10 +316,22 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   off.addScaledVector(aside, 0.1)
   off.addScaledVector(way, -off.dot(way)).normalize()
   target.addScaledVector(off, 0.5 * (between + Math.hypot(between, 0.05)))
+  // On his way in he reaches it first straight across from his shoulder, and a little higher.
+  const most = ARM * stature
+  const straight = arm.shoulder.clone().addScaledVector(way, target.clone().sub(arm.shoulder).dot(way))
+  straight.z = clamp(arm.shoulder.z - 0.2, target.z, Math.max(target.z, wall.height - 0.07))
+  if (target.distanceTo(arm.shoulder) > most) {
+    let [far, near] = [0, 1]
+    for (let k = 0; k < 10; k++) {
+      const u = (far + near) / 2
+      if (target.clone().lerp(straight, u).distanceTo(arm.shoulder) > most) far = u
+      else near = u
+    }
+    target.lerp(straight, near)
+  }
   keep.clear(target, room)
   // Out toward it for as long as it is out of reach.
   const span = target.clone().sub(arm.shoulder)
-  const most = ARM * stature
   if (span.length() > most) target.copy(arm.shoulder).add(span.setLength(most))
   const guide = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   arm.hand.lerp(target, w)

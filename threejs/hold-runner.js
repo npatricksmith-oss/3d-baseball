@@ -35,6 +35,9 @@ const RUNNER_GOES_S = [0.25, 0.75]
 const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
 const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
 const HOP_M = 0.1
+// He goes no faster than this from the bag, m/s. When a quick pitcher leaves him too little time
+// before he charges a bunt, he runs in from where he has got to.
+const HOPS_MPS = 2.6
 const LOW_M = 0.07
 // He gives up the target for the ball over this time before he catches it. In
 // less time the mitt has to rush down to a low throw on the far side of the bag.
@@ -84,7 +87,9 @@ function layOut(play, actor, base) {
   // The rest of the play is that of a man who has stood there all along,
   // square to the hitter like the other infielders.
   const [arrive, at, yaw] = track[there]
-  return { ...plan, go: play.deliveryCommit ?? track[there - 1][0], arrive, track: [[track[0][0], at, yaw], ...track.slice(there)] }
+  const go = play.deliveryCommit ?? track[there - 1][0]
+  const hops = go + new V(...at).setZ(0).distanceTo(plan.right) / HOPS_MPS
+  return { ...plan, go, arrive: Math.max(arrive, hops), track: [[track[0][0], at, yaw], ...track.slice(there)] }
 }
 
 // What he does with the ball on this play, for the man in `plan.stand`.

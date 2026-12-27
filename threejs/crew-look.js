@@ -13,7 +13,9 @@ const LAG_S = 0.35
 // Close enough together that a ball straight over his head, which turns the
 // heading half round between two of them, does not jerk his head.
 const LOOKS = 40
-export function gazeAt(play, t, spot, rest, lag = LAG_S) {
+// `spotAt` is where he is at a given time, if he is on the move. A ball that passed him on
+// one side then stays there: looking back from his new spot, it could change to the other.
+export function gazeAt(play, t, spot, rest, lag = LAG_S, spotAt = () => spot) {
   const track = play?.ball
   if (!track?.length) return { heading: angle(rest.clone().sub(spot)), point: rest.clone() }
   const [first, last] = [track[0][0], track.at(-1)[0]]
@@ -24,7 +26,8 @@ export function gazeAt(play, t, spot, rest, lag = LAG_S) {
   let heading = 0
   let sum = 0
   for (let i = 0; i < LOOKS; i++) {
-    const next = angle(at(t - lag * (1 - i / (LOOKS - 1))).sub(spot))
+    const then = t - lag * (1 - i / (LOOKS - 1))
+    const next = angle(at(then).sub(spotAt(then)))
     heading = i ? turn(heading, next, 1) : next
     sum += heading
   }

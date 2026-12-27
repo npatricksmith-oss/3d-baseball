@@ -418,7 +418,9 @@ export function easeDown(play, park, nextPlay) {
       const over = !taking && stepsOn(play, actor, velocity, bags)
       if (over) runsOver.set(id, last - UPRIGHT_S)
       const brakes = taking ? BRAKE.slice(3) : over ? [...OVER_BAG, ...BRAKE] : BRAKE
-      const ways = stops(brakes)
+      // A runner who is nearly down to a walk stops within half a metre. A bend in
+      // that clears nobody, and it would spin him round on his base.
+      const ways = !fielding && speed < RUNNING_MPS ? brakes.map((brake) => ({ brake, bend: 0 })) : stops(brakes)
       // With the out made he comes round to the infield, to see the other runners.
       if (over && past(track, velocity, bags)) {
         const round = clamp(turn(0, angle(bags[1].clone().multiplyScalar(0.5).sub(new V(...track.at(-1)[1]))) - angle(velocity), 1), -ROUND, ROUND)

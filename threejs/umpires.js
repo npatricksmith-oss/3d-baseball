@@ -1049,7 +1049,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // A ball hit over his head must not spin him round in one frame.
   const headingAt = (at) => isPlate || !ballExists
     ? angle((at === t || !ballExists ? ballPos : ballAt(play.ball, Math.min(at, play.ball.at(-1)[0]))).clone().sub(spot))
-    : gazeAt(play, at, spot, readyLook).heading
+    : gazeAt(play, at, spot, readyLook, undefined, (time) => umpireSpot(role, play, time, events, signals, base).position).heading
   const ballHeading = headingAt(t)
   let targetHeading = watched?.settled > 0 ? watched.heading : turn(defaultHeading, ballHeading, watchWeight)
 

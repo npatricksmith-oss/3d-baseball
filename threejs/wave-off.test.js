@@ -11,8 +11,12 @@ import { poseAt } from './tracks.js'
 import { voiceCues } from './impacts.js'
 import { waveOff } from './wave-off.js'
 
-// Every "I got it" of the first baseman in these games (#189).
+// Every "I got it" of the first baseman in these games (#189), and in the next ones
+// until there are thirty: of a dozen, a few that he has no time to wave at decide too much.
 const games = await wholeGames([1, 2, 4, 6, 8, 9])
+const called = () => games.flatMap(({ plays }) => plays.filter((p) => p.firstBaseCall)).length
+for (let seed = 10; seed < 60 && called() < 30; seed += 4)
+  games.push(...await wholeGames([seed, seed + 1, seed + 2, seed + 3]))
 const calls = games.flatMap(({ park, plays }) => plays.filter((p) => p.firstBaseCall).map((play) => {
   const { events } = review(play)
   const contact = play.pitch.contact

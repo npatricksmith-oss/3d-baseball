@@ -193,6 +193,22 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
   }
 }
 
+// A runner who stops on a base puts his last shoe down as he comes to rest. The
+// clock of a walk would leave it in the air after his body has stopped. Only the
+// swing of that shoe is quicker: where it lands and every other step stay as
+// planned. A man who turns round as he stops needs the longer step for the turn.
+const LAST_STEP = 0.24
+function landAsHeStops(track, steps, base, after) {
+  const slow = (t) => speedAt(track, t) < 0.25
+  for (let j = 1; j < steps.length; j++) {
+    if (steps[j - 1] < after || slow(steps[j - 1]) || !slow(steps[j])) continue
+    if (bagDistance(poseAt(track, steps[j]).position, base) > 0.1 || turnRate(track, steps[j - 1], null, base)) continue
+    let at = steps[j - 1] + LAST_STEP
+    while (at < steps[j] && !slow(at)) at += 0.01
+    if (at < steps[j]) (steps.early ??= {})[j] = at
+  }
+}
+
 function turnRate(track, t, cover, base) {
   const way = cover ? null : withoutReturn(track, base)
   const facing = (at) => (cover ? cover.facing(at) : (course(way, at, 0.486)?.heading ?? 0))
@@ -656,6 +672,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       if (k + 2 < steps.length) steps[k + 1] += late
     })
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
+  if (base) landAsHeStops(track, steps, base, breakAt ?? first)
   schedules.set(track, { first, steps, base, leadUntil, turnsBack, mirror, rightFirst, box, easy })
   return steps
 }
@@ -1553,7 +1570,7 @@ export function gait(
     const lead = rightFirst ? side < 0 : side > 0
     const i = index - (index % 2 === Number(lead) ? 0 : 1)
     const initial = t < steps[Number(lead)]
-    const next = steps[initial ? Number(lead) : i + 2]
+    const next = initial ? steps[Number(lead)] : steps.early?.[i + 2] ?? steps[i + 2]
     const planned = initial ? null : i === index && contact ? contact : spacedPrint(i, side)
     const from = planned?.turns == null ? planned : onStuds(planned, Math.min(t, steps[i] + planned.hold))
     const to = spacedPrint(initial ? Number(lead) : i + 2, side)
@@ -1837,8 +1854,10 @@ export function gait(
         // A quick short step has little time to clear the edge. Give the
         // shoe up to 0.04 s to come up, and hold it from the wall until it
         // has, but keep most of the step for the swing itself.
-        const slow = clamp(0.04 / (0.105 * (next - off)), 1, 1.6)
-        const end = u < 0.5 ? u / lerp(slow, 1, ease(u, 0.2, 0.5)) : 1 - u
+        // It needs about as long to come down again beside the bag.
+        const part = Math.min(u, 1 - u)
+        const slow = clamp(u < 0.5 ? 0.04 / (0.105 * (next - off)) : 0.03 / (0.095 * (next - off)), 1, 1.6)
+        const end = part / lerp(slow, 1, ease(part, 0.2, 0.5))
         // A print outside the wall can swing back over it. Release
         // the horizontal hold there but keep the full vertical lift.
         const stay = nearBag * (u < 0.5 ? from.wall : 1) * (1 - ease(end, 0.045, 0.12))
@@ -2136,6 +2155,8 @@ function ownArm(shoulder, heading, side, run, style) {
     // Clear the thigh as the forearm unfolds beside the hip.
     0.006 * run.walk - 0.014 * jog + 0.039 * back +
     0.086 * Math.max(0, style.build - 1) +
+    // A slim man's shoulders hang his arms closer to his thighs.
+    0.1 * Math.max(0, 1 - style.build) +
     0.009 * pace * (1 - effort)
   const length = 0.34 * style.stature
   const sprintDrive = effort * (1 - run.walk) * (1 - shuffle)

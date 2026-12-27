@@ -64,7 +64,9 @@ export function tagUp(play, actor, contact, base) {
   if (!plans.has(track)) {
     const plan = findStay(play, actor, track, contact, base)
     plans.set(track, plan)
-    if (plan) faceOnward(withoutReturn(track, base), plan.from + 0.1, plan.leave, plan.line, plan.side)
+    // Most of the turn is done as he gets there, or his shoe would come down
+    // on the base long after he has stopped.
+    if (plan) faceOnward(withoutReturn(track, base), plan.from - 0.02, plan.leave, plan.line, plan.side)
   }
   return plans.get(track)
 }
@@ -154,7 +156,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
   const out = plan.exit.get(stature)
   // The shoe that goes to his stride can stand partly on the base. He picks it
   // up first, or it scrapes off the edge.
-  const strideAt = from + 0.2 * quick
+  const strideAt = from + 0.08 * quick
   plan.onBag ??= new Map()
   if (!plan.onBag.has(stature)) {
     const { ankle, toe, heel } = gaitAt(strideAt).foot(-foot)
@@ -162,7 +164,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
   }
   // Either shoe can stand on the dirt right beside the base. It goes straight
   // up before it goes on, or it slides into the side.
-  const startOn = from - 0.06 * quick
+  const startOn = from - 0.26 * quick
   plan.beside ??= new Map()
   if (!plan.beside.has(stature)) plan.beside.set(stature, new Map([[foot, startOn], [-foot, strideAt]].map(([side, at]) => {
     const { ankle, toe, heel } = gaitAt(at).foot(side)
@@ -200,6 +202,12 @@ export function getSet(run, plan, t, stature, gaitAt) {
       const u = (t - go.lift) / (go.land - go.lift)
       const other = back ? planted(own(-side), out.front.heel, t, out.front).ankle : out.back.print?.ankle
       if (other) goRound(shoe.ankle, other, line, side, u)
+    } else if (back && t < land) {
+      // The other shoe may still stand where he came in.
+      const u = (t - start) / (land - start)
+      const off = shoe.ankle.clone().sub(step(-side).ankle).setZ(0)
+      const close = Math.max(0, 0.26 - off.length())
+      shoe.ankle.addScaledVector(off.normalize(), close * ease(u, 0, 0.25) * (1 - ease(u, 0.88, 1)))
     } else if (!back && t < land) {
       const u = (t - start) / (land - start)
       goRound(shoe.ankle, planted(own(-side)).ankle, line, side, u)

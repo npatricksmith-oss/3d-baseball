@@ -124,13 +124,17 @@ test('a close pickup stays in front of the chest and the free hand covers the we
     const p = playerPose(play, event.actor, event.at, contact, event)
     const mitt = p.arms[p.gloveArm].hand
     const other = p.arms[1 - p.gloveArm]
-    const front = new Vector3(-Math.cos(p.head), Math.sin(p.head), 0)
+    // Running across the ball he takes it in the glove alone. The chest goes on the way he
+    // runs while he looks at the ball, and the other arm is out for balance.
+    const alone = event.form.kind === 'one'
+    const facing = alone ? p.chest : p.head
+    const front = new Vector3(-Math.cos(facing), Math.sin(facing), 0)
     const depth = mitt.clone().sub(p.neck).dot(front)
     if (event.height < 0.3) {
       // An outfielder on the run scoops it up with the glove alone, down beside his foot.
       if ((event.actor.id & 127) > 6) continue
       assert.ok(depth > 0.05)
-      assert.ok(other.hand.distanceTo(mitt) < 0.18)
+      if (!alone) assert.ok(other.hand.distanceTo(mitt) < 0.18)
       assert.ok(other.open > 0.8)
     } else {
       // An easy fly comes down close in front of his face.

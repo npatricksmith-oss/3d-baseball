@@ -67,15 +67,31 @@ function clear(point, sides, room, reaches = 0) {
   return moved
 }
 
-// Turn an elbow that is still in the wall round to the field side.
-function fold(from, bend, to, length, sides) {
-  const middle = from.clone().lerp(to, 0.5)
-  for (let i = 0; i < 6; i++) {
-    const inside = bend.clone()
-    if (clear(inside, sides, JOINT_M) < 0.005) return
-    const pole = inside.clone().addScaledVector(inside.sub(bend), 0.6).sub(middle)
-    bend.copy(joint(from, to, pole, length))
-  }
+// Turn an elbow or a knee that is still in the wall out of it: the least turn
+// about the line from shoulder to hand, or from hip to shoe, that does it.
+const TURNS = 24
+function fold(from, bend, to, sides) {
+  const deep = (at) => clear(at.clone(), sides, JOINT_M)
+  if (deep(bend) < 0.005) return
+  const axis = to.clone().sub(from).normalize()
+  const middle = from.clone().addScaledVector(axis, bend.clone().sub(from).dot(axis))
+  const arm = bend.clone().sub(middle)
+  const turned = (angle) => arm.clone().applyAxisAngle(axis, angle).add(middle)
+  let best = { angle: 0, depth: deep(bend) }
+  for (let i = 1; i <= TURNS && best.depth >= 0.005; i++)
+    for (const side of [1, -1]) {
+      const angle = (side * i * Math.PI) / TURNS
+      const depth = deep(turned(angle))
+      if (depth < best.depth) best = { angle, depth, from: (side * (i - 1) * Math.PI) / TURNS }
+    }
+  // Only as far as he needs, so that it turns smoothly from one picture to the next.
+  if (best.depth < 0.005)
+    for (let i = 0; i < 8; i++) {
+      const angle = (best.from + best.angle) / 2
+      if (deep(turned(angle)) < 0.005) best.angle = angle
+      else best.from = angle
+    }
+  bend.copy(turned(best.angle))
 }
 
 // A knee with no room in front of it opens out to its own side, never back.
@@ -216,12 +232,13 @@ export function offTheWall(pose, actor, t, park, events, play, contact) {
     const over = span.length() - 1.98 * length
     if (over > 0) hand.addScaledVector(span.normalize(), -over * ease(apart, 0.01, 0.07))
     if (moved || near || shift.lengthSq()) elbow.copy(joint(shoulder, hand, bend, length))
-    fold(shoulder, elbow, hand, length, sides)
+    fold(shoulder, elbow, hand, sides)
   }
   for (const [i, leg] of pose.legs.entries()) {
     if (!leg.print) continue
     if (shift.lengthSq() || stepped[i]) solveLeg(leg)
     openKnee(leg, sides, i ? 1 : -1)
+    fold(leg.hip, leg.knee, leg.ankle, sides)
   }
   handToTheWall(pose, actor, t, park, plan, {
     clear: (at, room) => clear(at, sides, room),

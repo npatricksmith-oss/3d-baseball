@@ -78,8 +78,9 @@ function passedPlan(play, actor, events) {
   for (const [i, thrown] of events.entries()) {
     const taken = events[i + 1]
     if (thrown.throwAt == null || role(thrown.actor) < 7 || !taken || taken.reachOnly || thrown.actor === actor || taken.actor === actor) continue
-    // Only a man who has nothing else to do in the play.
-    if (events.some((e) => e.actor === actor)) return null
+    // Only a man who has nothing else to do in the play. One who reaches for the
+    // throw and does not get it (wide-throw.js) has not let it through.
+    if (events.some((e) => e.actor === actor) || play.reaches?.some((e) => e.id === actor.id)) return null
     // One who dives after the ball has no hands free to show (#908).
     if (play.missedDives?.some((dive) => dive.id === actor.id && dive.up > thrown.throwAt && dive.at < taken.at)) return null
     let pass = null
