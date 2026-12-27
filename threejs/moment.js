@@ -12,6 +12,7 @@ import { readFouls } from './foul-read.js'
 import { foulWait, stepAside, strikeoutWalk } from './hitter-walk.js'
 import { roundHitter } from './loose-pitch.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
+import { leaveAfterFly } from './fly-out-walk.js'
 import { finishRunners } from './runner-finish.js'
 import { roundBases } from './bag-turn.js'
 import { finishScorers } from './scorer-finish.js'
@@ -41,7 +42,7 @@ import { goToThrows } from './wide-throw.js'
 export function stagedPlay(recorded, park, next = null) {
   const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(roundHitter(recorded), park.base)))), park.base)
   const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const roomy = passBehind(goToThrows(leaveRoom(finishScorers(slidesOut(backToBase(easeDown(finished, park, next), park.base)), park, next), park), park), park)
+  const roomy = passBehind(goToThrows(leaveRoom(leaveAfterFly(finishScorers(slidesOut(backToBase(easeDown(finished, park, next), park.base)), park, next), park, next), park), park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), (play) => {
     const info = review(play)
     return (t) => momentAt(play, t, info, park).poseOf
@@ -110,7 +111,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (struck && actor.id === struck.actor.id && t > struck.from) return struck.pose(t)
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
     // A man who has scored walks on while the others wait for the next pitch.
-    const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
+    const goesOn = actor.scoredAt != null || actor.leavesAt != null || tagged.has(actor.id) && t > play.duration
     if (batting && actor === hitter) {
       const at = goesOn ? t : hitterTime
       const running = (when) => swingPose(play, actor, when, batting, park.base, resets && !goesOn)

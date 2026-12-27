@@ -58,6 +58,7 @@ mod round_path;
 mod rounding;
 mod rundown_behind;
 mod run_from_third;
+mod short_of_first;
 mod step_to_cut;
 mod sun_glare;
 mod tag_throw;
@@ -12172,6 +12173,13 @@ impl<'a> Sim<'a> {
         None
     }
 
+    /// Whether runner `k` is just crossing a bag at a run, on his way past it.
+    fn crossing_a_bag(&self, k: usize) -> bool {
+        let r = &self.r[k];
+        let bag = (r.s / BASE_L).round();
+        (r.s - bag * BASE_L).abs() < 1e-6 && r.direction * r.v > 0.0 && r.goal as f64 > bag
+    }
+
     /// Whether a runner ahead of runner `k`, between base `b` and the next, is seen coming back
     /// toward `b`: a runner on his turn there gives the base back to him.
     fn runner_ahead_returning_to(&self, k: usize, b: u8) -> bool {
@@ -13209,7 +13217,9 @@ impl<'a> Sim<'a> {
             // good: a later chance at second is a new decision from first.
             let turn_base = self.r[k].turn_s.map(|ts| (ts / BASE_L).floor() as u8);
             let turning = turn_base.is_some();
-            if let Some(b) = turn_base.filter(|&b| self.runner_ahead_returning_to(k, b)) {
+            if self.crossing_a_bag(k) {
+                // He cannot stop on it at a run: his first steps past it come first.
+            } else if let Some(b) = turn_base.filter(|&b| self.runner_ahead_returning_to(k, b)) {
                 self.r[k].goal = b;
             } else if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
                 self.r[k].goal = back;
@@ -13281,7 +13291,12 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let goal_s = self.hold_goal(k).or(self.r[k].turn_s).unwrap_or(self.r[k].goal as f64 * BASE_L);
+            let short = self.short_of_first(k);
+            let goal_s = self
+                .hold_goal(k)
+                .or(self.r[k].turn_s)
+                .or(short)
+                .unwrap_or(self.r[k].goal as f64 * BASE_L);
             // A batter-runner rounds first (agent-models §6.2) when the ball is beyond the
             // infield and down, as for his turn; otherwise he runs through it.
             // For his path round a bag (agent-models §6.2): the ball beyond the infield, down
@@ -13316,6 +13331,7 @@ impl<'a> Sim<'a> {
                 .map(|c| c.1);
             let standing_in = coming_in == Some(ComeIn::Stand);
             let stopping = r.hold_s.is_some()
+                || short.is_some()
                 || r.turn_s.is_some()
                 || r.tag_up
                 || r.retouch
@@ -13670,7 +13686,7 @@ impl<'a> Sim<'a> {
             }
             // End the physical stop on arrival, before the next holder reads its
             // speed. Protected overruns retain the crossing speed for braking.
-            let hold = self.hold_goal(k).or(self.r[k].turn_s);
+            let hold = self.hold_goal(k).or(self.r[k].turn_s).or(short);
             let r = &mut self.r[k];
             let stop_s = hold.unwrap_or(r.goal as f64 * BASE_L);
             if r.overrun == OverrunPhase::None && (stop_s - r.s).abs() < 1e-6 && (!stopping || r.v == 0.0) {
@@ -16523,6 +16539,7 @@ mod tests {
     mod retouch_tests;
     mod rounding_tests;
     mod rundown_behind_tests;
+    mod short_of_first_tests;
     mod shuffle_stop_tests;
     mod step_to_cut_tests;
     mod sun_glare_tests;
