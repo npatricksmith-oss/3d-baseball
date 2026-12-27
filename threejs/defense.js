@@ -21,7 +21,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -767,6 +767,10 @@ function pickoffEvent(play, actor) {
   return pickoffEvents.get(play)
 }
 
+// How far ahead of the middle of his trunk a man at a bag holds the glove, so that his
+// forearm is outside his shirt, in metres.
+const HOLD_ROOM_M = 0.32
+
 // How far the head turns from the chest while he looks in from the set.
 const NECK_TURN = 1.4
 
@@ -1353,7 +1357,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   const balance = run.balance * (actor.fielding ? moving : 1)
   const accelSink = 0.045 * Math.max(0, run.drive) * moving
-  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
+  // A runner who has just stopped is still down on bent knees.
+  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink -
+    (actor.fielding ? 0 : run.sit * (1 - moving))
   // Take the ball with the knees bent and the hips back. For one between
   // the belt and the chest get lower still, to keep the fingers up.
   const form = event?.form
@@ -1432,7 +1438,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       0.14 * reach +
       0.55 * out -
       0.086 * load +
-      0.082 * stepThrough,
+      0.082 * stepThrough -
+      SETTLE_BACK * run.settle * style.stature,
     lerp(
       0.92 * style.stature +
         (actor.fielding ? 0 : 0.044 * run.stand) -
@@ -2051,7 +2058,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
     ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
-    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
+    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live
 
   // On the run he looks down past his hand, then up at the target.
   const lowered = runs * !leaps * ease(dt, -0.2, 0) * (1 - ease(release, ...LOOKS))
@@ -2576,10 +2583,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // the free hand. Only the pose is smoothed.
       const grasp = facing(ball, side * (glove ? 0.014 : 0.062), glove ? 0 : 0.038, -0.014)
       // Finish coming off a long stretch before bringing the glove
-      // back to the first held sample at the centre of the bag.
+      // back to the first held sample at the centre of the bag. His belly is
+      // ahead of his neck when he leans back to stop: the glove stays clear of both.
       if (event.bag) {
-        const forwardReach = grasp.clone().sub(neck).dot(front)
-        grasp.addScaledVector(front, Math.max(0, 0.24 - forwardReach))
+        const belly = pelvis.clone().lerp(neck, clamp((grasp.z - pelvis.z) / (neck.z - pelvis.z), 0, 1))
+        const room = (from, least) => least - grasp.clone().sub(from).dot(front)
+        grasp.addScaledVector(front, Math.max(0, room(neck, 0.24), room(belly, HOLD_ROOM_M)))
       }
       if (event.standing) grasp.z = event.holdAt ? ballAt(play.ball, event.holdAt).z - 0.014 : neck.z - 0.25
       else if (event.riseAt && t < event.riseAt + 0.17) {
@@ -3038,7 +3047,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // With nothing to field and nowhere to go he holds his finish, then walks
   // back up the mound before the catcher's throw reaches him.
   const stay = role === 1 && !(route?.start < HOME_S + 0.3) && !(event?.at < HOME_S)
-  const pitch = role === 1 ? (1 - (stay ? ease(t, 0.6, 1.05) : ease(t, 0.38, 1.04))) * (1 - faceBall) : 0
+  const pitch = role === 1 ? (1 - (stay ? ease(t, 0.75, 1.25) : ease(t, 0.38, 1.04))) * (1 - faceBall) : 0
   // His feet finish their steps back also when he already turns to a ball.
   const stepping = role === 1 && t > 0 && t < 1.04
   return pitch || stepping || (stay && t < HOME_S)

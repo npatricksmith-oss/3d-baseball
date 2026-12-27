@@ -26,8 +26,8 @@ const CARRY_FROM_M: f64 = 3.0;
 /// first, as he gets up (from the same clips; the end of the second is [E]).
 const STAND_BACK_S: [f64; 2] = [0.8, 1.8];
 const SLIDE_BACK_S: [f64; 2] = [0.9, 2.0];
-/// The share of runners who go into second, third and home head first (threejs/MOTION-REFERENCES.md,
-/// "Head first, feet first and round a tag"). One man does it at each of his bases or not all game.
+/// The share of runners who go into second, third and home head first (Sports Info Solutions,
+/// 2024; single players went from 0 to 88%). One man does it at a base all game, or not at all.
 const HEAD_FIRST_SHARE: [f64; 3] = [0.3, 0.48, 0.38];
 /// A slide shorter than this has no room to go head first, s; and a man who moves on again
 /// sooner than this after it went feet first and popped up.

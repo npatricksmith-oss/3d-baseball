@@ -82,13 +82,13 @@ const workings = {
   bent: [42, 53], // front knee as that foot lands
   side: [-7, 6], // trunk over to the glove side, beside what his arm slot needs
   lead: [-26, 34], // glove arm: how high he reaches with it
-  kickUp: [0.8, 1.26], // back foot after the pitch
+  kickUp: [0.86, 1.34], // back foot after the pitch
   lands: [0.71, 0.82], // and when it is down
   show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
   flies: [0, 1], // glove stays on the chest after the pitch, or swings out
   trail: [-0.03, 0.22], // back toe drags to his glove side or throwing side
   falls: [0, 0.14], // off to his glove side at the end, in metres
-  kickBend: [18, 50], // knee of that back leg at the top
+  kickBend: [10, 42], // knee of that back leg at the top
   cocks: [-0.03, 0.022], // throwing hand comes up early or late, in seconds
 }
 const motions = new Map()
@@ -113,17 +113,11 @@ export function pitchingForm(id) {
   return motions.get(id)
 }
 
-// How a runner slides: the same way each time, as most of them do. In 2024 the
-// share of head-first slides was 30% at second, 48% at third and 38% at home
-// (Sports Info Solutions), and single players went from 0 to 88%. So he goes in
-// head first at a base if that share is above his own number. Either leg leads
-// in MLB clips. The share of left legs is our choice.
-const HEAD_FIRST = { 2: 0.3, 3: 0.48, 4: 0.38 }
+// Which leg a runner puts out in front when he slides feet first, the same each time. Either
+// leg leads in MLB clips. The share of left legs is our choice. The recording has who goes in
+// head first (sim, live/past_base.rs).
 const LEFT_LEG = 0.35
-const slidingForm = (id) => ({
-  leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1,
-  headFirst: [2, 3, 4].filter((base) => share(id, 0x5a13) < HEAD_FIRST[base]),
-})
+const slidingForm = (id) => ({ leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1 })
 
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the
 // widths of men from about 15% lighter to 15% heavier for their height.
@@ -267,19 +261,19 @@ export function fittedBody(actor) {
     // Keep the padding under the fabric so the placket follows it.
     const plate = (actor.umpireRole ?? (actor.id & 3)) === 0
     return {
-      neck: 0.92, chest: plate ? 1.03 : 0.87, depth: plate ? 1.06 : 0.81,
-      waist: plate ? 0.95 : 0.88, hips: 0.94, arm: 0.88, thigh: 0.87, calf: 0.93,
+      neck: 0.99, chest: plate ? 1.03 : 0.9, depth: plate ? 1.06 : 0.83,
+      waist: plate ? 0.99 : 0.92, hips: 0.96, arm: 0.88, thigh: 0.92, calf: 0.94,
     }
   }
   return {
-    neck: 0.91 * body.neck,
-    chest: 0.91 * body.chest,
-    depth: 0.82 * body.depth,
-    waist: 0.86 * body.waist,
-    hips: 0.9 * body.hips,
+    neck: 0.99 * body.neck,
+    chest: 0.94 * body.chest,
+    depth: 0.84 * body.depth,
+    waist: 0.9 * body.waist,
+    hips: 0.96 * body.hips,
     arm: 0.88 * body.arm,
-    thigh: 0.86 * body.thigh,
-    calf: 0.91 * body.calf,
+    thigh: 0.93 * body.thigh,
+    calf: 0.94 * body.calf,
   }
 }
 

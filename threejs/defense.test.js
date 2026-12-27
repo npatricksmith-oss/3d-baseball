@@ -570,7 +570,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
     const end = Math.min(play.duration, e.throwAt + 0.25)
     let prev = null
     for (let t = start; t <= end; t += 1 / 60) {
-      const s = pose(t)
+      // As the picture has him, with the ball on its way from the glove to the hand.
+      const s = fieldingAt(play, events, t, timing.contact, park.base)?.pose ?? pose(t)
       for (const leg of s.legs) fitToBase(leg, park.base)
       const caps = s.arms.map((arm) => shoulderCap(s, arm))
       s.arms.forEach((arm, i) =>

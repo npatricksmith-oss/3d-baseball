@@ -601,6 +601,9 @@ function plan(event, pose, base) {
         .addScaledVector(across(taken.chest), -side * BARE_BESIDE).addScaledVector(forward(taken.chest), -BARE_BEHIND)
       print.ankle.add(beside.sub(print.ankle).clampLength(0, BARE_MOST))
     }
+    // The foot under him comes down late, so that his hips are near it and stay high.
+    const under = steps.flat().find((s) => s.land < event.at && s.off > event.at)
+    if (under) under.land = Math.max(under.land, Math.min(under.land + 0.06, event.at - 0.02, under.off - 0.1))
   }
   // On a backhand the glove is out past the foot he stands on.
   if (event.form?.backhand)

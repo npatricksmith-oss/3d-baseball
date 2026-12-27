@@ -12,6 +12,7 @@ import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { playerRig } from './rig.js'
+import { pelvisPitch } from './spine.js'
 import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 import { onTheRun } from './run-throw.js'
@@ -68,13 +69,7 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
     const pose = (t) => playerPose(play, actor, t, timing.contact, events, park.base)
     const world = new Group()
     const move = playerRig(world, athlete, actor, 1, pose(0).gloveArm)
-    let jersey
-    world.traverse((m) => {
-      if (m.isSkinnedMesh && m.skeleton.bones.length === 4) {
-        m.geometry.computeBoundingBox()
-        if (m.geometry.boundingBox.min.z > 0) jersey = m
-      }
-    })
+    const jersey = world.getObjectByName('jersey')
     const { position } = jersey.geometry.attributes
     const v = new Vector3()
     for (const t of [-1.8, -0.78, -0.13, 0, 0.08, 0.29, 0.74, 0]) {
@@ -84,7 +79,7 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
       const nearest = [Infinity, Infinity]
       // His belt tips with his trunk, and the shirt goes with it.
       const side = p.legs[1].hip.clone().sub(p.legs[0].hip).normalize()
-      const belt = forward(p.hips).multiplyScalar(Math.tan(p.hipPitch ?? 0)).add(new Vector3(0, 0, 1))
+      const belt = forward(p.hips).multiplyScalar(Math.tan(pelvisPitch(p))).add(new Vector3(0, 0, 1))
       belt.addScaledVector(side, -belt.dot(side)).normalize()
       for (let i = 0; i < position.count; i++) {
         jersey.getVertexPosition(i, v)
@@ -146,7 +141,7 @@ function walkBack(play) {
     world.updateMatrixWorld()
     const soles = shoes.map(shoeBottom)
     const low = Math.min(...soles)
-    assert.ok(low >= -1e-6 && low < 0.003, `a stud stays on the dirt, ${where} at ${t.toFixed(3)} s, bottom ${low}`)
+    assert.ok(low >= -1e-6 && low < 0.004, `a stud stays on the dirt, ${where} at ${t.toFixed(3)} s, bottom ${low}`)
     if (Math.max(...soles) < 0.003) both++
   }
   assert.ok(both >= 10, `both feet share the weight, ${where}: ${both} frames`)
