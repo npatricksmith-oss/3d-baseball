@@ -355,11 +355,12 @@ test('per-frame arm-leg opposition holds across sprinting batters, baserunners a
         const elbowOpp = p.arms[1].elbow.clone().sub(p.arms[0].elbow).dot(along)
         samples.push([footLead, handOpp, elbowOpp])
         // His hands pass each other as his hips pass over the planted foot,
-        // which is a little before his feet pass each other.
+        // which is a little before his feet pass each other. On a tight curve they are
+        // side by side a moment sooner.
         if (Math.abs(footLead) < 0.75) continue
         extensions++
         assert.ok(
-          footLead * handOpp > 0,
+          Math.sign(footLead) * handOpp > -0.03,
           `play ${play.index} actor ${actor.id} t=${t.toFixed(2)}: hands not opposing feet`,
         )
         // The arms can follow the feet by a hundredth of a second or two.

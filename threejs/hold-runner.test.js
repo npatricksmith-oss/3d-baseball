@@ -54,6 +54,8 @@ const taken = (p) => p.info.events.find((e) => e.actor === p.actor && flat(poseA
 const throws = held.filter((p) => p.throwOver && taken(p))
 const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
 const off = (a, b) => Math.abs(turn(0, a - b, 1))
+// The corner infielders run in from this moment on when the hitter turns to bunt, s.
+const CHARGES = -0.45
 const leaves = ({ play, throwOver }) => throwOver ? 0 : play.deliveryCommit
 
 test('the games have held runners, throws over, and first basemen who throw with either hand', () => {
@@ -118,6 +120,8 @@ test('he goes to his fielding spot with his face to the hitter and is set for th
       const pose = p.pose(t)
       assert.ok(off(pose.chest, home(pose)) < 0.85, `${p.label}: he turns away from the hitter at ${t.toFixed(2)}`)
     }
+    // When the hitter turns to bunt he does not stay there: he runs in at once.
+    if (p.play.pitch.bunt) continue
     const pose = p.pose(Math.min(p.contact, 0.3))
     const spot = poseAt(p.actor.track, 0.1).position
     assert.ok(off(pose.chest, home(pose)) < 0.25, p.label + ': he is not square to the hitter')
@@ -156,7 +160,8 @@ test('he moves smoothly, his limbs keep their length, and he keeps clear of the 
   let nearest = Infinity, where
   for (const p of some(held, 'a held runner')) {
     const event = p.throwOver && taken(p)
-    const until = p.throwOver ? event?.at ?? 0 : p.contact
+    // On a bunt the arms of a run take over as he charges from his spot.
+    const until = p.throwOver ? event?.at ?? 0 : p.play.pitch.bunt ? CHARGES : p.contact
     let before = null
     for (let t = setTime(p.play) - 0.7; t < until; t += step) {
       // Nothing moves while he waits for the pitcher.

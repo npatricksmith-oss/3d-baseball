@@ -1207,6 +1207,10 @@ mod tests {
             let mut f0 = BbFrame::default();
             unsafe { bb_timeline_sample(p, len, 0.0, &mut f0) };
             let t_decide = rec.t_decide as f32;
+            // A man who squares round to bunt does show it before the pitch, with a flat bat.
+            if rec.bunt.is_some() {
+                continue;
+            }
             let mut t = 0.0;
             while t <= t_decide {
                 let mut f = BbFrame::default();

@@ -381,7 +381,8 @@ export function easeDown(play, park, nextPlay) {
     // One he has got up from again no longer counts.
     const slide = slides?.find((s) => s.runner === id && !(s.up < last))
     if (slide) {
-      if (Math.abs(slide.end - last) > 0.05) continue
+      // The recording can end between two of its samples.
+      if (Math.abs(slide.end - last) > SAMPLE_S + 0.02) continue
       knots = slideIn(track, velocity, slide.base > 3 ? new V() : bags[slide.base - 1])
       if (!knots.length) continue
       const later = knots.at(-1)[0] - slide.end

@@ -1,0 +1,31 @@
+id = "bunt-005"
+title = "A bunt caught in the air is an out"
+rules = ["OBR 5.09(a)(1)", "rules-spec 5.9"]
+milestone = "M5"
+tags = ["bunt"]
+
+[initial]
+outs = 1
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+
+[[step]]
+fact = "BuntOffered"
+t = 0.40
+
+[[step]]
+fact = "BatContact"
+t = 0.42
+
+[[step]]
+fact = "GloveSecured"
+t = 1.1
+fielder = "H.C"
+pos = [1.0, 3.0]
+expect_events = [{ event = "RunnerOut", runner = "A.4", kind = "FlyOut" }]
+
+[expect]
+outs = 2

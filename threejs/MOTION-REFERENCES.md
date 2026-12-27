@@ -1015,10 +1015,17 @@ were from the knees, and one was from a stand, but these are only a few catchers
 
 | Source | What it says | In the viewer |
 | --- | --- | --- |
-| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base. |
+| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base (the simulation draws them, `live/past_base.rs`). |
 | The same | A player keeps to one way. Shohei Ohtani went feet first on all 79 slides, José Caballero head first on 88%. | Each man always slides the same way at a base. |
 | 57 MLB clips of steals and close plays, June 1 to 20, 2024 (MLB's public game feed, `statsapi.mlb.com`), read by eye | Head first: he leaves his feet about 0.45 s before the touch, is flat at the touch, on his hands and knees 0.6 to 0.7 s after it and on his feet about 2 s after it. Feet first: up in about 1 s. | The simulation's times down to the touch. Hands and knees about 0.7 s after he stops, standing 1.75 s after it. |
 | The same clips | Either leg leads. One arm reaches for the base and the other is out to the side. With a fielder in the way the runner goes by on the open side and reaches with the near hand. | The same. |
+
+Past the base (2026-12-27): 38 men on MLB clips, listed with their links in
+[the note](../docs/calibration/2026-12-27-past-the-base.md). Head first a man slides on for 0.3 to 0.5 s after the
+touch. Most stop with the hand on the base; about one in five goes over it until his feet are at it.
+Feet first he stops with his foot at the near edge and stands up over it. Some lie well back with the
+front leg long and off the ground, others sit nearly upright. On his feet his hips go up to 0.5 m
+past the base over the foot that is on it, and he is back after 1 to 1.5 s.
 
 Not from a source: the share of men who lead with the left leg (35%), how wide
 a runner goes round a tag (0.36 of his height at a bag, 0.6 at home), and how
@@ -1482,6 +1489,14 @@ arms go little by little from that throw to the full one. A checker who saw four
 them in the right order. An older recording does not have the two values. The speed and the height of the ball then
 stand for them.
 
+After the ball the finish grows with the effort as well. Read from the infield films under
+[Throws next to film](#throws-next-to-film), two of them side by side with ours: after a hard throw from a stand the chest bows over the front leg and turns on past the
+target, the arm sweeps down past the other knee and the elbow then bends again, and the back leg rises late, long and high.
+The front foot stays down until the other one lands. After a soft throw he stays upright and his feet stay near the ground.
+`DEEPER` in `fielding-body.js`, `goesOn` in `defense.js`, `PAST` in `throw-arm.js` and `braced` in `field-steps.js` hold this.
+Moving, he runs on through the throw and the leg does not go up. **Still different:** on the films he goes on one or two
+steps toward the target. The recording stops him where he throws. The amounts are **by eye**.
+
 **An infielder who takes the ball to the base himself.** [Chisholm](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-04/17/61f94f2e-55c8c9ee-62c190ec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, release at
 20.8 s), [Albies](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-08/20/b58ad384-98f0659e-5d11f937-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, 23.0 s), [Winn](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/15/8b83fbaa-11dd32c1-cdefce0e-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and
 [Volpe](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-08/20/aada4404-5ad7b4f5-93e97adc-csvm-diamondx64-asset_1280x720_59_4000K.mp4) all run with both hands on the ball at the chest. The hands part about 0.3 s before the release, as the foot
@@ -1643,6 +1658,7 @@ with a smaller step and hop, which is **an estimate**.
 | --- | --- | --- |
 | [Alonso, 2024-06-05](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/8954961d-90a62560-a8d71d1c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Santana, 2024-06-13](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/13/fde4b232-33618888-7b8a80d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He runs with his hips over his steps, bent a little forward, with the glove in front of his ribs and the other arm swinging. He looks down at the base, steps on it with one foot and runs on for some steps | `runsWithIt`, `findsBag` in `defense.js`; `stepsOn`, `OVER_BAG` in `ease-down.js` |
 | The owner's reference film of a pitcher who covers first, not in the repository | He takes the toss at his chest, holds it there in both hands, bent forward, with his eyes down on the base. He steps on it with his right foot and walks on for some steps before he lets go of the ball with his bare hand | `tossOnTheWay` in `defense.js`; `past`, `ROUND` in `ease-down.js`; `WALKS_ON` in `defense.js` |
+| The owner's reference films of a double play and of a pitcher's throw to first, not in the repository | The first baseman is upright about 0.7 s after the catch and takes a step into the infield about a second after that. The pitcher walks on with loose arms as soon as he has thrown. Nobody stands bent and still, as ours did after a play (`at-ease.js`). |
 
 How far he leans, how far he looks down and how he slows down after the base are **by eye**. That a pitcher comes
 round to the infield as he slows down is **an estimate**. In the game he can reach the base with either foot.
@@ -1697,3 +1713,26 @@ estimate**: all four men on film throw right-handed.
 
 **Still different:** the real hand often hangs with the fingers down. Ours stays up with the palm to the pitcher, as Nathan
 asked. Real men also lean more into the run, and their glove swings lower with the stride.
+
+## The bunt (#899, December 27)
+
+Twelve big-league bunts on video (June 2026: Cox twice, Díaz, Taylor, Carrigg, Robinson, Freeman, Dubón, Duran, Mack,
+Nuñez, Collins), seen beside ours from the same camera angle and moment. All angles, distances and times are **by eye**.
+How the bat moves comes from the game (`docs/agent-models.md` §3.9); `bunt.js` draws the man round it.
+
+| What the films show | In the viewer |
+| --- | --- |
+| He turns on both feet to face the pitcher, with the toes of the back foot opened and that heel up. The belt turns less than the chest. | `PIVOTS`, `SQUARE` |
+| He sits: a half squat, seat down and back, chest over the plate, eyes just over the bat. Some left-handed hitters stay taller. | `SITS`, `SQUARE` |
+| Both hands are in front of the chest with bent elbows. The top hand slides up near the label. The barrel is 20 to 35 degrees above the hands as he waits, and nearly level at the ball. | `HIGH_GRIP`, `HANDS`, `BUNT_ARMS` |
+| He pushes with the arms in the last tenth of a second. He does not swing. | `pushedOut` |
+| The bat comes back in front of the chest with both hands on it for about 0.3 s. He drops it 0.4 to 0.6 s after the ball, already running. | `bat-drop.js` |
+| He leaves low and leans toward first, 0.1 to 0.2 s after the ball. | `LOW_START`, `LEANS_OUT` |
+| He pulls the bat back from a ball and goes back to his stance. | `pulled`, `home` |
+
+What fresh checkers still named, after four rounds: the first step is a little upright, a right-handed hitter has his feet
+close together 0.3 to 0.5 s after the ball, and a left-handed hitter keeps his trunk more upright and his arms closer than
+in the films. The real hitters differ from each other as much as that.
+
+`bunt.test.js` checks 14 bunts of the game (`fixtures/bunts-d3b920c7.json.br`): the hands stay on the bat, he faces the
+pitcher and sits, and nothing jumps.

@@ -594,7 +594,7 @@ export function turningPoint(play, team, events = [], signals = []) {
     moment = { at: callAt + 0.08, kind: isBatting ? 'cheer' : 'deflate' }
   }
 
-  return moment && { ...moment, isHit }
+  return moment && { ...moment, isHit, runs: runsScored }
 }
 
 // Compute seek-safe reaction weights for a team's dugout at replay time `t`.
@@ -614,7 +614,7 @@ export function benchReaction(play, team, t, events = [], signals = []) {
     const env = ease(reactElapsed, 0, 0.4) * (1 - 0.25 * ease(reactElapsed, 3.2, 5.5))
     if (moment.kind === 'celebrate') celebrate = env
     else if (moment.kind === 'cheer') cheer = env
-    else if (moment.kind === 'deflate') deflate = moment.isHit ? env * 0.45 : env
+    else if (moment.kind === 'deflate') deflate = moment.isHit && !moment.runs ? env * 0.45 : env
   }
 
   // Anticipation: both benches lean forward intently while a batted ball is in play.

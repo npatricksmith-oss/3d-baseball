@@ -339,6 +339,7 @@ fn check_force_charges(two_forces: bool) {
         carries: vec![],
         touches: vec![],
         batter_eta: None,
+        bunt: None,
         credits: vec![],
         misplays: vec![],
     };

@@ -186,7 +186,12 @@ test('every exported slide is drawn low at its touch and names a runner on his w
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue
         stopped++
-        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(rest) < 0.05)
+        const off = (t) => poseAt(runner.track, t).position.distanceTo(rest)
+        // Head first he slides on past second or third, no farther than the men on film, and
+        // comes back to it (docs/calibration/2026-12-27-past-the-base.md).
+        const past = slide.headFirst && slide.base < 4
+        assert.ok(off(slide.end + 0.1) < (past ? 1.65 : 0.05), `seed ${seed} play ${play.index}: ${off(slide.end + 0.1)} m from it`)
+        if (past && runner.track.at(-1)[0] > slide.end + 1.5) assert.ok(off(slide.end + 1.5) < 0.05, `seed ${seed} play ${play.index}: not back on it`)
       }
     }
   }

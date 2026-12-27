@@ -198,8 +198,8 @@ fn planned_from_bag(pace: f64, deg: f64, outs: u8, batter: f64) -> f64 {
 /// with two out, when one out is enough (agent-models §5.2).
 #[test]
 fn a_ball_down_the_line_he_lets_come_to_his_bag() {
-    // Slow enough for him to get there with the ball.
-    for pace in [27.0, 28.0, 29.0, 30.0] {
+    // Slow enough for him to get there with the ball, which since 2026-12-27 comes quicker.
+    for pace in [25.0, 26.0, 27.0, 28.0] {
         let line = planned_from_bag(pace, 44.3, 1, 5.0);
         assert!(line < 1.2, "{pace} m/s: {line:.1} m from the bag");
         let two_out = planned_from_bag(pace, 44.3, 2, 5.0);

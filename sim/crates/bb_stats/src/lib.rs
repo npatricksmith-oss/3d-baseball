@@ -602,7 +602,14 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                     {
                         runners.insert(pa.batter());
                     }
-                    if ruling.sacrifice_fly { t.sf += 1; l.sf += 1; }
+                    if ruling.sacrifice_fly {
+                        t.sf += 1;
+                        l.sf += 1;
+                    }
+                    if ruling.sacrifice_bunt {
+                        t.sh += 1;
+                        l.sh += 1;
+                    }
                     t.rbi += ruling.rbi;
                     l.rbi += ruling.rbi;
                     // The pitcher charged: the one pitching now, except a walk after a change in
@@ -647,12 +654,29 @@ pub fn box_score_with_options(bytes: &[u8], options: scorer::ScorerOptions) -> R
                             }
                             if base != 4 { t.batted += 1; l.batted += 1; }
                         }
-                        Outcome::Out | Outcome::ReachedOnError | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
-                            if !ruling.sacrifice_fly { t.ab += 1; l.ab += 1; }
-                            t.batted += 1; l.batted += 1;
-                            if ruling.outcome == Outcome::FieldersChoice { t.fc += 1; l.fc += 1; }
-                            if ruling.outcome == Outcome::ReachedOnThrowAward { t.thrown_award += 1; l.thrown_award += 1; }
-                            if ruling.outcome == Outcome::Undetermined { t.undetermined += 1; l.undetermined += 1; }
+                        Outcome::Out
+                        | Outcome::ReachedOnError
+                        | Outcome::FieldersChoice
+                        | Outcome::Undetermined
+                        | Outcome::ReachedOnThrowAward => {
+                            if !ruling.sacrifice() {
+                                t.ab += 1;
+                                l.ab += 1;
+                            }
+                            t.batted += 1;
+                            l.batted += 1;
+                            if ruling.outcome == Outcome::FieldersChoice {
+                                t.fc += 1;
+                                l.fc += 1;
+                            }
+                            if ruling.outcome == Outcome::ReachedOnThrowAward {
+                                t.thrown_award += 1;
+                                l.thrown_award += 1;
+                            }
+                            if ruling.outcome == Outcome::Undetermined {
+                                t.undetermined += 1;
+                                l.undetermined += 1;
+                            }
                         }
                     }
                     (balls, strikes) = (0, 0);

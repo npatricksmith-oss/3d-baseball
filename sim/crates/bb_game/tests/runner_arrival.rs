@@ -24,6 +24,11 @@ const SAMPLE_S: f64 = 0.1;
 const TICK_S: f64 = 1.0 / 60.0;
 /// The farthest past the bag that still counts as a turn, m: the turn's 3 m and a step.
 const TURN_FAR_M: f64 = 4.0;
+/// The farthest past the bag that a man who stops there is recorded, m: head first, as far as
+/// the farthest man measured (§6.2, "Past the base"). A turn goes farther.
+const PAST_M: f64 = 1.6;
+/// He slides on for this long after his path has stopped on the bag, s.
+const SLIDES_ON_S: f64 = 0.5;
 
 fn dist(p: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - b.0).hypot(p.1 - b.1)
@@ -40,7 +45,17 @@ enum Arrival {
     Dead { t: f64, from_mps: f64 },
 }
 
-/// Every forward arrival at second or third in one runner's live track that ends at rest on
+/// Has a man coming in to `base` stopped with his body on it, or as far past it as men go who
+/// keep it with a foot or a hand?
+fn at_base(p: (f64, f64), base: u8, bag: (f64, f64)) -> bool {
+    let into = if base == 2 { (-1.0, 1.0) } else { (-1.0, -1.0) };
+    let d = (p.0 - bag.0, p.1 - bag.1);
+    let past = (d.0 * into.0 + d.1 * into.1) / 2f64.sqrt();
+    let aside = (d.0 * into.1 - d.1 * into.0) / 2f64.sqrt();
+    aside.abs() < 0.05 && (-0.02..PAST_M + 0.02).contains(&past)
+}
+
+/// Every forward arrival at second or third in one runner's live track that ends at rest at
 /// the bag: `(base, how)`.
 fn arrivals(
     agent: u16,
@@ -59,12 +74,20 @@ fn arrivals(
         let v_after = dist(p1, p2) / dt2;
         // He arrives on the bag in this step and is at rest on it over the next.
         for (base, bag) in [(2u8, SECOND), (3u8, THIRD)] {
-            if dist(p1, bag) > 0.02 || v_after > 0.05 || dist(p0, bag) < 0.02 {
+            if !at_base(p1, base, bag) || v_after > 0.05 || at_base(p0, base, bag) && v_in < 0.05 {
                 continue;
             }
             // Forward: from the first-base side into second, from the second-base side into
             // third. A return comes from the other side.
-            let forward = if base == 2 { p0.0 > 0.0 } else { p0.1 > H };
+            // He can be past the line of it already, still slowing down the way he came.
+            let way = (p1.0 - p0.0, p1.1 - p0.1);
+            let into = if base == 2 {
+                way.1 - way.0
+            } else {
+                -way.0 - way.1
+            } / 2f64.sqrt();
+            let forward =
+                if base == 2 { p0.0 > 0.0 } else { p0.1 > H } || into > 0.9 * dist(p0, p1);
             if !forward {
                 continue;
             }
@@ -82,7 +105,7 @@ fn arrivals(
                 s.agent == agent
                     && s.base == base
                     && s.t_leave - SAMPLE_S <= w[1].0
-                    && w[1].0 <= s.t_end + SAMPLE_S
+                    && w[1].0 <= s.t_end + SLIDES_ON_S + SAMPLE_S
             });
             let how = if slid {
                 Arrival::Slid
@@ -101,8 +124,8 @@ fn arrivals(
 }
 
 /// The turns past second or third in one runner's live track: how far past the bag he stopped.
-/// He runs over the bag forward without resting on it, goes no more than `TURN_FAR_M` past it,
-/// and comes back to rest on it.
+/// He runs over the bag forward without resting on it, goes more than `PAST_M` and no more than
+/// `TURN_FAR_M` past it, and comes back to rest on it.
 fn turns(track: &[(f64, f64, f64)]) -> Vec<f64> {
     let mut found = Vec::new();
     for bag in [SECOND, THIRD] {
@@ -129,7 +152,9 @@ fn turns(track: &[(f64, f64, f64)]) -> Vec<f64> {
                     break;
                 }
                 if dist((x, y), bag) < 0.02 {
-                    found.push(far);
+                    if far > PAST_M + 0.05 {
+                        found.push(far);
+                    }
                     break;
                 }
             }

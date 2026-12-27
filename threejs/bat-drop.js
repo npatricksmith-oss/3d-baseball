@@ -61,12 +61,13 @@ const SLOWER = 0.6
 
 // Where the swing's own clock stands at time `t` of the play. A swing
 // runs on with the play. A take is over when the bat's track ends. A
-// checked swing stops there too, then runs back to where it started.
+// checked swing stops there too, then runs back to where it started. The
+// recording of a bunt takes the bat back itself.
 // scene.js (the bat) and swing.js (the hitter) read the same clock.
 export function swingClock(timing, t) {
-  const { launch, finish, take, checked, goes } = timing
+  const { launch, finish, take, checked, goes, bunt } = timing
   if (t <= finish || !(take || checked)) return t
-  if (take) return finish
+  if (take || bunt) return finish
   const at = t - finish
   // Given first base before he could step back, he goes from where he stands.
   const stays = goes == null || goes >= finish + CHECK_S
@@ -88,8 +89,8 @@ const BRAKE_S = 0.1
 const stopAt = (finish) => finish - BRAKE_FROM + BRAKE_S / 2
 
 // The clock of his body, from the clock of the bat. `t` is the time of the play.
-export function bodyClock({ launch, finish, checked }, clock, t, back) {
-  if (!checked) return clock
+export function bodyClock({ launch, finish, checked, bunt }, clock, t, back) {
+  if (!checked || bunt) return clock
   if (back && t >= finish - BRAKE_FROM + BRAKE_S || back && t < finish)
     return clock <= launch ? clock : lerp(launch, stopAt(finish), (clock - launch) / (finish - launch))
   const s = Math.max(0, t - finish + BRAKE_FROM)
@@ -97,8 +98,8 @@ export function bodyClock({ launch, finish, checked }, clock, t, back) {
 }
 
 // How far the bat of a hitter who held up is back at his shoulder, 0 to 1.
-export const broughtBack = ({ launch, finish, checked }, clock) =>
-  checked ? clamp((finish - clock) / (finish - launch), 0, 1) : 0
+export const broughtBack = ({ launch, finish, checked, bunt }, clock) =>
+  checked && !bunt ? clamp((finish - clock) / (finish - launch), 0, 1) : 0
 
 // When the bat leaves his bottom hand, for both scene.js (loose bat) and swing.js
 // (opening hands). Returns null when the batter stays in the box.
@@ -108,7 +109,7 @@ export function batReleaseTime(play, actor, timing) {
   if (went == null) return null
   // One running out a swing takes his bat a step or two up the line.
   // One who tried to stop has it low in front of him, and lets go there.
-  if (timing.stopped && !timing.checked) return timing.finish
+  if (timing.stopped && !timing.checked && !timing.bunt) return timing.finish
   return batToss(play, actor, timing)?.at ?? Math.max(timing.finish, went) + CARRY_S
 }
 
@@ -214,7 +215,7 @@ function planDrop(play, actor, timing, base) {
   const run = here.sub(poseAt(actor.track, at - 0.1).position).multiplyScalar(KEEPS / 0.1)
   let targetX = startCenter.x + run.x * travelSpan
   let targetY = startCenter.y + run.y * travelSpan
-  if (timing.stopped) {
+  if (timing.stopped && !timing.bunt) {
     targetX = startCenter.x - boxSide * TOSS
     targetY = startCenter.y
   }

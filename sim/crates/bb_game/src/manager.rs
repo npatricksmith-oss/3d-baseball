@@ -182,6 +182,10 @@ fn wants_walk(g: &Game, side: usize) -> bool {
 fn infield(g: &Game, side: usize) -> crate::tactics::Infield {
     let half = u32::from(g.st.inning) * 2 + g.st.half.batting() as u32;
     let draw = crate::running::choice(g.seed, half, g.st.batter, INFIELD_IN_SUB);
+    let (p, kind) = crate::signs::bunt_chance(g, 1 - side);
+    if g.st.strikes < 2 && crate::bunt::looked_for(p, kind) {
+        return crate::tactics::Infield::Bunt;
+    }
     crate::infield_in::call(&g.st, lead(g, side), g.habits[side].infield_in_odds, draw)
 }
 

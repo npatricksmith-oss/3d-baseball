@@ -38,6 +38,7 @@ fn fact_time(input: &Input) -> Option<f64> {
         Input::PitchDelivered { t }
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
+        | Input::BuntOffered { t }
         | Input::BatContact { t }
         | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
@@ -358,6 +359,11 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 p.bounced = bounced;
             }
         }
+        Input::BuntOffered { .. } => {
+            if let PlayState::Pitch(p) = &mut st.play {
+                p.bunt = true;
+            }
+        }
         Input::SwingMeasured { swung, .. } => {
             let PlayState::Pitch(mut p) = st.play else { return ev };
             if p.contact {
@@ -380,8 +386,13 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             }
         }
         Input::BatContact { .. } => {
-            let PlayState::Pitch(_) = st.play else { return ev };
-            st.play = PlayState::Live(new_live_play(st));
+            let PlayState::Pitch(p) = st.play else {
+                return ev;
+            };
+            st.play = PlayState::Live(LivePlay {
+                bunt: p.bunt,
+                ..new_live_play(st)
+            });
         }
         Input::InfieldFlyJudged { t } => infield_fly_judged(st, t, &mut ev),
         Input::BallTouched { t, what } => live_touch(st, t, what, &mut ev),
@@ -412,7 +423,7 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 // last touched, including on the way back.
                 let legal = |r: &RunnerState| if r.retouch_required && !r.retouched { r.start_base } else if r.scored_at.is_some() { 4 } else { r.at };
                 let advanced = lp.runners.iter().filter(|r| !r.out).all(|r| legal(r) > r.start_base);
-                let first_play = lp.throws == 0 && lp.outs.is_empty();
+                let first_play = lp.throws == 0 && lp.outs.is_empty() && !lp.tried;
                 let from_pitch = infielder && first_play && !advanced;
                 // From the time of the pitch a runner counts from his base then, but a run
                 // already legally scored stands.
@@ -522,7 +533,13 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 // the preceding runner is entitled to it unless the following runner is forced
                 // there (and then the preceding one was retired by force just above); the other
                 // one is out when tagged.
-                let Some(o) = lp.runners.iter().find(|o| o.runner != runner && !o.out && o.scored_at.is_none() && o.on_base == Some(b)) else { return ev };
+                let Some(o) = lp.runners.iter().find(|o| o.runner != runner && !o.out && o.scored_at.is_none() && o.on_base == Some(b)) else {
+                    // Safe on his base: a try for an out all the same.
+                    if let PlayState::Live(lp) = &mut st.play {
+                        lp.tried = true;
+                    }
+                    return ev;
+                };
                 let (pre, fol) = if r.start_base > o.start_base { (r, o) } else { (o, r) };
                 let entitled = if fol.forced_to == Some(b) { fol.runner } else { pre.runner };
                 if entitled != runner {
@@ -537,7 +554,10 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             // The base the play is made at: the one he is heading for. Samples tell a runner
             // going back (his path progress falling) from one going on; with none he is going on.
             let going_back = r.at >= 1 && matches!((r.sample_prev, r.sample), (Some((_, a)), Some((_, b))) if b < a - 1e-9);
-            let base = if going_back { r.at } else { r.at + 1 };
+            // Back past a base he had touched, he is on the leg before it: caught there on his way
+            // forward again, he is out at that base and not at the next one.
+            let behind = r.sample.filter(|&(_, s)| s < r.at as f64 - 0.02).map_or(r.at, |(_, s)| s.floor() as Base);
+            let base = if going_back { behind } else { behind + 1 };
             // A tag on a runner still forced to that base is a force out for run counting
             // (rules-spec §5.4, §6.4).
             let kind = if r.forced_to == Some(base) && r.at < base { OutKind::Force } else { OutKind::Tag };
@@ -701,16 +721,21 @@ fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> V
 fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     st.play = PlayState::Dead;
     let swung = p.swung == Some(true);
+    let miss = if p.bunt {
+        PitchCall::MissedBunt
+    } else {
+        PitchCall::SwingingStrike
+    };
     let call = if p.hit_body {
         if swung {
-            PitchCall::SwingingStrike
+            miss
         } else if p.in_zone == Some(true) {
             PitchCall::CalledStrike
         } else {
             PitchCall::HitByPitch
         }
     } else if swung {
-        PitchCall::SwingingStrike
+        miss
     } else if p.in_zone == Some(true) && !p.bounced {
         PitchCall::CalledStrike
     } else {
@@ -733,7 +758,10 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     }
     let uncaught_third = !p.hit_body
         && (p.bounced || p.loose.is_some())
-        && matches!(call, PitchCall::SwingingStrike | PitchCall::CalledStrike)
+        && matches!(
+            call,
+            PitchCall::SwingingStrike | PitchCall::MissedBunt | PitchCall::CalledStrike
+        )
         && st.strikes == 2
         && (st.bases[0].is_none() || st.outs >= 2);
     if uncaught_third {
@@ -1043,7 +1071,10 @@ fn score_run(st: &mut RulesState, runner: AgentId, ev: &mut Vec<Event>) {
 fn apply_call(st: &mut RulesState, call: PitchCall, ev: &mut Vec<Event>) {
     match call {
         PitchCall::Ball => st.balls += 1,
-        PitchCall::CalledStrike | PitchCall::SwingingStrike => st.strikes += 1,
+        PitchCall::CalledStrike
+        | PitchCall::SwingingStrike
+        | PitchCall::MissedBunt
+        | PitchCall::FoulBunt => st.strikes += 1,
         PitchCall::Foul => {
             if st.strikes < 2 {
                 st.strikes += 1
@@ -1139,6 +1170,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         }
     }
     LivePlay {
+        bunt: false,
         fair: FairFoul::Pending,
         grounded: false,
         first_touch: None,
@@ -1153,6 +1185,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         pending_passes: Vec::new(),
         sampled: false,
         throws: 0,
+        tried: false,
         throw: None,
         award: None,
     }
@@ -1177,8 +1210,13 @@ fn decide(st: &mut RulesState, fair: bool, ev: &mut Vec<Event>) {
             return;
         }
         // Uncaught foul: dead ball, runners return (rules-spec §7.4).
+        let call = if lp.bunt {
+            PitchCall::FoulBunt
+        } else {
+            PitchCall::Foul
+        };
         st.play = PlayState::Dead;
-        apply_call(st, PitchCall::Foul, ev);
+        apply_call(st, call, ev);
     }
 }
 
@@ -1194,7 +1232,12 @@ fn infield_fly_judged(st: &mut RulesState, t: f64, ev: &mut Vec<Event>) {
     let PlayState::Live(lp) = &mut st.play else {
         return;
     };
-    if situation && lp.fair == FairFoul::Pending && !lp.grounded && lp.infield_fly.is_none() {
+    if situation
+        && !lp.bunt
+        && lp.fair == FairFoul::Pending
+        && !lp.grounded
+        && lp.infield_fly.is_none()
+    {
         lp.infield_fly = Some(t);
         ev.push(Event::InfieldFly { t });
     }
@@ -1380,13 +1423,14 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
             st.walk_off = true;
         }
     } else {
-        for target in &award.targets {
+        for (i, target) in award.targets.iter().enumerate() {
             if !alive(target.runner) {
                 continue;
             }
             // A walk-off: the game ended with the winning run; nobody behind him is awarded
             // anything more (rules-spec §4.1; the batter's credit is the scorer's, OBR 9.06(f)).
             if st.walk_off {
+                forced_one_base(st, &lp, &award.targets[..i], ev);
                 break;
             }
             if !target.skip_same_base || target.to != target.from_start {
@@ -1405,6 +1449,36 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
         }
     }
     end_pa(st, award.kind.pa_result(), ev);
+}
+
+/// A walk-off award with the bases loaded: the batter and the runners he forces must still take
+/// the next base before the game is over (rules-spec §7.2; OBR 5.08(b)). `placed` have their
+/// award already: with a run needed to tie, the man from second has scored too.
+fn forced_one_base(
+    st: &mut RulesState,
+    lp: &LivePlay,
+    placed: &[AwardTarget],
+    ev: &mut Vec<Event>,
+) {
+    let started = |b: Base| lp.runners.iter().find(|r| r.start_base == b);
+    if (0..=3).any(|b| started(b).is_none()) {
+        return;
+    }
+    for from in (0..3).rev() {
+        let Some(r) = started(from).filter(|r| !r.out) else {
+            continue;
+        };
+        if placed.iter().any(|target| target.runner == r.runner) {
+            continue;
+        }
+        ev.push(Event::RunnerAdvanced {
+            runner: r.runner,
+            from,
+            to: from + 1,
+            cause: AdvanceCause::Award,
+        });
+        st.bases[from as usize] = Some(r.runner);
+    }
 }
 
 fn home_run(st: &mut RulesState, ev: &mut Vec<Event>) {
@@ -1673,7 +1747,14 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         {
             let id = r.runner;
             record_out(st, t, id, base, OutKind::Appeal, ev);
+            return;
         }
+        // Too late for the force there: a try for an out all the same.
+        lp.tried |= !lp.caught
+            && lp
+                .runners
+                .iter()
+                .any(|r| !r.out && r.forced_to == Some(base));
         return;
     }
     let first_touch = lp.first_touch;

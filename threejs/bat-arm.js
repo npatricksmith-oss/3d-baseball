@@ -5,6 +5,7 @@ import { corrections } from './pose-fit.js'
 import { solveArm, shoulderCap } from './arms.js'
 import { batDepth, batReach, batSlant } from './grips.js'
 import { batAt, interval } from './tracks.js'
+import { BUNT_ARMS, BUNT_SLOPES, squared } from './bunt.js'
 
 // Carry a radial direction down the recorded bat path. In particular,
 // do not rebuild one by projecting the forearm onto the handle. They
@@ -106,6 +107,17 @@ function armCue(t, side) {
   const offset = side > 0 ? 5 : 0
   const x = curve(t, cues).slice(offset, offset + 5).map(angle => angle * deg)
   x.push(0)
+  return x
+}
+
+// In a bunt he goes from his stance to the bat across the plate, and stays there.
+// `up` is where straight up is, round the handle, when the ball comes.
+function buntCue(square, up, i) {
+  const x = armCue(cues[0][0], i ? 1 : -1)
+  const [angle, ...joints] = BUNT_ARMS[i].map((v) => v * deg)
+  const turn = up + angle - x[0]
+  x[0] += square * Math.atan2(Math.sin(turn), Math.cos(turn))
+  joints.forEach((v, m) => { x[m + 1] = lerp(x[m + 1], v, square) })
   return x
 }
 
@@ -300,9 +312,9 @@ function plan(keys, i, stature, together) {
   const rows = keys.map(([t, s], j) => {
     const arm = s.arms[i]
     const cap = shoulderCap(s, arm)
-    const cue = armCue(arm.dt, side)
-    const dt = arm.dt
-    const keep = i ? ease(dt, 0.164, 0.258) : ease(dt, -0.18, -0.08) * (1 - ease(dt, -0.01, 0.067))
+    const { dt, bunt } = arm
+    const cue = bunt ? buntCue(bunt.square, bunt.up, i) : armCue(dt, side)
+    const keep = bunt ? 0 : i ? ease(dt, 0.164, 0.258) : ease(dt, -0.18, -0.08) * (1 - ease(dt, -0.01, 0.067))
     cue[0] += arm.rolled
     if (together) cue[0] = lerp(together.angle[j], cue[0], ease(dt, 0.035, 0.09))
     const head = s.neck.clone().addScaledVector(s.neck.clone().sub(s.pelvis).normalize(), 0.106)
@@ -316,9 +328,9 @@ function plan(keys, i, stature, together) {
       x: together ? together.from[j].slice() : cue.slice(),
       hold: together ? HELD * (1 - ease(dt, 0.035, 0.09)) : 0,
       keep,
-      slope: curve(dt, slopes)[i] * deg,
-      firm: 1 - 0.9 * ease(dt, 0.01, 0.04) * (1 - ease(dt, 0.1, 0.18)),
-      hang: i ? 0 : ease(dt, 0.1, 0.2),
+      slope: (bunt ? lerp(slopes[0][i + 1], BUNT_SLOPES[i], bunt.square) : curve(dt, slopes)[i]) * deg,
+      firm: bunt ? 1 : 1 - 0.9 * ease(dt, 0.01, 0.04) * (1 - ease(dt, 0.1, 0.18)),
+      hang: i || bunt ? 0 : ease(dt, 0.1, 0.2),
       neck: s.neck,
       out: across(s.chest).multiplyScalar(side),
       ribs: s.neck.clone().lerp(s.pelvis, 0.39),
@@ -430,7 +442,7 @@ export function battingArms(track, mirror, timing, t, arms, stature, pose, batYa
   for (const [i, arm] of arms.entries()) {
     arm.radial = radial
     arm.cue = angles.slice(6 * i, 6 * (i + 1))
-    arm.slide = timing.take ? 0 : (i ? settles : slides)(Math.min(t, timing.finish) - timing.contact)
+    arm.slide = timing.take ? 0 : timing.bunt ? i * squared(timing, t) : (i ? settles : slides)(Math.min(t, timing.finish) - timing.contact)
   }
 }
 function armPlan(plans, track, mirror, timing, stature, pose, from, until) {
@@ -443,17 +455,19 @@ function armPlan(plans, track, mirror, timing, stature, pose, from, until) {
       for (const arm of s.arms) {
         arm.radial = radial
         arm.dt = Math.min(t, timing.finish) - timing.contact
-        arm.rolled = turns ? rolled(turns, arm.dt) : 0
-        arm.slide = turns ? (arm === s.arms[0] ? slides : settles)(arm.dt) : 0
+        arm.rolled = turns && !timing.bunt ? rolled(turns, arm.dt) : 0
+        if (timing.bunt) arm.bunt = { square: squared(timing, t), up: turns[0] }
+        arm.slide = timing.bunt ? (arm === s.arms[0] ? 0 : arm.bunt.square) : turns ? (arm === s.arms[0] ? slides : settles)(arm.dt) : 0
       }
       keys.push([t, s])
     }
-    for (let t = from; t < -0.01; t += 1 / 15) sample(t)
+    for (let t = from; t < -0.01; t += timing.bunt && t > timing.launch - 0.1 ? 1 / 30 : 1 / 15) sample(t)
     const count = Math.max(1, Math.ceil(until * 60))
     for (let j = 0; j <= count; j++) sample(until * (j / count))
     const free = [0, 1].map((i) => plan(keys, i, stature))
-    const angle = keys.map(([, s]) => (armCue(s.arms[0].dt, -1)[0] + armCue(s.arms[1].dt, 1)[0] - KNUCKLES) / 2 + s.arms[0].rolled)
-    const [a, b] = free.map((from, i) => plan(keys, i, stature, { from, angle: angle.map((x) => x + i * KNUCKLES) }))
+    const apart = timing.bunt // One hand far up the bat: each turns on it as it must.
+    const angle = apart ? null : keys.map(([, s]) => (armCue(s.arms[0].dt, -1)[0] + armCue(s.arms[1].dt, 1)[0] - KNUCKLES) / 2 + s.arms[0].rolled)
+    const [a, b] = apart ? free : free.map((from, i) => plan(keys, i, stature, { from, angle: angle.map((x) => x + i * KNUCKLES) }))
     plans.set(
       track,
       keys.map(([t], i) => [t, ...a[i], ...b[i]]),

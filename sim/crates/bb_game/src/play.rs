@@ -185,7 +185,7 @@ pub const BACK_SLOW_OF_MPS: f64 = 2.9;
 /// (Statcast's one foot per second, Tango, MLB.com 2017).
 pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 
-/// An average fielder's acceleration time constant, s [E, sourced], infield and outfield alike:
+/// An average fielder's acceleration time constant, s [E, sourced]:
 /// v = v_max(1 − e^(−t/τ)). Fourteen college baseball fielders starting sideways for a steal at
 /// full effort, on force plates (Miyanishi & Endo, ISBS, Table 1): 2.4–2.5 m/s 0.56 s after the
 /// signal and 3.4–3.5 m/s 0.80 s after it. Less a 0.2 s reaction, that is τ = 0.94–1.07 s at an
@@ -193,6 +193,13 @@ pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 /// grounders 2–3 m farther off than Statcast's do.
 /// docs/calibration/2026-12-23-ground-ball-hits.md.
 pub const FIELDER_TAU_S: f64 = 1.0;
+/// An average infielder's (1B, 2B, 3B, SS), s [E, sourced]: he waits for the ball on his toes, in
+/// a ready stance, and does not start from a lead. Twenty-two trained athletes who ran sideways
+/// from that stance covered 5 m in 1.21 to 1.31 s after their first movement (Vuong, Edel, Voß &
+/// Ferrauti 2023, J. Human Kinetics 85, Table 2): τ = 0.70 to 0.87 s at 7.9 m/s, the middle taken.
+/// The 2026-12-23 fit to 1.0 s was made with a ground ball that came too slowly.
+/// docs/calibration/2026-12-27-quick-ground-ball.md.
+pub const INFIELDER_TAU_S: f64 = 0.78;
 
 /// An average player's standing height by position, m (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8): the
 /// means the league makes its players with (`bb_league::generate::GenConfig::height_mean`).
@@ -212,7 +219,11 @@ impl FielderAttrs {
             height: HEIGHT_MEAN_M[pos],
             // Outfielders chase a fly while tracking it, a little under sprint speed [E].
             speed: if outfield { 8.2 } else { 7.9 },
-            tau_a: FIELDER_TAU_S,
+            tau_a: if (2..=5).contains(&pos) {
+                INFIELDER_TAU_S
+            } else {
+                FIELDER_TAU_S
+            },
             a_lat: 7.0,
             // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
             // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the

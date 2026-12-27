@@ -20,7 +20,8 @@ for (const seed of [1, 2, 3]) {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const { batting } = review(play)
-      if (!batting || play.pitch.swing) continue
+      // He does not take a pitch that he squares round to bunt (bunt.test.js).
+      if (!batting || play.pitch.swing || play.pitch.bunt) continue
       const hitter = play.actors.find((a) => a.id === play.batter)
       const { stature } = profile(hitter)
       const pose = (t) => swingPose(play, hitter, t, batting, park.base)

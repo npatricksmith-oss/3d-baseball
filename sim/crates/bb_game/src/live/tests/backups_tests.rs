@@ -275,6 +275,38 @@ fn the_left_fielder_leaves_third_for_the_line_of_a_throw_to_second() {
     });
 }
 
+/// The right fielder has dropped a ball that now lies still, and the center fielder runs at it. He
+/// is 2.7 m from it and a little off its line. The right fielder, farther away, leaves it to him
+/// (game 1000003099, play 54: each of the two left it to the other for 35 s).
+#[test]
+fn a_ball_at_rest_stays_with_the_man_who_is_almost_there() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let ball = Vec3::new(26.9, 62.66, 0.037);
+    let t = inp.t_contact + 6.0;
+    sim.out.first_handling = Some((t - 2.0, sim.f[RF].id));
+    loose_ball(&mut sim, t, ball, Vec3::ZERO);
+    for f in sim.f.iter_mut() {
+        f.err = [0.0; 4];
+        f.role = Role::Cover(1);
+        f.vel = Vec3::ZERO;
+    }
+    let cf = &mut sim.f[CF];
+    (cf.pos, cf.vel) = (Vec3::new(27.47, 65.35, 0.0), Vec3::new(-0.93, -4.35, 0.0));
+    cf.role = Role::Chase;
+    (sim.f[RF].pos, sim.f[RF].role) = (Vec3::new(23.96, 66.6, 0.0), Role::Backup);
+    sim.ball_since = t;
+    sim.publish();
+    sim.t = t + 0.35;
+    for f in sim.f.iter_mut() {
+        f.read_at = t;
+    }
+    sim.near_men_look_again();
+    assert_eq!(sim.f[RF].role, Role::Backup);
+}
+
 /// A throw to second has got by the second baseman, who goes after it, and rolls at the
 /// shortstop behind him. He had left it to the man at the base; now he looks again.
 #[test]

@@ -1,0 +1,34 @@
+id = "awards-025"
+title = "Walk-off ground-rule double with the bases loaded: the batter still gets first, and each forced runner his next base"
+rules = ["rules-spec 4.1", "rules-spec 7.2", "OBR 5.08(b)", "OBR 7.01(e)(3)", "OBR 5.06(b)(4)(F)"]
+milestone = "M4"
+tags = ["awards", "groundrule", "walk-off"]
+[initial]
+inning = 9
+half = "bottom"
+outs = 1
+score = [3, 3]
+bases = { first = "H.1", second = "H.2", third = "H.3" }
+batter = "H.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BallTouched"
+t = 3.0
+what = "Ground"
+pos = [30.0, 80.0]
+[[step]]
+fact = "BallTouched"
+t = 4.4
+what = "OutOfPlay"
+pos = [45.0, 102.0]
+in_flight = false
+expect_events = [{ event = "BallDead", reason = "GroundRuleDouble" }, { event = "RunnerAdvanced", runner = "H.3", from = 3, to = 4, cause = "Award" }, { event = "RunScored", runner = "H.3" }, { event = "RunnerAdvanced", runner = "H.2", from = 2, to = 3, cause = "Award" }, { event = "RunnerAdvanced", runner = "H.1", from = 1, to = 2, cause = "Award" }, { event = "RunnerAdvanced", runner = "H.4", from = 0, to = 1, cause = "Award" }, { event = "GameEnded", away = 3, home = 4, walk_off = "true" }]
+[expect]
+status = "Final"
+score = [3, 4]

@@ -124,6 +124,8 @@ pub mod bb {
     pub use self::fair_foul_generated::*;
     mod umpire_signal_kind_generated;
     pub use self::umpire_signal_kind_generated::*;
+    mod bunt_generated;
+    pub use self::bunt_generated::*;
     mod event_body_generated;
     pub use self::event_body_generated::*;
     mod base_out_generated;

@@ -165,6 +165,8 @@ pub struct PitchState {
     pub bounced: bool,
     pub swung: Option<bool>,
     pub contact: bool,
+    /// He offered to bunt it (`BuntOffered`).
+    pub bunt: bool,
     /// The pitch touched the batter; judged once the swing measurement is in (§4.4).
     pub hit_body: bool,
     /// The runner on each base (index = base − 1) left it for the next one with the pitch
@@ -185,6 +187,8 @@ pub enum Loose {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LivePlay {
+    /// The ball was bunted.
+    pub bunt: bool,
     pub fair: FairFoul,
     /// The ball has touched the ground or an object (so no catch is possible).
     pub grounded: bool,
@@ -216,6 +220,10 @@ pub struct LivePlay {
     pub sampled: bool,
     /// Throws made so far in this play.
     pub throws: u8,
+    /// A fielder with the ball tried for an out and the runner was safe: a tag that found him on
+    /// his base, or a touch of the base he was forced to after he got there. A play too, so the
+    /// throw after it is not the first play (rules-spec §7.2).
+    pub tried: bool,
     /// The ball is a thrown ball: released by a throw and not secured since (rules-spec §7.2).
     pub throw: Option<ThrowAward>,
     /// Active dead-ball award awaiting runner trot completion (`PlayEndCheck`) when
@@ -301,6 +309,10 @@ pub enum PitchCall {
     CalledStrike,
     SwingingStrike,
     Foul,
+    /// A bunt that went foul: a strike at any count (OBR 5.09(a)(4)).
+    FoulBunt,
+    /// A bunt offer that missed the ball.
+    MissedBunt,
     InPlay,
     HitByPitch,
 }
@@ -412,7 +424,14 @@ pub enum Input {
     PitchCrossed { t: f64, in_zone: bool, bounced: bool },
     /// End of swing: whether it counts as a swing (rules-spec §4.5 yaw judgment, or contact).
     SwingMeasured { t: f64, swung: bool },
-    BatContact { t: f64 },
+    /// The batter holds the bat in the way of the pitch to bunt it (rules-spec §4.4). It comes
+    /// before `BatContact` or `SwingMeasured`; a bat pulled back in time is no bunt.
+    BuntOffered {
+        t: f64,
+    },
+    BatContact {
+        t: f64,
+    },
     /// An umpire judges that an infielder can catch this fly with ordinary effort (rules-spec
     /// §5.9). Ignored unless the bases and the outs make it an infield fly.
     InfieldFlyJudged {

@@ -53,9 +53,11 @@ function turnsAway(play, actor, from) {
   for (let t = from; t < from + DOWN; t += 0.02) {
     const spot = poseAt(actor.track, t).position
     const run = poseAt(actor.track, t + 0.1).position.sub(poseAt(actor.track, t - 0.1).position).setZ(0)
-    if (run.length() < 0.44) continue
+    if (run.length() < 0.2) continue
     const off = turn(0, angle(poseAt(pitcher.track, t).position.sub(spot)) - angle(run), 1)
-    if (actor.throwingSide * off < -1.5) return t
+    if (run.length() >= 0.44 && actor.throwingSide * off < -1.5) return t
+    // Even at a walk the arm is on its way in before the pitcher is right behind him.
+    if (actor.throwingSide * off < -2.1) return Math.max(from + 0.04, t - 0.2)
   }
   return Infinity
 }

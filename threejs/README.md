@@ -391,9 +391,10 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second, third or home that the simulation
 made (runner, base, start, touch, end, and when he is up). At home he slides on over
-the plate to the point `to`, gets up there and walks to his dugout. The recording does
-not say how he slides, so the viewer gives each man a way of his own
-(`slidingForm` in `profiles.js`, `slide-choice.js`):
+the plate to the point `to`, gets up there and walks to his dugout. The recording says
+if he goes in head first (`headFirst`), and his track has how far he slides or steps past
+second or third (`spot`) before he comes back. The viewer gives each man a leading leg and
+a way to lie back of his own (`slidingForm` in `profiles.js`, `slide-choice.js`):
 
 - feet first on his own leading leg, left or right. As he drops, he lifts that
   heel clear of the dirt and reaches forward with the opposite arm for balance.
@@ -864,6 +865,14 @@ down and comes round to the infield (`past`, `ROUND`, `WALKS_ON`). He runs with 
 way while he takes the toss, bent over the ball with both hands at his chest, and looks
 down for the base (`tossOnTheWay`, `ON_THE_WAY`, `TOSS_BEHIND`).
 
+When the play is over each fielder brings his feet under him, stands up and lets his arms
+hang (`at-ease.js`). If the next play is known he turns to his place, or to his dugout after
+the third out, with a step or two and walks there from the body the play left him in, also
+while the last runner still slows down. A man with the ball waits for the end of the play.
+Before the next pitch he takes up the pose in which that pitch begins, so that no fielder
+jumps from one play to the next. The times are estimates. `at-ease.test.js` checks the pose,
+the speed of his joints as he sets off, and both ends of the break.
+
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
 his own dugout. The home club turns toward first base. The visitors walk in a
@@ -871,6 +880,14 @@ long arc behind the plate umpire toward third. The route keeps clear of the
 umpire, the catcher and the other runners, and goes on through the pause before
 the next batter. A tag at the plate comes first. The cameras, the calls and the
 score box still use the recorded route.
+
+A caught fly ends the recorded route of its batter wherever he is. He stood there
+until the next pitch, and a runner who went back to first ran through him.
+`fly-out-walk.js` carries him on: he keeps his run for a moment, jogs, then
+walks to his own dugout. In MLB clips the batter meets that runner on the
+outfield side, so he goes on past first before he turns, but no more than 4.5 m
+into the outfield if there is another way. A batter who had stopped may let the
+runner go by first. After the third out both clubs leave together instead.
 If only the bevel of a cleat would catch the wall, the runner plants it
 farther onto the rounded shoulder. A shoe swinging back across the bag
 from outside still lifts to clear it, even when the toe points down.

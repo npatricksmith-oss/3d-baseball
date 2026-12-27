@@ -95,7 +95,8 @@ fn share(plays: &[Comebacker], f: impl Fn(&Comebacker) -> bool) -> f64 {
 /// is. The first baseman is on his bag for it, and the batter is out.
 #[test]
 fn with_time_in_hand_he_goes_toward_first_and_tosses_it() {
-    let plays = hit_back_to_the_pitcher(68.0, &[], 0);
+    // (A harder ball gets by him on half the plays since the ground takes less of its speed.)
+    let plays = hit_back_to_the_pitcher(64.0, &[], 0);
     assert!(plays.len() > 40, "only {} plays to look at", plays.len());
     let went = share(&plays, |p| p.nearer > 4.0);
     assert!((0.5..0.9).contains(&went), "he goes on {went:.2} of them");

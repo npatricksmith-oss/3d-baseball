@@ -45,11 +45,13 @@ const find = (what, test) => {
 test('a fielder faces where the ball came from when he catches it', (t) => {
   const found = find('catches facing the ball', ({ event, form }) =>
     !event.bag && (form.kind === 'one' || form.kind === 'two' || form.kind === 'basket'))
-  for (const { name, form, pose } of found) {
+  for (const { name, event, form, pose } of found) {
     assert.ok(degrees(pose.glove.angle - form.from) <= CATCH.openRun + 0.01, name + ' body')
     // On film he reaches for a backhand with his glove shoulder ahead, side-on to the ball.
     assert.ok(degrees(pose.chest - form.from) < lerp(48, 80, form.backhand ?? 0), name + ' chest')
-    assert.ok(degrees(pose.head - form.from) < 30, name + ' eyes')
+    // A ball that drops straight down comes from no side, so its line is only a rough one.
+    const straight = Math.hypot(event.incoming.x, event.incoming.y) < 0.1 * Math.abs(event.incoming.z)
+    assert.ok(degrees(pose.head - form.from) < (straight ? 40 : 30), name + ' eyes')
   }
   t.diagnostic(found.length + ' catches')
 })
@@ -154,8 +156,9 @@ test('running speed, direction and height choose the kind of catch', () => {
   assert.equal(kind({ velocity: [0, 6], height: 0.05, incoming: [0, -1, 0], air: false }).kind, 'chase', 'running a ball down')
 })
 
+// Not a toss taken on the way over the base: that one can come a little behind him.
 test('on the run to his throwing side he takes a grounder backhand, with the bare hand behind him', () => {
-  for (const { name, event, pose, form } of find('backhand', ({ form }) => form.backhand > 0.9)) {
+  for (const { name, event, pose, form } of find('backhand', ({ form, event }) => form.backhand > 0.9 && !event.touches.length)) {
     const side = event.throwingSide ?? 1
     // Over from where his hips point: his glove shoulder goes with the glove.
     const out = across(pose.hips).multiplyScalar(side)
@@ -196,7 +199,8 @@ test('a man on any base stretches off it with the throwing-side foot down', (t) 
     if (event.stretchDistance <= CATCH.stretch) continue
     far++
     // He stays taller over a shorter step for a throw above his shoulders.
-    assert.ok(step.dot(forward(angle(event.facing))) > (event.height < 1.6 ? 0.6 : 0.45), name + ' stride')
+    // For a ball beside the bag he steps no farther out than it is.
+    if (ahead > 0.6) assert.ok(step.dot(forward(angle(event.facing))) > (event.height < 1.6 ? 0.6 : event.height < 1.9 ? 0.45 : 0.4), name + ' stride')
     const arm = pose.arms[pose.gloveArm]
     // For one below his knees his chest comes down to the ball as well, and less so above them.
     const least = 0.4 + 0.17 * Math.min(1, Math.max(0, (event.height - 0.6) / 0.2))

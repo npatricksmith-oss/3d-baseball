@@ -1281,7 +1281,7 @@ enum Auto {
 }
 
 /// Everything a manager can tell his players to try, as `(about, word, instruction)`.
-const TACTICS: [(&str, &str, Tactic); 18] = [
+const TACTICS: [(&str, &str, Tactic); 21] = [
     ("pitching", "normal", Tactic::Pitching(Pitching::Normal)),
     ("pitching", "attack", Tactic::Pitching(Pitching::Attack)),
     ("pitching", "around", Tactic::Pitching(Pitching::Around)),
@@ -1289,9 +1289,12 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
     ("batting", "take", Tactic::Batting(Batting::Take)),
     ("batting", "patient", Tactic::Batting(Batting::Patient)),
     ("batting", "protect", Tactic::Batting(Batting::Protect)),
+    ("batting", "sacrifice", Tactic::Batting(Batting::Sacrifice)),
+    ("batting", "bunt", Tactic::Batting(Batting::BuntForHit)),
     ("infield", "normal", Tactic::Infield(Infield::Auto)),
     ("infield", "in", Tactic::Infield(Infield::In)),
     ("infield", "corners", Tactic::Infield(Infield::Corners)),
+    ("infield", "bunt", Tactic::Infield(Infield::Bunt)),
     ("infield", "lines", Tactic::Infield(Infield::Lines)),
     ("infield", "shift", Tactic::Infield(Infield::Shift)),
     ("outfield", "normal", Tactic::Outfield(Outfield::Normal)),

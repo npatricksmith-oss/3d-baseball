@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
+import { softness } from './easy-throw.js'
 import { angle, turn } from './motion.js'
 import { wholeGames } from './pool-games.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
+import { lerp } from './axes.js'
 
 const degrees = 180 / Math.PI
 
@@ -38,17 +40,19 @@ for (const { park, plays } of await wholeGames([3, 5])) {
       // Or he has only just stopped going away from it, and comes round on the spot.
       const place = (dt) => poseAt(actor.track, throwAt + dt).position.dot(toward)
       const retreat = Math.max(place(-0.6) - place(0), place(-0.9) - place(-0.3))
-      throws.push({ e, speed, pace, pose, closed, toward, travel, retreat, sideways, lead, label })
+      // 0 for a full throw, 1 for the softest one, which needs less of all this.
+      const soft = softness(e)
+      throws.push({ e, soft, speed, pace, pose, closed, toward, travel, retreat, sideways, lead, label })
     }
   }
 }
 
 test('a fielder turns side-on, then his hips open before his chest', () => {
   assert.ok(throws.length, 'no overhand throws with time to set')
-  for (const { pose, closed, label } of throws) {
+  for (const { pose, closed, soft, label } of throws) {
     const { hips, chest } = pose(-0.18)
-    assert.ok(closed(chest) > 55, `${label}: chest only ${closed(chest).toFixed(0)} degrees side-on`)
-    assert.ok(closed(hips) > 40, `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
+    assert.ok(closed(chest) > lerp(55, 25, soft), `${label}: chest only ${closed(chest).toFixed(0)} degrees side-on`)
+    assert.ok(closed(hips) > lerp(40, 15, soft), `${label}: hips only ${closed(hips).toFixed(0)} degrees side-on`)
     let most = 0, last
     for (let dt = -0.6; dt <= 0.4; dt += 1 / 120) {
       const p = pose(dt)
@@ -57,7 +61,7 @@ test('a fielder turns side-on, then his hips open before his chest', () => {
         assert.ok(Math.abs(p[part] - last[part]) * 120 < 22, `${label}: ${part} snap round at ${dt.toFixed(2)}`)
       last = p
     }
-    assert.ok(most > 35 && most < 60, `${label}: upper body twists ${most.toFixed(0)} degrees`)
+    assert.ok(most > lerp(35, 10, soft) && most < 60, `${label}: upper body twists ${most.toFixed(0)} degrees`)
     // On film the chest still opens as the ball goes. It is square just after.
     assert.ok(closed(pose(0).chest) < 10, `${label}: chest not round at release`)
   }
@@ -66,7 +70,7 @@ test('a fielder turns side-on, then his hips open before his chest', () => {
 test('he steps at the target with his lead foot', (t) => {
   let steps = 0
   const short = []
-  for (const { speed, pose, toward, travel, retreat, sideways, lead, label } of throws) {
+  for (const { speed, soft, pose, toward, travel, retreat, sideways, lead, label } of throws) {
     // Going away from the target, or running across the line to it (2.5 m/s or
     // more), he throws off his running stride.
     if (travel < -0.05 || retreat > 0.15 || sideways > 1) continue
@@ -79,13 +83,14 @@ test('he steps at the target with his lead foot', (t) => {
     const moves = along(-0.03) - start
     // From feet already apart a short one will do, and more so for a soft throw. How far
     // apart they end is what the films show, and that is checked below.
-    assert.ok(moves > 0.15, `${label}: lead foot moves ${moves.toFixed(2)} m`)
+    // In an easy one that foot is down long before the release (easy-throw.js).
+    assert.ok(soft > 0.3 || moves > 0.15, `${label}: lead foot moves ${moves.toFixed(2)} m`)
     // One whose front foot already stands well out has less of a step to take.
-    if (moves < least) short.push(label)
+    if (soft <= 0.3 && moves < least) short.push(label)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
     const spread = legs[lead].ankle.clone().sub(pose(-0.14).legs[1 - lead].ankle).dot(toward)
     // An infielder steps out about two fifths of his height or more.
-    assert.ok(spread > 0.65, `${label}: feet only ${spread.toFixed(2)} m apart`)
+    assert.ok(spread > lerp(0.65, 0.5, soft), `${label}: feet only ${spread.toFixed(2)} m apart`)
   }
   assert.ok(steps, 'no throws toward the target')
   assert.ok(short.length <= 0.06 * steps, `short steps: ${short.join(', ')}`)

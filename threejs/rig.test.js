@@ -17,6 +17,7 @@ import { pelvisPitch } from './spine.js'
 import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
 import { onTheRun } from './run-throw.js'
+import { softness } from './easy-throw.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
   Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
@@ -520,7 +521,9 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
     for (const event of events) {
       const { actor, throwAt, target, hurry } = event
       // On the run he has another way to throw: run-throw.test.js.
-      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25 || onTheRun(event)) continue
+      // An easy one is a motion of its own too: throw-range.test.js.
+      const soft = softness(event)
+      if (throwAt == null || ballAt(play.ball, throwAt).z < 1.25 || onTheRun(event) || soft > 0.3) continue
       const at = (dt) => playerPose(play, actor, throwAt + dt, timing.contact, events, park.base)
       const g = at(0).gloveArm
       const world = new Group()
@@ -548,7 +551,8 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       const lift = sample(-0.084)
       const release = sample(0)
       const finish = sample(0.145)
-      assert.ok(lift.separation > 0.65 && lift.separation > release.separation)
+      // The less of his arm he uses, the less he winds up.
+      assert.ok(lift.separation > 0.65 - 0.3 * soft && lift.separation > release.separation)
       // An outfielder is wound up the most while his long arm is still behind him.
       const outfielder = [7, 8, 9].includes(actor.id & 127)
       // In a hurry he gets there a little later.

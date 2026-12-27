@@ -32,7 +32,10 @@ export function coveringStance(play, track, base) {
     // so there the man covering stands on the infield side and leaves him the lane.
     const through = bag.x > 1 && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
       t > at && x + y > 2 * d + 1.5 && Math.abs(x - y) < 1))
-    const stance = bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
+    // One who comes back to first uses the line from second. Between the two lanes is room for him.
+    const comesBack = through && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
+      t > at && y - x > 0.5 && y - x < 5 && Math.abs(x + y - 2 * d) < 0.8))
+    const stance = comesBack ? bag.add(new V(-0.85, 0, 0)) : bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
     const usual = angle(outward) + Math.PI / 2 + 0.34
     // With a throw on its way from behind his back he stands the other way round.
     const ball = play.ball?.length ? ballAt(play.ball, at + 0.3) : null
@@ -85,7 +88,9 @@ export function coveringStance(play, track, base) {
         // round in a full circle.
         let to = turn(end, then, 1)
         if (Math.abs(to - end) > 2.3 && (to - end) * wound > 0) to -= 2 * Math.PI * Math.sign(wound)
-        return lerp(set, now + to - then, ease(t, settled, settled + 0.5))
+        // A long way round takes longer: his shoes have to go round with him.
+        const turns = Math.max(0.5, 0.35 * Math.abs(to - end))
+        return lerp(set, now + to - then, ease(t, settled, settled + turns))
       },
       center(t) {
         const root = poseAt(track, t).position

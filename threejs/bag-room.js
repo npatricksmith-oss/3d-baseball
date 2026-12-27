@@ -72,7 +72,7 @@ function free([from, to], busy) {
 }
 
 export function leaveRoom(play, park) {
-  if (!play.pitch || !play.actors || !play.catches?.length || !park?.base) return play
+  if (!play.pitch || !play.actors || !play.catches || !park?.base) return play
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
   const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0])) + 0.5
@@ -203,6 +203,9 @@ export function leaveRoom(play, park) {
     const beside = new Set()
     for (const stay of stays) {
       const busy = duties(play, actor.id, (at) => at > stay.from && at < stay.to)
+      // Nobody took the ball: a wild throw to him. He is on the bag for it before he makes room.
+      const on = play.catches.length ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
+      if (on) busy.push({ from: -Infinity, to: Math.min(on[0], stay.from), ball: null })
       const whole = busy.some(({ ball, from, to }) => ball && from < stay.to && to > stay.from) &&
         !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) &&
         (spotFor(stay, [stay.from, stay.to], busy) ?? spotFor(stay, [stay.from, stay.to], busy, LEANS))

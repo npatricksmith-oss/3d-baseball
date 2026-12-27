@@ -1032,7 +1032,10 @@ mod tests {
                 assert!((body_along - hand_along - live::DIVE_REACH_M).abs() < 1e-8);
                 for pair in track.windows(2).filter(|w| w[0].0 >= d.t_leave) {
                     let speed = (pair[1].1 - pair[0].1).dot(along).abs() / (pair[1].0 - pair[0].0);
-                    assert!((speed - 4.0).abs() < 1e-8, "{speed} m/s");
+                    // Third base is in fair ground and his lead is not: there his path is a
+                    // little longer than the line from base to base.
+                    let room = if d.base == 3 { 0.01 } else { 1e-8 };
+                    assert!((speed - 4.0).abs() < room, "{speed} m/s");
                 }
                 checked += 1;
             }
@@ -1470,7 +1473,8 @@ mod tests {
     fn with_a_man_on_third_the_runner_goes_and_the_catcher_may_keep_the_ball() {
         use bb_rules::{AdvanceCause, Event};
         let (mut kept, mut thrown) = (0, 0);
-        let start = on_first();
+        let mut start = on_first();
+        start.person_manages(0);
         for play in 0..400 {
             let mut g = start.clone();
             g.play = play;
@@ -1484,6 +1488,14 @@ mod tests {
             let Some(c) = step.viz.contests.iter().find(|c| c.runner == runner) else {
                 continue;
             };
+            // On a wild pitch he has nothing to keep.
+            if step
+                .facts
+                .iter()
+                .any(|f| matches!(f, bb_rules::Input::PitchGotAway { .. }))
+            {
+                continue;
+            }
             if c.ball.is_empty() {
                 kept += 1;
                 assert!(step.rules_events.iter().any(|e| matches!(*e, Event::RunnerAdvanced { runner: r, to: 2, cause: AdvanceCause::Steal, .. } if r == runner)));

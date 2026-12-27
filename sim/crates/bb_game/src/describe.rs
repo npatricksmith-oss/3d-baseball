@@ -3,7 +3,7 @@
 //! the play. Timeline captions use the scorer's log-backed ruling; callers without a
 //! persisted ruling can describe the outs but cannot infer a choice from a tag.
 
-use bb_rules::{AgentId, Event, Input, OutKind, PaResult};
+use bb_rules::{AgentId, Event, Input, OutKind, PaResult, PitchCall};
 
 use crate::credits::{PlayCredits, Teller, base_name};
 use crate::pa::Call;
@@ -69,6 +69,12 @@ pub fn describe_credited(
             None
         }
     });
+    let called = |want: PitchCall| {
+        events
+            .iter()
+            .any(|e| matches!(e, Event::PitchResult { call, .. } if *call == want))
+    };
+    let (foul_bunt, missed_bunt) = (called(PitchCall::FoulBunt), called(PitchCall::MissedBunt));
     let Some((batter, result)) = ended else {
         // The plate appearance goes on (or a foul with two strikes). The pitch's own call
         // guesses fair or foul from where the ball first lands; the rules decide it on the
@@ -83,9 +89,12 @@ pub fn describe_credited(
                     crate::credits::by(e.fielder, rosters)
                 ))
             });
-            return dropped.unwrap_or_else(|| "Foul".to_string());
+            return dropped
+                .unwrap_or_else(|| if foul_bunt { "Foul bunt" } else { "Foul" }.to_string());
         }
         return match call {
+            _ if missed_bunt => "Missed bunt",
+            _ if foul_bunt => "Foul bunt",
             Call::Ball => "Ball",
             Call::CalledStrike => "Called strike",
             Call::SwingingStrike | Call::FoulTip => "Swinging strike",
@@ -104,7 +113,11 @@ pub fn describe_credited(
     let mut all_named = false;
     let line = match result {
         PaResult::Strikeout => {
-            let base = if call == Call::CalledStrike {
+            let base = if foul_bunt {
+                "Strikeout on a foul bunt"
+            } else if missed_bunt {
+                "Strikeout on a missed bunt"
+            } else if call == Call::CalledStrike {
                 "Strikeout looking"
             } else {
                 "Strikeout swinging"
@@ -128,6 +141,13 @@ pub fn describe_credited(
         PaResult::BattedBall => {
             let la = launch_deg.unwrap_or(0.0);
             let to = fielded_to(facts).map(|t| format!(" {t}")).unwrap_or_default();
+            let bunted = facts.iter().any(|f| matches!(f, Input::BuntOffered { .. }));
+            // The kind of play comes first, and the box score reads it there.
+            let to = if bunted {
+                format!("{to} on a bunt")
+            } else {
+                to
+            };
             let batter_putout = outs.iter().find(|(r, _, _)| *r == batter);
             let batter_out = batter_putout.map(|x| x.1);
             use bb_stats::scorer::Outcome;
@@ -166,6 +186,16 @@ pub fn describe_credited(
                 .and_then(|t| t.reached_on());
             let runner_outs = |told| teller.map(|t| t.runners_out(told)).unwrap_or_default();
             let told = match batter_out {
+                _ if ruling.is_some_and(|r| r.sacrifice_bunt) => {
+                    let to = to.trim_end_matches(" on a bunt");
+                    let safe = match (outcome, teller.as_ref().zip(named)) {
+                        (Some(Outcome::ReachedOnError), Some((t, e))) => format!(", batter safe on {}", t.error(e)),
+                        (Some(Outcome::ReachedOnError), None) => ", batter safe on an error".to_string(),
+                        (Some(Outcome::FieldersChoice), _) => ", everyone safe on a fielder's choice".to_string(),
+                        _ => String::new(),
+                    };
+                    format!("Sacrifice bunt{to}{safe}")
+                }
                 Some(OutKind::FlyOut) if ruling.is_some_and(|r| r.sacrifice_fly) => format!("{multi}{}{to}", if multi.is_empty() { "Sacrifice fly" } else { "sacrifice fly" }),
                 Some(OutKind::FlyOut) => {
                     let kind = if la > 50.0 { "Pop out" } else if la < 20.0 { "Line out" } else { "Fly out" };
@@ -305,6 +335,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::Hit(1),
             choice_base: None,
             sacrifice_fly: false,
+            sacrifice_bunt: false,
             rbi: 0,
             ground_double_play: false,
         };
@@ -336,6 +367,7 @@ mod tests {
                 outcome,
                 choice_base: Some(2),
                 sacrifice_fly: false,
+                sacrifice_bunt: false,
                 rbi: 0,
                 ground_double_play: false,
             };
@@ -415,6 +447,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::Out,
             choice_base: None,
             sacrifice_fly: false,
+            sacrifice_bunt: false,
             rbi: 0,
             ground_double_play: false,
         };
@@ -631,6 +664,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::ReachedOnThrowAward,
             choice_base: None,
             sacrifice_fly: false,
+            sacrifice_bunt: false,
             rbi: 0,
             ground_double_play: false,
         };
@@ -659,6 +693,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::Out,
             choice_base: None,
             sacrifice_fly: true,
+            sacrifice_bunt: false,
             rbi: 1,
             ground_double_play: false,
         };
@@ -682,6 +717,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::Hit(1),
             choice_base: None,
             sacrifice_fly: false,
+            sacrifice_bunt: false,
             rbi: 0,
             ground_double_play: false,
         };
@@ -718,6 +754,7 @@ mod tests {
             outcome: bb_stats::scorer::Outcome::Hit(2),
             choice_base: None,
             sacrifice_fly: false,
+            sacrifice_bunt: false,
             rbi: 0,
             ground_double_play: false,
         };

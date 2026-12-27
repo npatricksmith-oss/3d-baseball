@@ -147,8 +147,8 @@ test('leads differ from man to man, and the lead from third is in foul ground', 
     for (let t = lead.set; t <= lead.arrives; t += 0.05) {
       for (const ankle of feet(lead.pose(t))) {
         const foul = -ankle.clone().sub({ x: bags[3][0], y: bags[3][1], z: 0 }).dot(lead.inward)
-        // Half a shoe is 5 cm wide.
-        assert.ok(foul > 0.05, `a shoe is ${foul.toFixed(2)} m from the foul line` + lead.where(t))
+        // Half a shoe is 5 cm wide. One in the air can come over the edge of the line.
+        assert.ok(foul > (ankle.z < 0.15 ? 0.05 : -0.05), `a shoe is ${foul.toFixed(2)} m from the foul line` + lead.where(t))
       }
     }
   }

@@ -65,7 +65,7 @@ test('a new hitter walks from the on-deck circle to his box with the bat in his 
 test('the bat stays clear of his legs and of the catcher, and moves without a jump', () => {
   for (const { plan, i } of [...walks, ...halves]) {
     const catcher = plan.movers.find((m) => /^(shift|enter)-fielder$/.test(m.kind) && (m.actor.id & 127) === 2)
-    for (const mover of plan.movers.filter((m) => m.pose)) {
+    for (const mover of plan.movers.filter((m) => m.pose && !m.actor.fielding)) {
       let last = null
       for (let t = 0; t < plan.duration; t += 1 / 30) {
         if (!here(mover, t)) { last = null; continue }

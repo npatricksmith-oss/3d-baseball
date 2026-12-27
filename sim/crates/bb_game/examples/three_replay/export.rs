@@ -201,9 +201,11 @@ pub fn slides(step: &PitchStep) -> Value {
         .map(|s| {
             let mut slide = json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
                 "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
-                "end": s.t_end as f32, "up": s.t_up as f32});
+                "end": s.t_end as f32, "up": s.t_up as f32, "headFirst": s.head_first});
             if s.base == 4 && s.t_touch.is_finite() {
                 slide["to"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
+            } else if s.t_touch.is_finite() {
+                slide["spot"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
             }
             slide
         })
@@ -323,6 +325,11 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         }
         if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
             catch["jump"] = json!(true);
+        }
+        let kinds = &step.viz.throw_kinds;
+        if let Some(k) = release.and_then(|(_, r)| kinds.iter().find(|k| (k.0, k.1) == (r.0, id))) {
+            catch["throw"] = json!(k.2.name());
+            catch["effort"] = json!((k.3 * 100.0).round() / 100.0);
         }
         catches.push(catch);
     }

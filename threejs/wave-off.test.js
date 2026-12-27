@@ -53,7 +53,8 @@ test('he holds his free arm out level and shows the pitcher the open palm', () =
       const reach = arm.hand.clone().sub(arm.shoulder)
       const rise = Math.asin(reach.z / reach.length()) * 180 / Math.PI
       assert.ok(Math.abs(rise) < 15, `${where}: his arm is ${rise} degrees from level at ${t}`)
-      assert.ok(arm.hand.z < p.neck.z + 0.05 * stature, `${where}: his hand is up at ${arm.hand.z}`)
+      // As he bends to run, that shoulder is above the base of his neck and a level arm goes with it.
+      assert.ok(arm.hand.z < p.neck.z + 0.08 * stature, `${where}: his hand is up at ${arm.hand.z}`)
       assert.ok(arm.open > 0.8, `${where}: his hand is closed`)
       const cap = shoulderCap(p, arm)
       solveArm(arm, cap, bare ? 1 : -1, stature)
