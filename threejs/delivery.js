@@ -670,12 +670,16 @@ export function holdSet(play, actor, t, style, pose, weight) {
 
 // `stay` is a pitch after which he has nowhere to go: see finishClock.
 const STILL_BENT = 55 * rad
-// When his back foot comes down out of the finish, with a ball coming right back at him.
-const landsLate = (ballAt) => clamp(ballAt - 0.34, 0.62, 0.92)
-// And until when he goes over from the pitch to the ball.
-export const pitchOver = (ballAt) => [landsLate(ballAt) - 0.24, Math.min(ballAt, landsLate(ballAt) + 0.28)]
+// With a ball coming right back at him the foot behind him stays up, and comes through to
+// where he stands for the ball. When it lands, when his body has gone over to the ball,
+// and when the front foot, which waits for it, is down again.
+export function freeLeg(ballAt, steps, side) {
+  const lands = Math.max(clamp(ballAt - 0.34, 0.62, 0.92), steps.landed(side, ballAt - 0.02)?.land ?? 0)
+  const follows = Math.max(lands + 0.22, steps.standsAfter(-side, lands + 0.2)?.land ?? 0)
+  return { lands, over: Math.min(ballAt, lands + 0.28), follows }
+}
 export function delivery(play, actor, now, style, pose, weight,
-  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false, bent = 0, oneLeg = false, ballAt = 0 }) {
+  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false, bent = 0, oneLeg = null }) {
   const t = stay ? finishClock(now, style.delivery.lands) : now
   const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
   const reach = reachFor(play, actor, style, stretch)
@@ -690,7 +694,7 @@ export function delivery(play, actor, now, style, pose, weight,
   }
   // He is still on his front leg then, with the other one up behind him. It comes
   // through and lands on the way down to the ball, and only then does the front foot move.
-  const lands = oneLeg ? landsLate(ballAt) : 0
+  const lands = oneLeg?.lands
   const hangs = oneLeg && t > 0.3 ? 0.3 + (t - 0.3) * 0.12 / (lands - 0.44) : t
   const s = style.stature
   // He bends at the hip joints, so the belt tips with the trunk.
@@ -716,7 +720,7 @@ export function delivery(play, actor, now, style, pose, weight,
   }
   // So does a man with the ball coming right back at him: he goes from there to the ball.
   if (oneLeg && t > 0.3) {
-    const there = b.pelvis.clone().sub(pose.pelvis).setZ(0).multiplyScalar(1 - ease(t, lands - 0.06, pitchOver(ballAt)[1]))
+    const there = b.pelvis.clone().sub(pose.pelvis).setZ(0).multiplyScalar(1 - ease(t, Math.min(lands - 0.06, oneLeg.over - 0.5), oneLeg.over))
     for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
   }
   const fieldNeck = pose.neck.clone()
@@ -826,8 +830,8 @@ export function delivery(play, actor, now, style, pose, weight,
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       // Down again before the hips pull at the back one.
       : ease(t, 0.54 - 0.037 * hurry, resetAt - 0.03)
-    const later = back ? ease(t, lands - 0.26, lands) : ease(t, lands + 0.01, lands + 0.22)
-    const reset = throwOver ? 0 : walk ? walk.gone : oneLeg ? later : steps
+    const reset = throwOver ? 0 : walk ? walk.gone : !oneLeg ? steps
+      : back ? ease(t, lands - 0.26, lands) : ease(t, lands + 0.01, oneLeg.follows)
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
     // Swing around the other shoe on the way back. With a throw

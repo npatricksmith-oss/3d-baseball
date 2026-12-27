@@ -20,7 +20,7 @@ const DOWN_S = 1
 // How far down he is on the way, as a share of the whole.
 const DESCENT = [[-1, 0], [-0.72, 0.16], [-0.45, 0.48], [-0.24, 0.8], [-0.09, 0.96], [0, 1]]
 // Running across to a backhand he leans well forward all the way, and folds in the last step.
-const ACROSS = [0.15, 0.42, 0.52, 0.72, 0.96, 1]
+const ACROSS = [0.3, 0.6, 0.66, 0.76, 0.96, 1]
 // Hip height as he turns with the ball at his chest, and as he strides.
 const GATHER = 0.79
 const STRIDE = 0.83
@@ -260,7 +260,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     const early = [-0.28, -0.14].filter((s) => s > 0.6 * (start - at)).map((s) => [at + s, ...steady(s).toArray().slice(0, 2)])
     offsets.splice(1, 0, ...early)
   }
-  const heights = down.map(([t, share]) => [t, tall - drop * share])
+  // He runs low to a backhand, on bent legs, and does not come up between the steps.
+  const crouch = [0.2, 0.42, 0.5, 0.6, 0.94, 1]
+  const heights = down.map(([t, share], i) => [t, tall - drop * lerp(share, Math.max(share, crouch[i]), far)])
   const trunk = down.map(([t, share], i) => {
     const bends = lerp(lerp(share ** lerp(0.7, 0.4, setting), ACROSS[i], far), 1, FINISH_BOW * finish)
     return [t, lean(bends), aside * lerp(share, bends, finish)]
