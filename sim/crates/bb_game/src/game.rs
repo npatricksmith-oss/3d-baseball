@@ -282,6 +282,9 @@ pub struct PlayViz {
     pub bare_hands: Vec<(f64, u16)>,
     /// Every throw made in a jump (t, fielder; agent-models §5.5).
     pub jump_throws: Vec<(f64, u16)>,
+    /// Every throw (t, fielder, the kind he chose, its speed as a share of his full throw's;
+    /// agent-models §5.5).
+    pub throw_kinds: Vec<(f64, u16, crate::live::ThrowKind, f64)>,
     /// The fielder who lost the ball in the sun, and when. Also set in games with no recording.
     pub lost_in_sun: Option<(f64, u16)>,
     /// Runners' slides into the base ahead (agent-models §6.2, "Coming into a base").
@@ -1425,6 +1428,7 @@ impl Game {
                 viz.runner_dives = out.runner_dives.clone();
                 viz.bare_hands = out.bare_hands.clone();
                 viz.jump_throws = out.jump_throws.clone();
+                viz.throw_kinds = out.throw_kinds.clone();
                 viz.runner_slides = out.runner_slides.clone();
             }
             // Balls out of play, by what they were (lab diagnostic).

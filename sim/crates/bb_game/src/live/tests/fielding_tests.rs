@@ -153,8 +153,7 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
             let dist = |p: Vec3| (p - base_pos(1)).norm();
             let pair = track.windows(2).find(|w| w[1].0 >= catch).unwrap();
             let moving = (dist(pair[0].1) - dist(pair[1].1)) / (pair[1].0 - pair[0].0) > 2.0;
-            // One who takes it with his foot in reach of the bag touches it as he catches.
-            if !moving || dist(pair[1].1) < BAG_TOUCH_M {
+            if !moving {
                 continue;
             }
             let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
@@ -167,9 +166,11 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
                 "seed {seed} play {}: {toward:.2} m/s toward first at the pickup",
                 step.play
             );
+            // One who takes it with his foot in reach of the bag touches it as he catches.
+            let on_it = dist(pair[1].1) < BAG_TOUCH_M;
             assert!(
-                touch_t > catch,
-                "seed {seed} play {}: touched at {touch_t} <= catch {catch}",
+                touch_t > catch || on_it && touch_t == catch,
+                "seed {seed} play {}: touched at {touch_t}, catch {catch}",
                 step.play
             );
             checked += 1;
