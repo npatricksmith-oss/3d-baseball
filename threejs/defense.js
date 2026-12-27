@@ -2871,6 +2871,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // On a backhand the bare hand stays behind him until he has the ball.
       hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.1, 0.34))))
     }
+    if (!glove && turnTwo) {
+      // Bent over the feed he has the bare hand out ahead of his ribs until the ball is there.
+      const ribs = pelvis.clone().lerp(neck, clamp((hand.z - pelvis.z) / (neck.z - pelvis.z), 0, 1))
+      const short = 0.2 * style.stature - hand.clone().sub(ribs).dot(front)
+      hand.addScaledVector(front, (short + Math.hypot(short, 0.03)) * 0.5 * turnTwo)
+      hand.sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
+    }
     const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
     // The elbow of the bare arm goes up and out as the ball comes to his hip, so
     // that the hand is on top of the ball, ready to take it out of the glove. The

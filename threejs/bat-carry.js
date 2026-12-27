@@ -11,7 +11,7 @@ import { BOTTOM_GRIP, batDepth, batReach, batSlant } from './grips.js'
 // so that it falls behind him (#204). These times are estimates, in seconds
 // from the end of the swing: when he lets go, and when the bat is down.
 export const CARRY_S = 0.36
-const LOWER_S = 0.342
+const LOWER_S = 0.356
 
 const UP = new V(0, 0, 1)
 // The bat's handle in the frame of the hand that holds it (bat-arm.js).

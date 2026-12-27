@@ -358,6 +358,10 @@ export function carriedBat(play, actor, t, timing, base) {
 // Where the front foot is for his first step out of the box, at the most: how
 // far toward the plate and toward the pitcher from his spot (m).
 const PAST = [-0.1, 0.65]
+// How far a hitter who held up his swing comes up out of his crouch: as he
+// looks into the mitt, and as the bat comes back. On film he is nearly upright.
+// More than this pulls his shoulders out, because the bat goes back low.
+const STANDS_UP = [0.15, 0.4]
 // He has swung on a long base. To go, he picks his front foot up as the bat
 // comes round and puts it down again shorter, and pushes off from there while
 // the back leg is still stretched behind him. Where to, toward first and
@@ -366,10 +370,6 @@ const PAST = [-0.1, 0.65]
 const SHORTER = { 1: [0.16, -0.12], [-1]: [-0.12, -0.14] }
 const AGAIN = [0, 0.17]
 const AGAIN_LIFT = 0.07
-// How far a hitter who held up his swing comes up out of his crouch: as he
-// looks into the mitt, and as the bat comes back. On film he is nearly upright.
-// More than this pulls his shoulders out, because the bat goes back low.
-const STANDS_UP = [0.15, 0.4]
 // How long his leg is from hip to ankle in that step, at the most (m).
 const FIRST_REACH = 0.86
 
