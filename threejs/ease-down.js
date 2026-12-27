@@ -24,6 +24,11 @@ const AROUND = [0, 1.2, -1.2, 2.4, -2.4, 4, -4]
 const stops = (brakes) => [brakes.slice(0, 2), brakes.slice(2)].flatMap((some) =>
   BEND.flatMap((bend) => some.map((brake) => ({ brake, bend }))))
 const BRAKE_RAMP_S = 0.2
+// A fielder who takes the ball to a base himself steps on it and runs on for some
+// steps, out of the runner's way (Alonso, 2024-06-05, and Santana, 2024-06-13).
+const OVER_BAG = [1.2, 2]
+// He slows down for it without a hard stop, so he is upright this long before he is there (s) [E].
+const UPRIGHT_S = 0.7
 const WALL_ROOM_M = 0.6
 const UPRIGHT_M = 0.9 // he takes a ball higher than this without bending down
 const MOVING_MPS = 0.5
@@ -240,6 +245,13 @@ export function keepRunning(play, base) {
   return changed ? { ...play, actors } : play
 }
 
+// He has the ball and gets to a base with it as the recording ends.
+const stepsOn = (play, { id, track, fielding }, velocity, bags) => {
+  const [last, [x, y]] = track.at(-1)
+  return fielding && play.catches?.filter((c) => c.at < last).at(-1)?.id === id &&
+    bags.some((b) => Math.hypot(b.x - x, b.y - y) < 0.9 && (b.x - x) * velocity.x + (b.y - y) * velocity.y > 0)
+}
+
 export function easeDown(play, park, nextPlay) {
   const { pitch, duration } = play
   if (!play.actors) return play
@@ -258,6 +270,7 @@ export function easeDown(play, park, nextPlay) {
     if (up > play.actors.find((a) => a.id === runner)?.track.at(-1)[0] - 0.02) held.add(runner)
   let slides = play.slides
   const tracks = new Map(play.actors.map((a) => [a.id, a.track]))
+  const runsOver = new Map()
   let end = foul ? until : duration
   // Somebody could still catch it.
   const foulFly = foul && play.ball.some(([t, [, , z]]) => t > pitch.contact && z > 3)
@@ -390,7 +403,9 @@ export function easeDown(play, park, nextPlay) {
       // ran under a fly takes the steps he needs (#255).
       const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25 &&
         !(c.caughtInAir && !c.diving && ballAt(play.ball, c.at).z > UPRIGHT_M))
-      const brakes = taking ? BRAKE.slice(3) : BRAKE
+      const over = !taking && stepsOn(play, actor, velocity, bags)
+      if (over) runsOver.set(id, last - UPRIGHT_S)
+      const brakes = taking ? BRAKE.slice(3) : over ? [...OVER_BAG, ...BRAKE] : BRAKE
       knots = clearest(id, stops(brakes).map(({ brake, bend }) => () =>
         coast(track, velocity, brake, bend, until, sides)))
     }
@@ -416,7 +431,12 @@ export function easeDown(play, park, nextPlay) {
     duration: end,
     deadBall,
     slides,
-    actors: play.actors.map((a) => (tracks.get(a.id) === a.track ? a : { ...a, track: tracks.get(a.id) })),
+    actors: play.actors.map((a) => {
+      if (tracks.get(a.id) === a.track) return a
+      const eased = { ...a, track: tracks.get(a.id) }
+      if (runsOver.has(a.id)) eased.runOut = runsOver.get(a.id)
+      return eased
+    }),
   }
   // The cameras stay with the ball after the umpires have ruled on it.
   if (deadBall) next.followed = { ...next, ball: [...play.ball, ...deadBall.slice(1)] }

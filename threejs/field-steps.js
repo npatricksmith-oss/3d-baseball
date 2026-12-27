@@ -51,7 +51,7 @@ function footfalls(event, sample) {
   const { throwingSide, stature } = sample(at)
   const keys = [event, ...touches]
   if (!event.bag && touches.length && touches[0].at - at < 0.108) keys.shift()
-  const stop = throwAt == null && keys.length > 1
+  const stop = throwAt == null && keys.length > 1 && event.actor.runOut == null
   const beats = []
   for (const key of keys) {
     const { plantSide, anchor } = key.bag ? sample(key.at) : {}
