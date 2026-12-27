@@ -130,7 +130,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       }
     }
     // The leg he pushed off with is still the lower one in the air.
-    const trail = point(down, heading, side * lerp(0.23, 0.32, over), (-0.86 + (leads ? 0.65 : 0.4) * drawn) * span, 0).setZ(0.21 + (leads ? 1.6 : 0.6) * LEGS_BEHIND * span * legsUp)
+    const trail = point(down, heading, side * lerp(0.23, 0.32, over), (-0.86 + (leads ? 0.65 : 0.4) * drawn) * span, 0).setZ(0.21 + (leads ? 1.5 : 0.6) * LEGS_BEHIND * span * legsUp)
     const ankle = leg.print.clone().lerp(trail, lerp(reach, ease(reach, 0, 0.78), legsUp)).lerp(plant, step)
     if (phase > 0) {
       // The trailing toe needs room to clear the rounded edge of the bag
