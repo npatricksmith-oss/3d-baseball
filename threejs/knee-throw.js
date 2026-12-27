@@ -139,6 +139,9 @@ export function kneelingThrow(pose, actor, home, heading, release, { stature, bu
   // With a knee up he tucks the mitt in at his belt, and lets it hang after the throw.
   const tuck = up ? ease(release, -0.34, -0.1) * (1 - ease(release, 0.2, 0.48)) : 0
   if (tuck) bring(mitt, out, point(pelvis, hips, -out * 0.02, 0.25, 0.1 * stature), tuck)
+  // The bare hand comes back over the raised thigh, not through it.
+  const clears = up ? ease(release, 0.34, 0.54) * (1 - ease(release, 0.62, 0.95)) : 0
+  if (clears) bring(throws, throwing, point(pelvis, hips, throwing * 0.25, 0.3, 0.14 * stature), 0.85 * clears, 0.1)
   const grips = ease(release, -0.88, -0.72) * (1 - ease(release, 0, 0.1))
   const fingers = { ballGrip: grips, open: lerp(0.35, 0.05, grips), fist: 0 }
   const arms = pose.arms.map((own, i) => ({ ...own, ...(i === pose.gloveArm ? mitt : { ...throws, ...fingers }), guide: undefined }))
