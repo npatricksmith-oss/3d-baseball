@@ -20,8 +20,8 @@ export const swings = (event) => ease(event.throwAt - event.at, ...TIME)
 // Where the arm hangs, in degrees from straight down toward the target, and how long it
 // is, by stature.
 const SWING = [
-  [-0.42, 32], [-0.34, 14], [-0.27, -10], [-0.2, -30], [-0.14, -36], [-0.09, -24], [-0.05, 0], [-0.025, 18], [0, 38],
-  [0.03, 62], [0.07, 82], [0.13, 94], [0.24, 92], [0.4, 66], [0.6, 24], [0.8, 8],
+  [-0.42, 32], [-0.34, 14], [-0.27, -10], [-0.2, -30], [-0.14, -36], [-0.09, -26], [-0.05, -6], [-0.025, 14], [0, 38],
+  [0.03, 54], [0.07, 66], [0.12, 76], [0.2, 84], [0.3, 78], [0.42, 60], [0.6, 24], [0.8, 8],
 ]
 const LENGTH = [
   [-0.42, 0.46], [-0.34, 0.52], [-0.27, 0.6], [-0.2, 0.65], [-0.05, 0.655], [0, 0.645], [0.07, 0.655], [0.24, 0.64], [0.4, 0.6], [0.8, 0.58],
@@ -63,8 +63,8 @@ export function pendulum(release, { shoulder, last, ball, share, ...body }) {
 
 // How far his hips and his chest are closed from the target, in degrees. That shoulder goes
 // back with the arm and comes through with it.
-export const HIPS = [[-0.45, 34], [-0.3, 38], [-0.2, 34], [-0.1, 20], [0, 6], [0.1, -4], [0.25, -8], [0.6, 0]]
-export const CHEST = [[-0.45, 30], [-0.3, 38], [-0.2, 38], [-0.12, 30], [-0.05, 16], [0, 4], [0.08, -10], [0.2, -18], [0.6, 0]]
+export const HIPS = [[-0.45, 34], [-0.3, 38], [-0.2, 28], [-0.1, 8], [0, -6], [0.1, -14], [0.25, -14], [0.6, 0]]
+export const CHEST = [[-0.45, 30], [-0.3, 38], [-0.2, 30], [-0.12, 12], [-0.05, -8], [0, -20], [0.08, -30], [0.2, -32], [0.6, 0]]
 
 // His trunk, as the sine of its lean at the target. It stays over his front leg as his hand
 // passes that knee, and comes up as he walks on after the ball.
@@ -72,13 +72,13 @@ export const TRUNK = [
   [-0.5, 0.66, 0], [-0.3, 0.64, 0], [-0.13, 0.62, 0], [0, 0.56, 0], [0.12, 0.5, 0], [0.3, 0.36, 0], [0.55, 0.16, 0], [0.85, 0.12, 0],
 ]
 // How high his hips are then, by stature: low through the step, and up over the front leg.
-export const HEIGHT = { step: 0.77, least: 0.77, most: 0.9, after: [[0.14, 0.86], [0.3, 0.89], [0.5, 0.9]] }
+export const HEIGHT = { step: 0.77, least: 0.77, most: 0.9, after: [[0.14, 0.87], [0.3, 0.9], [0.5, 0.915]] }
 // How far his hips go at the target in the last 0.24 s, and in the 0.25 s after it, by stature.
-export const DRIVE = [0.42, 0.3]
+export const DRIVE = [0.46, 0.42]
 // His front foot is down this long before the release, that far in front of his hips at the
 // release. The back one is that far behind them, leaves the ground with the ball and comes
 // down again after it.
-export const STEP = { land: -0.13, ahead: 0.36, behind: 0.42, leaves: 0.02, through: 0.36 }
+export const STEP = { land: -0.13, ahead: 0.36, behind: 0.5, leaves: -0.02, through: 0.38, on: 0.16, trails: 0.75 }
 // The glove goes with the front shoulder, out of the way of the ball. From the neck: out to
 // that side, ahead and up, by stature.
 export const GLOVE = [

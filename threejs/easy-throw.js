@@ -22,16 +22,16 @@ export const easy = (event) => {
 }
 
 export const ARM = [
-  [-0.7, 10, 34, 10, 86], [-0.56, 34, 40, 14, 112], [-0.43, 68, 26, 34, 130], [-0.36, 82, 14, 62, 138], [-0.29, 92, 8, 86, 140],
-  [-0.22, 98, 8, 104, 138], [-0.15, 102, 13, 124, 134], [-0.09, 103, 20, 142, 120], [-0.045, 102, 27, 130, 84], [0, 100, 32, 92, 44],
-  [0.04, 88, 52, 20, 20], [0.11, 70, 70, 0, 16], [0.17, 50, 74, 4, 20], [0.25, 28, 64, 10, 28], [0.42, 12, 34, 14, 34],
+  [-0.7, 10, 34, 10, 86], [-0.5, 40, 44, 16, 118], [-0.4, 66, 46, 30, 138], [-0.33, 80, 42, 52, 146], [-0.27, 90, 36, 78, 148],
+  [-0.2, 98, 30, 100, 146], [-0.13, 103, 30, 126, 138], [-0.08, 105, 34, 146, 122], [-0.04, 104, 40, 130, 84], [0, 100, 46, 92, 44],
+  [0.04, 88, 60, 20, 20], [0.11, 70, 74, 0, 16], [0.17, 50, 76, 4, 20], [0.25, 28, 64, 10, 28], [0.42, 12, 34, 14, 34],
 ]
 export const GLOVE = [
   [-0.7, 26, 50, 0, 70], [-0.5, 32, 46, -20, 48], [-0.3, 34, 42, -30, 40], [-0.1, 26, 32, -24, 44], [0.05, 18, 20, -10, 50], [0.3, 14, 18, 0, 48],
 ]
 // How far his hips and chest are closed from the target, in degrees: half as far as in a hard throw.
-export const HIPS = [[-0.7, 40], [-0.45, 46], [-0.3, 40], [-0.18, 26], [-0.08, 10], [0, 2], [0.12, -8], [0.3, -4], [0.6, 0]]
-export const CHEST = [[-0.7, 48], [-0.45, 62], [-0.32, 62], [-0.2, 48], [-0.12, 32], [-0.06, 14], [0, 0], [0.08, -14], [0.2, -20], [0.6, 0]]
+export const HIPS = [[-0.7, 40], [-0.45, 46], [-0.3, 34], [-0.18, 18], [-0.08, 4], [0, -4], [0.12, -12], [0.3, -6], [0.6, 0]]
+export const CHEST = [[-0.7, 48], [-0.45, 62], [-0.32, 54], [-0.2, 34], [-0.12, 14], [-0.06, 0], [0, -12], [0.08, -24], [0.2, -28], [0.6, 0]]
 // His trunk stays upright. The sines of its lean toward the target and to the glove side.
 export const TRUNK = [
   [-0.6, 0.1, 0], [-0.4, 0.04, 0], [-0.25, 0.02, 0.02], [-0.1, 0.06, 0.06], [0, 0.13, 0.1], [0.1, 0.17, 0.08], [0.25, 0.15, 0.03], [0.5, 0.12, 0], [0.85, 0.12, 0],
@@ -39,9 +39,11 @@ export const TRUNK = [
 // His front foot is down this long before the release, and that far in front of his hips at
 // the release. The back one is that far behind them, leaves the ground as the ball goes and
 // comes down in front of him: he walks on.
-export const STEP = { land: -0.34, ahead: 0.05, behind: 0.5, leaves: -0.05, through: 0.26 }
+export const STEP = { land: -0.38, ahead: -0.02, behind: 0.58, leaves: -0.06, through: 0.28, on: 0.2, trails: 0.4 }
 // How high his hips are through it, by stature: he stays tall.
-export const HEIGHT = { step: 0.89, least: 0.84, most: 0.955, after: [[0.14, 0.92], [0.3, 0.915], [0.5, 0.92]] }
+export const HEIGHT = { step: 0.925, least: 0.87, most: 0.965, after: [[0.14, 0.935], [0.3, 0.93], [0.5, 0.925]] }
 export const height = (high, stature) => clamp(high, HEIGHT.least * stature, HEIGHT.most * stature)
 // How far his hips go in the last 0.24 s, and in the 0.25 s after it, by stature.
-export const DRIVE = [0.3, 0.26]
+export const DRIVE = [0.32, 0.4]
+// His hands part this early, and the glove goes out low in front of him.
+export const PART = [-0.62, -0.46]

@@ -372,7 +372,8 @@ function plan(event, pose, base) {
     if (way && !anchor && i === releaseIndex + 1) {
       land = lerp(land, throwAt + way.through, tossStep)
       off = Math.max(off, land + 0.08)
-      ankle.add(sample((land + off) / 2).pelvis.sub(pelvis).setZ(0).multiplyScalar(tossStep))
+      const under = sample((land + off) / 2).pelvis.sub(pelvis).setZ(0)
+      ankle.addScaledVector(under.addScaledVector(forward(angle(event.target)), way.on * release.stature), tossStep)
     }
     // On the run that foot is down as long as his leg lets it be.
     const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.7 : 0.5) * frame.stature
@@ -592,7 +593,8 @@ function plan(event, pose, base) {
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
-        ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
+        ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62)
+        : way && !anchor && i === releaseIndex - 1 ? way.trails * tossStep : 0,
       // Hips that go far past this foot take its heel high up before it leaves.
       throws: drive && throwStep ? ease(release.pelvis.clone().sub(ankle).setZ(0).length() / (release.stature ?? 1), 0.12, 0.36) : 0,
       catcher: (event.actor.id & 127) === 2,

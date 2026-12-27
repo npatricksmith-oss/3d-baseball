@@ -32,6 +32,7 @@ import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
 import { BELT, CHEST as JUMP_CHEST, highest, HIPS as JUMP_HIPS, jumps } from './jump-throw.js'
+import { takesItHimself } from './exchange.js'
 import { CHEST as EASY_CHEST, easy, HIPS as EASY_HIPS, STEP as EASY_STEP } from './easy-throw.js'
 import { CHEST as FLIP_CHEST, flips, GLOVE as FLIP_GLOVE, HIPS as FLIP_HIPS, pendulum, STEP as FLIP_STEP, swings } from './flip-throw.js'
 import { CHEST as RUN_CHEST, DROP, HIPS as RUN_HIPS, LOOKS, onTheRun } from './run-throw.js'
@@ -1584,9 +1585,19 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Come forward off the heels again to reach for a runner.
   const tag = tagAfter(event)
   // Going at his target he is already back over his rear leg as the hands part.
-  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
+  const himself = event && takesItHimself(event)
+  const cradling = !himself * hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
   neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling)
+  if (himself) {
+    // He runs there low, his chest over the ball, and steps on the base with his body over that foot.
+    const { at, bag } = event.touches[0]
+    const to = forward(angle(bag.clone().sub(poseAt(actor.track, event.at + 0.3).position)))
+    const goes = ease(dt, 0.12, 0.45) * (1 - ease(release, -0.36, -0.12)) * style.stature
+    const steps = ease(t - at, -0.32, -0.06) * (1 - ease(t - at, 0.04, 0.26)) * style.stature
+    pelvis.addScaledVector(to, 0.1 * steps).z -= 0.04 * goes
+    neck.addScaledVector(to, 0.13 * goes + 0.2 * steps).z -= 0.06 * goes
+  }
   // On a base he goes back over that leg all the way from the catch to the throw,
   // however short the time is.
   const pivots = event?.bag && event.throwAt != null && !flip && !event.pickoff && release < 0
@@ -2422,7 +2433,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
   // Turning a play on a base in little time he takes it straight to his ear, as a catcher does.
-  const compact = Math.max(quick, throws && turns ? 1 - ease(event.throwAt - event.at, 0.5, 0.75) : 0)
+  const compact = Math.max(quick, himself ? 1 - ease(event.throwAt - event.touches.at(-1).at, 0.5, 0.75) : throws && turns ? 1 - ease(event.throwAt - event.at, 0.5, 0.75) : 0)
   // With the ball in his bare hand he has nothing to take it out of.
   const parted = event?.bare ? runs : 0
   const whip = throws ? soft ? ease(release, -0.7, -0.48) * ease(dt, 0.05, 0.3) * (1 - ease(release, 0.4, 0.75)) : ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick + 0.5 * parted)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
