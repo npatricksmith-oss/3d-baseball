@@ -2,8 +2,7 @@ import { poseAt } from './tracks.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { HIP_HALF, legTarget, soleHeight } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { cleatRise } from './cleat.js'
-import { besideShoe } from './gait.js'
+import { besideShoe, betweenShoes } from './gait.js'
 
 // How high the top of a bag stands above the dirt (field.js), in metres.
 const BAG_TOP = 0.09
@@ -73,6 +72,7 @@ const LEGS_BEHIND = 0.24
 // onto the side of the reaching hand: his chest opens to the other side. `drawn` is how far
 // he has drawn his feet up under him.
 const RIDE_M = 0.09
+const OVER_SHOE_M = 0.14
 function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1, flying = 0, legsUp = flying, longLegs = legsUp, prop = 0, over = prop, drawn = ease(phase, 0, 0.27) }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
@@ -99,7 +99,9 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
   if (pose.hipPitch != null) pose.hipPitch *= 1 - weight
   pose.look = lerp(pose.look, lerp(-0.42, -0.1, flying), weight)
 
-  for (const [i, side] of [-1, 1].entries()) {
+  // The foot that comes up first is set before the other one, which steps past it.
+  for (const side of [-mirror, mirror]) {
+    const i = side < 0 ? 0 : 1
     const arm = pose.arms[i]
     const leads = side === mirror
     const target = leads ? hand.clone() : point(neck, heading, -0.42 * mirror, lerp(0.12, 0.45, flying), 0).setZ(0.055 + 0.032 * gather)
@@ -126,16 +128,16 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     // the dirt underneath, it came in below the top and through the side.
     // It goes where he then stands, if that is on the bag, so that it stays
     // there as he gets up.
-    let plant = leg.print
+    // He can be in the middle of a step as he stands up: then the shoe ends where that step has it.
+    let plant = leg.print.clone().lerp(leg.ankle, ease(phase, 0.8, 1))
     if (!leads && bag) {
       const onBag = 1 - ease(Math.hypot(plant.x - bag.x, plant.y - bag.y), 0.16, 0.34)
       plant = point(bag, heading, -0.16 * mirror, -0.025, 0).lerp(plant, onBag).setZ(0.092 + BAG_TOP)
-      // If he then stands beside the bag, he steps down off it as he comes up.
-      if (stepsOff && onBag < 1) {
-        // Part of the shoe can still be over it: then it comes to rest on the edge.
+      // If he then stands beside the bag, he steps down off it as he comes up. Where the shoe is
+      // still over it, `fitToBase` holds it up, as it does for the man who stands there.
+      if (stepsOff) {
         const off = ease(phase, 0.8, 1)
-        const rest = { ankle: leg.print.clone().setZ(0.092), toe: leg.toe, heel: 0, bank: 0 }
-        plant.lerp(rest.ankle.clone().setZ(0.092 + Math.max(0, cleatRise(rest, rest.ankle.clone().sub(bag).setZ(0)))), off)
+        plant.lerp(leg.ankle, off)
         plant.z += 0.1 * (1 - onBag) * Math.sin(Math.PI * off)
       }
     }
@@ -149,8 +151,13 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       const lift = Math.sin(Math.PI * step)
       // The trailing foot is put down from above. It stays up while it
       // swings in beside the bag, then comes straight down.
-      ankle.z += leads ? 0.15 * Math.sqrt(lift) : 0.09 * lift
+      ankle.z += leads ? 0.15 * Math.sqrt(lift) + 0.065 * ease(step, 0.5, 0.75) * (1 - ease(step, 0.88, 1)) : 0.09 * lift + 0.08 * ease(step, 0.35, 0.65) * (1 - ease(step, 0.8, 1))
       ankle.addScaledVector(across(heading), side * (leads ? 0.19 * (1 + step) : 0.26) * lift)
+      // Where it goes across the other shoe he picks it up over that one.
+      if (leads && step > 0) {
+        const [, apart] = betweenShoes({ ankle, toe: turn(leg.toe, heading + side * 0.08, reach * (1 - step)) }, pose.legs[1 - i])
+        ankle.z += OVER_SHOE_M * (1 - ease(apart, 0, 0.16)) * Math.min(1, 2 * lift)
+      }
     } else ankle.z += 0.18 * (1 - longLegs) * Math.sin(Math.PI * reach)
     const trailWeight = reach * (1 - step)
     // He leaves the ground with his legs long behind him, and no longer than they are.

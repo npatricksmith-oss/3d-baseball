@@ -2218,7 +2218,7 @@ export function besideShoe(ankle, toe, planted, wide, side) {
 // heel to its toe: its direction, toward the first, and its length (m),
 // less than nothing where they cross.
 const SHOE_WIDTH = 0.11
-function betweenShoes(...prints) {
+export function betweenShoes(...prints) {
   const [one, two] = prints.map(({ ankle, toe }) =>
     [-0.09, 0.2].map((ahead) => ankle.clone().addScaledVector(forward(toe), ahead).setZ(0)))
   const nearest = (p, [a, b]) => {
