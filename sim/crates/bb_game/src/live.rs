@@ -2445,6 +2445,7 @@ impl Track {
     /// acceleration (central differences: a ball that stops within a step no longer moves with
     /// them), the learned acceleration drifting as white noise of intensity `ROLL_DRIFT`.
     fn roll_to(&self, env: &FlightEnv, t: f64) -> Track {
+        use bb_physics::ground::Surface;
         let (air, slide_air) = (
             bb_physics::ground::roll_air(env),
             bb_physics::ground::slide_air(env),
@@ -2455,7 +2456,7 @@ impl Track {
         let field = self.roll_field.unwrap_or_default();
         // One step of the roll (or the slide).
         let slide = self.slide;
-        let open = |s: [f64; 6], h: f64, still: f64, surf: &bb_physics::ground::Surface| -> [f64; 6] {
+        let open = |s: [f64; 6], h: f64, still: f64, surf: &Surface| -> [f64; 6] {
             let (v, a) = (Vec3::new(s[2], s[3], 0.0), Vec3::new(s[4], s[5], 0.0));
             let sp = v.norm();
             if sp <= 0.0 {
