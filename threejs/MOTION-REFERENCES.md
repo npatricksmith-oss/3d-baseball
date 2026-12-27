@@ -975,6 +975,33 @@ Not from a source: how long the sign and the nod take, how often a pitcher
 shakes his head, and which pop-ups are too short or too far to take the mask
 off.
 
+## The throw back to the pitcher
+
+Nathan saw that this throw looked wrong: the catcher stood up, turned fully side-on and
+threw with the leg kick of a throw to second base. Broadcasts mostly cut away before it.
+Two MLB clips in which the announcers talk with a guest stay on the center-field camera
+between pitches, so they show it whole:
+
+| Clip | Throws read (seconds into the clip) | How he throws |
+| --- | --- | --- |
+| [Dontrelle Willis in the booth, Miami, June 9, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/3387229d-cf1d0c93-4c3cac9d-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 70.72, 229.36 | On both knees |
+| [Bob Kendrick in the booth, Kansas City, June 26, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/26/4a6c25ab-c3431832-0ee09716-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 80.08, 192.28 (home), 237.93 (visitors) | Home: the throwing-side knee stays up. Visitors: on both knees |
+
+Read by eye from stills around the moment the ball leaves the hand:
+
+| What he does | In the viewer (`knee-throw.js`) |
+| --- | --- |
+| The ball goes 1.3 to 2 s after the catch. | About 1.6 s |
+| He is tall on his knees 0.6 to 0.45 s before the release, chest turned away by 45 to 60 degrees. A man with a knee up turns farther. | `turn` |
+| The ball goes up close beside his ear and behind the helmet, elbow bent, and leaves above and outside his head. | `ARM` |
+| The mitt comes across in front of his chest and falls away. On two knees it hangs long beside him. With a knee up he tucks it in at his belt and lets it hang later. | `MITT`, `tuck` |
+| As he lets go his weight goes over the knee on the mitt's side and that shoulder drops. | `slide`, `lean` |
+| The arm finishes softly across his chest and is down by his side 0.6 to 0.9 s after the release. | `ARM` |
+| He stays on his knees to watch it, and only then crouches. | `RETURN.watch` |
+
+Not from a source: that half of the catchers keep a knee up. Nearly all the throws found
+were from the knees, and one was from a stand, but these are only a few catchers.
+
 ## Head first, feet first and round a tag (#239)
 
 | Source | What it says | In the viewer |

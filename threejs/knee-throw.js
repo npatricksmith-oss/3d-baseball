@@ -38,9 +38,9 @@ const ARM = [
   [0, 114, 18, 112, 36],
   [0.05, 110, 34, 66, 34],
   [0.11, 100, 56, 32, 50],
-  [0.2, 88, 80, 12, 74],
-  [0.32, 80, 100, 0, 78],
-  [0.48, 66, 110, -4, 66],
+  [0.22, 88, 76, 12, 82],
+  [0.36, 80, 96, 0, 88],
+  [0.5, 66, 108, -4, 74],
   [0.66, 44, 102, -6, 52],
   [0.84, 26, 56, 0, 42],
   [1.02, 21, 6, 4, 34],
@@ -59,9 +59,11 @@ const MITT = [
   [0.2, 20, 6, -4, 28],
   [1, 14, 8, 0, 30],
 ]
-// A man with a knee up turns his chest farther and has his arm down again sooner.
-// He leans off the raised knee as he lets go, and keeps the mitt up longer before that.
-const KNEE_UP = { turn: 1.12, sooner: 0.45, lean: 0.15, mitt: 0.07 }
+// How far he turns away and leans to the mitt's side as he lets go. A man with a knee
+// up turns farther, leans and bows more, keeps the mitt up longer, and has the ball
+// up and his arm down again sooner.
+const TWO_KNEES = { hips: 0.32, turn: 0.92, slide: 0.075, lean: 0.12, bow: 0, mitt: 0, up: 0, down: 0 }
+const KNEE_UP = { hips: 0.55, turn: 1.15, slide: 0.05, lean: 0.24, bow: 0.1, mitt: 0.07, up: 0.07, down: 0.6 }
 
 // The wrist that holds the mitt, in radians: at his chest, and hanging.
 const HELD = { roll: 0.7, hinge: 0.45, deviation: -0.2 }
@@ -84,16 +86,19 @@ export function kneelingThrow(pose, actor, home, heading, release, { stature, bu
   // Side-on by some 50 degrees at the most, square as the ball goes, and a little past it.
   const back = ease(release, -0.92, -0.52) * (1 - ease(release, -0.24, 0.02))
   const past = ease(release, -0.03, 0.28) * (1 - ease(release, 0.5, 1.05))
-  const hips = heading + throwing * (0.32 * back - 0.1 * past)
-  const chest = heading + throwing * ((up ? KNEE_UP.turn : 0.92) * back - 0.38 * past)
+  const form = up ? KNEE_UP : TWO_KNEES
+  // His weight goes over the knee on the mitt's side with the throw.
+  const over = ease(release, -0.2, 0.03) * (1 - ease(release, 0.45, 1))
+  const hips = heading + throwing * (form.hips * back - 0.1 * past)
+  const chest = heading + throwing * (form.turn * back - 0.38 * past)
 
   const thigh = 0.443 * stature
-  const over = KNEE.ahead - KNEE.hips - 0.03 * back + 0.02 * past
-  const pelvis = at(throwing * (0.012 * back - 0.045 * past), over, 0)
-  const flat = Math.hypot(KNEE.apart * stature - HIP_HALF * build, (KNEE.ahead - over) * stature)
+  const behind = KNEE.ahead - KNEE.hips - 0.03 * back + 0.02 * past
+  const pelvis = at(throwing * (0.012 * back - form.slide * over), behind, 0)
+  const flat = Math.hypot(KNEE.apart * stature - HIP_HALF * build, (KNEE.ahead - behind) * stature)
   pelvis.z = CATCHER.kneeHeight + Math.sqrt(thigh * thigh - flat * flat)
-  const lean = 0.07 - 0.09 * back + 0.15 * past + 0.05 * ease(release, 0.4, 0.9)
-  const aside = out * ((up ? KNEE_UP.lean : 0.07) * ease(release, -0.2, 0) * (1 - ease(release, 0.1, 0.6)))
+  const lean = 0.07 - 0.09 * back + 0.15 * past + 0.05 * ease(release, 0.4, 0.9) + form.bow * over
+  const aside = out * form.lean * over
   const spine = KNEE.spine * stature
   const neck = point(pelvis, heading, spine * Math.sin(aside), spine * Math.sin(lean), spine * Math.cos(lean) * Math.cos(aside))
 
@@ -115,8 +120,8 @@ export function kneelingThrow(pose, actor, home, heading, release, { stature, bu
     return { shoulder, ...placed({ shoulder, spine: neck.clone().sub(pelvis), chest, side, length },
       keys) }
   }
-  const throws = arm(throwing, curve(release + (up ? KNEE_UP.sooner * Math.max(0, release - 0.05) : 0), ARM))
-  const mitt = arm(out, curve(release - (up ? KNEE_UP.mitt * ease(release, -0.75, -0.5) * (1 - ease(release, -0.2, 0)) : 0), MITT))
+  const throws = arm(throwing, curve(release + form.up * ease(release, -0.75, -0.55) * (1 - ease(release, -0.3, -0.12)) + form.down * Math.max(0, release - 0.05), ARM))
+  const mitt = arm(out, curve(release - form.mitt * ease(release, -0.75, -0.5) * (1 - ease(release, -0.2, 0)), MITT))
   const bring = (own, side, hand, share, wide = 0.8) => {
     const pole = own.elbow.clone().sub(own.shoulder.clone().lerp(own.hand, 0.5)).normalize()
       .lerp(point(new V(), chest, side * wide, -0.3, -0.7).normalize(), share)
