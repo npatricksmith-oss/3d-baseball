@@ -130,6 +130,7 @@ pub fn replay(
         if let Some(p) = player {
             actor["playerId"] = json!(p.player_id);
             actor["number"] = json!(p.number);
+            actor["family"] = json!(p.family);
         }
         actors.push(actor);
     }

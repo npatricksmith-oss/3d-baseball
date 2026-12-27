@@ -115,6 +115,7 @@ test('dugoutRoster merges traits across roles and tracks substitutions and pitch
           fielding: true,
           playerId: a.playerId,
           number: a.number,
+          family: 'Original',
           throwingSide: a.throwingSide,
           physique: i === 8 ? { build: 1.06, stature: 1.04 } : undefined,
         }),
@@ -128,6 +129,7 @@ test('dugoutRoster merges traits across roles and tracks substitutions and pitch
     fielding: false,
     playerId: 199,
     number: 31,
+    family: 'Pinch',
     throwingSide: -1,
     physique: { build: 0.94, stature: 0.97, chest: 0.95 },
   })
@@ -136,6 +138,7 @@ test('dugoutRoster merges traits across roles and tracks substitutions and pitch
     fielding: true,
     playerId: 299,
     number: 32,
+    family: 'Relief',
     throwingSide: -1,
     physique: { build: 1.03, stature: 1.05 },
   })
@@ -182,6 +185,7 @@ test('dugoutRoster merges traits across roles and tracks substitutions and pitch
   assert.ok(slot5After)
   assert.equal(slot5After.playerId, 199)
   assert.equal(slot5After.number, 31)
+  assert.equal(profile(slot5After).family, pinchHitter.family)
   assert.equal(slot5After.throwingSide, -1)
   assert.deepEqual(slot5After.physique, { build: 0.94, stature: 0.97, chest: 0.95 })
 
@@ -190,11 +194,13 @@ test('dugoutRoster merges traits across roles and tracks substitutions and pitch
   assert.ok(crewPlay1Again.every((m) => m.playerId !== 199))
   const slot5Play1 = roster.lineupsByPlay.get(play1)[0][4]
   assert.equal(slot5Play1.playerId, 104)
+  assert.equal(profile(slot5Play1).family, 'Original')
   assert.deepEqual(slot5Play1.physique, { build: 1.11, stature: 1.05, chest: 1.1 })
 
   // Non-DH pitching change immediately updates the outgoing pitcher's batting slot (home slot 1 -> reliever 299).
   assert.equal(roster.lineupsByPlay.get(play2)[1][0].playerId, 200)
   assert.equal(roster.lineupsByPlay.get(play3)[1][0].playerId, 299)
+  assert.equal(profile(roster.lineupsByPlay.get(play3)[1][0]).family, reliever.family)
   assert.equal(roster.lineupsByPlay.get(play4)[1][0].playerId, 299)
   assert.ok(crewPlay4.every((m) => m.playerId !== 299), 'active reliever must not appear on the bench')
 

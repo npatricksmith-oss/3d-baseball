@@ -260,6 +260,7 @@ export function buildDugouts(parent, park) {
 
 function mergePlayerRecord(target, actor) {
   if (actor.number != null) target.number = actor.number
+  if (actor.family) target.family = actor.family
   if (actor.throwingSide != null) target.throwingSide = actor.throwingSide
   if (actor.country != null) target.country = actor.country
   if (actor.physique && typeof actor.physique === 'object') {
@@ -268,7 +269,7 @@ function mergePlayerRecord(target, actor) {
 }
 
 // Build persistent bench rosters (9 lineup slots + 4 reserves + 1 manager per club)
-// from the recording's plays. Tracks playerId traits (number, throwing hand, country, physique)
+// from the recording's plays. Tracks playerId traits (number, surname, throwing hand, country, physique)
 // across batting and fielding appearances, updates lineup slots per play after
 // substitutions/pitching changes, and assigns reserves/managers unused numbers.
 export function dugoutRoster(plays = []) {
@@ -289,6 +290,7 @@ export function dugoutRoster(plays = []) {
       order,
       playerId: actor.playerId,
       number: actor.number,
+      family: actor.family,
       throwingSide: actor.throwingSide,
       country: actor.country,
       physique: actor.physique ? { ...actor.physique } : undefined,
@@ -297,6 +299,7 @@ export function dugoutRoster(plays = []) {
       const merged = byPlayerByTeam[team].get(actor.playerId)
       if (merged) {
         if (merged.number != null) entry.number = merged.number
+        if (merged.family) entry.family = merged.family
         if (merged.throwingSide != null) entry.throwingSide = merged.throwingSide
         if (merged.country != null) entry.country = merged.country
         if (merged.physique) entry.physique = { ...merged.physique }
