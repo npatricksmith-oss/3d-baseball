@@ -1,5 +1,5 @@
 import { restMotion } from './locomotion.js'
-import { hipBend, prepStep, stanceHalf, staysTall } from './prep-step.js'
+import { hipBend, prepStep, stanceHalf, stepBack, staysTall } from './prep-step.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
@@ -1160,6 +1160,10 @@ const headDip = (up, lowest = LOWEST_FACE) => (up < 0 ? lowest * Math.tanh(up / 
 // Stretched out to a backhand he looks down along his arm, by eye.
 const BACKHAND_FACE = 0.75
 
+// Nothing for this man to do after the pitch.
+const noneHit = ({ pitch }) => pitch.contact == null || pitch.call === 'Foul' || pitch.call === 'FoulTip'
+const staysPut = ([[, [x, y]], ...later]) => later.every(([, p]) => Math.hypot(p[0] - x, p[1] - y) < 0.05)
+
 function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rhythm, weightShift = null) {
   const role = actor.fielding ? actor.id & 127 : 0
   const stanceEvent = relayEvent(event)
@@ -1247,9 +1251,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const present = receive * ease(dt, -0.71, -0.27) * (1 - ease(dt, -0.028, 0.023))
   const cushion = receive * ease(dt, 0, 0.103) * (1 - ease(dt, 0.103, 0.257)) * (1 - throwMove)
   // Until the ball is hit he waits, bends and hops into his stance.
-  const prep = role > 2 && t < contact && !actor.hold && play.pitch && play.pitch.call !== 'Pickoff'
-    ? prepStep(actor.playerId ?? actor.id, role, throwingSide, t, contact,
+  const pitched = role > 2 && !actor.hold && play.pitch && play.pitch.call !== 'Pickoff'
+  const prep = !pitched ? null
+    : t < contact ? prepStep(actor.playerId ?? actor.id, role, throwingSide, t, contact,
       poseAt(actor.track, contact).position.distanceTo(origin) < 0.05)
+    : !event && noneHit(play) && staysPut(actor.track) ? stepBack(actor.playerId ?? actor.id, role, throwingSide, t, contact)
     : null
   let ready = lerp(
     actor.fielding && role > 2
@@ -1423,7 +1429,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Finish the idle shift before the pitch reaches the plate. A
   // stationary root during a pickup still needs its exact plant.
   const waiting = actor.fielding && role > 2
-    ? (1 - ease(t, contact - 0.54, contact - 0.04)) * run.weights.idle *
+    ? Math.max(1 - ease(t, contact - 0.54, contact - 0.04), prep?.waits ?? 0) * run.weights.idle *
       (1 - set) * (1 - field) * (1 - throwMove) * (1 - brace)
     : 0
   const sway = rest.shift * waiting * (1 - 0.75 * ready)

@@ -49,6 +49,30 @@ export function waitsLike(id, role) {
   return at < down ? 'knees' : at < down + 0.3 ? 'loose' : 'together'
 }
 
+// The pitch is over and nothing was hit: he comes up and takes his place for
+// the next one, a foot at a time. He ends as `prepStep` starts.
+const BACK_S = 0.42 // one step
+export function stepBack(id, role, side, t, contact) {
+  const from = contact + 0.6 + 0.7 * habit(id, 7)
+  const start = prepStep(id, role, side, -9, contact)
+  const whole = ease(t, from, from + 2 * BACK_S + 0.1)
+  const foot = (which) => {
+    // The other foot goes first this time.
+    const at = from + (which === side ? BACK_S : 0)
+    const gone = ease(t, at, at + BACK_S)
+    const up = Math.sin(Math.PI * clamp((t - at) / BACK_S, 0, 1)) ** 1.5
+    const { back, half } = start.feet[which]
+    return { back: back * gone, half: lerp(stanceHalf(id, role), half, gone), lift: 0.05 * up, heel: 0.25 * up * (1 - gone) }
+  }
+  const part = (value) => value * whole
+  return {
+    back: part(start.back), sit: part(start.sit), rise: part(start.rise), bow: part(start.bow),
+    ready: 1, knees: start.knees * ease(whole, 0.4, 1), together: part(start.together), in: 0,
+    over: side * 0.05 * (ease(t, from - 0.15, from + 0.1) - 2 * ease(t, from + BACK_S - 0.12, from + BACK_S + 0.12) + ease(t, from + 2 * BACK_S - 0.1, from + 2 * BACK_S + 0.2)),
+    feet: { [-1]: foot(-1), 1: foot(1) }, waits: whole,
+  }
+}
+
 // `steps` is false for a man who leaves his place before the ball is hit.
 export function prepStep(id, role, side, t, contact, steps = true) {
   const out = role >= 7

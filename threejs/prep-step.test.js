@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { playerPose } from './defense.js'
-import { prepStep, staysTall, waitsLike } from './prep-step.js'
+import { prepStep, staysTall, stepBack, waitsLike } from './prep-step.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { poseAt } from './tracks.js'
@@ -37,6 +37,19 @@ test('the hop ends in the stance as the ball gets to the plate', () => {
     for (let t = -2; t < contact; t += 1 / 120) air.push([-1, 1].filter((s) => at(t).feet[s].lift > 0.004).length)
     assert.ok(air.includes(1) && air.includes(2))
     assert.ok(air.filter((n) => n === 2).length / 120 < 0.2, 'he hops low')
+  }
+})
+
+test('after a pitch that nobody hits he is back where the next one finds him', () => {
+  for (const id of ids) for (const role of [3, 6, 9]) for (const side of [-1, 1]) {
+    const [set, first] = [prepStep(id, role, side, 0.41 - 1e-6, 0.41), stepBack(id, role, side, 0.41, 0.41)]
+    const [last, next] = [stepBack(id, role, side, 4, 0.41), prepStep(id, role, side, -3, 0.41)]
+    for (const [a, b] of [[set, first], [last, next]]) {
+      for (const k of ['back', 'sit', 'rise', 'bow', 'knees', 'together', 'over'])
+        assert.ok(Math.abs(a[k] - b[k]) < 1e-3, `man ${id}: ${k} jumps from ${a[k]} to ${b[k]}`)
+      for (const which of [-1, 1]) for (const k of ['back', 'half', 'lift', 'heel'])
+        assert.ok(Math.abs(a.feet[which][k] - b.feet[which][k]) < 1e-3, `man ${id}: foot ${k} jumps`)
+    }
   }
 })
 
