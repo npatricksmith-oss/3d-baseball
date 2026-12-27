@@ -51,7 +51,7 @@ export const TRUNK = [
 // His front foot is down this long before the release, and that far in front of his hips at
 // the release. The back one is that far behind them, leaves the ground as the ball goes and
 // comes down in front of him: he walks on.
-export const STEP = { land: -0.42, ahead: -0.04, behind: 0.56, leaves: -0.05, through: 0.26, on: 0.2, trails: 0.12, glides: 0.75 }
+export const STEP = { land: -0.42, ahead: -0.04, behind: 0.56, leaves: -0.05, through: 0.26, on: 0.2, trails: 0.12, glides: 0.75, sooner: 0.3 }
 // How high his hips are through it, by stature: he stays tall.
 export const HEIGHT = { step: 0.925, least: 0.87, most: 0.965, after: [[0.14, 0.935], [0.3, 0.93], [0.5, 0.925]] }
 export const height = (high, stature) => clamp(high, HEIGHT.least * stature, HEIGHT.most * stature)

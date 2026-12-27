@@ -9,7 +9,7 @@ import { angle, forward } from './motion.js'
 import { review } from './review.js'
 import { ballAt } from './tracks.js'
 
-// Three throws of game 96951: a set one across the infield, a toss, and that of a second
+// Four throws of game 96951: a set one across the infield, one with a step on the way, a toss, and that of a second
 // baseman who takes the ball to the base himself.
 const saved = JSON.parse(brotliDecompressSync(readFileSync('fixtures/throw-range.json.br')))
 // The same throw as if the recording said that he puts `effort` of his arm into it.
@@ -96,4 +96,20 @@ test('a man who takes the ball to the base himself carries it in both hands at h
     assert.ok(up > 0.2 && up < 0.95, `${release.toFixed(2)} s: the ball is at ${up.toFixed(2)} of the way from his belt to his neck`)
   }
   assert.ok(now.arms[throwing].hand.distanceTo(ballAt(play.ball, event.throwAt)) < 0.09, 'the ball leaves from his hand')
+})
+
+test('with any effort his shoes swing to their prints, and none jumps there in one picture', () => {
+  for (const [name, kind, efforts] of [['overhand', 'easy', [0.55, 0.62, 0.7, 0.78, 0.86, 1]], ['stepping', 'easy', [0.55, 0.62, 0.7, 0.78, 0.86, 1]], ['toss', 'flip', [0.33, 0.44, 0.55]]])
+    for (const effort of efforts) {
+      const { event, pose } = thrown(saved[name], kind, effort)
+      let last = null
+      for (let release = event.at + 0.1 - event.throwAt; release < 0.5; release += 1 / 60) {
+        const { legs } = pose(release)
+        for (const [k, { ankle }] of legs.entries()) {
+          const step = last ? ankle.distanceTo(last[k].ankle) * 60 : 0
+          assert.ok(step < 12.5, `${name}, effort ${effort}, ${release.toFixed(2)} s: a shoe goes at ${step.toFixed(1)} m/s`)
+        }
+        last = legs
+      }
+    }
 })
