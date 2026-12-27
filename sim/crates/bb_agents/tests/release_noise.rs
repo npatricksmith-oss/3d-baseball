@@ -73,3 +73,16 @@ fn per_component_scales_bounds_and_draw_order() {
         assert!((sd - 1.0).abs() < 0.03, "component {k}: unit-σ estimate {sd}");
     }
 }
+
+#[test]
+fn a_throw_that_slips_goes_farther_off_and_nothing_else_changes() {
+    use bb_agents::motor::{ThrowNoise, execute_throw};
+    let noise = ThrowNoise::new(0.02);
+    for play in 0..50 {
+        let set = execute_throw(35.0, &noise, &mut rng(play));
+        let slipped = execute_throw(35.0, &noise.with_slip(1.0), &mut rng(play));
+        assert_eq!(slipped.speed, set.speed);
+        assert!((slipped.yaw_err - ThrowNoise::SLIP_SPREAD * set.yaw_err).abs() < 1e-12);
+        assert!((slipped.pitch_err - ThrowNoise::SLIP_SPREAD * set.pitch_err).abs() < 1e-12);
+    }
+}

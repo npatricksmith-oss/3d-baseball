@@ -621,3 +621,45 @@ fn strike_three_that_gets_away_in_the_air_lets_the_batter_run() {
     touch(&mut st, runner, 3);
     assert_eq!((st.outs, st.bases), (0, [Some(batter), None, Some(runner)]));
 }
+
+#[test]
+fn a_loose_steal_throw_gives_the_steal_and_then_a_base_on_the_error() {
+    let mut st = double_steal();
+    let r = st.bases[0].unwrap();
+    // The man on third scores, the thief of second goes on to third.
+    let ev = loose_throw(&mut st, &[(9, 4), (r, 3)]);
+    let moved = |to: Base, cause| Event::RunnerAdvanced {
+        runner: r,
+        from: to - 1,
+        to,
+        cause,
+    };
+    assert!(
+        ev.contains(&moved(2, AdvanceCause::Steal)) && ev.contains(&moved(3, AdvanceCause::Error)),
+        "{ev:?}"
+    );
+    assert!(ev.contains(&Event::RunScored { runner: 9 }));
+    assert!(!ev.iter().any(|e| matches!(e, Event::BallDead { .. })));
+    assert_eq!(
+        (st.bases, st.play),
+        ([None, None, Some(r)], PlayState::Dead)
+    );
+}
+
+#[test]
+fn a_loose_pickoff_throw_moves_only_the_men_who_run() {
+    let (mut st, r) = runner_on_first_full_count(0);
+    st.bases[2] = Some(9);
+    let ev = loose_throw(&mut st, &[(r, 2)]);
+    assert_eq!(
+        ev,
+        [Event::RunnerAdvanced {
+            runner: r,
+            from: 1,
+            to: 2,
+            cause: AdvanceCause::Error
+        }]
+    );
+    assert_eq!(st.bases, [None, Some(r), Some(9)]);
+    assert_eq!((st.balls, st.strikes), (3, 2));
+}

@@ -44,7 +44,7 @@ fn main() {
 
 fn game(seed: u64) -> String {
     let mut g = bb_game::game::Game::new(seed, true);
-    let mut rows: Vec<(u32, u16, f64, String)> = Vec::new();
+    let mut rows: Vec<(u16, f64, String)> = Vec::new();
     while let Some(step) = g.step_pitch() {
         let Some((_, la, _)) = step.record.batted else {
             continue;
@@ -135,7 +135,6 @@ fn game(seed: u64) -> String {
         let ran = (to.x - from.x).hypot(to.y - from.y).copysign(right);
         let out = step.calls.iter().any(|c| c.base == 1 && c.t_out > t);
         rows.push((
-            viz.play,
             pos,
             t,
             format!(
@@ -154,15 +153,15 @@ fn game(seed: u64) -> String {
     let mut charged = Vec::new();
     for play in bb_schema::log::read(&result.log).unwrap().plays {
         for e in fielding_errors(play) {
-            charged.push((play.play_index(), e.fielder & 0x7f, e.t, e.kind.0));
+            charged.push((e.fielder & 0x7f, e.t, e.kind.0));
         }
     }
     rows.into_iter()
-        .map(|(play, pos, t, row)| {
+        .map(|(pos, t, row)| {
             let e = charged
                 .iter()
-                .find(|c| c.0 == play && c.1 == pos && (c.2 - t).abs() < 0.02)
-                .map_or(0, |c| c.3);
+                .find(|c| c.0 == pos && (c.1 - t).abs() < 1e-6)
+                .map_or(0, |c| c.2);
             format!("{row},{e}\n")
         })
         .collect()

@@ -198,6 +198,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice | bb_rules::AdvanceCause::WildPitch | bb_rules::AdvanceCause::PassedBall) || to <= from {
             continue;
         }
+        // After a throw that got away in play he ran there himself.
+        if step
+            .viz
+            .contests
+            .iter()
+            .any(|c| c.onward.iter().any(|o| o.0 == *runner))
+        {
+            continue;
+        }
         let (t_jog, pace) = match cause {
             bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch => {
                 (t_after.max(t_call + AWARD_REACTION_S), AWARD_TROT_MPS)
@@ -487,7 +496,9 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // View state after the play.
     let view = view_state(&mut fbb, st);
     for c in &step.viz.contests {
-        if c.t_tag.is_finite() { t_end = t_end.max(c.t_tag + 0.25); }
+        if c.tagged() {
+            t_end = t_end.max(c.t_tag + 0.25);
+        }
     }
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let mut text = crate::describe::describe_credited(

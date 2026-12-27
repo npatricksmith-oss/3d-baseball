@@ -15,6 +15,13 @@ pub fn base_pos(b: u8) -> Vec3 {
     }
 }
 
+/// The share of a pitcher's throws to a base that slip. He makes few of them, off his follow-through
+/// or on the run, and throws worse than the infielders: in MLB in 2023 and 2024 he threw 3.1% of
+/// his ground balls away, over half the length of a shortstop's throw (2.2%); the second baseman,
+/// at about the same length, 1.1%. On 17,029 throws to first with a runner there, 0.85% cost an
+/// error (`analysis/retrosheet/errors_by_kind.py`). Fitted to both.
+const PITCHER_SLIP: f64 = 0.07;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FielderAttrs {
     /// Standing height, m: how high he lets a throw go ([`FielderAttrs::release_z`]).
@@ -28,6 +35,8 @@ pub struct FielderAttrs {
     pub arm: f64,
     /// Throw direction σ, rad.
     pub arm_sigma: f64,
+    /// The share of his throws to a base that slip ([`bb_agents::motor::ThrowNoise::slip`]).
+    pub slip: f64,
     /// Catch to release of a throw made with time in hand, before turn and footwork, s
     /// (agent-models §5.5): his ordinary game exchange.
     pub transfer: f64,
@@ -231,6 +240,7 @@ impl FielderAttrs {
             hands: 0.0165,
             arm: arm_strength_50_mps(pos),
             arm_sigma: 1.2f64.to_radians(),
+            slip: if pos == 0 { PITCHER_SLIP } else { 0.0 },
             transfer: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_SET_TRANSFER_50_S },
             transfer_quick: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_TRANSFER_50_S },
             tau_read: 0.6,

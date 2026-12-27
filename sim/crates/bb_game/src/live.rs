@@ -25,7 +25,7 @@ mod arm_slot;
 mod back_to_first;
 mod backups;
 mod bag_first;
-mod bag_throw;
+pub(crate) mod bag_throw;
 mod close_in;
 mod come_in;
 mod contact_play;
@@ -135,6 +135,10 @@ const OF_DIVE_MIN_P: f64 = 0.5;
 /// The pitcher is finishing his delivery when the ball is hit: he cannot lay out until this
 /// long after contact, s [E].
 const PITCHER_RECOVER_S: f64 = 0.7;
+/// The catcher sits in his crouch when the ball is hit: he is up and can field a ball on the
+/// ground this long after contact, s [E]. In MLB he almost never misses one (0.3 errors a club
+/// and season): he lets a ball that is just off the bat come out in front of him.
+const CATCHER_RISE_S: f64 = 0.45;
 /// Where the pitcher's glove is when the ball is hit: tucked at his chest as he finishes his
 /// delivery, his trunk bent forward over a flexed front knee, m above the ground [E]
 /// (agent-models §5.4, "The pitcher's glove": glove tucked at the chest at release,
@@ -3243,6 +3247,8 @@ pub struct ScorerThrowFact {
     pub t: f64,
     pub origin: Vec3,
     pub target: Vec3,
+    /// How fast it left his hand, m/s.
+    pub speed: f64,
     pub base: u8,
     /// The throw was selected as a play on a runner, not a routine return.
     pub attempted_out: bool,
@@ -10509,6 +10515,14 @@ impl<'a> Sim<'a> {
             if i == 0 && receiver.is_none() && !pitcher_glove_reaches(fd.pos, b, self.t - self.inp.t_contact, fd.a.reaction) {
                 continue;
             }
+            // Nor can the catcher field a ball in front of him before he is up.
+            if i == 1
+                && receiver.is_none()
+                && self.t < self.inp.t_contact + CATCHER_RISE_S
+                && !self.ball_still_up()
+            {
+                continue;
+            }
             // Called off (Codex peel-off review #1): while the call stands he leaves the ball
             // to the caller, however close it comes; once it is down, off a glove, or handed
             // to him on a re-call, his job has ended and he may play it.
@@ -10708,7 +10722,13 @@ impl<'a> Sim<'a> {
             } else {
                 self.pickup(i)
             };
+            let mitt = if receiver.is_some() || self.ball_still_up() {
+                bag_throw::mitt(fd.id)
+            } else {
+                1.0
+            };
             let sg = fd.a.hands
+                * mitt
                 * (harder
                     + glove_sigma_mult(
                         view,
@@ -15281,7 +15301,7 @@ impl<'a> Sim<'a> {
         };
         // Execution noise: speed 3%, then direction (the draw order of the vacuum model).
         let sigma = fd.a.arm_sigma * su.sigma_mult(hurry) * throwing::effort_sigma_mult(effort);
-        let ex = execute_throw(v_aim, &ThrowNoise::new(sigma), &mut r);
+        let ex = execute_throw(v_aim, &ThrowNoise::new(sigma).with_slip(fd.a.slip), &mut r);
         let mut s0 = throw_state(
             r0,
             h.rotate(Vec3::Z, ex.yaw_err),
@@ -15307,6 +15327,7 @@ impl<'a> Sim<'a> {
             t: self.t,
             origin: r0,
             target: tgt,
+            speed: ex.speed,
             base: b,
             attempted_out: false,
             batter_goal,

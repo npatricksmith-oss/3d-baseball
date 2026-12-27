@@ -12,7 +12,7 @@ const LEAST_MISS_M: f64 = 0.2;
 /// The highest throw a man at a base takes, off his feet with one hand, m. In 2024 first
 /// basemen held 99% of the throws that came in at 2.4 to 2.5 m, half at 3.0 m and a quarter of
 /// the higher ones.
-pub(super) const JUMP_CATCH_Z: f64 = 2.75;
+pub(crate) const JUMP_CATCH_Z: f64 = 2.75;
 /// Off the bag he goes to have the throw at this share of his ordinary reach, with something to
 /// spare for his misread [E].
 const OFF_BAG_REACH: f64 = 0.7;
@@ -42,6 +42,41 @@ pub(super) struct BagRead {
     pub side: Vec3,
     /// Its height there.
     pub z: f64,
+}
+
+/// The first baseman's mitt is longer than an infielder's glove: 12.5 to 13 in. against 11.25 to
+/// 11.75 in. (homerunsports.com/blogs/news/choosing-the-right-glove; Mizuno 12 to 13 and 11.25 to 12).
+/// The ball may be this much farther from the middle of it for the same catch. On the ground it
+/// gives him nothing: he misses as many ground balls as the others.
+const FIRST_MITT: f64 = 11.5 / 13.0;
+
+/// How the glove of `fielder` scales his error with a ball in the air.
+pub(crate) fn mitt(fielder: AgentId) -> f64 {
+    if fielder & 0x7f == 3 { FIRST_MITT } else { 1.0 }
+}
+
+/// What a man at a base does with a throw he gets to, on a steal or a pickoff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OnThrow {
+    Held,
+    /// Off his glove, but in front of him.
+    Dropped,
+    Past,
+}
+
+/// The glove on a throw he takes on his feet: the model of every other catch
+/// ([`glove_sigma_mult`]). He has seen it on its last way for `view` s, since it left the hand
+/// or came off the ground, and it passes `side` m from the bag.
+pub(crate) fn glove_on_throw(hands: f64, view: f64, side: f64, r: &mut KeyedRng) -> OnThrow {
+    let sg = hands * glove_sigma_mult(view, side, Take::Standing);
+    let d = sg * m::hypot(r.truncated_normal(4.0), r.truncated_normal(4.0));
+    if d <= POCKET {
+        OnThrow::Held
+    } else if d <= RIM {
+        OnThrow::Dropped
+    } else {
+        OnThrow::Past
+    }
 }
 
 impl Sim<'_> {
