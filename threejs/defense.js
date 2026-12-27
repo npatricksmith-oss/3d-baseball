@@ -2292,8 +2292,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The back leg gives a little before the foot leaves the ground. Straight
     // up to the last moment, the knee would fold in a single frame.
     withinReach(hip, ankle, 0.435 * style.stature, pushed)
-    // In the air it folds from nearly straight at a speed that a knee has.
-    trails(hip, ankle, 0.44 * style.stature, pushed * airborne(ankle, heel))
+    // In the air it folds from nearly straight at a speed that a knee has. Throwing on the
+    // run he goes off the toes of it, at its full length.
+    trails(hip, ankle, 0.44 * style.stature, pushed * airborne(ankle, heel) * (1 - runs))
     // Nor is a leg quite straight that he has just taken off the ground to run.
     withinReach(hip, ankle, 0.432 * style.stature, airborne(ankle, heel) * (1 - Math.min(1, held)))
     // On his way up for a high throw off to a side his hips cannot come down over both
