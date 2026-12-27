@@ -1759,9 +1759,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     pelvis.z += over - 0.4 * gathered
     neck.z += over - 0.4 * gathered
   }
-  // Not a man who has left the bag to a runner (bag-room.js): he would step back into him.
-  const aside = actor.beside && actor.own && event && poseAt(actor.track, event.at).position.distanceTo(poseAt(actor.own, event.at).position) > 0.1
-  const behind = event && !aside && lineUp(event)
+  const behind = event && lineUp(event)
   if (behind) {
     const step = stepToBall(dt) * (1 - throwMove)
     pelvis.addScaledVector(behind, step)
