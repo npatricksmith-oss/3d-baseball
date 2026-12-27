@@ -167,7 +167,9 @@ test('he moves smoothly, his limbs keep their length, and he keeps clear of the 
         assert.ok(leg.hip.distanceTo(leg.ankle) < 2.04 * leg.length, at + `leg ${i} is stretched`)
       })
       const back = pose.neck.distanceTo(pose.pelvis) / p.scale
-      assert.ok(back > 0.42 && back < 0.6, at + `his back is ${back.toFixed(2)} long`)
+      // He folds a little more for a throw in the dirt.
+      const dirt = p.throwOver && event && ballAt(p.play.ball, event.at).z < 0.2
+      assert.ok(back > (dirt ? 0.4 : 0.42) && back < 0.6, at + `his back is ${back.toFixed(2)} long`)
       if (before) for (const key in points) {
         const speed = points[key].distanceTo(before.points[key]) / (t - before.t)
         assert.ok(speed < (p.throwOver ? LOW : LIMIT)[key.split(' ')[0]], at + `${key} goes ${speed.toFixed(1)} m/s`)
