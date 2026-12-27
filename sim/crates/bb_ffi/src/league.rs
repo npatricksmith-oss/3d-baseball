@@ -557,7 +557,8 @@ mod tests {
             let splits = page["splits"].as_array().unwrap();
             let pa = |name: &str| splits.iter().find(|s| s["name"] == name).map_or(0, |s| s["bat"]["PA"].as_u64().unwrap_or(0));
             assert_eq!(pa("home") + pa("away"), u64::from(book.player_bat(id).pa));
-            assert!(splits.iter().any(|s| s["name"] == "vs left") && splits.iter().any(|s| s["name"] == "vs right"));
+            // After four days he may have seen pitchers of one hand only.
+            assert_eq!(pa("vs left") + pa("vs right"), u64::from(book.player_bat(id).pa));
             // No such player, no handle.
             assert_eq!(bb_league_player(handle, 999_999, &mut bytes, &mut n), 0);
             assert!(take(bytes, n)["error"].is_string());
