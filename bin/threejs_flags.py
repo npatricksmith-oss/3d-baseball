@@ -272,9 +272,13 @@ def clean_game(raw):
     if not isinstance(raw, dict):
         raise FlagError("The report does not say which game it is from.")
     seed, mode, inning, half = (raw.get(key) for key in ("seed", "mode", "inning", "half"))
-    commit = raw.get("commit") or ""
-    if (not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or mode not in ("reel", "inning", "whole")
-            or not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{0,64}", commit)):
+    # A saved play and the oldest saved games have no mode of their own.
+    mode = mode or ("whole" if raw.get("whole_game") else "reel" if inning is None else "inning")
+    half = half or "both"
+    commit = raw.get("commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{0,64}", commit):
+        commit = ""  # Only a help for the agents. The report goes without it.
+    if (not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or mode not in ("reel", "inning", "whole")):
         raise FlagError("The report does not say which game it is from.")
     if mode != "inning":
         inning = half = None

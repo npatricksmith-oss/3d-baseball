@@ -1166,7 +1166,8 @@ class Flags(unittest.TestCase):
         record = json.loads(Path(late["record"]).read_text())
         self.assertEqual((record["seed"], record["mode"], record["game_commit"]), ("77", "whole", "feed123"))
         self.assertIn("`42`", self.calls[1][1])
-        for bad in ({}, "x", dict(earlier, seed="7; rm"), dict(earlier, commit="$(x)"), dict(earlier, mode="other"),
+        self.assertEqual(app.threejs_flags.clean_game(dict(earlier, commit="$(x)"))[1], "")
+        for bad in ({}, "x", dict(earlier, seed="7; rm"), dict(earlier, mode="other"),
                     dict(earlier, mode="inning", inning=0, half="top"), dict(earlier, mode="inning", inning=1, half="x")):
             with self.assertRaisesRegex(app.threejs_flags.FlagError, "which game"):
                 self.session.flag(dict(self.report, game=bad))
@@ -1880,6 +1881,32 @@ class StandalonePlayArchive(unittest.TestCase):
         }
         base.update(overrides)
         return base
+
+    def test_a_report_kept_while_a_saved_play_was_open_is_taken_by_a_later_game(self):
+        """The page gets its game from GET /flag. Whatever a saved game or play says there must be good enough later."""
+        later = app.Session(open_browser=False)
+        self.addCleanup(later.stop)
+        later.meta, later.replay, later.viewer = {"seed": "42", "mode": "reel"}, self.replay, self.viewer
+        report = {"note": "Look here.", "play": 0, "time": 1}
+        with patch.object(app.threejs_flags, "file_issue", return_value=("https://github.com/o/r/issues/88", None)):
+            name = later.flag(self.single_play_report())["play_archive"]
+            single = app._load_play_archive(self.saves, name)
+            old = app.save_game({"seed": "7", "inning": 3, "whole_game": False}, self.replay, self.viewer, "Old")
+            whole = app.save_game({"seed": "8", "whole_game": True}, self.replay, self.viewer, "Old")
+            for saved, seed, mode in ((single, "9001", "reel"), (dict(single, path=old, seed="7", inning=3), "7", "inning"),
+                                      (dict(single, path=whole, seed="8", whole_game=True), "8", "whole")):
+                with self.subTest(mode=mode):
+                    session = app.Session(open_browser=False)
+                    self.addCleanup(session.stop)
+                    with patch.object(app, "check_saved"), patch.object(app, "_viewer_ready", return_value=True), \
+                            patch.object(app.Session, "serve"):
+                        session.open_saved(saved)
+                    session.viewer = self.viewer
+                    app.Session.serve(session, self.viewer)
+                    with urllib.request.urlopen(f"http://127.0.0.1:{session.server.server_port}/flag") as answer:
+                        game = json.load(answer)["game"]
+                    record = json.loads(Path(later.flag(dict(report, game=game))["record"]).read_text())
+                    self.assertEqual((record["seed"], record["mode"], record["saved_game"]), (seed, mode, None))
 
     def test_league_walkback_single_play_saves_and_reopens_without_league_file(self):
         session = app.Session(open_browser=False)
