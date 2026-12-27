@@ -16,8 +16,6 @@ const SPLIT_S = 0.23 // from the first shoe off the ground to both down again
 const STEP_S = 0.24
 const BENDS = [-1.35, -0.55] // from release
 const DEEP_M = 0.24 // how far a man goes down who sits right down first
-// Half the distance between his ankles as the ball is hit, for a man of 1.82 m.
-export const STANCE = { infield: 0.4, outfield: 0.32 }
 
 // The ways to wait: his hands on his knees, at ease with his arms down, or
 // upright with the bare hand in the glove.
@@ -40,6 +38,9 @@ export const staysTall = (id, role) => role > 2 && role < 7 && !sitsDown(id, rol
 // How far a man bends at the hips for the pitch, as a share of an outfielder's bend.
 export const hipBend = (id, role) => role < 3 ? 0 : role > 6 || sitsDown(id, role) ? 1 : staysTall(id, role) ? 0.3 : 0.75
 
+// Half the distance between his ankles as the ball is hit, for a man of 1.82 m.
+export const stanceHalf = (id, role) => role >= 7 ? 0.32 : sitsDown(id, role) ? 0.45 : 0.4
+
 export function waitsLike(id, role) {
   const at = habit(id, 1)
   if (sitsDown(id, role)) return at < 0.4 ? 'knees' : 'loose'
@@ -53,7 +54,7 @@ export function prepStep(id, role, side, t, contact, steps = true) {
   const out = role >= 7
   const sits = steps && sitsDown(id, role)
   const wait = { ...WAITS[waitsLike(id, role)] }
-  const stance = out ? STANCE.outfield : STANCE.infield
+  const stance = stanceHalf(id, role)
   // To sit down he already has his feet well apart.
   if (sits) wait.width = 0.9 * stance
   const bends = 0.4 * (habit(id, 2) - 0.5)
@@ -97,6 +98,8 @@ export function prepStep(id, role, side, t, contact, steps = true) {
     ready: lerp(lerp(0, out ? 0.5 : 0.62, bent), 1, set),
     knees: wait.knees * (1 - ease(t, BENDS[0] + bends, BENDS[0] + bends + 0.35)),
     together: wait.together * (1 - ease(t, BENDS[0] + bends, BENDS[1] + bends)),
+    // His weight is over the other foot while the first one steps.
+    over: steps ? -side * 0.07 * at(goes - 0.12, goes + 0.08) * (1 - at(lands - 0.17, lands)) : 0,
     // From in front of his hip the glove goes out as he lands.
     in: 1 - at(goes, contact),
     feet: { [-1]: foot(-1), 1: foot(1) },

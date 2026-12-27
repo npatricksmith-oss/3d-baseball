@@ -1,5 +1,5 @@
 import { restMotion } from './locomotion.js'
-import { STANCE, hipBend, prepStep, staysTall } from './prep-step.js'
+import { hipBend, prepStep, stanceHalf, staysTall } from './prep-step.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
@@ -1711,6 +1711,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const spine = neck.clone().sub(pelvis)
     if (prep.bow) spine.applyAxisAngle(across(heading), -prep.bow)
     pelvis.addScaledVector(front, -(prep.back + prep.sit) * S)
+    pelvis.addScaledVector(across(heading), prep.over * S)
     pelvis.z += prep.rise * S
     neck.copy(pelvis).add(spine)
   }
@@ -2113,7 +2114,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
             origin,
             start,
             side * (role === 2 ? 0.314 + 0.024 * squat + own.lateral
-              : role > 2 ? style.stature * (prep?.feet[side].half ?? (outfield ? STANCE.outfield : STANCE.infield)) : 0.261),
+              : role > 2 ? style.stature * (prep?.feet[side].half ?? stanceHalf(actor.playerId ?? actor.id, role)) : 0.261),
             role === 2 ? 0.06 + own.ahead : -(prep?.feet[side].back ?? 0) * style.stature,
             0.092 + own.lift + (prep?.feet[side].lift ?? 0),
           ).lerp(step.ankle, running)
@@ -2231,7 +2232,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     }
     let toe = step.toe
     if (actor.fielding) {
-      toe = start + side * (role === 2 ? 0.48 : 0.21)
+      toe = start + side * (role === 2 ? 0.48 : role > 2 ? 0.3 : 0.21)
       if (route) {
         // Unwrap the footprint and the hips on the same side of a turn.
         toe = lerp(toe, start + opening + step.toe - route.first, approach)
@@ -2495,7 +2496,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // An infielder holds the open glove out beyond his knee, and the bare hand beside the
     // other one. A man who stays tall has both by his belt, with his elbows out.
     if (hinge && !outfield) {
-      if (staysUp) hand.lerp(facing(neck, side * (glove ? 0.41 - 0.15 * (prep?.in ?? 0) : 0.2), glove ? 0.23 : 0.24, glove ? -0.41 : -0.4), Math.min(1, hinge / 0.3))
+      if (staysUp) hand.lerp(facing(neck, side * (glove ? 0.41 - 0.15 * (prep?.in ?? 0) : 0.15), glove ? 0.23 : 0.25, glove ? -0.39 : -0.36), Math.min(1, hinge / 0.3))
       else hand.addScaledVector(across(heading), side * (glove ? 0.1 : 0.02) * hinge).addScaledVector(front, (glove ? 0 : -0.1) * hinge)
     }
     if (prep?.together) hand.lerp(facing(neck, side * 0.07, 0.29, -0.33), prep.together)
