@@ -149,12 +149,12 @@ export function bodyTag(tag, event, runner, end, poses) {
     const moved = (t) => apart(t).sub(met)
     // The place on him nearest to `point`, with the glove on it from the fielder's side.
     const onLeg = (point, { body, fielder }) => {
-      const aim = body.legs.map(({ knee, ankle }) => [knee, ankle])
+      const aim = body.legs.flatMap(({ hip, knee, ankle }) => [[knee, ankle], [hip.clone().lerp(knee, 0.35), knee]])
         .map(([a, b]) => new Line3(a, b).closestPointToPoint(point, true, new V()))
         .sort((a, b) => a.distanceToSquared(point) - b.distanceToSquared(point))[0]
-      // At the side of the leg that is toward him, not on top of it.
+      // At the side of the leg that is toward him, and more on top of it higher up.
       const down = aim.clone().sub(fielder.arms[fielder.gloveArm].shoulder)
-      down.z = Math.max(down.z, -0.25 * Math.hypot(down.x, down.y))
+      down.z = Math.max(down.z, -lerp(0.25, 0.7, ease(aim.z, 0.12, 0.35)) * Math.hypot(down.x, down.y))
       down.normalize()
       return firstTouch(solids(body, style), aim, down, low)
     }
