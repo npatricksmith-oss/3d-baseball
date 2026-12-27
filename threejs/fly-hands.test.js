@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
+import { missedDives } from './events.js'
 import { divesFor } from './fielder-dive.js'
 import { flyHands, gloveAt } from './fly-hands.js'
 import { soleHeight } from './legs.js'
@@ -26,7 +27,9 @@ const kinds = {
   over: ({ plan }) => plan?.over && !plan.throws,
   low: ({ plan }) => plan?.low > 0.9 && !plan.throws,
   high: ({ plan }) => plan?.high > 0.9 && !plan.over && !plan.throws,
-  dive: ({ event }) => event.diving && (event.actor.id & 127) >= 7,
+  // Not the man who missed with his dive and takes the loose ball on his knees.
+  dive: ({ play, event }) => event.diving && (event.actor.id & 127) >= 7 &&
+    !missedDives(play).some((d) => d.actor === event.actor && d.at < event.at && event.at < d.up),
 }
 const games = await gamesUntil([3, 5, 11], Object.values(kinds).map((is) => (game) => catches(game).some(is)))
 const all = games.flatMap(catches)
