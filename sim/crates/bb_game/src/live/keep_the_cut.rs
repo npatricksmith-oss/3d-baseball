@@ -2,11 +2,6 @@
 //! trade it each time the spot where the ball will be fielded moves.
 use super::*;
 
-/// How much nearer the relay spot his partner must be before he takes the job over from a man
-/// already out on it, m [E]: about a second of running, more than the time the men need to
-/// hear of a change and turn.
-const TAKE_OVER_M: f64 = 8.0;
-
 impl Sim<'_> {
     /// As `known_first_out`; `None` also for a man who is known to be going for the ball.
     pub(super) fn first_out(&self, j: usize, b: Option<u8>) -> Option<f64> {
@@ -16,32 +11,23 @@ impl Sim<'_> {
         self.known_first_out(j, b)
     }
 
-    /// The deep ball's relay man (agent-models §5.7): the middle infielder who is nearer the
-    /// relay spot for a ball fielded at `from` thrown toward base `b`. The one of the two known
-    /// to have gone out first on this ball, on any cutoff, keeps the job, unless his partner is
-    /// now nearer the spot by more than `TAKE_OVER_M` (a shortstop out for third on a ball that
-    /// goes past the right fielder).
+    /// The deep ball's relay man (agent-models §5.7) for a ball fielded at `from` thrown toward
+    /// base `b`: the man who has the job on this ball (`settle_relay_man`); before that, the
+    /// middle infielder whose spot before the pitch is nearer the relay spot.
     pub(super) fn deep_relay_man(&self, from: Vec3, b: u8) -> usize {
+        if self.relay_man.0 == self.ball_gen + 1 {
+            return self.relay_man.1;
+        }
         let spot = Self::relay_spot(from, b, true);
-        let way = |j: usize| (self.f[j].pos - spot).norm();
-        let out = match (self.first_out(5, None), self.first_out(3, None)) {
-            (Some(s), Some(o)) => {
-                if o < s {
-                    3
-                } else {
-                    5
-                }
-            }
-            (Some(_), None) => 5,
-            (None, Some(_)) => 3,
-            (None, None) => {
-                return if way(5) <= way(3) { 5 } else { 3 };
-            }
-        };
-        if way(8 - out) + TAKE_OVER_M < way(out) {
-            8 - out
-        } else {
-            out
+        let way = |j: usize| (self.home[j] - spot).norm();
+        if way(5) <= way(3) { 5 } else { 3 }
+    }
+
+    /// Settles who has the relay job once, when a ball that is down turns deep, from what
+    /// everyone sees. He has it for this ball, wherever it rolls and wherever the throw goes.
+    pub(super) fn settle_relay_man(&mut self) {
+        if let Some((_, from, b)) = self.deep_cut_point() {
+            self.relay_man = (self.ball_gen + 1, self.deep_relay_man(from, b));
         }
     }
 }

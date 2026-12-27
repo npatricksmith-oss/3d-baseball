@@ -8,9 +8,9 @@ Measured with `examples/cutoff_jobs_probe.rs -- 100 0 list` on main `aecc353c`, 
 
 On a deep ball the relay man was the middle infielder whose spot before the pitch is nearer the relay spot. The relay spot moves as the ball rolls, and it moves again when the throw is for another base. So on a ball up the middle the choice went from one man to the other when the first was already out. Example, seed 7 play 143: the shortstop was in line 57 m from home; at 3.4 s the job went to the second baseman, who stood on second, and the shortstop ran back to the bag.
 
-Now the man known to have gone out first keeps the job. His partner takes it only if he is nearer the relay spot by more than 8 m (`TAKE_OVER_M` [E]). That is needed: a shortstop out for the throw to third is on the wrong side when the ball goes by the right fielder.
+Now one man gets the job when the ball turns deep, the one from the nearer spot, and he has it for that ball.
 
-Most of the trades that are left are such balls. The others are balls that change from a single to a deep ball or back.
+The trades that are left are mostly balls that change from a single to a deep ball: the shortstop is out for the throw to third, the ball goes by the right fielder, and the second baseman, who is nearer, takes the relay.
 
 The two corner men had the same fault on the cutoff home, but it was rare. In seed 1 play 267 they traded the job 17 times in 2.4 s, because each heard of the other 0.3 s late. Now the man who went out first keeps it.
 
