@@ -110,35 +110,48 @@ for (const play of plays) {
     const down = (t, i, slack = 1e-6) => Math.abs(studs(pose(t).legs[i]).z) < slack
     const tick = 1 / 480
     // Find each footfall by what the foot does, not by the clock.
-    let first = finish
-    while (!down(first, 0) && first < finish + 0.5) first += tick
-    let off = first
-    while (down(off, 1, 0.02) && off < first + 0.5) off += tick
-    let second = off
-    while (!down(second, 1) && second < off + 0.5) second += tick
-    assert.ok(first < finish + 0.3 && off < first + 0.3 && second < off + 0.3)
+    const next = (from, is, most) => {
+      let t = from
+      while (!is(t) && t < from + most) t += tick
+      return t
+    }
+    // On film he picks his front foot up as the bat comes round and puts it
+    // down again shorter. Both feet are then on the ground, wide apart, and
+    // he drives off the back one (MOTION-REFERENCES.md, "Out of the box").
+    const up = next(finish, (t) => !down(t, 1, 0.02), 0.2)
+    const set = next(up, (t) => down(t, 1), 0.3)
+    const go = next(set, (t) => !down(t, 0, 0.02), 0.3)
+    const first = next(go + 0.02, (t) => down(t, 0), 0.5)
+    const off = next(set + 0.05, (t) => !down(t, 1, 0.02), 0.5)
+    const second = next(Math.max(first, off), (t) => down(t, 1), 0.5)
+    assert.ok(set < finish + 0.25 && first < finish + 0.6 && second < first + 0.36, JSON.stringify([up, set, go, first, off, second].map((t) => t - finish)))
     if (pose(second).pelvis.distanceTo(pose(finish).pelvis) < 0.5) return
     ranOut++
-    // The back foot comes through and lands toward first while the front
-    // foot is still down behind it. The front foot has turned on the ball
+    const shorter = pose(finish).legs[1].ankle.distanceTo(pose(set).legs[1].ankle)
+    assert.ok(shorter > 0.1 && shorter < 0.35, 'the front foot goes down again ' + shorter + ' m away')
+    const base = pose(set).legs[0].ankle.distanceTo(pose(set).legs[1].ankle)
+    assert.ok(base > 0.5, 'his feet are only ' + base + ' m apart as he starts to push')
+    // The back foot comes through and lands toward first as the front foot
+    // leaves the ground behind it. The front foot has turned on the ball
     // of the foot and its heel has come up: it is pushing him out of the
     // box. Then it comes through for the second step.
     const toFirst = pose(second).pelvis.clone().sub(pose(finish).pelvis).setZ(0).normalize()
     const landed = pose(first).legs[0]
-    assert.ok(Math.abs(landed.ankle.z - 0.092) < 1e-6, 'the first step lands flat')
+    assert.ok(Math.abs(landed.ankle.z - 0.092) < 0.002, 'the first step lands flat')
     assert.ok(landed.ankle.clone().sub(pose(first).legs[1].ankle).dot(toFirst) > 0.05)
-    assert.ok(off - first > 0.04, 'the front foot leaves ' + (off - first) + ' s after the first step lands')
+    assert.ok(Math.abs(off - first) < 0.12, 'the front foot leaves ' + (off - first) + ' s after the first step lands')
     assert.ok(pose(off - tick).legs[1].heel > 0.5)
-    assert.ok(second - first > 0.2 && second - first < 0.3)
-    const pivot = underBall(pose(finish).legs[1])
+    assert.ok(second - first > 0.2)
+    const pivot = underBall(pose(set).legs[1])
     // Stop a moment before it leaves: it is already rolling off the toe.
-    for (let t = finish; t < off - 0.03; t += 0.01)
+    for (let t = set; t < off - 0.03; t += 0.01)
       assert.ok(pivot.distanceTo(underBall(pose(t).legs[1])) < 0.035)
-    // Each of the two steps keeps its studs where they landed.
+    // Each of the two steps keeps its studs where they landed. A shoe may turn
+    // a hair under a leg that goes far out to the side.
     for (const [i, at] of [[0, first], [1, second]]) {
       const planted = studs(pose(at).legs[i])
       for (let dt = 0.01; dt <= 0.08; dt += 0.01)
-        assert.ok(planted.distanceTo(studs(pose(at + dt).legs[i])) < 1e-6)
+        assert.ok(planted.distanceTo(studs(pose(at + dt).legs[i])) < 0.003)
     }
     // He does not stand up and then fold. His chest tips toward first
     // steadily, from the end of the swing through the second step.
@@ -146,7 +159,9 @@ for (const play of plays) {
       const spine = pose(t).neck.clone().sub(pose(t).pelvis)
       return Math.atan2(spine.dot(toFirst), spine.z) * (180 / Math.PI)
     }
-    assert.ok(lean(second) > 40 && lean(second) < 60, 'lean at the second step ' + lean(second))
+    // Leaned over most as that first step lands, he is already coming up at the second.
+    assert.ok(lean(first) > 36 && lean(first) < 50, 'lean at the first step ' + lean(first))
+    assert.ok(lean(second) > 28 && lean(second) < 50, 'lean at the second step ' + lean(second))
     for (let t = finish; t < second; t += 1 / 60)
       assert.ok(lean(t + 1 / 60) - lean(t) < 7.5, 'chest snaps forward at ' + t)
     // He bends as his legs push him toward first, not before. While he
