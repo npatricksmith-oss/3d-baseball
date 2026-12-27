@@ -30,18 +30,15 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
-  # The test files in four parts, side by side. A game change can break the viewer, so
-  # they run for the simulator's files too.
-  parts:
-    name: Viewer part ${{ matrix.part }}
+  changes:
+    name: Viewer paths
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
+    timeout-minutes: 5
+    outputs:
+      viewer: ${{ steps.changes.outputs.viewer }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           # The PR merge commit's first parent is the base revision.
           fetch-depth: 2
@@ -61,39 +58,51 @@ jobs:
             fi
           fi
           echo "viewer=$viewer" >> "$GITHUB_OUTPUT"
+
+  # The test files in four parts, side by side. A game change can break the viewer, so
+  # they run for the simulator's files too.
+  parts:
+    needs: changes
+    if: needs.changes.outputs.viewer == 'true'
+    name: Viewer part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - *checkout
       - name: Set up the project's Rust toolchain
-        if: steps.changes.outputs.viewer == 'true'
         run: bin/cloud-setup.sh --force
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.changes.outputs.viewer == 'true'
         with:
           workspaces: sim
           # The four parts build the same programs, so they share one cache.
           shared-key: viewer
           save-if: ${{ matrix.part == 1 }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        if: steps.changes.outputs.viewer == 'true'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: threejs/package-lock.json
       - name: Install Three.js
-        if: steps.changes.outputs.viewer == 'true'
         working-directory: threejs
         run: npm ci
       # Build once before the tests start, or they would all wait for the first build.
       - name: Build the exporter and the game library
-        if: steps.changes.outputs.viewer == 'true'
         working-directory: threejs
         run: |
           npm run export
           cargo build --manifest-path ../sim/Cargo.toml --release --locked -p bb_ffi --lib
       - name: Viewer tests
-        if: steps.changes.outputs.viewer == 'true'
         working-directory: threejs
         run: |
           # The shoe check compares the runners with those on main.
           git update-ref refs/remotes/origin/main HEAD^1
+          # Share exports between test files only inside this one build.
+          BB_TEST_REPLAYS=$(mktemp -d)
+          export BB_TEST_REPLAYS
           # The spec reporter lists the failed tests again at the end of the log.
           node --test --test-reporter=spec --test-concurrency=4 --test-shard=${{ matrix.part }}/4
 
@@ -101,14 +110,17 @@ jobs:
   # GitHub counts a skipped check as passed.
   tests:
     name: Viewer tests
-    needs: parts
+    needs: [changes, parts]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: All four parts passed
         env:
+          PATHS: ${{ needs.changes.result }}
+          REQUIRED: ${{ needs.changes.outputs.viewer }}
           RESULT: ${{ needs.parts.result }}
         run: |
-          echo "Viewer parts: $RESULT"
-          [ "$RESULT" = success ]
+          echo "Paths: $PATHS, viewer required: $REQUIRED, tests: $RESULT"
+          [[ "$PATHS" == success ]]
+          [[ "$REQUIRED:$RESULT" == true:success || "$REQUIRED:$RESULT" == false:skipped ]]

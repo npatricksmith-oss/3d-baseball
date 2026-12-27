@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-27, middle infielders before the first hop (PR #1007, `672b701e`).** The second baseman and shortstop stay on a close grounder through an uncertain early read. Ground-ball hits .246 → .245 [.242 → .242], runs per team-game 4.80 → 4.79 [4.83 → 4.82]. The two 300-game sets show little change in scoring. No rules warnings. See §3.
+
 **2026-12-27, six changes in one merge (PR #985, `c9620683`):** [arm slots and long throws to first](calibration/2026-12-26-arm-slot.md), [the jump throw](calibration/2026-12-26-jump-throw.md), [the first baseman and a ball near his bag](calibration/2026-12-26-on-his-way-to-first.md) (follow-up of #159), [hitting for the runners](calibration/2026-12-26-hitting-for-the-runners.md), [the hands' path in the swing](calibration/2026-12-26-hand-path.md) (#971) and [Denver's damp baseballs](calibration/2026-12-26-damp-baseballs-in-denver.md). Runs per team-game 4.76 → 4.80 [4.70 → 4.83], K 20.3% [20.1%], BB 12.6% [12.3%], HR/PA 2.61% [2.68%], reached on BIP 31.6% [31.3%], GB hit .246 [.242] (MLB .242), LD hit .678 [.684] (MLB .68), FB hit .113 [.093] (MLB .129), PU hit .006 [.004], PA/team-game 39.5 [39.4], pitches/game 299 [298], steal attempts a game 1.86 [1.89], 85% safe. Before is the third shared run (`9423fbd0`, in main with PR #983). Each part alone: the throws 4.79 [4.69], the first baseman 4.78 [4.71], hitting for the runners 4.73 [4.77]; the hand path changes no result, and the damp ball changes games in Denver only. The two sets differ by up to 0.2 by chance, so no change of runs is shown. Jump throws: 1 in 19 games (MLB 1 in 20). Throws to first from 38 m or more that come in high: third base 22 → 9%, shortstop 16 → 1% (MLB 8%). No rules warnings. See §3.
 
 **2026-12-27, [clubs in a new league differ](calibration/2026-12-26-clubs-apart.md) (#966) and [regulars rest](calibration/2026-12-26-days-off.md) (#964), in main with PR #985.** Only leagues change, so it does not move the 300-game sets. One full season (30 clubs, league seed 2026, trial build `8ff47896`: this change on the third shared run), before → after, where before is the season of `27507d0d`, without PRs #926, #972 and #983: spread of winning percentage .054 → .054 (MLB .071–.080), spread of run difference a game 0.45 → 0.51 (MLB 0.73–0.88), men with 700 plate appearances 107 → 28 (MLB 7–11), qualified hitters 254 → 220 (MLB 129–145), men with 40 home runs 11 → 7 (MLB 4–7), runs per team-game 4.37 → 4.32, K 24.3% → 24.1%, BB 8.8% → 8.9%, HR 1.18 → 1.23, average .234 → .235. **Open:** the clubs are farther apart on paper (0.33 → 0.41 to 0.48 runs a game), but not in wins. A likely part of the cause is that `Value` still counts good hands and aim at their old worth (#976).
@@ -403,6 +405,26 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-27 (middle infielders before the first hop, PR #1007)
+
+The second baseman and shortstop already running to a grounder allow more room for error in their estimate before the bounce ([agent models §5.3](agent-models.md#53-movement)). Before is the PR #985 row below (`c9620683`, identical simulator sources to base `93294fd0`). After is `672b701e`, 300 games per set, with the optional Rerun visualizer disabled. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.80 → 4.79 | 4.83 → 4.82 |
+| K% | 20.3 → 20.3 | 20.1 → 20.1 |
+| BB% | 12.6 → 12.6 | 12.3 → 12.3 |
+| HR/PA | 2.61 → 2.61 | 2.68 → 2.69 |
+| Reached on BIP | 31.6 → 31.5 | 31.3 → 31.3 |
+| GB hit | .246 → .245 | .242 → .242 |
+| LD hit | .678 → .678 | .684 → .683 |
+| FB hit | .113 → .113 | .093 → .093 |
+| PU hit | .006 → .006 | .004 → .004 |
+| PA/team-game | 39.5 → 39.5 | 39.4 → 39.4 |
+| Pitches/game | 299 → 299 | 298 → 298 |
+
+On the reported grounder (exhibition 96951, third inning), the second baseman had turned to take the relay at 0.989 s. Now he dives and stops the ball at 1.989 s. Both plays score a single. The change can put a glove on a few more grounders. The small shifts in other hit types and home runs in the second set were not traced to individual plays. Walk rates remain above the 12% envelope in both sets. Steal success moved from 85.1% to 84.9% [85.0% to 85.2%], still near the 85% upper limit.
 
 ### 2026-12-27 (six changes in one merge, PR #985)
 

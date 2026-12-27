@@ -20,6 +20,9 @@ const PASS_SIGMA_MPS: f64 = 1.2;
 /// [E]: "if he thinks he might get it". At half a second to go, about 0.5 m past his full
 /// stretch.
 const MIGHT_GET_P: f64 = 0.2;
+/// Before the first hop a middle infielder already running gives his read this much room
+/// for error [E], in standard deviations. Another step costs less than a missed dive.
+const KEEP_RUNNING_SIGMAS: f64 = 2.0;
 
 /// How a ball goes by a man who runs at it and lays out for it, by one read of its path.
 #[derive(Clone, Copy, Debug)]
@@ -116,7 +119,10 @@ impl Sim<'_> {
         }
         let inside = |p: Vec3| m::hypot(p.x, p.y) < INFIELD_BREAK_R;
         let pred = fd.belief.as_ref()?;
-        let pass = self.pass_by(i, pred).filter(|p| p.might_get(self.t))?;
+        let pass = self.pass_by(i, pred)?;
+        if !pass.might_get(self.t) && !self.keeps_running(i, pred, pass) {
+            return None;
+        }
         if fd.t_int.is_finite() && (inside(fd.int_pt) || fd.t_int - pass.t <= DIVE_GETUP_S) {
             return None;
         }
@@ -134,6 +140,23 @@ impl Sim<'_> {
             }
         }
         Some(pass)
+    }
+
+    /// A poor read just before the bounce can move his next intercept all the way to
+    /// the wall. Stay on the ball's line until he sees the hop, while the miss is within
+    /// his read error. Leave the usual decisions on a force, a new chase and a dive alone.
+    fn keeps_running(&self, i: usize, pred: &BallPath, pass: Pass) -> bool {
+        let left = pass.t - self.t;
+        matches!(i, 3 | 5)
+            && self.f[i].role == Role::Chase
+            && self.ball_gen == 0
+            && left > DIVE_LUNGE_S
+            && pass.short <= KEEP_RUNNING_SIGMAS * PASS_SIGMA_MPS * left
+            && self.ball_still_up()
+            && pred.first_bounce().is_some_and(|(down, _, _)| {
+                down < pass.t && down - self.inp.t_contact < GROUNDER_BOUNCE_S
+            })
+            && !self.force_pending_at_second()
     }
 
     /// Infielder `i`, going for the ball, decides to lay out for it (looked at every
