@@ -4,6 +4,7 @@ import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { BELT, flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_OUT, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
+import { STEP } from './flip-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { steadyBeat } from './gait.js'
@@ -245,10 +246,11 @@ function plan(event, pose, base) {
   // For an underhand toss he steps at the target too, short and low, and
   // follows the ball. At a full run, or going across the toss or away from it,
   // he tosses it in stride. How far his hips go at the target in the step:
+  const tossed = release?.swung ? -STEP.land : TOSS_STEP
   const gained = release?.flip
-    ? release.pelvis.clone().sub(sample(throwAt - TOSS_STEP).pelvis).dot(forward(angle(event.target))) : 0
+    ? release.pelvis.clone().sub(sample(throwAt - tossed).pelvis).dot(forward(angle(event.target))) : 0
   const tossStep = release?.flip
-    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / TOSS_STEP, 1.5, 4)) : 0
+    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / tossed, 1.5, release.swung ? 5 : 4)) : 0
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
@@ -349,14 +351,26 @@ function plan(event, pose, base) {
     if (tossStep && !anchor && i === releaseIndex) {
       // Moving at the target he lands on a bent knee, not on a long straight leg.
       const aim = angle(event.target)
-      const ahead = point(pelvis, aim, side * 0.15, clamp(0.44 - gained, 0, 0.3), 0)
+      const ahead = point(pelvis, aim, side * 0.15, release.swung ? STEP.ahead * release.stature : clamp(0.44 - gained, 0, 0.3), 0)
       ankle.lerp(ahead.setZ(0.092), tossStep)
       toe = turn(toe, aim + side * 0.2, tossStep)
-      land = lerp(land, throwAt - TOSS_STEP, tossStep)
+      land = lerp(land, throwAt - tossed, tossStep)
       const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
       let until = throwAt + 0.06
       while (until < throwAt + 0.24 && far(until + 0.03) < 0.42) until += 0.03
       off = lerp(off, until, tossStep)
+    }
+    if (release?.swung && !anchor && i === releaseIndex - 1) {
+      const aim = angle(event.target)
+      ankle.lerp(point(release.pelvis, aim, side * 0.13, -STEP.behind * release.stature, 0).setZ(0.092), tossStep)
+      toe = turn(toe, aim + side * 0.5, tossStep)
+      land = lerp(land, Math.min(land, throwAt - 0.34), tossStep)
+      off = lerp(off, throwAt + STEP.leaves, tossStep)
+    }
+    if (release?.swung && !anchor && i === releaseIndex + 1) {
+      land = lerp(land, throwAt + STEP.through, tossStep)
+      off = Math.max(off, land + 0.08)
+      ankle.add(sample((land + off) / 2).pelvis.sub(pelvis).setZ(0).multiplyScalar(tossStep))
     }
     // On the run that foot is down as long as his leg lets it be.
     const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.7 : 0.5) * frame.stature

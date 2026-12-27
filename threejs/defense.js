@@ -32,6 +32,7 @@ import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
 import { BELT, CHEST as JUMP_CHEST, highest, HIPS as JUMP_HIPS, jumps } from './jump-throw.js'
+import { CHEST as FLIP_CHEST, flips, GLOVE as FLIP_GLOVE, HIPS as FLIP_HIPS, pendulum, swings } from './flip-throw.js'
 import { CHEST as RUN_CHEST, DROP, HIPS as RUN_HIPS, LOOKS, onTheRun } from './run-throw.js'
 import { kneelShare, kneelToTag, lowTag } from './low-tag.js'
 import { stealCover, straddle } from './steal-cover.js'
@@ -278,16 +279,9 @@ const ARM_OUT = 0.765 // from his neck to the ball
 // An underhand toss: his hand stays up at the target and he stays low this
 // long after the ball has gone, in seconds from the release (#256).
 const TOSS_UP = [0.4, 0.8]
-// It leaves his hand low and slowly. A hard ball from as low is thrown sidearm.
-const TOSS_PACE = 20
 // How far his chest goes out over his feet for it, in metres. Read from a slow replay of a
 // second baseman's toss: his back stays halfway down to level, over legs that are not deeply bent.
 const TOSS_BOW = 0.3
-export const isFlip = (play, event) => {
-  if (!event?.target || event.throwAt == null) return false
-  const from = ballAt(play.ball, event.throwAt)
-  return from.z < 1.25 && ballAt(play.ball, event.throwAt + 0.05).distanceTo(from) < 0.05 * TOSS_PACE
-}
 
 // Each envelope depends only on the clock and the selected defensive play.
 // A throw can begin while the fielder is still finishing the exchange.
@@ -1222,7 +1216,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const squat = role === 2 ? ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2 : 0
   const rock = catcher && (1 - ease(t, -0.85, -0.12)) *
     Math.sin((3.6 + 0.4 * squat) * t + squat + (play.index ?? 0) * 1.7)
-  const flip = isFlip(play, event)
+  const flip = flips(event)
   const { dt, release, slide, field, low, high, reach, exchange, throwMove, follow, hold: secured, deep } = phases(
     event,
     t,
@@ -1396,7 +1390,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const whole = sideOn && turnFrom < -0.5 ? ease(round, 2.3, 2.9) : 0
   const runs = onTheRun(event)
   const leaps = jumps(event)
-  const windUp = runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnDone) * ease(dt, 0.02, 0.26) *
+  // On his feet with a little room he swings a long arm (flip-throw.js).
+  const swung = flip && role !== 2 && fieldsFreely(event) ? 1 : 0
+  const windUp = swung ? ease(release, -0.45, -0.25) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.4, 0.8)) : runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnDone) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
   const loadBack = Math.max(throwMove, sideOn * ease(release, -0.62, -0.33) * ease(dt, 0.04, 0.3) *
     (1 - ease(release, 0.21, 0.52)))
@@ -1529,7 +1525,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const finish = throwMove * (1 - toss) * followThrough(release)
   const twist = (from, keys, delay) =>
     windUp
-      ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / (runs ? 1 : lerp(1.3, 1, effort)), keys)[0] * Math.PI / 180, windUp)
+      ? lerp(from, (aimed ?? turn(heading, outgoing, 1)) + throwingSide * curve((release - delay) / (runs || swung ? 1 : lerp(1.3, 1, effort)), keys)[0] * Math.PI / 180, windUp)
       : from
   const inside = role <= 6 && role !== 2
   // For a low arm he does not turn his back to the target: his chest goes down over the ball
@@ -1544,7 +1540,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
-    leaps ? JUMP_HIPS : runs > 0.5 ? RUN_HIPS : inside ? closed(infieldHips, 14) : throwHips, 0,
+    swung ? FLIP_HIPS : leaps ? JUMP_HIPS : runs > 0.5 ? RUN_HIPS : inside ? closed(infieldHips, 14) : throwHips, 0,
   )
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded
@@ -1569,7 +1565,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // An outfielder with time turns his chest a little more away from the target
   // while his hips already open, and unwinds from there.
   const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
-  const chestKeys = leaps ? JUMP_CHEST : runs > 0.5 ? RUN_CHEST : inside ? closed(infieldChest) : throwChest
+  const chestKeys = swung ? FLIP_CHEST : leaps ? JUMP_CHEST : runs > 0.5 ? RUN_CHEST : inside ? closed(infieldChest) : throwChest
   const chest = twist(upperTurn(1.38 * lag), chestKeys, 1.38 * (lag - 0.06)) + wind
   const shoulders = twist(upperTurn(1.55 * lag), chestKeys, 1.55 * lag - 1.38 * 0.06) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -1916,7 +1912,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (freely && !weightShift?.raw) {
     const body = fieldingBody(event, t, {
       root, heading, bob, stature: style.stature, contact, side: throwingSide, effort, track: actor.track,
-      key: base, throws: event.throwAt != null && Boolean(event.target) && !flip,
+      key: base, throws: event.throwAt != null && Boolean(event.target) && (!flip || swung > 0),
       ball: event.throwAt == null ? null : ballAt(play.ball, event.throwAt),
       until: ends.get(event) ?? Infinity,
       sample: (at) => poseFor(play, actor, at, contact, event, base, null, undefined, { raw: true }),
@@ -1925,7 +1921,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // A pitcher has to come out of his finish first. A ball that is on him
       // sooner he takes as he is. For a low one he is still bent, and goes on down from there.
       const free = role === 1 ? lerp(ease(t, 0.85, 1.12) * ease(event.at, 1.1, 1.4), ease(t, 0.42, 0.88), staysBent(event, contact)) : 1
-      const own = body.weight * free * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
+      const own = body.weight * free * (flip && !swung ? 1 - ease(dt, 0.05, 0.3) : 1)
       if (event.hop) {
         const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
         body.pelvis.z += rise
@@ -1975,6 +1971,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       low,
       outfield,
       flip,
+      swung,
       sideOn,
       effort,
       planted: setFeet,
@@ -2452,6 +2449,16 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const hard = ease(ballAt(play.ball, event.throwAt + 0.04).distanceTo(releasePoint) / 0.04, 14, 33)
     return leadArm(release, { shoulder, spine: neck.clone().sub(pelvis), chest, side: -throwingSide, length: 0.343 * style.stature, short: outfield ? 0 : 1, slot: outfield || quick ? 0 : slotOf(releasePoint.z, style.stature), runs: leaps ? 0 : runs, leaps }, hard, quick, turns ? 1 : 0)
   }
+  // An underhand toss: how much of that swing it is, and the two hands.
+  const swinging = swung * ease(release, -0.42, -0.26) * ease(dt, 0, 0.12) * (1 - ease(release, 0.4, 0.85))
+  function tossHand(shoulder) {
+    const then = released(actor, event, base, weightShift?.atRelease ?? (() => ({ pelvis, neck, chest, shoulder: shoulderAt(throwingSide) })))
+    return pendulum(release, { shoulder, last: then.shoulder, ball: releasePoint, share: swings(event), aim: angle(event.target), side: throwingSide, stature: style.stature })
+  }
+  function tossGlove(side) {
+    const [out, ahead, up] = curve(release, FLIP_GLOVE).map((a) => a * style.stature)
+    return point(neck, angle(event.target), side * out, ahead, up)
+  }
   function armPose(side) {
     const glove = side !== throwingSide
     const shoulder = shoulderAt(side)
@@ -2779,6 +2786,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         if (whip < 1) hand.sub(shoulder).clampLength(0, 0.69 * style.stature).add(shoulder)
       }
       if (lead) hand.lerp(lead.hand, leading)
+      if (swung) hand.lerp(glove ? tossGlove(side) : tossHand(shoulder), swinging)
     }
     const plain = glove ? 0 : eased * (1 - whip)
     if (plain) {

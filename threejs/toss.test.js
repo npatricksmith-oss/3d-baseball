@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isFlip, playerPose } from './defense.js'
+import { playerPose } from './defense.js'
+import { flips } from './flip-throw.js'
 import { angle, forward } from './motion.js'
 import { profile } from './profiles.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -20,7 +21,7 @@ function tosses(game) {
     for (const e of events) {
       const { actor, throwAt } = e
       if (throwAt == null || !e.target || e.bag || e.diving || e.riseAt || e.touches?.length ||
-          e.tags?.length || !isFlip(play, e)) continue
+          e.tags?.length || !flips(e)) continue
       const toward = forward(angle(e.target))
       const spot = (dt) => poseAt(actor.track, throwAt + dt).position
       const move = spot(0.05).sub(spot(-0.05)).setZ(0).multiplyScalar(10)

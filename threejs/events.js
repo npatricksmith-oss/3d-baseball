@@ -91,6 +91,9 @@ function recordedEvents(play, defenders) {
     event.bare = c.bare ?? false
     // He throws it in the air (jump-throw.js).
     event.jump = c.jump ?? false
+    // The throw he chose, and how much of his arm he puts into it (throw-kind in README.md).
+    event.kind = c.throw ?? null
+    event.share = c.effort ?? null
     // An outfielder's crow hop (crow-hop.js).
     event.hop = Boolean(c.hop)
     return event
