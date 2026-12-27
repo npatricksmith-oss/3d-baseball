@@ -1154,7 +1154,7 @@ impl Game {
                 let base = i as u8 + 1;
                 let awarded = self.pending_rules.iter().any(|e| matches!(e, Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Walk | bb_rules::AdvanceCause::HitByPitch, .. } if *runner == id));
                 if let Some(c) = viz.contests.iter().find(|r| r.runner == id) {
-                    let track = crate::steal::slide_track(c, primary(base), &shuffle_of(base), self.runner_speed.speed(id), runner_tau(id));
+                    let track = crate::steal::slide_track(c, primary(base), &shuffle_of(base), self.runner_speed.speed(id), runner_tau(id), crate::live::past_base::head_first_past_m(seed, play, id));
                     viz.actors.push((id, track));
                     continue;
                 }

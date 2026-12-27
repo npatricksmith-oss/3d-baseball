@@ -90,6 +90,8 @@ pub struct RunnerSlide {
     pub at_end: Vec3,
     /// He is up: `SLIDE_UP_S` after the end.
     pub t_up: f64,
+    /// He goes in head first (`past_base`). Known only in a recorded play.
+    pub head_first: bool,
 }
 
 impl Sim<'_> {
@@ -369,6 +371,7 @@ impl Sim<'_> {
             t_end: f64::INFINITY,
             at_end: at,
             t_up: f64::INFINITY,
+            head_first: false,
         });
     }
 

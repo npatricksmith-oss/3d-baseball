@@ -28,6 +28,7 @@ mod bag_first;
 mod bag_throw;
 mod close_in;
 mod come_in;
+pub(crate) mod past_base;
 mod contact_play;
 pub mod cut_trace;
 mod dive_reach;
@@ -3314,6 +3315,9 @@ pub struct LiveOutput {
     /// Every runner's slide into the base ahead, in time order (agent-models §6.2, "Coming
     /// into a base").
     pub runner_slides: Vec<RunnerSlide>,
+    /// Every stop on his feet at second or third, coming in from the base before it (t, runner,
+    /// base), in time order (agent-models §6.2, "Past the base").
+    pub runner_stops: Vec<(f64, AgentId, u8)>,
     /// Every out, with how close the play was, in time order (the umpire's calls).
     pub calls: Vec<crate::umpire::OutCall>,
 }
@@ -13466,6 +13470,9 @@ impl<'a> Sim<'a> {
                 r.direction = mdir;
             }
             r.v = stop_speed.abs();
+            if standing_in && nxt == goal_s && r.v == 0.0 {
+                self.out.runner_stops.push((now, r.id, r.goal));
+            }
             let crossed = |b: u8| {
                 let bs = b as f64 * BASE_L;
                 (prev < bs && nxt >= bs) || (prev > bs && nxt <= bs)
@@ -15913,6 +15920,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             jump_throws: Vec::new(),
             sun_in_eyes: None,
             runner_slides: Vec::new(),
+            runner_stops: Vec::new(),
             calls: Vec::new(),
         },
         bounce_k: 1000,
@@ -16020,6 +16028,7 @@ impl<'a> Sim<'a> {
                     jump_throws: o.jump_throws.clone(),
                     sun_in_eyes: o.sun_in_eyes,
                     runner_slides: o.runner_slides.clone(),
+                    runner_stops: o.runner_stops.clone(),
                     calls: o.calls.clone(),
                 }
             },
@@ -16408,6 +16417,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         let t = sim.t;
         sim.end_dive_in_air(k, t);
         sim.end_slide_short(k, t);
+    }
+    if inp.record {
+        past_base::go_past(&mut sim.out, inp.seed, inp.play);
     }
     // The batter-runner, if the play ended before he touched first: when he would have.
     if let Some(r) = sim.r.iter().find(|r| r.start == 0) {
