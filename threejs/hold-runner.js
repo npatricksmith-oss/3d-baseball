@@ -73,7 +73,10 @@ function layOut(play, actor, base) {
     const mine = play.catches?.find((c) => c.id === actor.id && !c.diving && c.throwAt == null)
     const stays = mine && poseAt(track, mine.at).position.setZ(0).distanceTo(bag) < 0.3
     if (stays) return { ...plan, ball: mine, track: [track[0]] }
-    return { ...plan, go: 0, track }
+    // Choose the turn toward the bag once. Chasing a wild throw can
+    // take him through a half turn while he is leaving the hold.
+    const way = turn(0, angle(bag.clone().sub(spot)) - face, 1)
+    return { ...plan, go: 0, track, way }
   }
   // The recording has him on his fielding spot when the pitch is let go.
   const there = track.findIndex(([, p]) => new V(...p).setZ(0).distanceTo(spot) > 0.3)
@@ -195,7 +198,7 @@ export function holdRunner(pose, plan, t, style, blend) {
     return body
   }
   if (t <= go) return hold
-  if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
+  if (arrive == null) return blend(hold, pose, t / 0.45, plan.way)
   const u = (t - go) / (arrive - go)
   const body = blend(hold, pose, evenly(u), turn(0, pose.hips - hold.hips, 1))
   const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))
