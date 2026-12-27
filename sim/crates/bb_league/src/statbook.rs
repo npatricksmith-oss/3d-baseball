@@ -1514,7 +1514,8 @@ mod tests {
             // they add up to that.
             let left_out = |id: &PlayerId| {
                 let b = book.player_bat(*id);
-                rates::wraa(&b, &c) * (f64::from(b.pa) - rates::woba_pa(&b)) / f64::from(b.pa.max(1))
+                rates::wraa(&b, &c) * (f64::from(b.pa) - rates::woba_pa(&b))
+                    / f64::from(b.pa.max(1))
             };
             let not_counted: f64 = ids.iter().map(left_out).sum();
             assert!((raa - not_counted).abs() < 1e-6, "{raa} {not_counted}");
