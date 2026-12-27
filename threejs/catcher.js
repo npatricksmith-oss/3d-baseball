@@ -62,6 +62,8 @@ export const CATCHER = Object.freeze({
   stick: 0.33,
   // Bringing the bare hand from behind his leg to the ball.
   transfer: 0.38,
+  // How far his elbow comes up on the way, in metres: it stays below his shoulder.
+  elbowGather: -0.05,
   // With a runner stealing it comes up before the catch, and is there before
   // he lunges: any later and his elbow has to whip around his own chest.
   stealReach: [-0.65, -0.25],
@@ -628,7 +630,7 @@ export function receivePitch(pose, play, actor, event, t, contact, style, settle
     // place to the other by way of a spot out behind him.
     const there = bring ? elbowFor(meets, 0) : call ? elbowFor(keypad, 0) : elbowFor(cover, 1, 1)
     const wish = mix(elbowFor(hidden, 1, 0), there, moved)
-      .add(point(new V(), heading, side * 0.3, -0.3, 0.3).multiplyScalar(Math.sin(Math.PI * moved)))
+      .add(point(new V(), heading, side * 0.3, -0.3, gather ? CATCHER.elbowGather : 0.3).multiplyScalar(Math.sin(Math.PI * moved)))
     return { shoulder, hand, elbow: joint(shoulder, hand, wish.sub(shoulder.clone().lerp(hand, 0.5)), 0.343 * stature) }
   }
   const gloveIndex = pose.gloveArm
