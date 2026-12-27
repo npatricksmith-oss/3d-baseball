@@ -191,7 +191,7 @@ pub fn describe_credited(
                     let safe = match (outcome, teller.as_ref().zip(named)) {
                         (Some(Outcome::ReachedOnError), Some((t, e))) => format!(", batter safe on {}", t.error(e)),
                         (Some(Outcome::ReachedOnError), None) => ", batter safe on an error".to_string(),
-                        (Some(Outcome::FieldersChoice), _) => ", everyone safe on a throw to another base".to_string(),
+                        (Some(Outcome::FieldersChoice), _) => ", everyone safe on a fielder's choice".to_string(),
                         _ => String::new(),
                     };
                     format!("Sacrifice bunt{to}{safe}")
