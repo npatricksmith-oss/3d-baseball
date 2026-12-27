@@ -1,7 +1,7 @@
 import { restMotion } from './locomotion.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
-import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
@@ -312,11 +312,14 @@ function phases(event, t, flip) {
   // longer than to bring in his hands, if he has the time before he throws.
   const deep = event?.bag && !event.diving
     ? (1 - ease(event.height, 0.3, 0.7)) * (event.throwAt == null ? 1 : ease(event.throwAt - event.at, 0.55, 0.75)) : 0
+  // At a base he waits behind the ball. With time before his throw he comes forward from there
+  // over more of it, or his body leaps to catch up with his route.
+  const leaves = event?.throwAt == null ? 0.272 : clamp(0.72 * (event.throwAt - event.at), 0.272, 0.38)
   const field =
     (event?.diving || event?.pickoff ? 0 : 1) *
     // The man who holds a runner goes for a throw over from his target, so he starts sooner.
     ease(dt, (event?.actor.hold?.ball ? -0.5 : -0.4) + 0.15 * lastly, -0.028 + 0.024 * lastly) *
-    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? 0.272 + 0.13 * Math.max(lastly, deep) : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
+    lerp(1 - ease(dt - hang, 0.025 + 0.095 * lastly, event?.bag ? leaves + 0.13 * Math.max(lastly, deep) : 0.33 + 0.036 * overhead), 1, stay ? 1 - Math.max(leapOf(event), tallFor(event)) : 0)
   const low = event?.receive ? 0 : field * (1 - ease(event?.height ?? 1, 0.35, 1.04))
   const high = field * ease(event?.height ?? 1, 1.55, 2.1)
   const reach = event?.reachOnly || (event?.bag && event.stretchDistance > 1.1) ? field : field * (event?.lunge ?? 0)
@@ -2289,6 +2292,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // The back leg gives a little before the foot leaves the ground. Straight
     // up to the last moment, the knee would fold in a single frame.
     withinReach(hip, ankle, 0.435 * style.stature, pushed)
+    // In the air it folds from nearly straight at a speed that a knee has. Throwing on the
+    // run he goes off the toes of it, at its full length.
+    trails(hip, ankle, 0.44 * style.stature, pushed * airborne(ankle, heel) * (1 - runs))
+    // Nor is a leg quite straight that he has just taken off the ground to run.
+    withinReach(hip, ankle, 0.432 * style.stature, airborne(ankle, heel) * (1 - Math.min(1, held)))
     // On his way up for a high throw off to a side his hips cannot come down over both
     // feet. The free one then lands no farther out than he can reach.
     if (glove && split?.stepThrough && weightShift?.now) withinReach(hip, ankle, 0.443 * style.stature, stance, 0.4)
@@ -2581,7 +2589,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (!glove) {
         if (form?.kind === 'two') target = coverHand(pocket, heading, side, low)
         else if (form?.kind === 'one' && !event.bag && !event.tags?.length)
-          target = facing(neck, side * lerp(0.4, 0.3, form.backhand), lerp(0.06 + 0.16 * low, -0.66, form.backhand), lerp(-0.33, 0.1, form.backhand))
+          target = facing(neck, side * lerp(0.4, 0.42, form.backhand), lerp(0.06 + 0.16 * low, -0.7, form.backhand), lerp(-0.33, 0.24, form.backhand))
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       }
       hand.lerp(target, field)
@@ -2858,7 +2866,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       body.add(overThigh(body)).add(facing(new V(), side * 0.056, 0, 0))
       const way = catching.lerp(body, ease(dt, 0.01, 0.2)).sub(shoulder).clampLength(0, 0.72 * style.stature).add(shoulder)
       // On a backhand the bare hand stays behind him until he has the ball.
-      hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.04, 0.24))))
+      hand.lerp(way, glove ? funnel : funnel * (1 - (form?.backhand ?? 0) * (1 - ease(dt, 0.1, 0.34))))
     }
     const pole = facing(new V(), side * lerp(0.86, 0.3, funnel), -0.75, -1)
     // The elbow of the bare arm goes up and out as the ball comes to his hip, so

@@ -195,7 +195,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
-        if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice | bb_rules::AdvanceCause::WildPitch | bb_rules::AdvanceCause::PassedBall) || to <= from {
+        if matches!(
+            cause,
+            bb_rules::AdvanceCause::OnPlay
+                | bb_rules::AdvanceCause::Steal
+                | bb_rules::AdvanceCause::FieldersChoice
+                | bb_rules::AdvanceCause::WildPitch
+                | bb_rules::AdvanceCause::PassedBall
+        ) || to <= from
+        {
             continue;
         }
         // After a throw that got away in play he ran there himself.
@@ -301,7 +309,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
-            BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
+            PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
             default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
@@ -310,7 +318,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
             let t1 = match sw.t_brake {
-                Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
+                Some(tb) => (tb + sw.brake_s).min(sw.t_end()),
                 None => sw.t_end(),
             };
             let t_dec = rec.t_decide.min(t0).max(0.0);
@@ -526,7 +534,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             }
             continue;
         }
-        let base = match c.base { 2 => "second", 3 => "third", _ => "home" };
+        let base = match c.base {
+            2 => "second",
+            3 => "third",
+            _ => "home",
+        };
         let result = if c.choice { "defensive indifference at" }
             else if c.t_tag < c.t_touch { if c.loose { "out at" } else { "caught stealing" } }
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }

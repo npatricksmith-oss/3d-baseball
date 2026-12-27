@@ -21,8 +21,8 @@ function matching(label, predicate) {
 }
 
 // Pick cases from the recorded possessions, independently of the viewer.
-const relays = matching('a 5-4-3 relay', (c) =>
-  c.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
+const relays = firstWith('a 5-4-3 relay', ({ catches: c }) =>
+  c?.length === 3 && c.map((e) => e.id & 127).join() === '5,4,3' &&
   c[0].throwAt != null && c[1].throwAt != null && c[1].base === 2 && c[2].base === 1)
 const caughtAndReturned = (c) => c?.length === 2 && c[0].caughtInAir && c[0].throwAt != null
 const flies = matching('a caught fly and return', caughtAndReturned)

@@ -625,9 +625,20 @@ pub(crate) fn uncaught_third_race(inp: &UncaughtStrikeInput<'_>) -> UncaughtStri
         &mut r,
     );
     let flight = if held {
-        let (cover_track, _) =
-            cover_motion(inp.first_pos, bag, inp.first_attrs, t_cover_go, f64::INFINITY);
-        TagThrow { t_tag: f64::INFINITY, out_of_play: false, ball: vec![], cover_track, ..flight }
+        let (cover_track, _) = cover_motion(
+            inp.first_pos,
+            bag,
+            inp.first_attrs,
+            t_cover_go,
+            f64::INFINITY,
+        );
+        TagThrow {
+            t_tag: f64::INFINITY,
+            out_of_play: false,
+            ball: vec![],
+            cover_track,
+            ..flight
+        }
     } else {
         flight
     };
@@ -938,9 +949,10 @@ mod tests {
                     continue;
                 }
                 seen += 1;
+                // A pitch in the dirt, or one that got past the catcher.
                 assert!(
-                    step.record.bounced,
-                    "seed {seed} play {} was not bounced",
+                    step.record.bounced || step.viz.loose.is_some(),
+                    "seed {seed} play {} was caught clean",
                     step.play
                 );
                 let contest = step

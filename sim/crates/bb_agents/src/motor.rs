@@ -68,7 +68,11 @@ pub fn execute_release(intended: &IntendedRelease, noise: &ReleaseNoise, rng: &m
     let mut r = intended.r;
     r.x += noise.point * z();
     r.z += noise.point * z();
-    let size = if rng.uniform() < MISFIRE_SHARE { MISFIRE_SIZE } else { 1.0 };
+    let size = if rng.uniform() < MISFIRE_SHARE {
+        MISFIRE_SIZE
+    } else {
+        1.0
+    };
     let miss = noise.angle * USUAL_MISS * size;
     let (yaw, elev) = (intended.yaw + miss * across, intended.elev + miss * up);
     ExecutedRelease { state: launch(r, &shape, yaw, elev), shape, yaw, elev }

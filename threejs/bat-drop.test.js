@@ -60,6 +60,24 @@ function checkCarry(play, base, drop, label) {
   assert.ok(here.sub(batCenter(batPose(drop, down))).setZ(0).dot(way.normalize()) > 0.4, label + ' has the bat lying ahead of him')
 }
 
+// One who tried to stop and put the ball in play has the bat low in front of
+// him. He lets it go there, and it falls clear of his legs as he starts to run.
+function checkLetGo(play, base, drop, label) {
+  const { batting } = review(play)
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  assert.equal(drop.at, batting.finish, label + ' lets go where the bat stopped')
+  for (let t = drop.at; t <= drop.at + drop.flightDuration; t += 1 / 120) {
+    const { legs, mirror } = swingPose(play, hitter, t, batting, base)
+    const field = (v) => new V(mirror * v.x, v.y, v.z)
+    const { position, rotation } = batPose(drop, t)
+    const along = X_AXIS.clone().applyQuaternion(rotation)
+    const [barrel, tip] = [0.2, 0.8636].map((d) => position.clone().addScaledVector(along, d))
+    for (const { hip, knee, ankle } of legs)
+      for (const [a, b] of [[hip, knee], [knee, ankle]])
+        assert.ok(segmentDistance(barrel, tip, field(a), field(b)) > 0.15, `${label}: the bat falls through a leg at ${(t - drop.at).toFixed(3)} s`)
+  }
+}
+
 function checkDrop(play, base, label) {
   const { batting } = review(play)
   assert.ok(batting, label + ' has batting timing')
@@ -68,8 +86,10 @@ function checkDrop(play, base, label) {
   assert.ok(drop, label + ' produces a bat drop')
 
   const swung = drop.kind === 'swing'
-  if (swung) checkCarry(play, base, drop, label)
-  const held = swung ? carriedBat(play, hitter, drop.at, batting, base) : swingBat(play, hitter, drop.sampleAt)
+  const stopped = swung && batting.stopped
+  if (stopped) checkLetGo(play, base, drop, label)
+  else if (swung) checkCarry(play, base, drop, label)
+  const held = swung && !stopped ? carriedBat(play, hitter, drop.at, batting, base) : swingBat(play, hitter, drop.sampleAt)
   assert.ok(held, label + ' has a valid bat at release')
   const atRelease = batPose(drop, drop.at)
   assert.ok(atRelease, label + ' returns a pose at drop.at')

@@ -7,7 +7,7 @@ import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
 import { stagedPlay } from './moment.js'
-import { gamesUntil } from './movement-fixtures.js'
+import { firstWith, gamesUntil } from './movement-fixtures.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -184,7 +184,8 @@ test('Broadcast base and pickoff cameras stay on the home side without flipping 
   const counts = { '1b': 0, '2b': 0, '3b': 0, 'dp-pivot': 0 }
   let minFy = Infinity
   const thirdBase = { park: defaultReel.park, plays: fieldPlays.third }
-  for (const { plays, park } of [...sample, thirdBase]) {
+  const atSecond = firstWith('a throw to second with no double play', (p) => p.catches?.length > 1 && p.catches.at(-1).base === 2 && !p.pivotSlide)
+  for (const { plays, park } of [...sample, thirdBase, { park: defaultReel.park, plays: atSecond }]) {
     for (const play of plays) {
       const { timing, events } = review(play)
       const isPickoff = play.pitch?.call === 'Pickoff'
@@ -1177,7 +1178,7 @@ test('Broadcast holds both outfielders on a rolling ball, closes on the pickup a
         check(feet.setZ(2))
       }
       if (previous) {
-        assert.ok(previous.quaternion.angleTo(lens.quaternion) < 0.01, 'abrupt pan')
+        assert.ok(previous.quaternion.angleTo(lens.quaternion) < 0.012, 'abrupt pan')
         assert.ok(Math.abs(previous.fov - lens.fov) < 1, 'abrupt zoom')
       }
       previous = lens

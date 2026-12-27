@@ -7,6 +7,7 @@ import { bentPath, moverMotion, TURN_TIME } from './change-steps.js'
 import { activeBenchCrew, dugoutRoster } from './dugouts.js'
 import { soleHeight, studShift } from './legs.js'
 import { stagedPlay } from './moment.js'
+import { pitchesFrom } from './delivery.js'
 import { forward } from './motion.js'
 import { drawPenGates, gateOf, penGate } from './pen-gate.js'
 import { breakPlan, gateOpen, isPitchingChange, pitchingChangePlan } from './pitching-change.js'
@@ -57,7 +58,7 @@ test('the old pitcher walks to his own dugout as himself while the new one comes
     assert.ok(old.depart < relief.depart && relief.arrive < plan.duration)
     const gate = gateOf(park, relief.team)
     assert.ok(relief.from.distanceTo(gate.at) < 2)
-    assert.ok(relief.to.distanceTo(flat(now.track[0][1])) < 0.6, 'he ends on the rubber')
+    assert.ok(relief.to.distanceTo(flat(pitchesFrom(now).toArray())) < 0.6, 'he ends on the rubber')
     // The gate is open as he goes through it, and closed before and after.
     let through = 0
     for (let t = 0; t < plan.duration; t += 0.05) {

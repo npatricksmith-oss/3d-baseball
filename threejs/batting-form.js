@@ -66,12 +66,20 @@ export function loading({ up, down }, t, back = false) {
   }
 }
 
+// A hitter who stops late holds his hips and shoulders back while the bat still
+// goes out: from HELD_FROM on they go on at only a third of their pace. He is
+// also bent farther over the plate.
+const HELD_FROM = -0.065
+const HELD_OVER = 13
+const holdsBack = (at) => at - 0.67 * 0.012 * Math.log(1 + Math.exp((at - HELD_FROM) / 0.012))
+
 // Hips, shoulders and lean, in radians, for a hitter in this stance.
 // `brought` is how far one who held up his swing has the bat back, 0 to 1.
 export function trunkTurn(clock, { take, checked, finish }, t, stance, { load, stride }, back, brought = 0) {
   const at = t - clock.plate
   const set = [8 + stance.open / rad, -20 + 0.5 * stance.open / rad, stance.lean, 0, 4]
-  let swing = curve(at, TURN)
+  let swing = curve(checked ? holdsBack(at) : at, TURN)
+  if (checked) swing[2] += HELD_OVER * ease(at, HELD_FROM - 0.03, HELD_FROM + 0.05)
   // A hitter who leaves the pitch alone stays closed and follows it into the
   // mitt with his chest over the plate.
   const hold = [-6, -22, 27, -4, 8]

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { isFlip } from './defense.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { angle, forward } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
-import { ballAt, poseAt } from './tracks.js'
+import { poseAt } from './tracks.js'
 
 // Pitchers who go toward first with a ball hit back to them, and then throw it there (#258).
 const cache = new WeakMap()
@@ -26,7 +27,8 @@ function comebackers(game) {
     if (at(e.throwAt - 0.2).sub(at(e.throwAt - 0.7)).dot(toward) / 0.5 < 3.4) continue
     found.push({
       e, toward,
-      toss: ballAt(play.ball, e.throwAt).z < 1.25,
+      // A hard throw from as low down is a sidearm one.
+      toss: isFlip(play, e),
       // As it is drawn: he can still be on the mound when he takes the ball.
       pose: (t) => momentAt(play, t, info, game.park).poseOf(e.actor),
       label: `play ${recorded.index}`,

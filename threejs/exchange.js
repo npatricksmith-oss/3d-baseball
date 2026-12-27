@@ -94,7 +94,10 @@ export function gatherBall(pose, event, t) {
     // the ball radius so the fingertips can clear the leather.
     const peel = ease(dt, meet, split + 0.025) * (1 - separate)
     palm.addScaledVector(across(pose.chest), side * 0.063 * peel)
-    guide(hand, palm, gather, pose.chest, side, length, own)
+    // After a backhand that arm is still stretched out behind him, and comes round last.
+    const late = event.form?.backhand ?? 0
+    const joins = late ? gather * lerp(1, ease(dt, Math.min(0.09, 0.35 * meet), meet), late) : gather
+    guide(hand, palm, joins, pose.chest, side, length, own)
     pose.glove.close *= 1 - 0.77 * ease(dt, meet - 0.041, split) * (1 - separate)
     hand.roll = lerp(hand.roll ?? 0, -0.93, gather)
     hand.hinge = lerp(hand.hinge ?? 0, 0.18, gather)

@@ -94,13 +94,27 @@ pub fn replay(
     }
     let mut actors = vec![];
     for actor in play.actors().unwrap() {
-        let track: Vec<_> = actor
+        let mut track: Vec<_> = actor
             .root()
             .unwrap()
             .iter()
             .map(|k| (k.t(), xyz(k.p()), k.yaw()))
             .collect();
         let id = actor.agent();
+        // The live play has the pitcher where his delivery leaves him. The pitch before it has
+        // him on the rubber, so he would jump there as the ball is hit. The viewer draws the
+        // delivery from the rubber to this place itself.
+        let jump = |w: &[(f32, [f32; 3], f32)]| {
+            let far = (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]);
+            f64::from(far) > 0.9 * bb_game::play::PITCHER_LANDS_M && w[1].0 - w[0].0 < 0.05
+        };
+        if id & 128 != 0
+            && id & 127 == 1
+            && let Some(i) = track.windows(2).position(jump)
+        {
+            let lands = track[i + 1].1;
+            track[..=i].iter_mut().for_each(|k| k.1 = lands);
+        }
         let player = rosters.player(id);
         let side = player.map(|p| {
             if p.throws == bb_observe::Hand::Left {

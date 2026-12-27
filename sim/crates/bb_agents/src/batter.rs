@@ -786,14 +786,15 @@ pub struct OwnExecution {
     pub timing: f64,
 }
 
-/// Check swing: the batter brakes when the updated `EV_swing − EV_take` falls below minus
-/// this, runs [E] (agent-models §3.6 `θ_check`).
-pub const CHECK_THETA_RUNS: f64 = 0.03;
+/// Check swing: the batter tries to stop when the updated `EV_swing − EV_take` falls below minus
+/// this, runs [E, set so that he tries about as often as MLB hitters: 4.6 checked swings a game,
+/// Inside Edge 2012, Baseball Prospectus 2013] (agent-models §3.6 `θ_check`).
+pub const CHECK_THETA_RUNS: f64 = 0.07;
 
-/// The latest a batter can still decide to stop a swing, before his own planned contact, s
-/// [S, weak: Petrich & Clark 2018, one hitter's commit point about 280 ms before the plate;
-/// agent-models §3.6, owner Q107].
-pub const CHECK_COMMIT_S: f64 = 0.28;
+/// What it is worth to a batter, when he starts to swing, that he can still stop, runs [D:
+/// measured in our game at pitches where swing and take look the same to him: he holds up 5% of
+/// those swings and saves about 0.1 runs each time] (agent-models §3.6).
+pub const STOP_OPTION_RUNS: f64 = 0.005;
 
 /// How far inside the zone (widened by the ball) he must believe a pitch is to swing at it when
 /// he sits on a pitch, m [E] (owner Q110). 0: any pitch he believes is a strike; with 5 cm a

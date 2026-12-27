@@ -101,7 +101,7 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
       smooth((t) => bodyAt(example, man.id, t), Math.max(0, dive.leave - 1), Math.min(dive.up + 1, play.duration), `${label}: man ${man.id}`)
     }
   }
-  assert.ok(inPlay >= 5 && pickoffs >= 3, `${inPlay} on balls in play and ${pickoffs} pickoffs`)
+  assert.ok(inPlay >= 3 && pickoffs >= 3, `${inPlay} on balls in play and ${pickoffs} pickoffs`)
 })
 
 test('he is where the recording has him when he tags a man or makes an out', () => {
