@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #998 · A hitter who walks now tosses his bat underhand toward his own dugout for the bat boy, instead of dropping it at the plate.
+- 2026-12-27 · #1012 · Cutoff men trade jobs less in the middle of a play, two fielders no longer stand on one base, and the infield lines up for the throw that is really coming when a runner on third scores on a single. In the viewer, hitters who walk toss the bat to the bat boy, catchers throw back to the pitcher from their knees, the first baseman holds his arm out level to say "I got it", and soft tosses and hard throws look different.
 - 2026-12-27 · #1010 · Clubs no longer pay too much for a fielder's good hands and good aim in trades, line-ups and contracts.
 - 2026-12-27 · #993 · Pitchers step straight to a ball hit back at them, fielders reach lower and longer for a backhand, the catcher tags with his body over the runner, hitters leave the box with the short front step of real ones, every fielder hops into his stance before each pitch, a first baseman runs on over the base after he takes the ball there himself, and a runner walks back to his base after a pitch that nobody hits.
 - 2026-12-27 · #1011 · The metrics ledger now has the numbers for wild pitches, the lead off third and the other game changes of PR #991.
