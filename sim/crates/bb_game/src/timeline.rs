@@ -309,8 +309,8 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
-            PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
-            default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
+            PRE_SWING_LOAD_S, SwingTemplate, TAKE_HOLD_END_S, TAKE_RETURN_S, default_launch_target,
+            load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
         let side = SwingTemplate::side(ba.bats);
@@ -518,7 +518,12 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         step.scorer_ruling,
         step.credits.as_ref(),
     );
-    if let Some(l) = step.viz.loose.as_ref().filter(|_| !step.viz.contests.is_empty()) {
+    if let Some(l) = step
+        .viz
+        .loose
+        .as_ref()
+        .filter(|_| !step.viz.contests.is_empty())
+    {
         text.push_str(match l.charged() {
             bb_rules::Loose::WildPitch => ", wild pitch",
             bb_rules::Loose::PassedBall => ", passed ball",
