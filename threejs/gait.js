@@ -52,6 +52,8 @@ const HEEL_ROLL = 0.14
 const KEEP_NEAR = 0.45
 const KEEP_TURN = 0.35
 const KEEP_APART = 0.24
+// How far his body turns over a foot on the base before he turns the shoe, rad.
+const TURNS_OVER = 0.8
 
 const schedules = new WeakMap()
 const prints = new WeakMap()
@@ -668,7 +670,7 @@ const STOP_LOW = 0.6
 // a man who trains his run, in this share.
 const TROT_BOUNCE = 0.7
 // How low he sits on the step he stops with, and how far his chest is over it.
-const SETTLE_SINK = 0.15
+const SETTLE_SINK = 0.21
 const SETTLE_LEAN = 0.2
 // His hips are then back behind his shoes, by this share of stature.
 export const SETTLE_BACK = 0.09
@@ -1272,7 +1274,9 @@ export function gait(
     // His body goes on past the base and comes back over the foot that is on it.
     if (pastBase.some(({ over, back }) => steps[j] > over && steps[j] < back + 0.3)) {
       const { ankle, toe } = spacedPrint(j - 2, side)
-      if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) >= 0.08) return { ...print, ankle, toe, stays: true }
+      if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) >= 0.08)
+        // If he turns there, that shoe turns too, on the same spot.
+        return Math.abs(turn(toe, print.toe, 1) - toe) < TURNS_OVER ? { ...print, ankle, toe, stays: true } : { ...print, ankle }
     }
     if (velocity(steps[j]) > 0.25) return print
     const spot = center(steps[j])

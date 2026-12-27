@@ -3,6 +3,7 @@ import { across, angle, clamp, ease, faceOnward, forward, lerp, point, turn } fr
 import { cleatRise } from './cleat.js'
 import { divesBack } from './field-slide.js'
 import { soleHeight, studShift } from './legs.js'
+import { withoutReturn } from './past-base.js'
 import { approachTrack, ballAt, poseAt } from './tracks.js'
 
 // A runner who goes back to his base on a fly ball gets set to tag up (#492,
@@ -63,7 +64,7 @@ export function tagUp(play, actor, contact, base) {
   if (!plans.has(track)) {
     const plan = findStay(play, actor, track, contact, base)
     plans.set(track, plan)
-    if (plan) faceOnward(track, plan.from + 0.1, plan.leave, plan.line, plan.side)
+    if (plan) faceOnward(withoutReturn(track, base), plan.from + 0.1, plan.leave, plan.line, plan.side)
   }
   return plans.get(track)
 }

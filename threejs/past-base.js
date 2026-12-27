@@ -3,8 +3,6 @@
 // foot on the base as his body goes on, and he goes back the few tens of
 // centimetres without a turn: he still faces the way he came in.
 
-import { course } from './motion.js'
-
 // He is at a base within this distance of its middle, in metres.
 const AT_BASE_M = 0.7
 // Past it by less than this, he has not gone past it. This near it, he is back.
@@ -50,8 +48,7 @@ const facing = new WeakMap()
 // way he faces.
 export function withoutReturn(track, base) {
   const list = pastBases(track, base)
-  // One who waits there to tag up turns to the next base (tag-up.js).
-  if (!list.length || course(track, track[0][0])?.watched) return track
+  if (!list.length) return track
   if (!facing.has(track)) {
     let shift = [0, 0, 0]
     const moved = []

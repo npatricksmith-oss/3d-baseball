@@ -53,6 +53,7 @@ import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
+import { withoutReturn } from './past-base.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -990,7 +991,7 @@ export function hitterIntoBase(pose, play, actor, t, takeOff) {
       actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
       play: {
         ...play,
-        slides: play.slides?.map((e) => (e.away ? { ...e, away: -e.away } : e)),
+        slides: play.slides?.map((e) => ({ ...e, away: -(e.away ?? 0), ...(e.spot && { spot: over(e.spot) }) })),
         divesBack: play.divesBack?.map((e) => ({ ...e, from: over(e.from), to: over(e.to) })),
       },
     })
@@ -1553,7 +1554,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
   const eyes = eyesAt(play, actor, t, contact, base,
     actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact)
-      : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
+      : tagging && tagFacing(tagging, (at) => course(withoutReturn(tagging.track, base), at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   // Going back for a fly an outfielder keeps his chest partly turned to it.

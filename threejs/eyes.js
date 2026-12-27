@@ -1,5 +1,6 @@
 import { angle, clamp, course, ease, lerp } from './motion.js'
 import { between } from './crew-look.js'
+import { withoutReturn } from './past-base.js'
 import { ballAt, poseAt } from './tracks.js'
 import { coachBox } from './third-coach.js'
 
@@ -63,7 +64,8 @@ function plan(play, actor, contact, base, facing) {
   const start = Math.min(contact, 0)
   const end = Math.max(play.duration ?? 0, track.at(-1)[0]) + 0.5
   const over = play.recordedEnd ?? Infinity
-  const ahead = facing ?? ((t) => course(track, t, 0.486)?.heading ?? null)
+  const faced = actor.fielding ? track : withoutReturn(track, base)
+  const ahead = facing ?? ((t) => course(faced, t, 0.486)?.heading ?? null)
   const out = []
   let at = 0
   let glancing = null
