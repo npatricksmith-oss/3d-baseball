@@ -1617,8 +1617,10 @@ with a smaller step and hop, which is **an estimate**.
 | Source | What it gives | In the viewer |
 | --- | --- | --- |
 | [Alonso, 2024-06-05](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/8954961d-90a62560-a8d71d1c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Santana, 2024-06-13](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/13/fde4b232-33618888-7b8a80d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He runs with his hips over his steps, bent a little forward, with the glove in front of his ribs and the other arm swinging. He looks down at the base, steps on it with one foot and runs on for some steps | `runsWithIt`, `findsBag` in `defense.js`; `stepsOn`, `OVER_BAG` in `ease-down.js` |
+| The owner's reference film of a pitcher who covers first, not in the repository | He takes the toss at his chest, steps on the base with his right foot and walks on for some steps before he lets go of the ball with his bare hand | `past`, `ROUND` in `ease-down.js`; `WALKS_ON` in `defense.js` |
 
-How far he leans, how far he looks down and how he slows down after the base are **by eye**.
+How far he leans, how far he looks down and how he slows down after the base are **by eye**. That a pitcher comes
+round to the infield as he slows down is **an estimate**.
 
 **Still different:** Santana gets to the base in a full running stride. The recording slows our man down before the
 base, so his steps are short and his hips are low there.

@@ -853,6 +853,8 @@ repeats the last place of everyone, so men on the run seemed to stop for a momen
 `keepRunning` leaves that sample out (#247).
 A fielder who takes the ball to a base himself, as a first baseman does on a ground
 ball, steps on it with one foot and runs on over it for a few steps (`stepsOn`).
+A pitcher who covers first steps on the base with the ball, walks on, lets his arms come
+down and comes round to the infield (`past`, `ROUND`, `WALKS_ON`).
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to

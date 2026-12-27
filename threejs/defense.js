@@ -1154,6 +1154,8 @@ function released(actor, event, base, body) {
 // How far a loose shoulder hangs below one held ready, in metres.
 export const LOOSE_SHOULDER = 0.05
 
+// When his arms come down after he has stepped on the base with the ball, s [E].
+const WALKS_ON = [0.45, 1.15]
 // How far a man on the run looks down at the base he will step on, rad.
 const LOOKS_AT_BAG = -0.5
 // How far a man who walks back to his base looks down at the ground, rad.
@@ -1244,7 +1246,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const leap = high * jump
   // The replay stores a held ball at belt height on the route. After
   // the gather, fieldingAt carries it in the closed glove instead.
-  const hold = secured * (1 - returning)
+  // Past the base with the ball he is done: his arms come down as he walks on.
+  const past = actor.runOut != null && event?.touches.length ? event.touches.at(-1).at : null
+  const walksOn = past == null || event.throwAt != null ? 0 : ease(t, past + WALKS_ON[0], past + WALKS_ON[1])
+  const hold = secured * (1 - returning) * (1 - walksOn)
   const jog = ease(speed, 1.55, 2.65)
   // Present the web before a chest-high throw or fly arrives. The
   // empty hand comes up later. Leave dives, stretches, grounders,
