@@ -58,7 +58,9 @@ export function gatherBall(pose, event, t) {
   // through separation until the release animation takes it over.
   const grip = ease(dt, meet - Math.min(0.084, 0.33 * meet), meet)
   hand.ballGrip = Math.max(hand.ballGrip ?? 0, grip * (1 - ease(dt, span - 0.12, span)))
-  const gather = ease(dt, 0.012, Math.min(0.154, meet * 0.72)) * (1 - separate)
+  // From a squat over a low throw at a base the hands come in as he rises, over his knees.
+  const squats = event.bag ? 1 - ease(event.height, 0.3, 0.7) : 0
+  const gather = ease(dt, 0.012 + 0.05 * squats, lerp(Math.min(0.154, meet * 0.72), meet, squats)) * (1 - separate)
   if (gather > 0) {
     const { stature } = profile(event.actor)
     const rise = ease(dt, 0.035, split + 0.042)
