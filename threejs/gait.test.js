@@ -385,8 +385,10 @@ test('acceleration, braking and settling remain repeatable after a backward seek
     const accelerating = first + 0.25
     const flatOut = (first + closestTo(actor, new Vector3(d, d), first, atSecond)) / 2
     const braking = atSecond - 0.15
-    const standing = atSecond + 1
-    const later = Math.min(atSecond + 2, play.duration)
+    // He goes a little past the base and comes back to it. A second after that he stands.
+    const back = actor.track.findLast(([t, at], i, all) => t < atSecond + 2.5 && i && new Vector3(...at).distanceTo(new Vector3(...all[i - 1][1])) > 0.02)[0]
+    const standing = Math.max(atSecond, back) + 1
+    const later = Math.min(standing + 1, play.duration)
     const where = `play ${play.index} (${play.summary})`
     assert.ok(lean(accelerating) > lean(flatOut) + 0.09, 'he leans in to accelerate, ' + where)
     assert.ok(lean(braking) < lean(flatOut) - 0.06, 'he leans back to brake, ' + where)

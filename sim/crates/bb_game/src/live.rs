@@ -28,6 +28,7 @@ mod bag_first;
 pub(crate) mod bag_throw;
 mod close_in;
 mod come_in;
+pub(crate) mod past_base;
 mod contact_play;
 pub mod cut_trace;
 mod dive_reach;
@@ -62,7 +63,7 @@ mod short_of_first;
 mod step_to_cut;
 mod sun_glare;
 mod tag_throw;
-use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
+use come_in::{ComeIn, SLIDE_MIN_MPS, SlideIn, slide_cost_s, slide_lead_m};
 use round_path::{RoundPath, easy_radius, run_time_rounding};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
@@ -3410,6 +3411,9 @@ pub struct LiveOutput {
     /// Every runner's slide into the base ahead, in time order (agent-models §6.2, "Coming
     /// into a base").
     pub runner_slides: Vec<RunnerSlide>,
+    /// Every stop on his feet at second or third, coming in from the base before it (t, runner,
+    /// base), in time order (agent-models §6.2, "Past the base").
+    pub runner_stops: Vec<(f64, AgentId, u8)>,
     /// Every out, with how close the play was, in time order (the umpire's calls).
     pub calls: Vec<crate::umpire::OutCall>,
 }
@@ -12561,7 +12565,7 @@ impl<'a> Sim<'a> {
             // From his own speed now, by the law his legs run (a runner arriving at a base
             // at speed carries it on; standing, it is a start from rest).
             None => runner_time_from(d_run, r.direction * r.v, r.vmax, r.tau),
-        };
+        } + slide_cost_s(r.vmax);
         let tag_s = self.race_tag_s(k, at_base);
         let t_ball = match contact {
             Some(pred) => self.pickup_time_to(k, next, self.t + t_run, pred),
@@ -12866,7 +12870,7 @@ impl<'a> Sim<'a> {
             )
         } else {
             runner_time_from(d_on, v_fwd, r.vmax, r.tau)
-        };
+        } + slide_cost_s(r.vmax);
         let t_back = self
             .open_time_to(k, from)
             .unwrap_or_else(|| self.time_back(k, from));
@@ -13456,13 +13460,13 @@ impl<'a> Sim<'a> {
                 || dir < 0.0
                 || standing_in;
             // Running in, he has looked and stays (or the play at home is close): he leaves his
-            // feet `SLIDE_LEAD_S` short of the bag. One who gets up to that speed only on his last
+            // feet `slide_lead_m` short of the bag. One who gets up to that speed only on his last
             // step is on the bag before he could go down.
             if !stopping
                 && (r.slide_look.is_some_and(|l| l.0 == r.goal) || coming_in == Some(ComeIn::Slide))
                 && r.direction > 0.0
                 && r.v >= SLIDE_MIN_MPS
-                && Self::run_to_goal_m(r) <= SLIDE_LEAD_S * r.v
+                && Self::run_to_goal_m(r) <= slide_lead_m(r.v)
                 && Self::run_to_goal_m(r) > r.v * DT
             {
                 self.start_slide(k);
@@ -13650,6 +13654,9 @@ impl<'a> Sim<'a> {
                 r.direction = mdir;
             }
             r.v = stop_speed.abs();
+            if standing_in && nxt == goal_s && r.v == 0.0 {
+                self.out.runner_stops.push((now, r.id, r.goal));
+            }
             let crossed = |b: u8| {
                 let bs = b as f64 * BASE_L;
                 (prev < bs && nxt >= bs) || (prev > bs && nxt <= bs)
@@ -16224,6 +16231,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             throw_kinds: Vec::new(),
             sun_in_eyes: None,
             runner_slides: Vec::new(),
+            runner_stops: Vec::new(),
             calls: Vec::new(),
         },
         bounce_k: 1000,
@@ -16332,6 +16340,7 @@ impl<'a> Sim<'a> {
                     throw_kinds: o.throw_kinds.clone(),
                     sun_in_eyes: o.sun_in_eyes,
                     runner_slides: o.runner_slides.clone(),
+                    runner_stops: o.runner_stops.clone(),
                     calls: o.calls.clone(),
                 }
             },
@@ -16724,6 +16733,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
         let t = sim.t;
         sim.end_dive_in_air(k, t);
         sim.end_slide_short(k, t);
+    }
+    if inp.record {
+        past_base::go_past(&mut sim.out, inp.seed, inp.play);
     }
     // The batter-runner, if the play ended before he touched first: when he would have.
     if let Some(r) = sim.r.iter().find(|r| r.start == 0) {
@@ -32794,7 +32806,7 @@ mod tests {
             "the ball in the infield: he slides into third"
         );
         let diff = sim.t - t0 - run_time_from(BASE_L, 0.0, v, tau);
-        let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) - run_time_from(BASE_L, 0.0, v, tau);
+        let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) + come_in::slide_cost_s(v) - run_time_from(BASE_L, 0.0, v, tau);
         assert!((diff - 7.41).abs() < 0.1, "home to third less home to first {diff:.3} s (Statcast 7.41 s)");
         assert!((diff - planned).abs() < 3.0 * DT, "legs {diff:.3} s, planned {planned:.3} s");
     }

@@ -155,15 +155,17 @@ fn about_to_slide() -> Sim<'static> {
     sim
 }
 
-// The slide itself: he leaves his feet `SLIDE_LEAD_S` of running short of the bag, loses speed
+// The slide itself: he leaves his feet `slide_lead_m` short of the bag, loses speed
 // at `SLIDE_DECEL`, touches with his foot `SLIDE_REACH_M` ahead of his body (a little later
-// than a run through the bag would, and the rules hear of it then), stops with his body on the
-// bag and is up `SLIDE_UP_S` later. He never goes past the bag.
+// than a run through the bag would, by the time that runners and coaches count, and the rules
+// hear of it then), stops with his body on the bag and is up `SLIDE_UP_S` later. For the rules
+// he never goes past the bag.
 #[test]
 fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
     let mut sim = about_to_slide();
     let bag = 2.0 * BASE_L;
     let mut run_through = None;
+    let mut left_at = f64::NAN;
     let mut prev_v = sim.r[1].v;
     for _ in 0..240 {
         let before = sim.r[1].clone();
@@ -175,12 +177,13 @@ fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
             // The tick he left his feet: when a run at his speed would have touched.
             let short = bag - before.s;
             assert!(
-                short <= come_in::SLIDE_LEAD_S * before.v + 1e-9
-                    && short > (come_in::SLIDE_LEAD_S - 2.0 * DT) * before.v,
+                short <= slide_lead_m(before.v) + 1e-9
+                    && short > slide_lead_m(before.v) - 2.0 * DT * before.v,
                 "left his feet {short} m short at {} m/s",
                 before.v
             );
             run_through = Some(sim.t - DT + short / before.v);
+            left_at = before.v;
         }
         if before.slide.is_some_and(|s| s.t_stop.is_none()) && r.v > 0.0 {
             assert!(
@@ -202,12 +205,12 @@ fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
     };
     let run_through = run_through.expect("he slid");
     assert!((sl.agent, sl.base) == (R, 2) && sl.t_leave < sl.t_touch && sl.t_touch < sl.t_end);
-    // Feet first costs a few hundredths against running through the bag.
-    assert!(
-        sl.t_touch > run_through && sl.t_touch - run_through < 0.06,
-        "touch {:.3} s after a run-through",
-        sl.t_touch - run_through
-    );
+    // It costs what runners and coaches count on when they decide to go, about a tenth of a
+    // second at full speed (#805).
+    let (cost, counted) = (sl.t_touch - run_through, slide_cost_s(left_at));
+    assert!(cost > 0.0 && (cost - counted).abs() < 2.0 * DT, "touch {cost:.3} s after a run-through, counted {counted:.3} s");
+    let full = slide_cost_s(bb_agents::running::LEAGUE_TOP_SPEED_MPS);
+    assert!((0.08..0.13).contains(&full), "{full:.3} s at full speed");
     assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, agent: R, base: 2, .. } if (*t - sl.t_touch).abs() < 1e-9)));
     assert!((sl.t_up - sl.t_end - SLIDE_UP_S).abs() < 1e-9 && (sim.t - sl.t_up).abs() <= 2.0 * DT);
     assert!((sl.at_end - base_pos(2)).norm() < 1e-6);
@@ -492,4 +495,74 @@ fn a_slide_home_goes_on_across_the_plate() {
         "he stopped at {end:?}"
     );
     assert!(sl.t_end > sl.t_touch && (sl.t_up - sl.t_end - SLIDE_UP_S).abs() < 1e-9);
+}
+
+/// Records runner 1's path every 0.1 s, as a play does, from now until `s` seconds have passed.
+fn record_for(sim: &mut Sim, s: f64) {
+    let steps = (s / DT) as usize;
+    for i in 0..steps {
+        if i % 6 == 0 {
+            let p = sim.runner_pos(&sim.r[1]);
+            sim.out.actors[10].1.push((sim.t, p));
+        }
+        sim.move_runners();
+        sim.t += DT;
+    }
+}
+
+// The recorded path (agent-models §6.2, "Past the base"): a man who stops at second is seen to
+// go a little past it and to come back to it, on his feet and, if he went in head first, on the
+// ground. For the rules he has been on the bag all the time.
+#[test]
+fn a_stop_at_a_base_is_recorded_a_little_past_it_and_back_on_it() {
+    let bag = base_pos(2);
+    let into = (bag - base_pos(1)).normalized();
+    let mut head_first = 0;
+    for slides in [false, true] {
+        let mut sim = if slides { about_to_slide() } else { coming_to_second(LF, Vec3::new(-65.0, 65.0, 0.0)) };
+        record_for(&mut sim, 5.0);
+        assert_eq!((sim.r[1].s, sim.r[1].goal), (2.0 * BASE_L, 2));
+        let recorded = sim.out.actors[10].1.clone();
+        let facts = format!("{:?}", sim.out.facts);
+        let touch = if slides {
+            sim.out.runner_slides[0].t_touch
+        } else {
+            let [(t, R, 2)] = sim.out.runner_stops[..] else { panic!("{:?}", sim.out.runner_stops) };
+            t
+        };
+        let mut farthest = Vec::new();
+        for play in 0..60 {
+            sim.out.actors[10].1 = recorded.clone();
+            past_base::go_past(&mut sim.out, 1000 + play as u64, play);
+            let track = &sim.out.actors[10].1;
+            let past = |p: Vec3| (p - bag).dot(into);
+            let far = track.iter().map(|&(_, p)| past(p)).fold(f64::NEG_INFINITY, f64::max);
+            let on_ground = slides && sim.out.runner_slides[0].head_first;
+            head_first += usize::from(on_ground);
+            if slides && !on_ground {
+                assert_eq!(*track, recorded, "feet first he stops at it");
+                continue;
+            }
+            farthest.push(far);
+            assert!((-1e-9..=if slides { 1.6 } else { 0.5 } + 1e-9).contains(&far), "{far:.2} m past it");
+            // He never backs up on his way in, and is back on the bag at the end.
+            assert!(track.windows(2).all(|w| w[1].0 > touch + 0.5 || past(w[1].1) > past(w[0].1) - 1e-6));
+            assert!((track.last().unwrap().1 - bag).norm() < 1e-6);
+            // Nobody moves faster than he ran.
+            assert!(track.windows(2).all(|w| (w[1].1 - w[0].1).norm() < 8.8 * (w[1].0 - w[0].0)));
+        }
+        assert!(farthest.iter().any(|f| *f > 0.3), "nobody goes past it: {farthest:?}");
+        if slides {
+            // One who gets up and goes on at once went in feet first.
+            let up = touch + 0.9;
+            let went: Vec<(f64, Vec3)> = recorded.iter().map(|&(t, p)| (t, if t > up { p + into * (4.0 * (t - up)) } else { p })).collect();
+            for play in 0..60 {
+                sim.out.actors[10].1 = went.clone();
+                past_base::go_past(&mut sim.out, 1000 + play as u64, play);
+                assert!(!sim.out.runner_slides[0].head_first && sim.out.actors[10].1 == went);
+            }
+        }
+        assert_eq!(format!("{:?}", sim.out.facts), facts);
+    }
+    assert!((8..30).contains(&head_first), "{head_first} of 60 head first");
 }

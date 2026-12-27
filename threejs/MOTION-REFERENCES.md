@@ -1015,10 +1015,17 @@ were from the knees, and one was from a stand, but these are only a few catchers
 
 | Source | What it says | In the viewer |
 | --- | --- | --- |
-| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base. |
+| [Sports Info Solutions, 2024 season](https://www.sportsinfosolutions.com/?p=6845) | Head-first slides: 30% at second, 48% at third, 38% at home. Of all slides 62% are feet first, 34% head first, 3% a hook slide with a reach of the hand and 1% a swim move. | The same shares of head-first men at each base (the simulation draws them, `live/past_base.rs`). |
 | The same | A player keeps to one way. Shohei Ohtani went feet first on all 79 slides, José Caballero head first on 88%. | Each man always slides the same way at a base. |
 | 57 MLB clips of steals and close plays, June 1 to 20, 2024 (MLB's public game feed, `statsapi.mlb.com`), read by eye | Head first: he leaves his feet about 0.45 s before the touch, is flat at the touch, on his hands and knees 0.6 to 0.7 s after it and on his feet about 2 s after it. Feet first: up in about 1 s. | The simulation's times down to the touch. Hands and knees about 0.7 s after he stops, standing 1.75 s after it. |
 | The same clips | Either leg leads. One arm reaches for the base and the other is out to the side. With a fielder in the way the runner goes by on the open side and reaches with the near hand. | The same. |
+
+Past the base (2026-12-27): 38 men on MLB clips, listed with their links in
+[the note](../docs/calibration/2026-12-27-past-the-base.md). Head first a man slides on for 0.3 to 0.5 s after the
+touch. Most stop with the hand on the base; about one in five goes over it until his feet are at it.
+Feet first he stops with his foot at the near edge and stands up over it. Some lie well back with the
+front leg long and off the ground, others sit nearly upright. On his feet his hips go up to 0.5 m
+past the base over the foot that is on it, and he is back after 1 to 1.5 s.
 
 Not from a source: the share of men who lead with the left leg (35%), how wide
 a runner goes round a tag (0.36 of his height at a bag, 0.6 at home), and how

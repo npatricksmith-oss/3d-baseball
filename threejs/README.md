@@ -391,9 +391,10 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second, third or home that the simulation
 made (runner, base, start, touch, end, and when he is up). At home he slides on over
-the plate to the point `to`, gets up there and walks to his dugout. The recording does
-not say how he slides, so the viewer gives each man a way of his own
-(`slidingForm` in `profiles.js`, `slide-choice.js`):
+the plate to the point `to`, gets up there and walks to his dugout. The recording says
+if he goes in head first (`headFirst`), and his track has how far he slides or steps past
+second or third (`spot`) before he comes back. The viewer gives each man a leading leg and
+a way to lie back of his own (`slidingForm` in `profiles.js`, `slide-choice.js`):
 
 - feet first on his own leading leg, left or right. As he drops, he lifts that
   heel clear of the dirt and reaches forward with the opposite arm for balance.

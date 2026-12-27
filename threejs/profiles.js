@@ -113,17 +113,12 @@ export function pitchingForm(id) {
   return motions.get(id)
 }
 
-// How a runner slides: the same way each time, as most of them do. In 2024 the
-// share of head-first slides was 30% at second, 48% at third and 38% at home
-// (Sports Info Solutions), and single players went from 0 to 88%. So he goes in
-// head first at a base if that share is above his own number. Either leg leads
-// in MLB clips. The share of left legs is our choice.
-const HEAD_FIRST = { 2: 0.3, 3: 0.48, 4: 0.38 }
+// Which leg a runner puts out in front when he slides feet first, the same each time. Either
+// leg leads in MLB clips. The share of left legs is our choice. The recording has who goes in
+// head first (sim, live/past_base.rs). `back`: how far he lies back, from a man who sits nearly
+// upright (0) to one who is in one long line with his leg (1). Both are seen on film.
 const LEFT_LEG = 0.35
-const slidingForm = (id) => ({
-  leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1,
-  headFirst: [2, 3, 4].filter((base) => share(id, 0x5a13) < HEAD_FIRST[base]),
-})
+const slidingForm = (id) => ({ leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1, back: share(id, 0x2ad3) })
 
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the
 // widths of men from about 15% lighter to 15% heavier for their height.

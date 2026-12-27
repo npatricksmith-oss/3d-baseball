@@ -51,6 +51,10 @@ export function inMirror(pose, mirror) {
   }
 }
 
+// A hitter who bats left has his pose stored as its mirror image, also as he runs the bases. This is
+// the man where he is drawn, for anybody who has to reach him or keep off him.
+export const asDrawn = (pose) => (pose.mirror < 0 ? inMirror(pose, 1) : pose)
+
 // His chest's own axes, from the middle of his hips.
 function chestFrame({ pelvis, chest }) {
   const turn = new Quaternion().setFromRotationMatrix(

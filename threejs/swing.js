@@ -29,6 +29,7 @@ const CLEARED = 0.127
 // The longest his back may be drawn, from his hips to his neck, as a share of
 // his height. Standing, it is 0.52.
 export const LONGEST_BACK = 0.585
+const LONGEST_LEG = 0.88 // from hip to ankle, in statures (withinReach in legs.js)
 
 // In-play pitches have two ball knots at the collision. Look for the first rapid knob descent
 // in the last 220 ms, excluding the earlier, slower bat waggle.
@@ -736,6 +737,20 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
     reach.setZ(0).setLength(short * ahead * ease(t, finish, finish + 0.12) * (step.initial ? ease(step.travel, 0, 1) : 1))
     pelvis.add(reach)
     neck.add(reach)
+  }
+  // He stands on the base with one foot on it and the other one beyond it. As he comes back over
+  // them his hips go down as far as the farther leg needs, or that shoe would come up.
+  const slow = exit * ease(gone, 3, 6) * (1 - ease(run.speed, 0.5, 1.2))
+  const tooHigh = slow && Math.max(0, ...[-1, 1].map((side) => {
+    const step = run.foot(side)
+    if (step.initial) return 0
+    const span = step.ankle.clone().sub(pelvis).addScaledVector(hipOffset, -side)
+    const flat = (1 - ease(step.heel, 0, 0.15)) * (1 - ease(step.ankle.z, 0.1, 0.13))
+    return flat * Math.max(0, -span.z - Math.sqrt(Math.max(0, (LONGEST_LEG * stature) ** 2 - span.x ** 2 - span.y ** 2)))
+  }))
+  if (tooHigh) {
+    pelvis.z -= slow * tooHigh
+    neck.z -= slow * tooHigh
   }
   const legs = [],
     arms = []

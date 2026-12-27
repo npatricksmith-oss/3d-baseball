@@ -201,9 +201,11 @@ pub fn slides(step: &PitchStep) -> Value {
         .map(|s| {
             let mut slide = json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
                 "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
-                "end": s.t_end as f32, "up": s.t_up as f32});
+                "end": s.t_end as f32, "up": s.t_up as f32, "headFirst": s.head_first});
             if s.base == 4 && s.t_touch.is_finite() {
                 slide["to"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
+            } else if s.t_touch.is_finite() {
+                slide["spot"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
             }
             slide
         })

@@ -2,6 +2,7 @@ import { restMotion } from './locomotion.js'
 import { hipBend, prepStep, stanceHalf, stepBack, staysTall } from './prep-step.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
+import { asDrawn } from './bat-hold.js'
 import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
@@ -57,6 +58,7 @@ import { coverHand, lineUp, lookBack } from './catch-form.js'
 import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
+import { withoutReturn } from './past-base.js'
 
 // Between signs a catcher keeps moving his feet: he re-sets a shoe a
 // few centimetres, comes up on the balls of his feet and settles. The
@@ -659,7 +661,7 @@ const stepOffs = new WeakMap()
 // He goes down on a knee for the tag (low-tag.js).
 function kneelPlan(play, event, base) {
   const runner = event.tags?.length && play.actors.find((a) => a.id === event.tags.at(-1).runner)
-  return runner ? lowTag(event, runner, (at) => playerPose(play, runner, at, event.at, [event], base)) : null
+  return runner ? lowTag(event, runner, (at) => asDrawn(playerPose(play, runner, at, event.at, [event], base))) : null
 }
 
 function afterTag(play, event, stanceAt, base) {
@@ -998,7 +1000,7 @@ export function hitterIntoBase(pose, play, actor, t, takeOff) {
       actor: { ...actor, track: actor.track.map(([at, spot, yaw]) => [at, over(spot), yaw]) },
       play: {
         ...play,
-        slides: play.slides?.map((e) => (e.away ? { ...e, away: -e.away } : e)),
+        slides: play.slides?.map((e) => ({ ...e, away: -(e.away ?? 0), ...(e.spot && { spot: over(e.spot) }) })),
         divesBack: play.divesBack?.map((e) => ({ ...e, from: over(e.from), to: over(e.to) })),
       },
     })
@@ -1590,7 +1592,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watching = back ? ease(dt, -0.62, -0.16) * (1 - ease(dt, 0.03, 0.42)) * (1 - throwMove) : 0
   const eyes = eyesAt(play, actor, t, contact, base,
     actor.fielding ? (at) => headingFor(actor, root, at, null, null, null, cover, 0, contact)
-      : tagging && tagFacing(tagging, (at) => course(tagging.track, at, 0.486).heading), cover)
+      : tagging && tagFacing(tagging, (at) => course(withoutReturn(tagging.track, base), at, 0.486).heading), cover)
   const live = eyes ? ease(t, contact, contact + 0.3) * (1 - shuffle) : 0
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   // Going back for a fly an outfielder keeps his chest partly turned to it.
@@ -2474,11 +2476,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const over = spine.length() - 0.575 * style.stature
     if (over > 0) {
       spine.setLength(over)
-      // Nor does the leg to the bag. That ankle is up on its toe there.
+      // Nor does the leg to the bag. On a long one that ankle is up on its toe there.
       const rear = legs[throwingSide > 0 ? 1 : 0]
-      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, 0.09 + TOE_RISE)))
-      const most = LONGEST * style.stature
-      const past = ease(opened, 0, 0.5) * Math.max(0, fromToe.length() - most)
+      const onToe = 0.09 + TOE_RISE * ease(opened, 0, 0.5)
+      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, onToe)))
+      const past = Math.max(0, fromToe.length() - LONGEST * style.stature)
       spine.addScaledVector(fromToe.normalize(), -past)
       pelvis.add(spine)
       for (const leg of legs) {

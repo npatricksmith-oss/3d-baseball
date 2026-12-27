@@ -1511,6 +1511,8 @@ impl Game {
                         &shuffle_of(base),
                         self.runner_speed.speed(id),
                         runner_tau(id),
+                        // One who sees the ball get away is up and gone.
+                        on.map_or_else(|| crate::live::past_base::head_first_past_m(seed, play, id), |_| 0.0),
                     );
                     if let Some(on) = on {
                         on.extend(&mut track);
