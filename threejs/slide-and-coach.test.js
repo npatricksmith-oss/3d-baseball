@@ -117,10 +117,13 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     const runner = { id: 3, fielding: false, track }
     const play = { ball: [[0, [0, 0, 0], [0, 0, 0]]], duration: end + 3, actors: [runner] }
     const pose = (t) => playerPose(play, runner, t, 0.3, [], base)
-    const [running, standing] = [pose(start - 0.5), pose(up + 0.4)]
+    // One who runs in on his feet sinks on his knees as he stops, and has come up again
+    // after 0.9 s. The one who slid is up at once.
+    const [running, standing] = [pose(start - 0.5), pose(up + 0.9)]
     play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
     assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
-    assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    assert.deepEqual(pose(up + 0.9), standing, 'he stands like any other runner')
+    assert.ok(Math.abs(pose(up + 0.4).pelvis.z - standing.pelvis.z) < 0.02, 'up when the simulation has him up')
     // The last running stride gives way to a raised leading heel.
     // Check the whole descent, including the part before he sits down.
     let extended = 0
