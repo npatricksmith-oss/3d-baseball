@@ -54,7 +54,7 @@ import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-
 import { catcherDown, chaseLow, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
-import { coverHand, lineUp, lookBack } from './catch-form.js'
+import { coverHand, lineUp, lookBack, stepToBall } from './catch-form.js'
 import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
@@ -1763,7 +1763,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const aside = actor.beside && actor.own && event && poseAt(actor.track, event.at).position.distanceTo(poseAt(actor.own, event.at).position) > 0.1
   const behind = event && !aside && lineUp(event)
   if (behind) {
-    const step = ease(dt, -0.82, -0.08) * (1 - ease(dt, 0.08, 0.62)) * (1 - throwMove)
+    const step = stepToBall(dt) * (1 - throwMove)
     pelvis.addScaledVector(behind, step)
     neck.addScaledVector(behind, step)
   }
