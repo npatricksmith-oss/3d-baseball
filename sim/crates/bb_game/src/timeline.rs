@@ -193,6 +193,8 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // (A home run or a ball out of play is already over by `t_end`: they go 0.4 s after.)
     let t_call = step.pitch_flight.last().t + UMPIRE_SIGNAL_S;
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
+    // (runner, the base he had, his jog)
+    let mut jogs: Vec<(u16, u8, running::Jog)> = Vec::new();
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
         if matches!(
@@ -222,8 +224,24 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             _ => (t_after, if home_run { HR_TROT_MPS } else { JOG_MPS }),
         };
         let Some((_, track)) = tracks.iter_mut().find(|(id, _)| id == runner) else { continue };
+        let live = track.last().unwrap().0;
         running::award_jog(track, *from, *to, t_jog, pace);
+        let first = track.partition_point(|k| k.0 <= live).saturating_sub(1);
+        jogs.push((*runner, *from, running::Jog { first, to: *to }));
+    }
+    // From the man farthest on back: nobody passes the man ahead of him.
+    jogs.sort_by_key(|j| core::cmp::Reverse(j.1));
+    let track_of: Vec<usize> = jogs
+        .iter()
+        .map(|j| tracks.iter().position(|(id, _)| *id == j.0).unwrap())
+        .collect();
+    for (i, (_, _, jog)) in jogs.iter().enumerate() {
+        let mut track = std::mem::take(&mut tracks[track_of[i]].1);
+        if let Some(j) = i.checked_sub(1) {
+            running::trot_behind((&tracks[track_of[j]].1, &jogs[j].2), &mut track, jog);
+        }
         t_end = t_end.max(track.last().unwrap().0);
+        tracks[track_of[i]].1 = track;
     }
     // A dive the play ended during (the deciding fact can come on the dive's own tick): the
     // diver finishes his lunge to where his body lands and lies there until he is up, and
@@ -1099,6 +1117,63 @@ mod tests {
         }
     }
 
+    // The hitter is at a run when his home run leaves, and the runner ahead of him starts from
+    // rest on first. He may not pass him (OBR 5.09(b)(9)): he slows down behind him.
+    #[test]
+    fn nobody_passes_the_man_ahead_of_him_on_a_home_run_trot() {
+        const BASE_L: f64 = 27.432;
+        for (short, speed) in [(2.0, 0.5), (3.0, 3.0), (6.0, 6.0), (12.0, 8.0), (25.0, 8.0)] {
+            let run = |s: f64, v: f64, from: u8, start: f64| {
+                let mut track: Vec<(f64, bb_math::Vec3)> = (0..=10)
+                    .map(|k| 0.1 * k as f64)
+                    .map(|t| (4.0 + t, crate::live::path_pos(s + v * (t - 1.0))))
+                    .collect();
+                running::award_jog(&mut track, from, 4, start, 4.8);
+                (track, running::Jog { first: 10, to: 4 })
+            };
+            let (ahead, his) = run(BASE_L, 0.0, 1, 5.4);
+            let (alone, jog) = run(BASE_L - short, speed, 0, 5.4);
+            let mut track = alone.clone();
+            running::trot_behind((&ahead, &his), &mut track, &jog);
+            let label = format!("{short} m short at {speed} m/s");
+            if short > 20.0 {
+                assert_eq!(
+                    track, alone,
+                    "{label}: he has room, and his trot is as before"
+                );
+            }
+            let left = |track: &[(f64, bb_math::Vec3)], t: f64| -> f64 {
+                track
+                    .windows(2)
+                    .filter(|w| w[1].0 > t)
+                    .map(|w| {
+                        let whole = (w[1].1 - w[0].1).norm();
+                        whole * ((w[1].0 - t) / (w[1].0 - w[0].0)).min(1.0)
+                    })
+                    .sum()
+            };
+            let home = ahead.last().unwrap().0;
+            for k in 0.. {
+                let t = 5.0 + 0.1 * k as f64;
+                if t >= home {
+                    break;
+                }
+                let gap = left(&track, t) - left(&ahead, t);
+                assert!(gap > 0.9, "{label}: {gap:.2} m behind him at {t:.1} s");
+            }
+            for w in track.windows(2) {
+                assert!(w[1].0 > w[0].0, "{label}: his knots are in order");
+            }
+            for base in 1..=4 {
+                let bag = crate::play::base_pos(base % 4);
+                assert!(
+                    track.iter().any(|k| (k.1 - bag).norm() < 0.05),
+                    "{label}: he touches base {base}"
+                );
+            }
+        }
+    }
+
     // A hitter running when his fly ball leaves the park goes on into his trot. He does not
     // stop dead as it clears the fence, stand, and start again (found 2026-12-20: seed 17
     // play 146 and seed 3 play 232 went from a run to standing in one step).
@@ -1166,10 +1241,15 @@ mod tests {
                 if held_up {
                     continue;
                 }
+                // Nor does he run up on a runner who was still on first: he waits behind him.
+                let behind = step
+                    .rules_events
+                    .iter()
+                    .any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { from: 1, .. }));
                 let braking = knots.last().unwrap().0 - 2.5;
                 for &(t, v) in speeds[running..].iter().filter(|s| s.0 < braking) {
                     assert!(
-                        v > 2.0,
+                        behind || v > 2.0,
                         "seed {seed} play {}: the hitter is down to {v:.2} m/s at {t:.2} s",
                         step.play
                     );

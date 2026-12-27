@@ -1,0 +1,69 @@
+id = "tag-013"
+title = "Runner who went back past second in a rundown and is tagged on his way to it again is out at second"
+rules = ["OBR Tag", "rules-spec 5.5", "data-formats 4.3"]
+milestone = "M4"
+tags = ["tag"]
+[initial]
+inning = 2
+bases = { first = "A.5" }
+batter = "A.6"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "BaseLeft"
+t = 0.6
+agent = "A.5"
+base = 1
+[[step]]
+fact = "BallTouched"
+t = 1.0
+what = "Ground"
+pos = [20.0, 50.0]
+[[step]]
+fact = "GloveSecured"
+t = 2.4
+fielder = "H.RF"
+pos = [22.0, 55.0]
+[[step]]
+fact = "BaseTouched"
+t = 4.0
+agent = "A.5"
+base = 2
+[[step]]
+fact = "BaseTouched"
+t = 4.1
+agent = "A.6"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 4.2
+agent = "A.5"
+base = 2
+[[step]]
+fact = "RunnerPosition"
+t = 8.2
+runner = "A.5"
+pos = [3.5, 35.294]
+[[step]]
+fact = "RunnerPosition"
+t = 8.3
+runner = "A.5"
+pos = [2.5, 36.294]
+[[step]]
+fact = "TagContact"
+t = 8.4
+fielder = "H.SS"
+runner = "A.5"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.5", base = 2, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 10.0
+[expect]
+outs = 1
+bases = { first = "A.6" }
