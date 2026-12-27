@@ -26,11 +26,22 @@ const ARMS: [&str; 7] = [
     "starter",
     "bullpen",
 ];
-/// Games in a season, and what a rotation and a bullpen pitch: outs a game, and the outs of
-/// the man-season that `Value` counts.
+/// Games in a season, and the outs a game of a starter and of a bullpen in a full season of
+/// this league (seed 2026).
 const SEASON: f64 = 162.0;
-const STARTER: f64 = 17.0 / 540.0;
-const PEN: f64 = 12.0 / 190.0;
+const STARTER: f64 = 16.4;
+const PEN: f64 = 10.6;
+
+/// Runs that a pitcher saves with each out: `Value` counts a man-season of his role. About
+/// half of a bullpen's outs come from men whose role is starter.
+fn an_out(p: &Person, m: &ValueModel) -> f64 {
+    let outs = if p.player.role == Role::RP {
+        190.0
+    } else {
+        540.0
+    };
+    p.value(m) / outs
+}
 
 /// Runs a season on the field at the plate, and with legs and glove, of a hitter.
 fn hitter(p: &Person, m: &ValueModel) -> (f64, f64) {
@@ -71,18 +82,12 @@ fn paper(l: &League, m: &ValueModel, t: &TeamSpec) -> [f64; 4] {
     let nine = t.fielders[1..].iter();
     let bat: f64 = nine.clone().chain(&t.dh).map(|s| hitter(of(s), m).0).sum();
     let glove: f64 = nine.map(|s| hitter(of(s), m).1).sum();
-    let pen: Vec<f64> = t
-        .bullpen
-        .iter()
-        .filter(|(s, _)| of(s).player.role == Role::RP)
-        .map(|(s, _)| of(s).value(m))
-        .collect();
-    let pen_mean = pen.iter().sum::<f64>() / pen.len().max(1) as f64;
+    let pen: f64 = t.bullpen.iter().map(|(s, _)| an_out(of(s), m)).sum();
     [
         bat / SEASON,
         glove / SEASON,
-        of(&t.fielders[0]).value(m) * STARTER,
-        pen_mean * PEN,
+        an_out(of(&t.fielders[0]), m) * STARTER,
+        pen / t.bullpen.len().max(1) as f64 * PEN,
     ]
 }
 
@@ -154,7 +159,7 @@ fn swap(l: &League, m: &ValueModel, s: &mut Side, arm: &str, best: bool, n: usiz
             let pool = ranked(pool.map(|id| &l.people[id]).collect(), |p| p.value(m));
             let p = pick(&pool, best, 20, n);
             stand_in(&mut s.spec.fielders[0], p);
-            s.paper[2] = p.value(m) * STARTER;
+            s.paper[2] = an_out(p, m) * STARTER;
         }
         "bullpen" => {
             let pool = l.active.iter().flatten().map(|id| &l.people[id]);
@@ -162,15 +167,17 @@ fn swap(l: &League, m: &ValueModel, s: &mut Side, arm: &str, best: bool, n: usiz
             let pool = ranked(pool, |p| p.value(m));
             let (mut sum, mut men) = (0.0, 0);
             for (man, _) in &mut s.spec.bullpen {
-                if l.people[&man.who.player_id].player.role != Role::RP {
+                let now = &l.people[&man.who.player_id];
+                if now.player.role != Role::RP {
+                    sum += an_out(now, m);
                     continue;
                 }
                 let p = pick(&pool, best, 40, 8 * n + men);
                 stand_in(man, p);
-                sum += p.value(m);
+                sum += an_out(p, m);
                 men += 1;
             }
-            s.paper[3] = sum / f64::from(men.max(1) as u32) * PEN;
+            s.paper[3] = sum / s.spec.bullpen.len().max(1) as f64 * PEN;
         }
         _ => unreachable!("{arm} is an arm between clubs"),
     }

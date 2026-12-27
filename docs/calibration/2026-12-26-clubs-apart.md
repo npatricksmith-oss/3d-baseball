@@ -95,23 +95,25 @@ The example `paper_strength` played 3,500 games on main `9e0bd266` (league seed 
 
 | Clubs | Runs a game on paper | Real | Won | Promised |
 | --- | ---: | ---: | ---: | ---: |
-| Strong against weak | 1.47 | 1.26 ± 0.18 | .632 ± .022 | .655 |
-| Strong against middle | 0.67 | 0.99 ± 0.18 | .610 ± .022 | .570 |
-| Middle against weak | 0.80 | 0.50 ± 0.16 | .562 ± .022 | .585 |
-| **All three** | **0.98** | **0.92 ± 0.10** | **.601 ± .013** | **.603** |
+| Strong against weak | 1.50 | 1.26 ± 0.18 | .632 ± .022 | .657 |
+| Strong against middle | 0.69 | 0.99 ± 0.18 | .610 ± .022 | .573 |
+| Middle against weak | 0.80 | 0.50 ± 0.16 | .562 ± .022 | .584 |
+| **All three** | **1.00** | **0.92 ± 0.10** | **.601 ± .013** | **.605** |
 
 The share of 0.78 ± 0.18 in the season above was thus partly chance.
 
-Then between two copies of one club, where one has the best regulars of the league at one task and the other the worst:
+Then between two copies of one club, where one has the best regulars of the league at one task and the other the worst (the pitchers also in the leagues of seeds 2027 and 2028, 1,340 games each):
 
 | Task | Runs a game on paper | Real | Share |
 | --- | ---: | ---: | ---: |
 | At the plate | 2.39 | 2.62 ± 0.17 | 1.09 ± 0.07 |
 | **In the field** | 2.64 | 1.59 ± 0.17 | **0.60 ± 0.06** |
-| Starters | 0.67 | 0.31 ± 0.18 | 0.46 ± 0.26 |
-| Bullpen | 0.55 | 0.19 ± 0.17 | 0.35 ± 0.32 |
+| Starters | 0.63 | 0.31 ± 0.10 | 0.50 ± 0.17 |
+| True relievers | 0.13 | 0.11 ± 0.11 | 0.86 ± 0.83 |
 
-So the glove counts too much in `Value`. #976 measures it again. Pitchers look too dear also, but the difference on paper is small here, so these two shares are rough.
+- **The glove counts too much** in `Value`. #976 measures it again.
+- **Pitchers are not clear.** In the full season of section 6 one run on paper gave 1.01 ± 0.14 runs for the 292 men with the role starter, and 0.79 ± 0.23 for the 100 relievers (60 outs or more). The best 20 starters against the worst 20 give less here.
+- **True relievers change little,** because they pitch only about 4.7 outs of a club's game. Men with the role starter pitch the other 5.9 outs of a bullpen.
 
 **What is different in MLB.** The standings of 2021 to 2025 ([MLB Stats API](https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=2025)) against our season of section 6, in runs a game between the 30 clubs:
 
