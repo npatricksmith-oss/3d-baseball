@@ -2434,11 +2434,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const over = spine.length() - 0.575 * style.stature
     if (over > 0) {
       spine.setLength(over)
-      // Nor does the leg to the bag. That ankle is up on its toe there.
+      // Nor does the leg to the bag. On a long one that ankle is up on its toe there.
       const rear = legs[throwingSide > 0 ? 1 : 0]
-      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, 0.09 + TOE_RISE)))
-      const most = LONGEST * style.stature
-      const past = ease(opened, 0, 0.5) * Math.max(0, fromToe.length() - most)
+      const onToe = 0.09 + TOE_RISE * ease(opened, 0, 0.5)
+      const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, onToe)))
+      const past = Math.max(0, fromToe.length() - LONGEST * style.stature)
       spine.addScaledVector(fromToe.normalize(), -past)
       pelvis.add(spine)
       for (const leg of legs) {

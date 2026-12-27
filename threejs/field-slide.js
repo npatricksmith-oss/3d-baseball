@@ -373,11 +373,12 @@ export function feetFirst(pose, actor, slide, t, style) {
       // more then: a knee folds only so far.
       const from = ankle.clone().sub(leg.hip.clone().lerp(point(seat, heading, side * HIP_HALF * build, 0, 0), weight))
       const under = 0.81 * leg.length + 0.75 * from.z
-      const late = Math.max(0, under - from.dot(forward(heading)))
-      ankle.addScaledVector(forward(heading), late * ease(down, 0, 0.2) * (1 - gather))
+      const late = Math.max(0, under - from.dot(forward(heading))) * ease(down, 0, 0.2) * (1 - gather)
+      ankle.addScaledVector(forward(heading), late)
+      from.addScaledVector(forward(heading), late)
       // The heel that comes up to his seat as he runs goes down before that.
       const flat = Math.hypot(from.x, from.y)
-      const near = 0.74 * leg.length
+      const near = 0.7 * leg.length
       if (flat < near) ankle.z = Math.min(ankle.z, leg.hip.z + (seat.z - leg.hip.z) * weight - Math.sqrt(near ** 2 - flat ** 2))
     }
     // Put out on the way in, he slides on across the base, and his legs ride up over it. The
