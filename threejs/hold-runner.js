@@ -32,7 +32,7 @@ const RUNNER_GOES_S = [0.25, 0.75]
 // Two hops to his right. Both feet are off the ground for part of each hop.
 // Every step is when it starts and lands, as shares of the time that the
 // recording gives him, and how much of the way the foot has then done.
-const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
+const LEAD = [[0.01, 0.33, 0.5], [0.5, 0.82, 1]]
 const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
 const HOP_M = 0.1
 const LOW_M = 0.07
