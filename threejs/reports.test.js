@@ -18,5 +18,6 @@ test('only reports from the game on screen offer to go to the moment', () => {
   assert.ok(!sameGame(report, { seed: '7', league: false }))
   assert.ok(!sameGame(report, { seed: '14054', league: true }))
   assert.ok(!sameGame({ ...report, game: 'League game, day 3, BOS @ NYC' }, { seed: '14054' }))
+  assert.ok(!sameGame({ ...report, game: 'Practice game, BOS @ NYC' }, { seed: '14054' }))
   assert.ok(!sameGame({ ...report, link: '' }, { seed: '14054' }))
 })

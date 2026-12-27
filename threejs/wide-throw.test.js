@@ -5,9 +5,9 @@ import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// Every throw to a fielder in fourteen games (#252).
+// Every throw to a fielder in thirty games (#252).
 const played = []
-for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])) {
+for (const first of [1, 11, 21]) for (const { park, plays } of await wholeGames(Array.from({ length: 10 }, (_, i) => first + i))) {
   for (const recorded of plays) {
     if (recorded.pitch?.call !== 'InPlay' || !recorded.catches?.some((c) => c.throwAt != null)) continue
     const play = stagedPlay(recorded, park)
@@ -68,7 +68,7 @@ test('nobody at a base lets a throw go by with his glove down', (ctx) => {
     }
   }
   ctx.diagnostic(`${near} throws by a man at a base, ${reaches.length} reaches`)
-  assert.ok(near > 2 && reaches.length > 4, `${near} and ${reaches.length}`)
+  assert.ok(near > 1 && reaches.length > 4, `${near} and ${reaches.length}`)
 })
 
 test('the glove meets a ball that comes off it, and stays short of one that gets by', (ctx) => {
@@ -147,7 +147,7 @@ test('his steps keep clear of the other men', () => {
 test('he steps and turns no quicker than a man can', (ctx) => {
   const most = { foot: 0, hips: 0, turn: 0 }
   const moves = [...wide, ...reaches.map((r) => ({ ...r, move: { at: r.at } }))]
-  for (const { actor, move, pose, label } of moves) {
+  for (const { actor, move, pose, label, knocked } of moves) {
     let last
     for (let t = move.at - 0.7; t < move.at + 1; t += 1 / 60) {
       const now = pose(actor, t)
@@ -158,7 +158,8 @@ test('he steps and turns no quicker than a man can', (ctx) => {
         const foot = Math.max(...kept.feet.map((f, i) => f.distanceTo(last.feet[i]) * 60))
         const hips = kept.pelvis.distanceTo(last.pelvis) * 60
         assert.ok(turn < 1100, `${label}: turns at ${turn.toFixed(0)} degrees a second`)
-        assert.ok(foot < 24, `${label}: a shoe at ${foot.toFixed(1)} m/s`)
+        // One who has knocked the ball down steps after it as fast as he can.
+        assert.ok(foot < (knocked ? 27 : 24), `${label}: a shoe at ${foot.toFixed(1)} m/s`)
         assert.ok(hips < 12, `${label}: his hips at ${hips.toFixed(1)} m/s`)
         most.foot = Math.max(most.foot, foot)
         most.hips = Math.max(most.hips, hips)

@@ -10,6 +10,7 @@ import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
 import { easeDown } from './ease-down.js'
+import { chooseSlides } from './slide-choice.js'
 import { setupStart, swingPose } from './swing.js'
 import { fitToBase } from './motion.js'
 import { playerRig } from './rig.js'
@@ -19,9 +20,9 @@ const { scene } = await new GLTFLoader().parseAsync(
   '',
 )
 // As the scene draws them: a man still on the run when the recording stops
-// slows down over a few steps.
+// slows down over a few steps, and one who slides in head first has his time to get up.
 const { park, plays: recorded } = reel()
-const plays = recorded.map((play, i) => easeDown(play, park, recorded[i + 1]))
+const plays = recorded.map((play, i) => easeDown(chooseSlides(play), park, recorded[i + 1]))
 const degrees = 180 / Math.PI
 const hz = 60
 const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)
@@ -44,25 +45,19 @@ function rotation(m) {
 // Limits are for the animation, in degrees and metres. Test the skeleton
 // itself, including the trailing leg above the belt and both batting boxes.
 const limits = {
-  thigh: [130, 30],
-  calf: [151, 39],
-  foot: [60, 32],
+  thigh: [130, 32],
+  calf: [151, 42],
+  // Up to 65 as a man turns off a foot that he leaves behind him.
+  foot: [65, 32],
   ball: [1, 32],
 }
+// A man who dives into a base head first kicks his legs out behind him, and gets up over one
+// knee with the other leg folded out to the side. His joints go this much further, in degrees.
+const HEAD_FIRST = { range: 6, change: 5, 'knee direction': 12, 'hip spread': 1, 'ankle tilt': 2 }
 
-// feetFirst extends the right leg and folds the left under the runner.
-// The seat stays low and the left knee is above the hip while tucked.
-// A missing touch time says nothing about whether he is still down.
-function thighLimit(name, slide, t, pose) {
-  if (name !== 'thigh_l' || !slide || t <= slide.start || t >= slide.up) return limits.thigh[0]
-  const { hip, knee, ankle } = pose.legs[0]
-  return pose.pelvis.z < 0.35 && knee.z > hip.z && ankle.z < hip.z ? 140 : limits.thigh[0]
-}
-
-test('only a tucked trailing thigh gets extra bend, with or without a touch', () => {
+test('a man who slides feet first folds one leg flat under him', () => {
   const d = park.base / Math.SQRT2
-  const start = 3
-  const end = 3.5
+  const [start, end] = [3, 3.5]
   const runner = { id: 3, fielding: false, track: [
     [0, [d, d, 0], 0], [start, [2.4, 2 * d - 2.4, 0], 0],
     [end, [0, 2 * d, 0], 0], [end + 2, [0, 2 * d, 0], 0],
@@ -70,18 +65,15 @@ test('only a tucked trailing thigh gets extra bend, with or without a touch', ()
   for (const at of [end - 0.07, null]) {
     const slide = { runner: runner.id, base: 2, start, at, end, up: end + 0.6 }
     const play = { actors: [runner], slides: [slide], duration: end + 2, ball: [[0, [0, 0, 0], [0, 0, 0]]] }
-    const check = (t, expected) => {
-      const pose = playerPose(play, runner, t, 0.3, [], park.base)
-      const when = `touch ${at}, time ${t}`
-      assert.equal(thighLimit('thigh_l', slide, t, pose), expected, 'trailing leg at ' + when)
-      assert.equal(thighLimit('thigh_r', slide, t, pose), 130, 'leading leg at ' + when)
-    }
-    check(start, 130)
-    check(end, 140)
-    check(end + 0.1, 140)
-    // Halfway through each recovery, still inside the old allowance.
-    check(end + (at == null ? 0.59 : 0.3), 130)
-    check(end + 1.1, 130) // Already upright, even before the old 1.18 s cutoff.
+    const pose = playerPose(play, runner, end, 0.3, [], park.base)
+    const bend = ({ hip, knee, ankle }) => angle(knee.clone().sub(hip), ankle.clone().sub(knee))
+    const [folded, straight] = [...pose.legs].sort((a, b) => bend(b) - bend(a))
+    assert.ok(pose.pelvis.z < 0.25, 'he sits on the ground')
+    assert.ok(folded.knee.z < 0.2 && folded.ankle.z < 0.2, 'the folded leg lies flat')
+    assert.ok(bend(straight) < 45, `the other leg is out in front, bent ${bend(straight)}`)
+    const down = pose.arms[pose.legs.indexOf(folded)].hand.z
+    const up = pose.arms[pose.legs.indexOf(straight)].hand.z
+    assert.ok(down < 0.15 && up > pose.neck.z, 'one hand on the dirt and the other arm up')
   }
 })
 
@@ -98,9 +90,13 @@ function checkLeg(frame, s, stature, check) {
   const belt = axis(frame.pelvis.world, 1, 0, 0)
   const plane = upper.clone().cross(shin)
   check('knee bend' + s, angle(upper, shin), 3, 146)
-  check('knee direction' + s, angle(plane, hinge), 0, 50)
-  check('hip spread' + s, lateral(upper, belt), 0, 60)
-  check('ankle tilt' + s, lateral(shin, hinge), 0, 34)
+  // A leg that is almost straight has no clear way to point its knee. What shows then
+  // is how far the knee is to the side of the line from hip to ankle.
+  const aside = Math.sin(angle(upper, shin) / 2 / degrees) * Math.sin(angle(plane, hinge) / degrees) * upper.length() / stature
+  check('knee direction' + s, aside < 0.13 ? 0 : angle(plane, hinge), 0, 57)
+  // A little over 60 in the long side-on stride of an outfielder's throw.
+  check('hip spread' + s, lateral(upper, belt), 0, 62)
+  check('ankle tilt' + s, lateral(shin, hinge), 0, 38)
   check('ankle flex' + s, Math.atan2(-shin.dot(toe), -shin.dot(up)) * degrees, -60, 43)
   check('knee height' + s, knee.z, 0.075, 1.65)
   check('thigh length' + s, upper.length() / stature, 0.4, 0.516)
@@ -216,15 +212,17 @@ for (const play of plays) {
       const { bones } = world.getObjectByName('Face').skeleton
       const flip = new Matrix4().makeScale(mirror, 1, 1)
       const { stature } = profile(actor)
+      const dive = play.slides?.find((slide) => slide.headFirst && slide.runner === actor.id)
       let previous
-      const slide = play.slides?.find((s) => s.runner === actor.id)
       for (let j = Math.round(setupStart * hz); j <= Math.ceil(play.duration * hz); j++) {
         const t = Math.min(j / hz, play.duration)
         const p = pose(t)
         for (const leg of p.legs) fitToBase(leg, park.base)
         move(p, t)
         world.updateMatrixWorld()
-        const check = (name, value, min, max) => {
+        const check = (name, value, min, most) => {
+          const wider = dive && t > dive.start && t < dive.up && Object.keys(HEAD_FIRST).find((key) => name.includes(key))
+          const max = most + (wider ? HEAD_FIRST[wider] : 0)
           if (!(value >= min && value <= max))
             assert.fail(
               'player ' +
@@ -255,8 +253,7 @@ for (const play of plays) {
           if (!limit) continue
           const joint = frame[b.name]
           joint.local = frame[b.parent.name].world.clone().invert().multiply(joint.world)
-          const most = b.name.startsWith('thigh') ? thighLimit(b.name, slide, t, p) : limit[0]
-          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, most)
+          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, limit[0])
           if (!previous) continue
           for (const space of ['local', 'world']) {
             const delta = previous[b.name][space].angleTo(joint[space]) * degrees

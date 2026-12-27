@@ -101,7 +101,19 @@ function roundHitter(play, actors, hitter) {
   })
 }
 
-export function wayRound(track, x, y, contact, catches) {
+// One who turns back just there does not go past. He turns a little sooner.
+function stayOff(track, x, y, contact, end) {
+  const times = new Set(track.map(([t]) => t))
+  for (let t = contact + FINE_S; t < end; t += FINE_S) times.add(t)
+  return [...times].sort((a, b) => a - b).map((t) => {
+    const { position: p, yaw } = poseAt(track, t)
+    const gap = Math.hypot(p.x - x, p.y - y)
+    const out = t > contact && gap > 0.05 ? Math.max(1, ROOM_M / gap) : 1
+    return [t, [x + out * (p.x - x), y + out * (p.y - y), p.z], yaw]
+  })
+}
+
+function wayRound(track, x, y, contact, catches) {
   const end = track.at(-1)[0]
   const at = (t) => poseAt(track, t).position
   let near = null
@@ -113,37 +125,7 @@ export function wayRound(track, x, y, contact, catches) {
   if (!near) return null
   // The way he runs there, and the side of the hitter he is on already.
   const go = at(Math.min(end, near.t + 0.15)).sub(at(near.t - 0.15)).setZ(0)
-  let [from, to] = [near.t, near.t]
-  const inside = (t) => Math.hypot(at(t).x - x, at(t).y - y) < ROOM_M
-  while (from - FINE_S > contact && inside(from - FINE_S)) from -= FINE_S
-  while (to + FINE_S < end && inside(to + FINE_S)) to += FINE_S
-  const unit = (t) => {
-    const p = at(t)
-    const gap = Math.hypot(p.x - x, p.y - y) || 1
-    return { x: (p.x - x) / gap, y: (p.y - y) / gap }
-  }
-  const [a, b] = [unit(from), unit(to)]
-  // He is where the recording has him when he takes the ball.
-  const takes = catches.some((c) => c.at > from - FINE_S && c.at < to + FINE_S)
-  if (!takes && (go.length() < 0.05 || a.x * b.x + a.y * b.y > 0)) {
-    // He comes near and goes back again. He stays off on the side he comes from
-    // and goes back to: one direction all the way, however near he came.
-    let way = { x: a.x + b.x, y: a.y + b.y }
-    if (Math.hypot(way.x, way.y) < 0.1) way = { x: -a.y, y: a.x }
-    const size = Math.hypot(way.x, way.y)
-    const times = new Set(track.map(([t]) => t))
-    for (let t = from - FINE_S; t < to + 2 * FINE_S; t += FINE_S) if (t > contact && t < end) times.add(t)
-    return [...times].sort((c, d) => c - d).map((t) => {
-      const { position: p, yaw } = poseAt(track, t)
-      const [rx, ry] = [p.x - x, p.y - y]
-      const short = ROOM_M ** 2 - rx * rx - ry * ry
-      if (short <= 0 || t <= contact || t < from - FINE_S || t > to + FINE_S) return [t, [p.x, p.y, p.z], yaw]
-      const along = (rx * way.x + ry * way.y) / size
-      const push = Math.sqrt(short + along * along) - along
-      return [t, [p.x + (push * way.x) / size, p.y + (push * way.y) / size, p.z], yaw]
-    })
-  }
-  if (go.length() < 0.05) return null
+  if (go.length() < 0.05) return stayOff(track, x, y, contact, end)
   go.normalize()
   const across = { x: go.y, y: -go.x }
   const along = (p) => (p.x - near.p.x) * go.x + (p.y - near.p.y) * go.y
@@ -155,13 +137,19 @@ export function wayRound(track, x, y, contact, catches) {
   const before = clamp(start, 0.4, BEND_M)
   const fixed = catches.map((c) => along(at(c.at))).filter((s) => s > 0)
   const after = clamp(Math.min(BEND_M, ...fixed), 0.4, BEND_M)
+  // Only while he goes past, however slowly, not when he comes that way again later.
+  let [from, to] = [near.t, near.t]
+  while (from > contact && along(at(from)) > -before) from -= FINE_S
+  while (to < end && along(at(to)) < after) to += FINE_S
+  const beside = start < before
   const times = new Set(track.map(([t]) => t))
-  for (let t = near.t - 1.2; t < Math.min(end, near.t + 1.2); t += FINE_S) if (t > contact) times.add(t)
+  for (let t = from; t < Math.min(end, to); t += FINE_S) if (t > contact) times.add(t)
   return [...times].sort((a, b) => a - b).map((t) => {
     const { position: p, yaw } = poseAt(track, t)
     const s = along(p)
-    // Only while he goes past, not when he comes that way again later.
-    const share = Math.abs(t - near.t) > 1.2 ? 0 : s < 0 ? ease(s, -before, 0) : 1 - ease(s, 0, after)
+    const passing = s < 0 ? ease(s, -before, 0) : 1 - ease(s, 0, after)
+    // Beside him from the start, the catcher moves aside bit by bit.
+    const share = t < from || t > to ? 0 : beside ? passing * ease(t, contact, near.t) : passing
     return [t, [p.x + push * share * across.x, p.y + push * share * across.y, p.z], yaw]
   })
 }

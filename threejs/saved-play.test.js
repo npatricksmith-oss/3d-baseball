@@ -60,6 +60,10 @@ test('the board, the bases and the teams are the ones in the save', () => {
     assert.ok(after.outs >= before.outs && after.outs <= 3, name)
     assert.ok(play.pitch.batter && play.pitch.pitcher, name)
     assert.ok(play.actors.every((a) => a.playerId != null && a.throwingSide != null), name)
+    for (const actor of play.actors) {
+      const roster = Object.values(words).find((row) => row.startsWith(`id=${actor.playerId};`))
+      assert.equal(actor.family, /;family=([^;]+)/.exec(roster)?.[1], name)
+    }
   }
 })
 
@@ -169,6 +173,7 @@ test('a save from before the park and the names were kept opens in a park like i
   assert.throws(() => savedPlayRecording(old, bytes), /no ballpark/)
   const recording = savedPlayRecording(old, bytes, { spare: data.park })
   assert.match(recording.saved.warning, /no names and no park/)
+  assert.ok(recording.plays.every((play) => play.actors.every((a) => !a.family)))
   assert.equal((await validateReplay(JSON.parse(JSON.stringify(recording)))).ok, true)
   assert.deepEqual(recording.plays[0].ball, data.plays[0].ball)
 })
@@ -215,7 +220,7 @@ test('a play that the launcher sends opens the same as its files', async () => {
   assert.deepEqual(openedPlay({ kind: 'pair' }, answer).recording, data)
   const flagged = openedPlay({ kind: 'flagged', about: 'League', note: 'Look', when: '2026-12-01' },
     { recording: { ...data, matchup: 'BOS @ DEN practice, seed 4' }, at: 1, moment: { t: 2, camera: 'action' }, commit: 'abc' })
-  assert.deepEqual(flagged.recording.codes, ['BOS', 'DEN'])
+  assert.deepEqual([flagged.recording.codes, flagged.recording.practice], [['BOS', 'DEN'], true])
   assert.deepEqual([flagged.recording.saved.note, flagged.at, flagged.moment.t], ['Look', 1, 2])
 
   const file = (name, content) => new File([content], name)
@@ -231,6 +236,8 @@ test('a play that the launcher sends opens the same as its files', async () => {
   }
   const kept = await read({ matchup: 'BOS @ DEN', day: 3 }, 2)
   assert.deepEqual([kept.saved.about, kept.codes, kept.plays.length], [`Day 3 · BOS @ DEN · Play ${play.index}`, ['BOS', 'DEN'], 2])
+  assert.equal(kept.practice, undefined)
+  assert.equal((await read({ matchup: 'BOS @ DEN', practice: true }, 2)).saved.about, `Practice game · BOS @ DEN · Play ${play.index}`)
   assert.equal((await read({}, 1)).saved.about, `Seed 7 · Play ${play.index}`)
   assert.equal((await read({}, 3)).saved, undefined)
   // A file with its own checksum is checked as it was written, and then opens.

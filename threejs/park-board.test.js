@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { scoreHistory, scoreFrame } from './park-board.js'
+import { scoreHistory, scoreFrame, twoRows } from './park-board.js'
 import { scoreboard } from './scoreboard.js'
 
 const before = { top: true, inning: 1, outs: 0, balls: 0, strikes: 1, score: [0, 0], bases: [] }
@@ -32,4 +32,13 @@ test('double plays are not hits, and official totals replace provisional counts'
   ])
   assert.deepEqual(history[1].hits, [0, 0])
   assert.deepEqual(history[2], { hits: [2, 0], runs: [[3], []] })
+})
+
+test('a long result takes two rows of nearly the same length on the outfield board', () => {
+  assert.deepEqual(twoRows('Single to left'), ['Single to left'])
+  const long = 'Force out at second on a ball hit to short, Baker out, Diaz to Ellis, batter safe at first'
+  const rows = twoRows(long)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.join(' '), long)
+  assert.ok(Math.abs(rows[0].length - rows[1].length) < 12, rows.join(' | '))
 })

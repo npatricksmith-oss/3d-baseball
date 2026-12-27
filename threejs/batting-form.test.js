@@ -30,7 +30,8 @@ const pitches = [1, 2].flatMap((seed) => {
       pose: (t) => swingPose(play, hitter, t, info.batting, park.base) }]
   })
 })
-const swings = pitches.filter(({ batting }) => !batting.take && !batting.checked)
+// A swing that he tried to stop is in checked-swing.test.js.
+const swings = pitches.filter(({ batting }) => !batting.take && !batting.checked && !batting.stopped)
 const takes = pitches.filter(({ batting }) => batting.take)
 // When his front foot comes down for good.
 const lands = ({ pose, batting }) => {
@@ -74,8 +75,9 @@ test('after a miss he finishes with both feet down and does not start for first'
   assert.ok(misses.length > 10, 'only ' + misses.length + ' misses')
   for (const { play, info, park, hitter, batting: { contact, finish }, where } of misses) {
     const pose = (t) => momentAt(play, t, info, park).poseOf(hitter)
-    const planted = pose(contact + 0.1).legs.map(({ ankle }) => ankle.clone())
-    for (let t = contact + 0.1; t < finish + RETURN.follow; t += 0.02)
+    // By then the hips have pulled his back foot along (swing.test.js).
+    const planted = pose(contact + 0.2).legs.map(({ ankle }) => ankle.clone())
+    for (let t = contact + 0.2; t < finish + RETURN.follow; t += 0.02)
       for (const [i, { ankle }] of pose(t).legs.entries())
         assert.ok(ankle.distanceTo(planted[i]) < 0.05, `his ${i ? 'front' : 'back'} foot leaves its spot at ${t.toFixed(2)} s: ${where}`)
   }

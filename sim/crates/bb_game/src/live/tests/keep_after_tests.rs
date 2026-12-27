@@ -175,3 +175,67 @@ fn his_partners_private_dive_clock_does_not_change_his_choice() {
     eprintln!("goes {goes}, leaves {leaves}");
     assert!(goes > 0 && leaves > 0, "goes {goes}, leaves {leaves}");
 }
+
+/// A hard grounder through either side. Vary the gap to find the reads that put it
+/// just beyond dive range and those that put it well beyond even a running chance.
+#[test]
+fn a_middle_infielder_stays_on_a_close_grounder_until_the_hop() {
+    for (i, side) in [(SECOND, 1.0), (5, -1.0)] {
+        for force in [false, true] {
+            let fx = fixture(if force { &[(7, 1)] } else { &[] });
+            let runner = |id, base| RunnerIn {
+                id,
+                base,
+                speed: 8.2,
+                tau_s: bb_agents::running::LEAGUE_TAU_S,
+            };
+            let mut runners = vec![runner(fx.st.batter, 0)];
+            if force {
+                runners.push(runner(7, 1));
+            }
+            let mut inp = input(&fx, runners);
+            inp.ball.v = Vec3::new(10.0 * side, 39.0, 2.0);
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            sim.t = inp.t_contact + 0.45;
+            assert!(sim.ball_still_up());
+            assert_eq!(sim.force_pending_at_second(), force);
+            for f in &mut sim.f {
+                f.pos = Vec3::new(-25.0 * side, 25.0, 0.0);
+            }
+            let (mut close, mut far) = (0, 0);
+            for step in 0..100 {
+                let fd = &mut sim.f[i];
+                fd.pos = Vec3::new(side * f64::from(step) / 10.0, 45.0, 0.0);
+                fd.vel = Vec3::new(side * 2.5, 0.0, 0.0);
+                fd.role = Role::Chase;
+                fd.read_at = f64::NEG_INFINITY;
+                sim.read(i);
+                let pred = sim.f[i].belief.as_ref().unwrap();
+                let Some(pass) = sim.pass_by(i, pred) else {
+                    continue;
+                };
+                let miss = pass.short / (pass.t - sim.t);
+                if (1.3..2.0).contains(&miss) {
+                    close += 1;
+                    sim.set_chase(i);
+                    assert_eq!(sim.f[i].after.is_some(), !force);
+                    if !force {
+                        assert_eq!(sim.f[i].target, pass.at);
+                        assert_eq!(sim.decide(i), Decision::Go);
+                        assert!(!sim.commits_to_dive(i));
+                        sim.f[i].role = Role::Idle;
+                        assert!(sim.long_shot(i).is_none());
+                    }
+                } else if miss > 3.0 {
+                    far += 1;
+                    assert!(sim.long_shot(i).is_none());
+                }
+            }
+            assert!(
+                close > 0 && far > 0,
+                "fielder {i}: {close} close, {far} far"
+            );
+        }
+    }
+}

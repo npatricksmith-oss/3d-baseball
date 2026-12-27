@@ -18,6 +18,7 @@ use bb_league::{
     live_game::LiveGame,
     moves::Move,
     offseason::OffConfig,
+    parks::Yardstick,
     picks::Pick,
     player::TeamId,
     role::Role,
@@ -25,6 +26,7 @@ use bb_league::{
     save::{Save, SaveError},
     schedule::{PLAYOFF_N, ScheduledGame, game_id},
     season::{DayError, GameRecord, League, PlayoffSeries},
+    skipper::Wanted,
     statbook::{Level, bat_value, pit_value, stat_def},
     teams::{DIVISION_NAMES, LEAGUE_NAMES, Team},
 };
@@ -124,6 +126,10 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
     let Some(book) = league.stat_book(league.season, level) else {
         return Value::Null;
     };
+    let Some(yard) = league.yardstick(league.season, level) else {
+        return Value::Null;
+    };
+    let constants = yard.player(book, id);
     // His line follows him from club to club.
     if league.people[&id].player.role.is_pitcher() {
         let mut line = PitLine::default();
@@ -133,7 +139,7 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
         if line.g == 0 {
             return Value::Null;
         }
-        let row = pitch_row(&line, &book.constants());
+        let row = pitch_row(&line, &constants);
         json!({
             "g": row["g"], "gs": row["gs"], "w": row["w"], "l": row["l"], "sv": row["sv"],
             "outs": row["outs"], "k": row["k"], "bb": row["bb"], "era": row["era"]
@@ -146,7 +152,7 @@ fn season_line(league: &League, id: u32, level: Level) -> Value {
         if line.g == 0 {
             return Value::Null;
         }
-        let row = bat_row(&line, &[], &book.constants());
+        let row = bat_row(&line, &[], &constants);
         json!({
             "g": row["g"], "ab": row["ab"], "h": row["h"], "hr": row["hr"],
             "rbi": row["rbi"], "avg": row["avg"], "ops": row["ops"]
@@ -563,6 +569,36 @@ fn news_items(league: &League) -> Vec<Value> {
                     "Season {}: the {} are the champions.",
                     last.season,
                     club_name(league, champion)
+                ),
+                "clubIds": club_ids,
+                "divisions": divisions,
+                "leagues": leagues
+            }));
+        }
+        for c in &league.skippers.changes {
+            // The owner knows whom he chose himself.
+            if c.season != league.season || c.chosen {
+                continue;
+            }
+            let [old, new] = [c.old, c.new].map(|id| &league.skippers.men[id as usize]);
+            let club = club_name(league, c.club);
+            let record = &last.records[c.club as usize];
+            let went = if old.retired {
+                format!("{} retires as manager of the {club}", old.name())
+            } else if record.w < record.l {
+                format!("the {club} dismiss their manager, {}", old.name())
+            } else {
+                format!("{} leaves the {club} as manager", old.name())
+            };
+            let (club_ids, divisions, leagues) = news_scope(league, &[c.club]);
+            items.push(json!({
+                "kind": "manager",
+                "season": last.season,
+                "day": Value::Null,
+                "stamp": news_stamp(last.season, WINTER_NEWS),
+                "text": format!(
+                    "Season {}: {went} ({}\u{2013}{}). {} is the new manager.",
+                    last.season, record.w, record.l, new.name()
                 ),
                 "clubIds": club_ids,
                 "divisions": divisions,
@@ -986,8 +1022,10 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
 /// Put back the lineups that started a finished game, from its log. My club's manager can
 /// change the standing lineup after the game, and the replay needs the one that played. Newer
 /// saves keep the whole club that played (`Save::restore_played`). Call this after that: an older
-/// save can have kept a lineup that was edited after the game.
+/// save can have kept a lineup that was edited after the game. The men who started are the ones
+/// after the day's days off, so nobody rests again.
 fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
+    let mut both = true;
     for (side, club) in [game.away, game.home].into_iter().enumerate() {
         // A substitute's line comes after the starter's in the same batting place. The numbers
         // in the header are the scorer's: 2-9 in the field and 10 for the designated hitter.
@@ -1003,6 +1041,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         };
         let field: Option<Vec<u32>> = (2..=9).map(at).collect();
         let (Some(field), Some(dh)) = (field, at(10)) else {
+            both = false;
             continue;
         };
         let order = starters.map(|l| l.map_or(0, |l| l.player_id));
@@ -1013,6 +1052,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         line.order = order;
         line.vs_left = order;
     }
+    league.days_off &= !both;
 }
 
 // The day is already final. Never run a second league day to get another
@@ -1147,13 +1187,19 @@ fn season_stats(league: &League, clubs: [TeamId; 2], counted: Option<&GameBook>)
     let Some(book) = league.stat_book(league.season, Level::Big) else {
         return Value::Null;
     };
+    let Some(mut yard) = league.yardstick(league.season, Level::Big) else {
+        return Value::Null;
+    };
     let before = counted.map(|g| book.without_game(g, clubs));
+    if let Some(before) = &before {
+        yard = Yardstick::new(before, yard.parks);
+    }
     let book = before.as_ref().unwrap_or(book);
-    let constants = book.constants();
     let teams: Vec<_> = clubs
         .into_iter()
         .enumerate()
         .map(|(side, club)| {
+            let constants = yard.club(club);
             let mut record = league.records[club as usize];
             if let Some(g) = counted {
                 let (scored, allowed) = (g.sides[side].runs, g.sides[1 - side].runs);
@@ -1235,7 +1281,7 @@ enum Auto {
 }
 
 /// Everything a manager can tell his players to try, as `(about, word, instruction)`.
-const TACTICS: [(&str, &str, Tactic); 18] = [
+const TACTICS: [(&str, &str, Tactic); 21] = [
     ("pitching", "normal", Tactic::Pitching(Pitching::Normal)),
     ("pitching", "attack", Tactic::Pitching(Pitching::Attack)),
     ("pitching", "around", Tactic::Pitching(Pitching::Around)),
@@ -1243,9 +1289,12 @@ const TACTICS: [(&str, &str, Tactic); 18] = [
     ("batting", "take", Tactic::Batting(Batting::Take)),
     ("batting", "patient", Tactic::Batting(Batting::Patient)),
     ("batting", "protect", Tactic::Batting(Batting::Protect)),
+    ("batting", "sacrifice", Tactic::Batting(Batting::Sacrifice)),
+    ("batting", "bunt", Tactic::Batting(Batting::BuntForHit)),
     ("infield", "normal", Tactic::Infield(Infield::Auto)),
     ("infield", "in", Tactic::Infield(Infield::In)),
     ("infield", "corners", Tactic::Infield(Infield::Corners)),
+    ("infield", "bunt", Tactic::Infield(Infield::Bunt)),
     ("infield", "lines", Tactic::Infield(Infield::Lines)),
     ("infield", "shift", Tactic::Infield(Infield::Shift)),
     ("outfield", "normal", Tactic::Outfield(Outfield::Normal)),
@@ -1676,7 +1725,9 @@ fn practice(path: &Path, opponent: &str, place: &str, seed: &str) -> Result<(Liv
 /// the one it began with, there is no game, and the opening says only that (league-spec §9.7).
 fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), String> {
     let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
-    let (save, league, club) = open_my_club(path)?;
+    let (mut save, mut league, club) = open_my_club(path)?;
+    save.give_real_numbers(&mut league)
+        .map_err(|e| e.to_string())?;
     let next = league
         .next_game_of(club)
         .map_err(|e| format!("The day could not be played: {e:?}"))?
@@ -1796,7 +1847,7 @@ fn serve(
     Ok(())
 }
 
-const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, answer <file> <true|false>, contract <file> <card>, choose <file> <card>, manager <file> <style>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
+const USAGE: &str = "Expected create <file> \"<seed> <none|new|history file>\", history <file> <new|history file>, keep <file> <history file>, open <file>, club <file> <id>, lineup <file> <card>, pitching <file> <card>, move <file> <card>, automatic <file>, office <file> <orders>, trade <file> <card>, answer <file> <true|false>, contract <file> <card>, choose <file> <card>, manager <file> <style or number>, day <file> <day>, season <file> <season>, watch <file> <game>, manage <file> <game> <window>, finish <file> <game>, abandon <file> <game>, box <file> <game>, copy <file> <new file>, replay <file> <game>, browse <file> or practice <file> <opponent> <home|away> <seed>.";
 
 /// Open a league to change something of My club's.
 fn open_my_club(path: &Path) -> Result<(Save, League, TeamId), String> {
@@ -1834,8 +1885,11 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
                 return Err("The save file already exists.".into());
             }
             let past = past_from(from, seed)?;
-            let league = League::new(seed, 30, 162)
+            let mut league = League::new(seed, 30, 162)
                 .map_err(|e| format!("Could not create the schedule. {e:?}"))?;
+            if let Some(past) = &past {
+                league.skippers.follow(past);
+            }
             let save =
                 Save::create_with(path, &league, past.as_ref()).map_err(|e| e.to_string())?;
             years = past.as_ref().map(years_in_short);
@@ -1932,14 +1986,14 @@ fn run(command: &str, path: &Path, arg: Option<&str>) -> Result<Value, String> {
             (save, league)
         }
         ("manager", Some(name)) => {
+            // A style, or the number of a manager who has no club.
             let style = Style::ALL.into_iter().find(|s| s.name() == name);
+            let wanted = style.map(Wanted::Style);
+            let wanted = wanted.or_else(|| name.parse().ok().map(Wanted::Man));
+            let wanted = wanted.ok_or("Choose a manager from the list.")?;
             let (mut save, mut league, club) = open_my_club(path)?;
-            save.set_manager(
-                &mut league,
-                club,
-                style.ok_or("Choose a manager from the list.")?,
-            )
-            .map_err(|e| e.to_string())?;
+            save.hire_manager(&mut league, club, wanted)
+                .map_err(|e| e.to_string())?;
             (save, league)
         }
         ("office", Some(card)) => {
@@ -2135,7 +2189,24 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     let dir = env::temp_dir().join(format!("three-league-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("test league.bbl");
-    let league = League::new(42, 4, 6).unwrap();
+    // A league whose first club plays a game in which a man has the day off.
+    let league = (42..142)
+        .map(|seed| League::new(seed, 4, 6).unwrap())
+        .find(|league| {
+            let mut league = league.clone();
+            let id = league.teams.iter().map(|t| t.id).min().unwrap();
+            league.my_club = Some(id);
+            let next = league.next_game_of(id).unwrap();
+            next.is_some_and(|next| {
+                [next.away, next.home].iter().any(|club| {
+                    let today = next.league.orders_today(*club, next.day);
+                    let standing = &next.league.lineups[*club as usize];
+                    let usual = [standing.order, standing.vs_left];
+                    !usual.contains(&today.order) && !usual.contains(&today.vs_left)
+                })
+            })
+        })
+        .expect("a league with a man who has the day off");
     Save::create(&file, &league).unwrap().close().unwrap();
     let initial = run("open", &file, None).unwrap();
     assert!(initial["myClub"].is_null() && initial["lineup"].is_null());
@@ -2227,6 +2298,7 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         let number = actor["number"].as_u64().unwrap();
         // He is drawn to his own height and weight, and nothing his scouts judge is sent.
         assert_eq!(actor["physique"], league_body(&loaded.people[&player]));
+        assert_eq!(actor["family"], loaded.people[&player].player.family);
         let country = loaded.nationality(&loaded.people[&player].player);
         assert_eq!(actor["country"], country.code());
         assert_eq!(*numbers.entry(player).or_insert(number), number);
@@ -2236,11 +2308,25 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         actions.last().unwrap()["pitch"]["after"]["score"],
         json!(result.runs)
     );
+    // To watch it again, the men who started come back into the orders, and nobody rests twice.
+    let (save, mut again) = Save::open_read_only(&file).unwrap();
+    save.restore_played(&mut again).unwrap();
+    let score = save.box_score(result.game_id).unwrap();
+    save.close().unwrap();
+    restore_starters(&mut again, result, &score);
+    assert!(!again.days_off);
+    let rested = [result.away, result.home].iter().any(|club| {
+        let started = again.lineups[*club as usize].order;
+        let standing = &loaded.lineups[*club as usize];
+        started != standing.order && started != standing.vs_left
+    });
+    assert!(rested, "this game has no man with a day off");
     for (side, club) in [result.away, result.home].into_iter().enumerate() {
         let lines = &played["box"][side];
         let batters = lines["batters"].as_array().unwrap();
         let facing = loaded.people[&result.starters[1 - side]].player.throws;
-        for (slot, player) in loaded.lineups[club as usize]
+        for (slot, player) in loaded
+            .orders_today(club, result.day)
             .order_against(facing)
             .iter()
             .enumerate()
@@ -2713,8 +2799,86 @@ fn an_edited_lineup_is_saved_and_starts_the_next_game() {
     assert_eq!(manager(), old);
     let changed = run("manager", &file, Some(new.name())).unwrap();
     assert_eq!((manager(), &changed["myClub"]), (new, &json!(other)));
+    // The man he replaced has no club now, and can come back by his number.
+    let league = Save::open_read_only(&file).unwrap().1;
+    let market = front::market(&league, other);
+    let free = &market["skippers"][0];
+    assert_eq!(market["skippers"].as_array().unwrap().len(), 1);
+    assert_eq!(free["style"], old.name());
+    assert_eq!(
+        market["clubs"][other as usize]["skipper"]["style"],
+        new.name()
+    );
+    let number = free["id"].to_string();
+    run("manager", &file, Some(&number)).unwrap();
+    assert_eq!(manager(), old);
+    assert!(
+        run("manager", &file, Some(&number)).is_err(),
+        "he has a club"
+    );
     assert!(run("replay", &file, Some(&id)).unwrap() == recording);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A winter's changes of managers are in the news with the records they had, but not the one
+/// that the owner made himself.
+#[test]
+fn the_news_says_which_clubs_changed_managers() {
+    use bb_league::skipper::Change;
+    let mut league = League::new(42, 4, 6).unwrap();
+    for (record, (w, l)) in league
+        .records
+        .iter_mut()
+        .zip([(1, 5), (5, 1), (2, 4), (4, 2)])
+    {
+        (record.w, record.l) = (w, l);
+    }
+    league.history.push(league.summary());
+    league.season += 1;
+    league.skippers.men[2].retired = true;
+    for club in 0..4 {
+        league.skippers.changes.push(Change {
+            season: league.season,
+            club,
+            wins: 0,
+            losses: 0,
+            old: club.into(),
+            new: u32::from(3 - club),
+            chosen: club == 3,
+        });
+    }
+    let news = news_items(&league);
+    let texts: Vec<_> = news.iter().filter(|x| x["kind"] == "manager").collect();
+    assert_eq!(texts.len(), 3);
+    let name = |id: usize| league.skippers.men[id].name();
+    let club = |id| club_name(&league, id);
+    let wanted = [
+        format!(
+            "the {} dismiss their manager, {} (1\u{2013}5). {}",
+            club(0),
+            name(0),
+            name(3)
+        ),
+        format!(
+            "{} leaves the {} as manager (5\u{2013}1). {}",
+            name(1),
+            club(1),
+            name(2)
+        ),
+        format!(
+            "{} retires as manager of the {} (2\u{2013}4). {}",
+            name(2),
+            club(2),
+            name(1)
+        ),
+    ];
+    for (club, (item, text)) in texts.iter().zip(wanted).enumerate() {
+        assert_eq!(
+            item["text"],
+            format!("Season 1: {text} is the new manager.")
+        );
+        assert_eq!(item["clubIds"], json!([club]));
+    }
 }
 
 /// My club's manager sets his staff and moves men between the levels. The next game follows him,
@@ -3059,6 +3223,7 @@ fn a_practice_game_takes_orders_once_and_leaves_the_league_alone() {
             for actor in actors {
                 let id = actor["playerId"].as_u64().unwrap() as u32;
                 assert_eq!(actor["physique"], league_body(&league.people[&id]));
+                assert_eq!(actor["family"], league.people[&id].player.family);
                 let country = league.nationality(&league.people[&id].player);
                 assert_eq!(actor["country"], country.code());
             }

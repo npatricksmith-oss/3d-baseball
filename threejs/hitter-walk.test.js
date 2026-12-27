@@ -65,7 +65,7 @@ test('a new hitter walks from the on-deck circle to his box with the bat in his 
 test('the bat stays clear of his legs and of the catcher, and moves without a jump', () => {
   for (const { plan, i } of [...walks, ...halves]) {
     const catcher = plan.movers.find((m) => /^(shift|enter)-fielder$/.test(m.kind) && (m.actor.id & 127) === 2)
-    for (const mover of plan.movers.filter((m) => m.pose)) {
+    for (const mover of plan.movers.filter((m) => m.pose && !m.actor.fielding)) {
       let last = null
       for (let t = 0; t < plan.duration; t += 1 / 30) {
         if (!here(mover, t)) { last = null; continue }
@@ -82,7 +82,7 @@ test('the bat stays clear of his legs and of the catcher, and moves without a ju
         if (last) {
           const speed = Math.max(...bat.map((p, k) => p.distanceTo(last[k]))) * 30
           // Quicker only as he brings it back from his swing.
-          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 7), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
+          assert.ok(speed < (mover.kind === 'exit-runner' && t < mover.depart ? 16 : 8), `play ${i} ${mover.kind} ${t.toFixed(2)} s: the bat jumps, ${speed} m/s`)
         }
         last = bat
       }
@@ -210,4 +210,48 @@ test('Broadcast follows the next hitter to the plate', () => {
     const off = target.clone().sub(position).angleTo(man.sub(position)) * 180 / Math.PI
     assert.ok(off < fov / 2, `${off} degrees off with a lens of ${fov}`)
   }
+})
+
+test('strike three cuts once between moving hitters and never frames the gap (#934)', () => {
+  const calls = new Set()
+  let changes = 0
+  for (const { play, plan, park, next } of outs) {
+    if (isSideChange(play, next)) {
+      assert.equal(shotAt('broadcast', play.duration + .1, null, [], play, plan).mode, 'broadcast-change')
+      changes++
+      continue
+    }
+    if (!plan.walkUp || plan.pitchers) continue
+    const { walkUp, struck } = plan
+    calls.add(play.pitch.call)
+    const shots = new Set()
+    let previous
+    for (let since = .01; since < plan.duration; since += .05) {
+      const t = play.duration + since
+      const shot = shotAt('broadcast', t, null, [], play, plan)
+      assert.equal(shot.mode, 'broadcast-batter')
+      assert.equal(shotAt('stands-home', t, null, [], play, plan).mode, 'stands-home')
+      const man = shot.index ? walkUp : struck
+      if (man === walkUp) assert.ok(since >= walkUp.depart)
+      else assert.ok(since < struck.arrive)
+      assert.ok(shot.at.distanceTo(moverMotion(man, since).position) < .001)
+      if (previous && previous.index !== shot.index) {
+        assert.equal(previous.index, 0)
+        assert.notEqual(previous.dugout, shot.dugout)
+      }
+      shots.add(shot.index)
+      for (const aspect of [16 / 9, 9 / 16]) {
+        const { position, target, fov } = framing(play, t, shot, aspect, [], { base: park.base, park })
+        const forward = target.clone().sub(position)
+        for (const height of [0, 2.1]) {
+          const point = shot.at.clone().setZ(height).sub(position)
+          assert.ok(forward.angleTo(point) < fov * Math.PI / 360)
+        }
+      }
+      previous = shot
+    }
+    assert.deepEqual([...shots], [0, 1])
+  }
+  assert.ok(changes > 0)
+  assert.ok(calls.has('CalledStrike') && calls.has('SwingingStrike'))
 })

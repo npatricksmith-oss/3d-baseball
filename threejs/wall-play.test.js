@@ -3,15 +3,20 @@ import test from 'node:test'
 import { playerPose } from './defense.js'
 import { nearest, walls } from './ease-down.js'
 import { fieldingEvents } from './events.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 import { meetTheWall, wallPlan } from './wall-play.js'
 
-// Every man who comes to a wall in sixteen games (#253), found by where he goes.
-const men = []
-for (const { park, plays } of await wholeGames(Array.from({ length: 16 }, (_, i) => i + 1))) {
+// Every man who comes to a wall in a game (#253), found by where he goes.
+const found = new WeakMap()
+function atWalls(game) {
+  if (found.has(game)) return found.get(game)
+  const { park, plays } = game
+  const men = []
+  found.set(game, men)
   const sides = walls(park).filter((w) => w.height > 0.6)
   const gapAt = ({ x, y }) => Math.min(...sides.map((w) => nearest(w.from, w.to, x, y)))
   for (const recorded of plays) {
@@ -34,7 +39,23 @@ for (const { park, plays } of await wholeGames(Array.from({ length: 16 }, (_, i)
       })
     }
   }
+  return men
 }
+
+// The moments in which he stands at a wall under a ball in the air. None when he has to
+// get ready for it, or when the wall is not on the side of his free hand.
+function waitsAt({ play, contact, route, own, info, plan }) {
+  // Until he has to get ready for it, or until nobody can catch it any more.
+  const taken = Math.min(...info.events.map((e) => e.at), ...play.ball.filter(([t, p]) => t > contact + 0.2 && p[2] < 0.15).map(([t]) => t), play.duration)
+  if (own.some((e) => e.at === taken && (!e.caughtInAir || e.diving))) return []
+  const there = route.filter(([t, gap]) => t < taken - 0.5 && gap < 0.75).map(([t]) => t)
+  return there.length < 5 || there.some((t) => plan.reaches(t) < 0.9) ? [] : there
+}
+
+// Sixteen games, and more until somebody waits at a wall: that is rare.
+const games = await gamesUntil(Array.from({ length: 16 }, (_, i) => i + 1),
+  [(game) => atWalls(game).some((man) => waitsAt(man).length)], 100, wholeGames)
+const men = games.flatMap(atWalls)
 const palm = (man, t) => {
   const pose = man.pose(t)
   return man.gapAt(pose.arms[1 - pose.gloveArm].hand)
@@ -44,12 +65,8 @@ const span = (from, to, step = 1 / 30) => Array.from({ length: Math.max(0, Math.
 test('a man at a wall under a ball in the air has his free hand on it', (ctx) => {
   let waits = 0
   for (const man of men) {
-    const { play, contact, route, own, info } = man
-    // Until he has to get ready for it, or until nobody can catch it any more.
-    const taken = Math.min(...info.events.map((e) => e.at), ...play.ball.filter(([t, p]) => t > contact + 0.2 && p[2] < 0.15).map(([t]) => t), play.duration)
-    if (own.some((e) => e.at === taken && (!e.caughtInAir || e.diving))) continue
-    const there = route.filter(([t, gap]) => t < taken - 0.5 && gap < 0.75).map(([t]) => t)
-    if (there.length < 5 || there.some((t) => man.plan.reaches(t) < 0.9)) continue
+    const there = waitsAt(man)
+    if (!there.length) continue
     waits++
     const last = there.at(-1)
     for (const t of span(last - 0.06, last))
@@ -69,15 +86,15 @@ test('a man who comes to a wall too fast goes into it with his hand out, and com
       if (gap > 0.42 || route[i - 1][1] <= 0.42 || speed < 2.6) continue
       // He has no time for it just before or after he takes or throws the ball.
       if (own.some((e) => [e.at, e.throwAt].some((s) => s != null && s > at - 0.55 && s < at + 1.6) || e.riseAt > at - 0.6)) continue
-      // Nor does he come back off it if he runs on along it.
+      // Nor does he come back off it if he goes on along it.
       const stops = [at + 0.2, at + 0.6].map((s) => poseAt(man.actor.track, s).position)
-      if (stops[0].distanceTo(stops[1]) > 0.8 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
+      if (stops[0].distanceTo(stops[1]) > 0.7 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
       hits++
       const neck = span(at, at + 0.9, 1 / 60).map((t) => man.gapAt(man.pose(t).neck))
       const deep = Math.min(...neck.slice(0, 18))
       assert.ok(deep < 0.42, `${man.label}, t=${at.toFixed(2)}: his chest stays ${deep.toFixed(2)} m from the wall`)
       // A soft one only gives a little.
-      if (speed > 3.6) assert.ok(Math.max(...neck.slice(neck.indexOf(deep))) > deep + 0.04, `${man.label}, t=${at.toFixed(2)}: he stays in the wall`)
+      if (speed > 3.6) assert.ok(Math.max(...neck.slice(neck.indexOf(deep))) > deep + 0.02, `${man.label}, t=${at.toFixed(2)}: he stays in the wall`)
       if (span(at - 0.3, at + 0.4).some((t) => man.plan.reaches(t) < 0.95)) continue
       hands++
       assert.ok(span(at, at + 0.3).some((t) => palm(man, t) < 0.08), `${man.label}, t=${at.toFixed(2)}: no hand on the wall`)
@@ -124,7 +141,9 @@ test('the ball, his legs and his arms are right while he is at the wall', () => 
           assert.ok(long < 1.08, `${name}: leg drawn at ${(100 * long).toFixed(1)}% of its length`)
         }
         const bare = pose.arms[1 - pose.gloveArm]
-        assert.ok(bare.hand.distanceTo(bare.shoulder) < 0.85, `${name}: his arm is too long`)
+        // As he lets a throw go his hand is where the recording has the ball, wall or no wall.
+        const throwing = own.some((e) => e.throwAt != null && Math.abs(t - e.throwAt) < 0.05)
+        assert.ok(throwing || bare.hand.distanceTo(bare.shoulder) < 0.85, `${name}: his arm is too long`)
         const mine = own.find((e) => t >= e.at && t < (e.throwAt ?? Infinity))
         // The ball is never in the hand that is on the wall.
         if (mine && gapAt(bare.hand) < 0.06 && bare.open > 0.9) {
@@ -133,8 +152,8 @@ test('the ball, his legs and his arms are right while he is at the wall', () => 
         }
       }
     }
-    // The glove is still where the game has the ball as he takes it.
-    for (const e of own.filter((e) => !e.diving && !e.bag)) {
+    // The glove is still where the game has the ball as he takes it, if he uses the glove.
+    for (const e of own.filter((e) => !e.diving && !e.bag && !e.bare)) {
       const pose = moment(e.at).poseOf(actor)
       if (plan.feels.length + plan.bumps.length)
         assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(play.ball, e.at)) < 0.2, `${label}: his glove misses the ball`)

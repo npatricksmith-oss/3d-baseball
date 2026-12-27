@@ -89,6 +89,8 @@ table FielderRead {
 }
 table ThrowOption { base: ubyte (id: 0); p_out: float (id: 1); }
 table ThrowDecision { agent: ushort (id: 0); t: float (id: 1); chosen_base: ubyte (id: 2); options: [ThrowOption] (id: 3); }
+// option: 1 stop, 2 go. coach_signal: at third 1 stop, 2 go; at first 3 round the bag, 4 go for
+// second (option 0), then a row with coach_signal 0 for the batter's choice at the bag.
 table RunnerDecision { agent: ushort (id: 0); t: float (id: 1); option: ubyte (id: 2); margin_s: float (id: 3); coach_signal: ubyte (id: 4); }
 table ManagerNote { side: bb.Side (id: 0); win_prob: float (id: 1); reason_code: ushort (id: 2); }
 

@@ -237,6 +237,21 @@ test('substitutes (PH, PR, DH, same-name distinct players) and pitching changes 
   )
 })
 
+test('a sacrifice bunt is no time at bat', () => {
+  const play = (summary, before, after) => ({
+    batter: 1,
+    actors: [{ id: 1, fielding: false, playerId: 101 }, { id: 0x181, fielding: true, playerId: 201 }],
+    pitch: { call: 'InPlay', batter: 'Smith', pitcher: 'Ace', before, after },
+    summary: `Smith: ${summary}`,
+  })
+  const plays = [
+    play('Sacrifice bunt to third', state(true, 1, 0, [0, 0], [2, null, null]), state(true, 1, 1, [0, 0], [null, 2, null])),
+    play('Ground out to first on a bunt', state(true, 2, 0, [0, 0]), state(true, 2, 1, [0, 0])),
+  ]
+  const [smith] = computeBoxScore(plays, 1, true, ['AWAY', 'HOME']).teams[0].batters
+  assert.deepEqual([smith.ab, smith.h], [1, 0])
+})
+
 test('mid-game recordings flag partial state and serverBox passes through without double-counting', () => {
   const mid = [{
     batter: 1,

@@ -1,3 +1,9 @@
+import { paSystem } from './pa-system.js'
+import { stadiumIntroductions } from './batter-pa.js'
+import { stadiumMusic } from './music.js'
+import { loadBanks } from './sound-bank.js'
+import { ease } from './axes.js'
+import { listenTo, fieldMixer, standEffect } from './stands-sound.js'
 import { impacts, isVoice, playEffect, readKit, resolveVoice, voiceCues } from './impacts.js'
 
 // A stereo murmur with independent bands for low voices, vowel resonance
@@ -31,12 +37,39 @@ function hashSeed(gameSeed, playIndex) {
   return (h ^ Math.imul(playIndex ?? 0, 16777619)) >>> 0
 }
 
-export function stadiumSound(button, slider, kitButton, files) {
-  let context, master, bed
+export function stadiumSound(button, slider, kitButton, files, musicVolume) {
+  const introductions = musicVolume && stadiumIntroductions()
+  const music = musicVolume && stadiumMusic(musicVolume)
+  let context, master, pa, field, scene, fallbackCrowd
+  const layers = new Map()
   let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
-  let kit = new Map(), cues = [], seed = 0, previous
+  let chant
+  const defaults = new Map()
+  let local = new Map(), kit = defaults
+  let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
+  let aisleIn = 8, vendorIn = 48, lastTick, announcement
+  const banks = loadBanks(bank => {
+    for (const [kind, takes] of bank) defaults.set(kind, takes)
+    mergeKit()
+  })
+
+  const ready = Promise.all([banks, music?.ready, introductions?.ready])
+
+  function mergeKit() {
+    kit = new Map([...defaults, ...local])
+    // A local catch-all should still cover any call without a local
+    // specific take (a generic ball or strike covers its variants).
+    for (const kind of defaults.keys()) {
+      const choices = resolveVoice(local, kind)
+      if (choices) kit.set(kind, choices)
+      // The plate umpire only occasionally explains which way it missed.
+      else if (/^umpire\/ball_(high|low|inside|outside)$/.test(kind))
+        kit.set(kind, [...defaults.get(kind), ...defaults.get('umpire/ball')])
+    }
+    if (context) installCrowd()
+  }
   function stopEffects() {
     for (const source of sources) source.stop()
     sources.clear()
@@ -44,24 +77,55 @@ export function stadiumSound(button, slider, kitButton, files) {
   function needsResume() {
     return context.state === 'suspended' || context.state === 'interrupted'
   }
+  function installCrowd() {
+    for (const name of ['crowd', 'stands', 'cheer', 'applause', 'breeze', 'rain', 'roar']) {
+      let buffer = kit.get(name)?.[0]
+      if (!buffer && name === 'crowd') buffer = fallbackCrowd ??= crowdLoop(context)
+      const old = layers.get(name)
+      if (old && buffer === old.source.buffer) continue
+      if (old) {
+        old.gain.setTargetAtTime(0, context.currentTime, .025)
+        old.source.stop(context.currentTime + .18)
+        layers.delete(name)
+      }
+      if (!buffer) continue
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const gain = context.createGain()
+      gain.gain.value = 0
+      gain.connect(master)
+      source.connect(gain)
+      source.start()
+      layers.set(name, { source, gain: gain.gain })
+    }
+  }
   function enable() {
     if (!window.AudioContext) return
     // The browser may have interrupted or closed audio during a pause
     // (for example, while writing a play report). Keep the kit and cue clock.
     if (!context || context.state === 'closed') {
       sources.clear()
+      layers.clear()
+      lastTick = undefined
       pendingResume = null
       context = new window.AudioContext()
       master = context.createGain()
       master.gain.value = 0
-      master.connect(context.destination)
-      bed = context.createGain()
-      bed.connect(master)
-      const source = context.createBufferSource()
-      source.loop = true
-      source.buffer = crowdLoop(context)
-      source.connect(bed)
-      source.start()
+      if (context.createWaveShaper) {
+        // Leave quiet details linear and round only the loudest transients
+        // when a crack, call and roar overlap at full slider volume.
+        const output = context.createWaveShaper()
+        output.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+          const x = (i / 1024 - 1) * 1.9
+          if (Math.abs(x) <= .66) return x
+          return Math.sign(x) * (.66 + .28 * Math.tanh((Math.abs(x) - .66) / .28))
+        })
+        master.connect(output).connect(context.destination)
+      } else master.connect(context.destination)
+      field = fieldMixer(context, master)
+      pa = paSystem(context, master)
+      installCrowd()
     }
     if (needsResume()) {
       // A new Play gesture can always try again, even if a previous request
@@ -78,11 +142,16 @@ export function stadiumSound(button, slider, kitButton, files) {
     muted = !muted
     button.setAttribute('aria-pressed', String(muted))
     button.textContent = muted ? 'Unmute' : 'Mute'
-    if (muted) stopEffects()
+    if (muted) {
+      stopEffects()
+      music?.stop()
+      introductions?.stop()
+    }
     if (muted && master) master.gain.setTargetAtTime(0, context.currentTime, .012)
     if (!muted) enable()
   }
   slider.oninput = enable
+  if (musicVolume) musicVolume.oninput = enable
   kitButton.onclick = () => {
     enable()
     if (context) files.click()
@@ -91,21 +160,71 @@ export function stadiumSound(button, slider, kitButton, files) {
     if (!files.files.length) return
     kitButton.disabled = true
     kitButton.textContent = 'Loading…'
-    kit = await readKit(context, files.files)
-    kitButton.textContent = kit.size ? 'Kit (' + kit.size + ')' : 'No takes'
+    local = await readKit(context, files.files)
+    mergeKit()
+    kitButton.textContent = local.size ? 'Kit (' + local.size + ')' : 'No takes'
     kitButton.disabled = false
     files.value = ''
   }
+  function track(source) {
+    if (!source) return
+    if (sources.size >= 48) {
+      const oldest = sources.values().next().value
+      oldest.stop()
+      sources.delete(oldest)
+    }
+    sources.add(source)
+    source.onended = () => sources.delete(source)
+  }
+
+  // Count real seconds heard, independent of the speed of the replay.
+  // Hold the vendor until the action dies down, usually between pitches.
+  function nearby(time, elapsed, attendance, strength) {
+    const dt = Math.min(.5, time - lastTick)
+    if (!(dt > 0)) return
+    aisleIn -= dt
+    vendorIn -= dt
+    if (strength > .09 || attendance < .15) return
+    const pan = seed & 1 ? .67 : -.67
+    if (vendorIn <= 0 && attendance > .55 && scene.lull(elapsed)) {
+      track(standEffect(context, master, kit, { kind: 'vendor', level: .13, pan }, seed))
+      vendorIn = 117 + seed % 74
+      aisleIn = Math.max(aisleIn, 5)
+    } else if (aisleIn <= 0) {
+      track(standEffect(context, master, kit, { kind: 'aisle', level: .095, pan }, seed))
+      aisleIn = 16 + seed % 23
+    }
+  }
+  function planMusic(play, nextPlay, change, gameSeed, introductionsForPlay) {
+    music?.select(play, nextPlay, change, gameSeed)
+    introductions?.select(play, nextPlay, change, gameSeed, introductionsForPlay)
+  }
   return {
-    enable,
-    select(play, info, park, nextPlay, gameSeed) {
+    ready, enable, planMusic,
+    select(play, info, park, nextPlay, gameSeed, change, options = {}) {
+      planMusic(play, nextPlay, change, gameSeed, options)
       const sfx = impacts(play, info, park, nextPlay)
-      cues = [...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
+      scene = listenTo(play, info, park)
+      // A mid-count substitution keeps the count. Let the new introduction
+      // take the place of any chant that was due during this windup.
+      const reactions = options.opening ? scene.reactions.filter(cue => !cue.coordinated) : scene.reactions
+      cues = [...reactions, ...sfx, ...voiceCues(play, info, park, sfx)].sort((a, b) => a.at - b.at)
+      // Only the viewer knows whether the player stepped ahead by hand.
+      // A live game may not have had the next pitch when we set up this one.
+      const follows = options.continuous && (nextIndex == null || play.index === nextIndex) &&
+        gameSeed === nextSeed && previous >= end - .05
+      if (!follows) stopEffects()
+      else if (sources.has(announcement)) announcement.stop()
+      nextIndex = nextPlay?.index
+      nextSeed = gameSeed
+      end = play.duration
       seed = hashSeed(gameSeed, play.index)
+      // Advance the plate umpire by one take per pitch so consecutive
+      // strikes sound different even when both are called at the same time.
+      callSeed = hashSeed(gameSeed, 0) + (play.index ?? 0)
       previous = undefined
-      stopEffects()
     },
-    update(playing, strength, attendance, elapsed) {
+    update(playing, strength, attendance, elapsed, rate = 1, frameMs = 0) {
       const from = previous
       previous = elapsed
       if (!context) return
@@ -114,25 +233,56 @@ export function stadiumSound(button, slider, kitButton, files) {
       const audible = playing && !muted
       if (audible && (context.state === 'closed' ||
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
-      if (!audible || needsResume() || elapsed < from || elapsed - from > .5) stopEffects()
+      const time = context.currentTime
+      if (rate !== 1 && sources.delete(chant)) chant.stop()
+      // A slow draw advances the replay by the same amount as its frame
+      // clock. Only an unexplained jump should interrupt the band and PA.
+      const step = elapsed - from
+      const jumped = step > .5 && step > frameMs * rate / 1000 + .001
+      const skip = !audible || needsResume() || step < 0 || jumped
+      if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
         if (!(cue.at > from && cue.at <= elapsed)) continue
+        // Keep recent impacts on a slow frame, but never catch up a whole
+        // backlog when a tab comes back from the background.
+        if (step > .5 && elapsed - cue.at > .75 * rate) continue
+        // The words and responding claps must keep the same real-time
+        // rhythm and come to rest before the pitch leaves the hand.
+        if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue
         if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
-        if (sources.size >= 48) {
-          const oldest = sources.values().next().value
-          oldest.stop()
-          sources.delete(oldest)
+        const plate = /^umpire\/(ball|strike)/.test(cue.kind)
+        const key = plate ? callSeed :
+          (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
+        if (cue.kind === 'pa') {
+          announcement = standEffect(context, pa, kit, cue, hashSeed(nextSeed, 0) + cue.message)
+          track(announcement)
+        } else if (cue.level != null) {
+          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key)
+          if (cue.kind === 'chant') chant = source
+          track(source)
+        } else {
+          track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
         }
-        const key = (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
-        const source = playEffect(context, master, kit, fallback, cue, key)
-        if (!source) continue
-        sources.add(source)
-        source.onended = () => sources.delete(source)
       }
-      const time = context.currentTime
-      master.gain.setTargetAtTime(audible ? Number(slider.value) : 0, time, .012)
-      bed.gain.setTargetAtTime((.105 + strength * .62) * attendance, time, .11)
+      const levels = scene?.levels(elapsed, strength, attendance)
+      const quiet = skip || sources.has(announcement)
+      const duck = introductions?.update(context, pa, quiet, elapsed, rate, levels, attendance)
+      const song = music?.update(context, master, quiet, elapsed, rate, duck)
+      if (!skip && !song && (duck ?? 1) === 1 && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
+      lastTick = skip ? undefined : time
+      // Let the last whistle and roar recede before the final card.
+      const fade = scene?.finalAt == null ? 1 : ease(scene.finalAt - elapsed, 0, .65)
+      master.gain.setTargetAtTime(audible ? Number(slider.value) * fade : 0, time, .012)
+      for (const [name, { gain }] of layers) {
+        const target = levels?.[name] ?? 0
+        const swell = name === 'cheer' || name === 'applause' || name === 'roar'
+        // Release a pre-pitch swell quickly enough for the mitt. After
+        // a jump, replace the old play's residual roar immediately.
+        const decay = skip || from == null ? .012 : swell && target < gain.value && elapsed > .5 ? .37 : .1
+        gain.setTargetAtTime(target, time, decay)
+      }
     },
+    finalCardAt(t) { scene.finalAt = t },
   }
 }

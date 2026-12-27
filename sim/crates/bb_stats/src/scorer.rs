@@ -3,7 +3,7 @@
 use bb_schema::ev;
 
 /// Version of the scoring rules applied to logged evidence.
-pub const SCORER_VERSION: u16 = 11;
+pub const SCORER_VERSION: u16 = 13;
 
 /// Configurable rules-spec §10.1 threshold for an unsuccessful choice, seconds.
 pub const DEFAULT_CHOICE_MARGIN_S: f64 = 0.15;
@@ -51,10 +51,19 @@ pub struct PlayRuling {
     /// Base the defense tried for on an unsuccessful choice, for the play caption.
     pub choice_base: Option<u8>,
     pub sacrifice_fly: bool,
+    /// OBR 9.08(a)-(c).
+    pub sacrifice_bunt: bool,
     pub rbi: u32,
     /// The batter grounded into a force or reverse-force double play (OBR 9.04(b)(1)): the
     /// ruling that takes his RBI away, and the one the statistics count as a GIDP.
     pub ground_double_play: bool,
+}
+
+impl PlayRuling {
+    /// A sacrifice, which is no time at bat (OBR 9.02(a)(1)).
+    pub fn sacrifice(&self) -> bool {
+        self.sacrifice_fly || self.sacrifice_bunt
+    }
 }
 
 /// Judge a completed plate appearance from a verified play record and pre-play outs.
@@ -511,6 +520,19 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         .iter()
         .copied()
         .filter(|&id| id != batter || outcome == Outcome::Hit(4))
+        // 9.04: he scored on a wild pitch or a passed ball, not on what the batter did.
+        .filter(|&id| {
+            !events
+                .iter()
+                .filter_map(|e| e.body_as_runner_advanced())
+                .any(|a| {
+                    a.runner() == id
+                        && matches!(
+                            a.cause(),
+                            ev::AdvanceCause::WildPitch | ev::AdvanceCause::PassedBall
+                        )
+                })
+        })
         .filter(|&id| !aided_by_error(id) || scores_anyway(id))
         .filter(|&id| !thrown_award || home_touch(id) || hit_bases.is_some_and(|k| start_of(id).is_some_and(|b| b >= 1 && b + k >= 4)))
         .collect();
@@ -520,6 +542,23 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
     let by_outfielder = catcher.is_some_and(|f| (7..=9).contains(&(f & 0x7f)));
     let caught_in_outfield = evidence.and_then(|e| e.secured_at()).is_some_and(|p| p.x() * p.x() + p.y() * p.y() >= options.outfield_radius_m * options.outfield_radius_m);
     let sf = flyout && outs_before < 2 && !credited.is_empty() && (by_outfielder || caught_in_outfield);
+    // 9.08(a)-(c): he gave himself up, a runner moved up, and no runner was put out or saved by
+    // an error. On a play at a runner who beat it, or an error, the batter reaches first.
+    let sacrifice_bunt = evidence.is_some_and(|e| e.bunt() == ev::Bunt::Sacrifice)
+        && outs_before < 2
+        && !flyout
+        && (batter_out.is_some_and(|o| o.base() <= 1) && !matches!(outcome, Outcome::Hit(_))
+            || matches!(outcome, Outcome::ReachedOnError | Outcome::FieldersChoice))
+        && outs.iter().all(|o| o.runner() == batter)
+        && errors
+            .iter()
+            .filter_map(|e| e.lost_out)
+            .all(|(id, _)| id == batter)
+        && (events
+            .iter()
+            .filter_map(|e| e.body_as_runner_advanced())
+            .any(|a| a.runner() != batter)
+            || run_ids.iter().any(|&id| id != batter));
     // 9.04(b)(1): no RBI when the batter grounds into a force or reverse-force double play.
     let ground_double_play = !flyout && !matches!(outcome, Outcome::Hit(_) | Outcome::Walk | Outcome::HitByPitch | Outcome::Strikeout)
         && outs.len() >= 2
@@ -627,6 +666,7 @@ pub fn score_play_with_options(play: ev::PlayRecord<'_>, outs_before: u32, optio
         outcome,
         choice_base,
         sacrifice_fly: sf,
+        sacrifice_bunt,
         rbi,
         ground_double_play,
     })

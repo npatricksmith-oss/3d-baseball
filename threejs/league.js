@@ -4,15 +4,12 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
+import { post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
 export async function request(action, fields = {}) {
-  const response = await fetch('/league', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...fields }),
-  })
+  const response = await post('/league', { action, ...fields })
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
   if (action === 'list' && response.status === 501) return { relaunch: true }
@@ -480,6 +477,7 @@ export function newsKindLabel(kind) {
   if (kind === 'trade') return 'Trade'
   if (kind === 'champion') return 'Champion'
   if (kind === 'award') return 'Award'
+  if (kind === 'manager') return 'Manager'
   if (kind === 'hall') return 'Hall of Fame'
   return kind || 'Update'
 }
@@ -2118,6 +2116,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       Fielding: 'A play is a ball in play that he was the first to field and that became an out. A season with games from before the game recorded putouts, assists and errors shows no figure for them.',
       'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
       Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
+      Clubs: 'Park is the scoring in the club’s own park, where an average park is 100. Luck is large in one season, so the number stays near 100 until there are more games.',
       League: 'Recent MLB seasons are there to compare with, where there is a figure.',
     }
     const note = ranked ? 'Qualified: 3.1 plate appearances or one inning pitched for each game of his club.' : notes[table]
@@ -2163,7 +2162,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editLineups() {
     const players = new Map([...view.lineup.vsRight, ...view.lineup.bench].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save lineups', () => {
       if (unsaved()) return load('lineup', { ...saved(), ...draft }, 'Lineups')
       draft = null
@@ -2271,7 +2270,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editPitching() {
     const players = new Map([...view.pitching.rotation, ...view.pitching.bullpen].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save pitching staff', () => {
       if (unsaved()) return load('pitching', { ...saved(), ...draft }, 'Pitching')
       draft = null
@@ -2551,7 +2550,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (champRows.length) {
       content.append(sortableTable({
         key: 'history:champions',
-        headers: ['Season', 'Champion', 'Record', 'Games'],
+        headers: ['Season', 'Champion', 'Record', 'League games'],
         rows: champRows,
         leftCols: [0, 1],
         defaultDirs: ['desc', 'asc', 'desc', 'desc'],

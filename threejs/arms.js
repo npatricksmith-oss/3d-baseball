@@ -1,5 +1,6 @@
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { basis, clamp } from './axes.js'
+import { ballSeat } from './grips.js'
 
 const minBend = Math.PI / 18
 const maxBend = (146 * Math.PI) / 180
@@ -24,9 +25,9 @@ export function solveArm(arm, cap, side, stature, glove) {
   const offset = glove
     ? new V(0.068, 0, -side * 0.076)
     : new V(
-        0.088 + 0.02303 * ballGrip,
-        0.01489 * ballGrip,
-        -side * (0.06089 * ballGrip + 0.038 * (1 - open) * (1 - ballGrip)),
+        0.088 + ballSeat.forward * ballGrip,
+        ballSeat.side * ballGrip,
+        -side * (ballSeat.depth * ballGrip + 0.038 * (1 - open) * (1 - ballGrip)),
       )
   offset.applyMatrix4(palm)
   const axis = hand.clone().sub(cap)

@@ -234,4 +234,18 @@ Only this review is a tracked deliverable. No source, test, spec, ledger or TASK
 
 Left as simplifications, listed in the note §5: exact reads of present motion; the third base and home covers wait 0.3 s for a known chase; two men can head for one bag, or a base wait, for up to 0.3 s while a job becomes known. (A man who stops chasing is no longer seen at once: `48bcb9d`.)
 
-**P2-1 to P2-8, P3-1, P3-2: open** (not started in this pass).
+**P2-1 to P2-8, P3-1, P3-2: closed 2026-12-27** ([#173](https://github.com/npatricksmith-oss/3d-baseball/issues/173); effect on games: [note](../calibration/2026-12-27-rare-live-faults.md)). Five were already right on main, checked in the code of 2026-12-27:
+
+- **P2-2 (dive clipped at a wall):** `catch_limit` and `OVER_WALL_REACH_M` limit what a man at a wall can catch.
+- **P2-3 (a carrier charged a pivot):** `force_continuation` uses `carried_release`.
+- **P2-6 (tag allowance on a runner no longer forced):** `race_tag_s` looks at the base he goes to.
+- **P2-7 (80% effort on a pivot):** `infield_throw` keeps the pivot throw at full effort.
+- **P3-2 (a test that showed nothing):** replaced by `a_likely_double_play_beats_a_lone_tag_at_home`.
+
+The other five were still there and are corrected:
+
+- **P2-1:** a throw is dead as it goes over the edge of the field, also after a hop or a carom (`left_the_field`; test `a_throw_that_hops_into_the_dugout_is_dead_as_it_goes_in`). A batted ball still counts until it is down in the seats, because a fielder at the rail may reach for it.
+- **P2-4:** the next path of a ball starts past every key of the last one, those of its wall contacts too (`no_two_bounces_share_a_key_after_a_wall`).
+- **P2-5:** a try for an out that came too late is the first play, so a wild throw after it counts from the time of the throw (`LivePlay::tried`; awards-026 and 027, `a_carry_that_comes_too_late_is_a_play`). A fielder who carries the ball to a base after the forced runner is there now tells the rules.
+- **P2-8:** a walk-off award with the bases loaded gives the batter and the forced runners one base each (awards-025; three men left on base).
+- **P3-1:** a set-up time ends on the same tick wherever the play's clock began (`is_up`).

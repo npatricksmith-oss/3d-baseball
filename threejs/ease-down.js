@@ -24,6 +24,15 @@ const AROUND = [0, 1.2, -1.2, 2.4, -2.4, 4, -4]
 const stops = (brakes) => [brakes.slice(0, 2), brakes.slice(2)].flatMap((some) =>
   BEND.flatMap((bend) => some.map((brake) => ({ brake, bend }))))
 const BRAKE_RAMP_S = 0.2
+// A fielder who takes the ball to a base himself steps on it and runs on for some
+// steps, out of the runner's way (Alonso, 2024-06-05, and Santana, 2024-06-13).
+const OVER_BAG = [1.2, 2]
+// This near behind a base he is still on his way over it.
+const PAST_M = 2.5
+// And how far he comes round to the infield as he slows down, rad [E].
+const ROUND = 1.5
+// He slows down for it without a hard stop, so he is upright this long before he is there (s) [E].
+const UPRIGHT_S = 0.7
 const WALL_ROOM_M = 0.6
 const UPRIGHT_M = 0.9 // he takes a ball higher than this without bending down
 const MOVING_MPS = 0.5
@@ -66,7 +75,26 @@ function lastVelocity(track) {
   return new V(...xyz).sub(poseAt(track, at).position).setZ(0).divideScalar(end - at)
 }
 
-function coast(track, velocity, brake, bend, until) {
+// The padding stops a man who has no room left. He goes on along it, not through it.
+const PADDING_M = 0.25
+function keepInFront([x0, y0], p, sides) {
+  for (const { from: [ax, ay], to: [bx, by] } of sides) {
+    const long = Math.hypot(bx - ax, by - ay)
+    if (!long) continue
+    const [ux, uy] = [(bx - ax) / long, (by - ay) / long]
+    const off = (x, y) => (x - ax) * uy - (y - ay) * ux
+    const along = (p.x - ax) * ux + (p.y - ay) * uy
+    const start = off(x0, y0)
+    if (along < 0 || along > long || Math.abs(start) > 20) continue
+    const side = Math.sign(start) || 1
+    const short = Math.min(PADDING_M, Math.abs(start)) - side * off(p.x, p.y)
+    if (short <= 0) continue
+    p.x += side * short * uy
+    p.y -= side * short * ux
+  }
+}
+
+function coast(track, velocity, brake, bend, until, sides = []) {
   const [start, xyz, yaw] = track.at(-1)
   const p = new V(...xyz)
   const knots = []
@@ -77,6 +105,7 @@ function coast(track, velocity, brake, bend, until) {
     const next = Math.max(0, speed - brake * Math.min(1, (t - start) / BRAKE_RAMP_S) * DT)
     way += (bend * DT) / Math.max(DT, total)
     p.addScaledVector(forward(way), ((speed + next) / 2) * DT)
+    keepInFront(xyz, p, sides)
     speed = next
     knots.push([t, p.toArray(), yaw])
   }
@@ -220,6 +249,20 @@ export function keepRunning(play, base) {
   return changed ? { ...play, actors } : play
 }
 
+// Is he on his way off a base?
+const past = (track, velocity, bags) => {
+  const [x, y] = track.at(-1)[1]
+  return bags.some((b) => Math.hypot(b.x - x, b.y - y) < PAST_M && (b.x - x) * velocity.x + (b.y - y) * velocity.y <= 0)
+}
+
+// He has the ball, and gets to a base with it as the recording ends, or has just stepped
+// on one: a pitcher who covers first walks on past it with the ball at his chest.
+const stepsOn = (play, { id, track, fielding }, velocity, bags) => {
+  const [last, [x, y]] = track.at(-1)
+  return fielding && play.catches?.filter((c) => c.at < last).at(-1)?.id === id &&
+    (past(track, velocity, bags) || bags.some((b) => Math.hypot(b.x - x, b.y - y) < 0.9))
+}
+
 export function easeDown(play, park, nextPlay) {
   const { pitch, duration } = play
   if (!play.actors) return play
@@ -238,6 +281,7 @@ export function easeDown(play, park, nextPlay) {
     if (up > play.actors.find((a) => a.id === runner)?.track.at(-1)[0] - 0.02) held.add(runner)
   let slides = play.slides
   const tracks = new Map(play.actors.map((a) => [a.id, a.track]))
+  const runsOver = new Map()
   let end = foul ? until : duration
   // Somebody could still catch it.
   const foulFly = foul && play.ball.some(([t, [, , z]]) => t > pitch.contact && z > 3)
@@ -306,7 +350,7 @@ export function easeDown(play, park, nextPlay) {
   // until the ball is dead and walks back to the plate.
   const stopAndBack = (id, track, velocity, to, side) => {
     const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
-      coast(track, velocity, brake, bend, until)))
+      coast(track, velocity, brake, bend, until, sides)))
     const [t, xyz, yaw] = stop.at(-1) ?? track.at(-1)
     const stood = [...stop, ...(t < duration ? [[duration, xyz, yaw]] : [])]
     const from = [...track, ...stood]
@@ -337,7 +381,8 @@ export function easeDown(play, park, nextPlay) {
     // One he has got up from again no longer counts.
     const slide = slides?.find((s) => s.runner === id && !(s.up < last))
     if (slide) {
-      if (Math.abs(slide.end - last) > 0.05) continue
+      // The recording can end between two of its samples.
+      if (Math.abs(slide.end - last) > SAMPLE_S + 0.02) continue
       knots = slideIn(track, velocity, slide.base > 3 ? new V() : bags[slide.base - 1])
       if (!knots.length) continue
       const later = knots.at(-1)[0] - slide.end
@@ -361,7 +406,7 @@ export function easeDown(play, park, nextPlay) {
       const room = roomOn(id, knots)
       if (room < EASE_ROOM_M) {
         const stop = clearest(id, stops(BRAKE).map(({ brake, bend }) => () =>
-          coast(track, velocity, brake, bend, until)))
+          coast(track, velocity, brake, bend, until, sides)))
         if (roomOn(id, stop) > room + 0.1) knots = stop
       }
     } else {
@@ -370,9 +415,17 @@ export function easeDown(play, park, nextPlay) {
       // ran under a fly takes the steps he needs (#255).
       const taking = play.catches?.some((c) => c.id === id && c.at > last - 0.25 &&
         !(c.caughtInAir && !c.diving && ballAt(play.ball, c.at).z > UPRIGHT_M))
-      const brakes = taking ? BRAKE.slice(3) : BRAKE
-      knots = clearest(id, stops(brakes).map(({ brake, bend }) => () =>
-        coast(track, velocity, brake, bend, until)))
+      const over = !taking && stepsOn(play, actor, velocity, bags)
+      if (over) runsOver.set(id, last - UPRIGHT_S)
+      const brakes = taking ? BRAKE.slice(3) : over ? [...OVER_BAG, ...BRAKE] : BRAKE
+      const ways = stops(brakes)
+      // With the out made he comes round to the infield, to see the other runners.
+      if (over && past(track, velocity, bags)) {
+        const round = clamp(turn(0, angle(bags[1].clone().multiplyScalar(0.5).sub(new V(...track.at(-1)[1]))) - angle(velocity), 1), -ROUND, ROUND)
+        ways.unshift(...[1, 0.6].flatMap((share) => OVER_BAG.map((brake) => ({ brake, bend: share * round }))))
+      }
+      knots = clearest(id, ways.map(({ brake, bend }) => () =>
+        coast(track, velocity, brake, bend, until, sides)))
     }
     if (!knots.length) continue
     tracks.set(id, [...track, ...knots])
@@ -396,7 +449,12 @@ export function easeDown(play, park, nextPlay) {
     duration: end,
     deadBall,
     slides,
-    actors: play.actors.map((a) => (tracks.get(a.id) === a.track ? a : { ...a, track: tracks.get(a.id) })),
+    actors: play.actors.map((a) => {
+      if (tracks.get(a.id) === a.track) return a
+      const eased = { ...a, track: tracks.get(a.id) }
+      if (runsOver.has(a.id)) eased.runOut = runsOver.get(a.id)
+      return eased
+    }),
   }
   // The cameras stay with the ball after the umpires have ruled on it.
   if (deadBall) next.followed = { ...next, ball: [...play.ball, ...deadBall.slice(1)] }
@@ -404,5 +462,10 @@ export function easeDown(play, park, nextPlay) {
 }
 
 // Where the ball is once the recording has let go of it.
-export const deadBallAt = (play, t) =>
-  play.deadBall && t > play.deadBall[0][0] ? ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0])) : null
+export function deadBallAt(play, t) {
+  if (!play.deadBall || t <= play.deadBall[0][0]) return null
+  const p = ballAt(play.deadBall, Math.min(t, play.deadBall.at(-1)[0]))
+  // The curve between two samples dips into the ground where a fast ball bounces.
+  p.z = Math.max(p.z, BALL_RADIUS)
+  return p
+}

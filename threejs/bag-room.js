@@ -49,6 +49,7 @@ const FINE_S = 0.02 // between two looks at the bodies
 const CLOSE_M = 0.12 // look that often only when they are this near
 const CLEAR_M = -0.02 // between two drawn bodies. The capsules are a little wider
 const RELEASED_S = 0.2
+const HELD_S = 0.1 // a ball he keeps: no arm to follow through
 const TAGGED_S = 0.06
 const SHORTEST_S = 0.3 // not worth a step for less
 const REACH_M = 0.9 // to a ball he takes or lets go of
@@ -85,7 +86,7 @@ const duties = (play, id, there = () => false) => (play.catches ?? []).filter((c
   // He steps off by himself after a tag on a man who dives back (defense.js).
   const stands = throwAt == null && divesBack(play).some((e) => e.runner === tags.at(-1)?.runner)
   const to = throwAt != null ? throwAt + RELEASED_S
-    : stands ? Infinity : Math.max(at + RELEASED_S, ...[...tags, ...touches].map((e) => e.at + TAGGED_S))
+    : stands ? Infinity : Math.max(at + HELD_S, ...[...tags, ...touches].map((e) => e.at + TAGGED_S))
   const free = !tags.length && !touches.length && !c.diving && !c.caughtInAir && !c.receive && (c.base == null || there(at))
   return { from: at - BEFORE_S, to, catching: c, ball: free ? [at, ...(throwAt == null ? [] : [throwAt])] : null }
 })
@@ -270,7 +271,7 @@ function bodiesOf(poses) {
 // same, the fielder tries his next best spots, and the runner gets up later or
 // at once.
 export function leaveRoom(staged, park, recorded, show) {
-  if (!staged.pitch || !staged.actors || !staged.catches?.length || !park?.base) return staged
+  if (!staged.pitch || !staged.actors || !staged.catches || !park?.base) return staged
   const first = stepOff(stayDown(staged), park, recorded)(0)
   if (!divesBack(first).length) return first
   const draw = (play) => {
@@ -523,6 +524,9 @@ function stepOff(play, park, recorded) {
       const beside = new Set()
       for (const stay of stays) {
         const busy = duties(play, actor.id, (at) => at > stay.from && at < stay.to)
+        // On a wild throw he has to reach the bag before stepping aside.
+        const on = play.catches.length ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
+        if (on) busy.push({ from: -Infinity, to: Math.min(on[0], stay.from), ball: null })
         const whole = busy.some(({ ball, from, to }) => ball && from < stay.to && to > stay.from) &&
           !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) && spotFor(stay, [stay.from, stay.to], busy)
         if (whole) {

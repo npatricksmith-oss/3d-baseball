@@ -1,23 +1,24 @@
 //! The startup history and the startup draft (league-spec §5.6, L16).
 //!
 //! The starting league is year 21 of a history nobody watched, built with the same career
-//! code as every later season: 20 virtual draft classes are made, each class's best turn pro,
+//! code as every later season: virtual draft classes are made, each class's best turn pro,
 //! every pro ages once a year, the weakest leave. No game is played in that history, so every
-//! player starts with blank career stats (D3). The survivors are shared out by an automatic
-//! snake draft.
+//! player starts with blank career stats (D3).
 //!
-//! The last [`BootConfig::winters`] years of the history are real offseasons
-//! ([`crate::offseason::turn_over`]) of clubs with general managers and money. So the league
-//! starts with the players that its clubs keep in later seasons: as old, and as good (GitHub
-//! issues #315 and #319). At the end the clubs' players are shared out again.
+//! An automatic snake draft shares the players out before the last [`BootConfig::winters`]
+//! years. Those years are real offseasons ([`crate::offseason::turn_over`]) of clubs with
+//! general managers and money, and the league starts with the clubs and the contracts that they
+//! leave. So its players are as old and as good as in later seasons (GitHub issues #315 and
+//! #319), and its clubs are as far apart (#966): a draft just before the first season makes
+//! them nearly equal. A history without such winters ends with the draft.
 
 use crate::attr::Attrs;
 use crate::develop::{DevConfig, develop, scheduled};
 use crate::farm::farm_lineups;
 use crate::generate::{GenConfig, generate};
-use crate::gm::{Gm, GmConfig, Mode, personalities};
+use crate::gm::{Gm, GmConfig, Mode, personalities, strengths};
 use crate::lineup::{auto_active, auto_lineup_of};
-use crate::money::{MoneyConfig, startup_books};
+use crate::money::{Books, Market, MoneyConfig, startup_books};
 use crate::names::NameSet;
 use crate::offseason::{Front, OffConfig, min_of, turn_over};
 use crate::player::{Blueprint, Enc, Player, PlayerId, TeamId};
@@ -89,12 +90,13 @@ impl BootConfig {
     }
 }
 
-/// One club's startup roster entry: the player and the role slot he was drafted for.
+/// One club's startup roster entry: the player and the role slot he was drafted for. A player
+/// whom the club brings from the history's winters has his own role and no pick number (0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pick {
     pub player: PlayerId,
     pub slot: Role,
-    /// Overall pick number, from 1.
+    /// Overall pick number, from 1 (0: not from the startup draft).
     pub overall: u32,
 }
 
@@ -108,6 +110,9 @@ pub struct Startup {
     pub next_player_id: PlayerId,
     /// The startup draft's first-round order (club indices).
     pub draft_order: Vec<u16>,
+    /// The contracts that the clubs bring from the history's winters. `None`: the clubs come
+    /// from a draft just before the season, and their contracts are still to be made.
+    pub books: Option<Books>,
     /// Each club's 46, in pick order.
     pub clubs: Vec<Vec<Pick>>,
     /// The players no club took, best first: the first free-agent pool.
@@ -134,6 +139,9 @@ impl Startup {
             }
         }
         self.free_agents.iter().for_each(|p| e.u32(*p));
+        if let Some(books) = &self.books {
+            books.encode(&mut e);
+        }
         blake3::hash(&e.0)
     }
 }
@@ -303,14 +311,27 @@ pub fn history(
     (pool, next_id, left_by_year)
 }
 
-/// The history's last years, [`BootConfig::winters`] of them: clubs drafted from `people` play
-/// their winters up to `first_season` (module header), with no games and the truth for
-/// scouting. A hitter in a lineup of his club or of its farm club plays, and so does every
-/// pitcher; the other hitters sit. Returns the players of the clubs at the end and how many
-/// left in each year. A winter that the league refuses ends the history early, at the players
-/// before it.
+/// The clubs that the history's last winters leave.
+struct Settled {
+    clubs: Vec<Vec<PlayerId>>,
+    /// Their contracts. `None`: there was no winter.
+    books: Option<Books>,
+    /// Did every winter pass? A winter that the league refuses ends the history early, at the
+    /// players before it.
+    whole: bool,
+    /// How many players left the game in each year.
+    left: Vec<u32>,
+}
+
+/// The history's last years, [`BootConfig::winters`] of them: clubs drafted from `people` in
+/// `order` play their winters up to `first_season` (module header), with no games. Their general
+/// managers judge players through `fog`, as in the league: scouts' mistakes too set clubs apart.
+/// A hitter in a lineup of his club or of its farm club plays, and so does every
+/// pitcher; the other hitters sit. The weakest club picks first in each year's draft: with no
+/// games there is no record to go by.
 #[allow(clippy::too_many_arguments)]
 fn settle(
+    order: &[TeamId],
     people: &mut BTreeMap<PlayerId, Person>,
     next_id: &mut PlayerId,
     seeds: &Seeds,
@@ -320,14 +341,14 @@ fn settle(
     generator: &GenConfig,
     dev: &DevConfig,
     model: &ValueModel,
-) -> (BTreeSet<PlayerId>, Vec<u32>) {
+    fog: FogConfig,
+) -> Settled {
     let (cfg, money, gm_cfg) = (
         OffConfig::default(),
         MoneyConfig::default(),
         GmConfig::default(),
     );
     let mut season = first_season - winters as i32;
-    let order: Vec<TeamId> = (0..teams).collect();
     let repl = replacement_levels(people.values(), teams, model);
     let candidates: Vec<(PlayerId, Role, f64)> = people
         .values()
@@ -339,7 +360,7 @@ fn settle(
             )
         })
         .collect();
-    let (picks, mut pool) = snake_draft(&order, &candidates, &CLUB_SHAPE);
+    let (picks, mut pool) = snake_draft(order, &candidates, &CLUB_SHAPE);
     let mut clubs: Vec<Vec<PlayerId>> = picks
         .iter()
         .map(|c| c.iter().map(|p| p.player).collect())
@@ -373,8 +394,10 @@ fn settle(
             .filter(|p| p.player.role.is_pitcher())
             .map(|p| p.player.id)
             .collect();
+        let exposure = startup_exposure(people, &active, season);
         let books = books.get_or_insert_with(|| {
-            let lens = Lens::truth(people, season);
+            let seen = exposure.clone();
+            let lens = Lens::new(people, &clubs, seen, seeds.stream(), fog, season);
             startup_books(seeds, &lens, &clubs, &active, season, model, &money)
         });
         for id in active.iter().flatten() {
@@ -384,19 +407,40 @@ fn settle(
         }
         let (mut people_next, mut clubs_next) = (people.clone(), clubs.clone());
         let (mut pool_next, mut id_next) = (pool.clone(), *next_id);
+        let draft_market = {
+            let lens = Lens::new(
+                people,
+                &clubs,
+                exposure.clone(),
+                seeds.stream(),
+                fog,
+                season,
+            );
+            Market::new(&lens, teams, model, &money)
+        };
         let mut front = Front {
             offices: &BTreeMap::new(),
             picks: &BTreeMap::new(),
+            draft_market: &draft_market,
             books,
             gms: &mut gms,
             win_pct: &vec![None; teams as usize],
             leagues: &vec![0; teams as usize],
             money: &money,
             gm_cfg: &gm_cfg,
-            fog: FogConfig::off(),
-            exposure: &BTreeMap::new(),
+            fog,
+            exposure: &exposure,
             pause: None,
         };
+        let lens = Lens::truth(people, season);
+        let market = Market::new(&lens, teams, model, &money);
+        let strength = strengths(&lens, &clubs, &market, model);
+        let mut worst_first: Vec<TeamId> = (0..teams).collect();
+        worst_first.sort_by(|a, b| {
+            strength[*a as usize]
+                .total_cmp(&strength[*b as usize])
+                .then(a.cmp(b))
+        });
         let share = |id| {
             if plays.contains(&id) || pitchers.contains(&id) {
                 1.0
@@ -413,7 +457,7 @@ fn settle(
             seeds,
             season,
             &share,
-            &order,
+            &worst_first,
             &cfg,
             generator,
             dev,
@@ -426,7 +470,12 @@ fn settle(
         (*people, clubs, pool, *next_id) = (people_next, clubs_next, pool_next, id_next);
         season += 1;
     }
-    (clubs.into_iter().flatten().collect(), left)
+    Settled {
+        clubs,
+        books,
+        whole: season == first_season,
+        left,
+    }
 }
 
 /// The automatic snake draft when every club shares one board: `rounds` rounds, the order
@@ -596,13 +645,15 @@ pub fn startup(
     )
 }
 
-/// The whole startup (§5.6): the virtual history on truth, then the snake draft of `teams`
-/// clubs in an order drawn from the `Bootstrap` stream (subject 0, facet 0). They draft the
-/// players that the clubs of the history's last winter held, and the free agents of that winter
-/// stay free agents. When `fog.on` is
-/// true, each club drafts from its own scouting view (with pre-club exposure from
-/// [`startup_exposure`] and public replacement levels); leftover free agents are ordered by
-/// the public view. With fog off this matches [`startup`] identically.
+/// The whole startup (§5.6): the virtual history, with the snake draft of `teams`
+/// clubs in an order drawn from the `Bootstrap` stream (subject 0, facet 0). The clubs, their
+/// contracts and the free agents are those of the history's last winter; the free agents are
+/// ordered by the public view.
+///
+/// A history without winters has no clubs yet, and one whose winter was refused has none that
+/// can go on. Then the draft comes at the end, and when `fog.on` is true each club drafts from
+/// its own scouting view (with pre-club exposure from [`startup_exposure`] and public
+/// replacement levels). With fog off this matches [`startup`] identically.
 #[allow(clippy::too_many_arguments)]
 pub fn startup_with_fog(
     seeds: &Seeds,
@@ -622,7 +673,13 @@ pub fn startup_with_fog(
     let settled_from = first_season - winters as i32;
     let (mut people, mut next_player_id, mut left_by_year) =
         history(seeds, teams, settled_from, &early, generator, dev, model);
-    let (held, left) = settle(
+    let mut draft_order: Vec<u16> = (0..teams).collect();
+    shuffle(
+        &mut rng(seeds.stream(), Purpose::Bootstrap, 0, 0, 0),
+        &mut draft_order,
+    );
+    let settled = settle(
+        &draft_order,
         &mut people,
         &mut next_player_id,
         seeds,
@@ -632,13 +689,10 @@ pub fn startup_with_fog(
         generator,
         dev,
         model,
+        fog,
     );
-    left_by_year.extend(left);
-    let mut draft_order: Vec<u16> = (0..teams).collect();
-    shuffle(
-        &mut rng(seeds.stream(), Purpose::Bootstrap, 0, 0, 0),
-        &mut draft_order,
-    );
+    left_by_year.extend(settled.left);
+    let held: BTreeSet<PlayerId> = settled.clubs.iter().flatten().copied().collect();
     // Before clubs exist, nobody is owned by any club; each survivor has one farm season of
     // exposure per season since his draft class (build rule [C], league-spec §12.1 B7).
     let exposure = startup_exposure(&people, &[], first_season);
@@ -670,6 +724,33 @@ pub fn startup_with_fog(
         .into_iter()
         .map(|(id, role, v)| (id, role, v - repl[role.index()]))
         .collect();
+    if let (true, Some(books)) = (settled.whole, settled.books) {
+        let club = |c: Vec<PlayerId>| {
+            c.into_iter()
+                .map(|player| Pick {
+                    player,
+                    slot: people[&player].player.role,
+                    overall: 0,
+                })
+                .collect()
+        };
+        let mut free: Vec<(PlayerId, f64)> = public
+            .iter()
+            .filter(|p| !held.contains(&p.0))
+            .map(|p| (p.0, p.2))
+            .collect();
+        free.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        return Startup {
+            first_season,
+            clubs: settled.clubs.into_iter().map(club).collect(),
+            people,
+            next_player_id,
+            draft_order,
+            books: Some(books),
+            free_agents: free.into_iter().map(|x| x.0).collect(),
+            left_by_year,
+        };
+    }
     // The clubs draft the club shape: the last winter's players of each role, best first, then
     // its best free agents.
     let mut ranked = public.clone();
@@ -729,6 +810,7 @@ pub fn startup_with_fog(
         people,
         next_player_id,
         draft_order,
+        books: None,
         clubs,
         free_agents,
         left_by_year,
@@ -740,11 +822,20 @@ mod tests {
     use super::*;
 
     fn small(seed: u64, teams: u16) -> Startup {
+        with_winters(seed, teams, BootConfig::for_teams(teams).winters)
+    }
+
+    /// A startup whose clubs play `winters` offseasons after the draft (0: they come straight
+    /// from it).
+    fn with_winters(seed: u64, teams: u16, winters: u32) -> Startup {
         startup(
             &Seeds::new(seed),
             teams,
             1,
-            &BootConfig::for_teams(teams),
+            &BootConfig {
+                winters,
+                ..BootConfig::for_teams(teams)
+            },
             &GenConfig::default(),
             &DevConfig::default(),
             &ValueModel::first(),
@@ -758,12 +849,13 @@ mod tests {
         assert_ne!(a.digest(), small(6, 8).digest());
     }
 
-    /// §5.6: every club gets 46 players in the club shape, nobody twice, and the rest are the
-    /// free-agent pool.
+    /// §5.6: the draft gives every club 46 players in the club shape, nobody twice, and the rest
+    /// are the free-agent pool.
     #[test]
-    fn every_club_gets_a_full_legal_roster() {
+    fn the_draft_gives_every_club_a_full_legal_roster() {
         for (seed, teams) in [(1u64, 8u16), (2, 30)] {
-            let s = small(seed, teams);
+            let s = with_winters(seed, teams, 0);
+            assert!(s.books.is_none(), "drafted clubs have no contracts yet");
             let cfg = BootConfig::for_teams(teams);
             assert_eq!(s.clubs.len(), teams as usize);
             let mut seen = std::collections::BTreeSet::new();
@@ -813,6 +905,63 @@ mod tests {
                     .collect::<Vec<_>>()
             );
         }
+    }
+
+    /// After the winters every club still has its 46, enough of each role for both levels, a
+    /// contract for each player and a legal payroll. Nobody is in two places.
+    #[test]
+    fn the_winters_leave_every_club_whole_and_under_the_cap() {
+        let money = MoneyConfig::default();
+        for (seed, teams) in [(1u64, 8u16), (2, 30), (3, 30)] {
+            let s = small(seed, teams);
+            let books = s.books.as_ref().expect("the clubs bring their contracts");
+            let mut seen = BTreeSet::new();
+            for (t, c) in s.clubs.iter().enumerate() {
+                let club: Vec<PlayerId> = c.iter().map(|p| p.player).collect();
+                assert_eq!(club.len(), 46, "seed {seed}, club {t}");
+                assert!(club.iter().all(|id| books.contracts[id].pays(1)));
+                assert!(books.payroll(t as TeamId, &club, 1) <= money.cap);
+                assert!(club.into_iter().all(|id| seen.insert(id)));
+            }
+            assert_eq!(books.contracts.len(), seen.len());
+            assert!(s.free_agents.iter().all(|id| seen.insert(*id)));
+            assert_eq!(seen.len(), s.people.len());
+        }
+        for (seed, teams) in (1..=12).map(|seed| (seed, 2 + 2 * (seed as u16 % 4))) {
+            let l = crate::season::League::new(seed, teams, 10).expect("a schedule");
+            assert!(
+                (0..teams).all(|t| l.levels_whole(t)),
+                "seed {seed}, {teams} clubs"
+            );
+        }
+    }
+
+    /// GitHub issue #966: straight from a draft the clubs are nearly equal, and no real league
+    /// is. The winters set them apart.
+    #[test]
+    fn the_winters_set_the_clubs_apart() {
+        let model = ValueModel::first();
+        let spread = |s: &Startup| {
+            let clubs: Vec<Vec<PlayerId>> = s
+                .clubs
+                .iter()
+                .map(|c| c.iter().map(|p| p.player).collect())
+                .collect();
+            let lens = Lens::truth(&s.people, 1);
+            let market = Market::new(&lens, 30, &model, &MoneyConfig::default());
+            let x = strengths(&lens, &clubs, &market, &model);
+            let mean = x.iter().sum::<f64>() / x.len() as f64;
+            (x.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+        };
+        let mean = |winters: u32| {
+            let all = (1..=6).map(|seed| spread(&with_winters(seed, 30, winters)));
+            all.sum::<f64>() / 6.0
+        };
+        let (drafted, settled) = (mean(0), mean(12));
+        assert!(
+            settled > 1.4 * drafted,
+            "clubs are {settled:.1} runs apart after the winters, {drafted:.1} after a draft"
+        );
     }
 
     /// In a small league the hitters or the pitchers can run short after the history's winters.
@@ -865,21 +1014,6 @@ mod tests {
             .collect();
         let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
         assert!(avg(&rostered) > avg(&fa) + 3.0);
-        // Clubs are close in total Value (a snake draft): the best is not far above the worst.
-        let totals: Vec<f64> = s
-            .clubs
-            .iter()
-            .map(|c| c.iter().map(|p| s.people[&p.player].value(&m)).sum())
-            .collect();
-        let (lo, hi) = (
-            totals.iter().cloned().fold(f64::MAX, f64::min),
-            totals.iter().cloned().fold(f64::MIN, f64::max),
-        );
-        let spread = (hi - lo) / 46.0;
-        assert!(
-            spread < 1.5,
-            "club totals differ by {spread:.2} runs a player"
-        );
     }
 
     /// The clubs' own offseasons end every history, also in the smallest leagues: no winter is
@@ -905,7 +1039,10 @@ mod tests {
         let seeds = Seeds::new(5);
         let teams = 6;
         let (cfg, generator, dev, model) = (
-            BootConfig::for_teams(teams),
+            BootConfig {
+                winters: 0,
+                ..BootConfig::for_teams(teams)
+            },
             GenConfig::default(),
             DevConfig::default(),
             ValueModel::first(),

@@ -81,9 +81,9 @@ fn the_play_after_a_catch_is_the_base_the_runner_left() {
                 .find(|o| o.carry)
                 .expect("he can run it there himself");
             // Touching the bag is enough: his run is all it takes.
-            let run = run_time_to(inp.field, &sim.f[by], base_pos(base), 0.6);
+            let (there, _) = sim.carry_run(by, base, carry.crosses);
             assert!(
-                (carry.ball_at - sim.t - run).abs() < 1e-9,
+                (carry.ball_at - there).abs() < 1e-9,
                 "base {base}: a tag is allowed for"
             );
             sim.holder_act();

@@ -1,6 +1,9 @@
 // "Flag play": Nathan writes a note about the moment on screen. The launcher
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
+import { NO_LAUNCHER, post } from './launcher-link.js'
+import { browserOutbox } from './outbox.js'
+import { pitchCounts } from './scoreboard.js'
 
 export function flagLink({ play, t, camera }) {
   return `#play=${play + 1}&t=${t.toFixed(3)}` + (camera ? `&view=${camera}` : '')
@@ -34,6 +37,8 @@ export function isFlagSubmitShortcut(event) {
 // The recording of one play with what the viewer needs to show it alone. The
 // launcher keeps it with the note, so it still plays after the game code changes.
 export function playRecording(data, index, codes, names) {
+  // Only the whole game knows how many pitches the pitcher had thrown before.
+  const thrown = data.thrown ?? pitchCounts(data.plays)
   return {
     playData: data.plays[index],
     // How a play ends, such as the change of sides, depends on the next one.
@@ -44,9 +49,11 @@ export function playRecording(data, index, codes, names) {
     // The season figures that the viewer showed.
     batting: data.batting,
     inSeason: data.inSeason,
+    thrown: thrown?.slice(index, index + 2),
     seed: data.seed == null ? undefined : String(data.seed),
     matchup: codes.join(' @ '),
-    day: Number.isInteger(data.day) && data.day >= 0 ? data.day : undefined,
+    // A practice game is on no day of the league.
+    day: !data.practice && Number.isInteger(data.day) && data.day >= 0 ? data.day : undefined,
   }
 }
 
@@ -63,6 +70,87 @@ export function flagPayload(state, note, picture) {
   return payload
 }
 
+// What to do when the launcher does not answer. `again` says what has to be opened for this
+// address to work once more: the launcher's window, a terminal command or a saved game.
+export function waitingWords(again, kept = true, note = '') {
+  const how = {
+    window: 'Open 3D Baseball (Three.js) and watch a new game',
+    terminal: 'Start a game again in the same way as this one',
+    saved: 'Open 3D Baseball (Three.js) and watch a saved game',
+  }[again]
+  if (!how) return `The report was not sent. ${NO_LAUNCHER} Copy your note before you close this page: “${note}”`
+  if (!kept) return `The report was not sent. ${NO_LAUNCHER} Keep this page open. ${how}. Then the report goes out by itself.`
+  return `Your report is safe, but it is not on GitHub yet. ${NO_LAUNCHER} ${how}. Then the report goes out by itself.`
+}
+
+// Send the reports and keep each one until the launcher has it. `tell` gets one of
+//   { sent: [{ report, result }] }, { waiting: report, kept } or { refused: report, error, final }.
+export function reportSender({ outbox = browserOutbox, tell, send = post, again = 10000, timer = setTimeout }) {
+  const unsaved = new Map() // Reports that the browser could not keep. They last as long as the page.
+  let retry = null
+  let line = Promise.resolve()
+
+  async function deliver(report) {
+    const response = await send('/flag', report)
+    if (!response.headers.get('content-type')?.includes('application/json'))
+      throw new Error('Open a new game in the Three.js launcher to flag plays.')
+    const result = await response.json()
+    if (!response.ok)
+      throw Object.assign(new Error(result.error || 'Could not keep the play report.'), { final: response.status === 400 })
+    return result
+  }
+
+  async function forget(id) {
+    unsaved.delete(id)
+    await outbox.drop(id).catch(() => {})
+  }
+
+  // Everything that waits, oldest first. Stops when nobody answers.
+  async function flush(retrying) {
+    clearTimeout(retry)
+    retry = null
+    const kept = await outbox.all().catch(() => [])
+    const waiting = [...kept, ...unsaved.values()].sort((a, b) => a.at - b.at)
+    const sent = []
+    for (const report of waiting) {
+      try {
+        const result = await deliver(report)
+        await forget(report.id)
+        sent.push({ report, result })
+      } catch (error) {
+        if (error.unreachable) {
+          retry = timer(() => queue(true), again)
+          if (!retrying) tell({ waiting: report, kept: !unsaved.has(report.id) })
+          break
+        }
+        // A report that is refused stays refused, so only the note goes back to its writer.
+        if (error.final) await forget(report.id)
+        tell({ refused: report, error, final: !!error.final })
+      }
+    }
+    if (sent.length) tell({ sent })
+  }
+
+  // One round at a time, so a report is not sent twice.
+  function queue(retrying = false) {
+    line = line.then(() => flush(retrying)).catch(() => {})
+    return line
+  }
+
+  return {
+    flush: queue,
+    async add(report) {
+      try {
+        await outbox.keep(report)
+      } catch {
+        unsaved.set(report.id, report)
+      }
+      return queue()
+    },
+    forget,
+  }
+}
+
 export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
@@ -73,6 +161,13 @@ export function flagMenu(current, pause, snapshot) {
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   button.hidden = false
   let state = null
+  let game = null // Which game this is, for a report that is sent through a later launcher.
+  let again = null
+  const known = fetch('/flag')
+    .then(async (response) => {
+      if (response.headers.get('content-type')?.includes('application/json')) ({ game, again } = await response.json())
+    })
+    .catch(() => {})
 
   function open() {
     if (dialog.open) return
@@ -122,49 +217,69 @@ export function flagMenu(current, pause, snapshot) {
     event.preventDefault()
     if (!send.disabled) form.requestSubmit(send)
   })
+  const push = (textContent, onclick) => Object.assign(document.createElement('button'), {
+    type: 'button', textContent, onclick,
+  })
+  const moments = new Map() // The moment of each report of this page, to write its note again.
+
+  function tell({ sent, waiting, kept, refused, error, final }) {
+    if (sent) {
+      const { report, result } = sent.at(-1)
+      const late = !moments.has(report.id) || sent.length > 1
+      for (const one of sent) moments.delete(one.report.id)
+      const here = sent.filter((one) => !one.result.issue)
+      if (here.length)
+        notice(`Saved on this laptop but not sent to GitHub. ${here.at(-1).result.problem || ''} ` +
+          'It goes out by itself the next time you start a game.')
+      else notice(sent.length > 1 ? `${sent.length} reports sent. ` : late ? 'The report that waited is sent. ' : 'Report sent. ',
+        link(result.issue, sent.length > 1 ? 'Open the last one on GitHub' : 'Open it on GitHub'))
+      later()
+      return
+    }
+    if (waiting) {
+      notice(waitingWords(again, kept, waiting.note), push('Try now', () => {
+        notice('Sending the report to GitHub…')
+        sender.flush()
+      }), push('Hide', () => (toast.hidden = true)))
+      return
+    }
+    // Keep the note and the moment so nothing has to be typed again.
+    const moment = moments.get(refused.id)
+    if (!moment) {
+      notice(`An earlier report was not sent. ${error.message} Its note: “${refused.note}”`,
+        push('Hide', () => (toast.hidden = true)))
+      return
+    }
+    notice(`The report was not sent. ${error.message} `, push('Try again', () => {
+      toast.hidden = true
+      if (dialog.open || document.querySelector('dialog[open]')) return
+      if (!final) sender.forget(refused.id) // The new one takes its place.
+      pause()
+      state = moment
+      note.value = refused.note
+      status.textContent = error.message
+      dialog.showModal()
+      note.focus()
+    }))
+  }
+  const sender = reportSender({ tell })
+  sender.flush() // Reports that an earlier page could not send.
+
   form.onsubmit = async (event) => {
     event.preventDefault()
     if (!note.value.trim()) {
       status.textContent = 'Write a note first.'
       return
     }
-    const sent = state
     const words = note.value
-    const picture = el('flag-picture').checked && sent.picture ? sent.picture : undefined
+    const picture = el('flag-picture').checked && state.picture ? state.picture : undefined
+    const report = { ...flagPayload(state, words, picture), id: crypto.randomUUID(), at: Date.now() }
+    moments.set(report.id, state)
+    note.value = '' // The report has it now.
     dialog.close()
     notice('Sending the report to GitHub…')
-    try {
-      const response = await fetch('/flag', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(flagPayload(sent, words, picture)),
-      })
-      if (!response.headers.get('content-type')?.includes('application/json'))
-        throw new Error('Open a new game in the Three.js launcher to flag plays.')
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error || 'Could not keep the play report.')
-      if (note.value === words) note.value = ''
-      if (result.issue) notice('Report sent. ', link(result.issue, 'Open it on GitHub'))
-      else notice(`Saved on this laptop but not sent to GitHub. ${result.problem || ''} ` +
-        'Run bin/threejs_launcher.py --send-reports later to send it.')
-      later()
-    } catch (error) {
-      // Keep the note and the moment so nothing has to be typed again.
-      const retry = Object.assign(document.createElement('button'), {
-        type: 'button',
-        textContent: 'Try again',
-        onclick: () => {
-          toast.hidden = true
-          if (dialog.open || document.querySelector('dialog[open]')) return
-          pause()
-          state = sent
-          note.value = words
-          status.textContent = error.message
-          dialog.showModal()
-          note.focus()
-        },
-      })
-      notice(`The report was not sent. ${error.message} `, retry)
-    }
+    await known
+    if (game) report.game = game
+    sender.add(report)
   }
 }

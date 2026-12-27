@@ -10,7 +10,7 @@ import { nextSetup, settle } from './return-throw.js'
 import { review } from './review.js'
 import { walkOff } from './scorer-finish.js'
 import { fieldingAt } from './tags.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 
 // The recording of a steal stops half a second after the slide. In the
@@ -19,8 +19,8 @@ import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 // pitcher. Then comes the next pitch (#243). Seconds and metres per second.
 // No source gave these: they are estimates.
 export const TOSS = Object.freeze({
-  // From the tag until he starts to throw, and until the ball leaves his hand.
-  hold: 0.5,
+  // From the tag until he starts to throw, up from his knee, and until the ball leaves his hand.
+  hold: 0.92,
   release: 0.85,
   // His motion is this much slower than on a throw for an out.
   slow: 0.75,
@@ -39,6 +39,9 @@ export const TOSS = Object.freeze({
   gather: 0.15,
   settle: 0.8,
 })
+// He gets up on the bag beside the fielder. Start the first step away
+// at about half his walking pace, in metres a second.
+const STEP_AWAY = 0.85
 const UP_S = 0.2 // he is on his feet this long before the play ends
 const STANCE_M = 0.2 // each of the pitcher's shoes from his middle
 const G = 9.81
@@ -48,16 +51,35 @@ const role = (actor) => (actor.fielding ? actor.id & 127 : 0)
 const halfGoesOn = ({ pitch: { before, after } }) =>
   after && after.inning === before.inning && after.top === before.top && after.outs < 3
 
+// steal::slide_track records a straight 0.45 s glide, cut off at an earlier
+// tag. Restore the same line and speed in the viewer before planning the
+// get-up, the throw back and the walk off. The tag keeps its own clock.
+function throughTag(actor, slide, end, base) {
+  const d = base / Math.SQRT2
+  const bag = slide.from ? [-d, d, 0] : [0, 2 * d, 0]
+  const track = actor.track.filter(([t]) => t <= slide.start)
+  track.push([end, bag, actor.track.at(-1)[2]])
+  return { ...actor, track }
+}
+
 export function finishSteals(play, park, nextPlay) {
   if (!play.pitch?.before || !play.actors) return play
-  const slides = play.actors.flatMap((actor) => {
+  const tags = (play.catches ?? []).flatMap((c) => c.tags ?? [])
+  const { bases } = play.pitch.after ?? {}
+  const slides = []
+  const runners = play.actors.map((actor) => {
     const slide = stealSlide(play, actor)
-    return slide ? [{ actor, up: slide.end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) }] : []
+    if (!slide || slide.up != null) return actor
+    const out = bases && !bases.includes(actor.id) && tags.some((tag) => tag.runner === actor.id)
+    const end = out ? slide.end + slide.short / slide.speed : slide.end
+    const runner = out ? throughTag(actor, slide, end, park.base) : actor
+    slides.push({ actor: runner, out, up: end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) })
+    return runner
   })
   if (!slides.length) return play
+  play = { ...play, actors: runners }
   const goesOn = halfGoesOn(play)
   const toss = goesOn ? tossPlan(play, park, nextPlay) : null
-  const tags = (play.catches ?? []).flatMap((c) => c.tags ?? [])
   const duration = Math.max(play.duration, toss?.end ?? 0,
     ...slides.map(({ up }) => up + UP_S),
     ...tags.map(({ at }) => at + UMPIRE_CALL_LAG + SIGNAL_DURATION))
@@ -66,16 +88,16 @@ export function finishSteals(play, park, nextPlay) {
     ...(toss && { toss, returnThrow: toss, returnAt: toss.at }),
   }
   // The third out sends everybody off together (side-change.js).
-  const { bases } = play.pitch.after ?? {}
   if (!goesOn || !bases) return longer
   let { actors } = longer
-  for (const { actor, up } of slides) {
-    if (bases.includes(actor.id) || !tags.some((tag) => tag.runner === actor.id)) continue
+  for (const { actor, out, up } of slides) {
+    if (!out) continue
     const dugout = dugoutSpecs(park)[(actor.id >> 8) & 1]
     if (!dugout) continue
     const to = dugout.threshold.clone().setZ(0)
     const from = poseAt(actor.track, up).position.setZ(0)
-    const start = { from, heading: angle(to.clone().sub(from)), speed: 0, at: up, yaw: actor.track.at(-1)[2], gone: 0 }
+    // He steps away as he gets up: the man who tagged him can stand right beside him.
+    const start = { from, heading: angle(to.clone().sub(from)), speed: STEP_AWAY, at: up, yaw: actor.track.at(-1)[2], gone: 0 }
     const knots = walkOff({ ...longer, actors }, park, actor, start, to, duration)
     const walks = { ...actor, recorded: actor.recorded ?? actor.track,
       track: [...actor.track.filter(([t]) => t < up - 0.01), [up, from.toArray(), start.yaw], ...knots] }
@@ -92,7 +114,7 @@ function tossPlan(play, park, nextPlay) {
   const pitcher = play.actors.find((a) => role(a) === 1)
   if (!tag || last.throwAt != null || !last.actor.fielding || !pitcher || last.actor === pitcher || role(last.actor) === 2) return null
   const catcher = play.actors.find((a) => role(a) === 2)
-  const contact = seen.timing?.contact ?? seen.events[0].at
+  const contact = seen.timing?.contact ?? pitchEnd(play, seen.events)
   const body = (actor, t) => fieldingAt(play, seen.events.filter((e) => e.actor === actor), t, contact, park.base, park)?.pose ??
     playerPose(play, actor, t, contact, seen.events, park.base)
 

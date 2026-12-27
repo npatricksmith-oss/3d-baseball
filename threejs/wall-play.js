@@ -79,7 +79,11 @@ export function wallPlan(play, actor, park, events, contact) {
 
 function findPlan(play, actor, park, events, contact) {
   const { track } = actor
-  const end = track.at(-1)[0]
+  const own = events.filter((e) => e.actor === actor && !e.reachOnly)
+  const caught = own.find((e) => e.caughtInAir)
+  const until = caught ? caught.at : ballDone(play, events, contact)
+  // His route can end as he stops there, with the ball still in the air.
+  const end = Math.max(track.at(-1)[0], until)
   const gaps = []
   for (let t = Math.max(track[0][0], contact); t <= end + DT;) {
     const { gap } = wallBy(park, poseAt(track, t).position) ?? { gap: Infinity }
@@ -88,9 +92,6 @@ function findPlan(play, actor, park, events, contact) {
     t += Math.max(DT, Math.min(1, (gap - LEAN_FROM_M) / 11))
   }
   if (!gaps.some(([, gap]) => gap < FEEL_M)) return null
-  const own = events.filter((e) => e.actor === actor && !e.reachOnly)
-  const caught = own.find((e) => e.caughtInAir)
-  const until = caught ? caught.at : ballDone(play, events, contact)
   const feels = []
   const bumps = []
   let near = null
@@ -235,10 +236,10 @@ function shiftTrunk(pose, hips, neck) {
 // His trunk as he pulls up for the wall and goes into it. Not while his glove
 // or his throwing hand has to be at the recorded place of the ball.
 export function meetTheWall(pose, actor, t, park, plan) {
-  if (!plan || pose.prone) return
+  if (!plan || pose.prone === 1) return
   const wall = wallBy(park, poseAt(actor.track, t).position)
   if (!wall || wall.gap > LEAN_FROM_M) return
-  let free = 1
+  let free = 1 - (pose.prone ?? 0)
   for (const e of plan.own)
     for (const at of [e.at, e.throwAt]) if (at != null) free *= ease(Math.abs(t - at), 0.12, 0.45)
   if (!free) return
@@ -269,7 +270,7 @@ export function meetTheWall(pose, actor, t, park, plan) {
 // The open palm on the padding. With the wall on the side of his glove he uses
 // the glove, if he does not need it.
 export function handToTheWall(pose, actor, t, park, plan, keep) {
-  const weight = plan && !pose.prone ? handWeight(plan, t) : 0
+  const weight = plan ? handWeight(plan, t) * (1 - (pose.prone ?? 0)) : 0
   if (!weight) return
   const spot = poseAt(actor.track, t).position
   let wall = wallBy(park, spot)
@@ -303,6 +304,12 @@ function putHand(pose, i, w, spot, wall, stature, keep) {
   const wide = out.clone().addScaledVector(way, -Math.max(0, out.dot(way)))
   const target = spot.clone().addScaledVector(way, wall.gap - room).addScaledVector(aside, 0.3 * stature)
   target.z = Math.min(lerp(1.22, 0.95, behind) * stature, wall.height - 0.07)
+  // Clear of the other hand, which can have the ball in front of his chest.
+  const off = target.clone().sub(pose.arms[1 - i].hand)
+  const between = 0.24 - off.length()
+  off.addScaledVector(aside, 0.1)
+  off.addScaledVector(way, -off.dot(way)).normalize()
+  target.addScaledVector(off, 0.5 * (between + Math.hypot(between, 0.05)))
   keep.clear(target, room)
   // Out toward it for as long as it is out of reach.
   const span = target.clone().sub(arm.shoulder)

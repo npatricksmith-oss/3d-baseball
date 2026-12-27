@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { Box3, Group, Ray, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { gamesUntil } from './movement-fixtures.js'
+import { stagedPlay } from './moment.js'
 import { review } from './review.js'
 import { playerPose } from './defense.js'
 import { fieldingAt } from './tags.js'
@@ -14,8 +15,11 @@ import { poseAt } from './tracks.js'
 import { stealCover } from './steal-cover.js'
 
 // Every steal of second or third with a throw and a tag in these games (#655).
-const stealsIn = ({ plays, park: { base } }) =>
-  plays.flatMap((play) => {
+const stealsIn = ({ plays, park }) =>
+  plays.flatMap((raw, i) => {
+    if (!raw.catches?.some((c) => c.tags?.length) || raw.pitch?.contact != null) return []
+    const { base } = park
+    const play = stagedPlay(raw, park, plays[i + 1])
     const { events } = review(play)
     const event = events.at(-1)
     const plan = event && stealCover(play, event.actor, event, base)
@@ -153,9 +157,10 @@ test('the drawn glove meets the runner at the tag, and is down waiting for one w
       const hand = (t) => field(t).arms[field(t).gloveArm].hand
       assert.ok(hand(tag).z < 0.25)
       assert.ok(hand(tag - 0.02).distanceTo(hand(tag)) < 0.03, 'the glove is there first')
+      if (plan.tag < plan.slide.end) assert.ok(!touching(tag + 0.14), 'the mitt stays in his path')
     }
-    // Then he lifts it away.
-    const after = Math.min(tag + 0.4, plan.tag + 0.5)
+    // Then he lifts it away. From his knee he keeps it on the runner a little longer.
+    const after = tag + (plan.kneels ? 0.7 : 0.4)
     assert.ok(field(after).arms[field(after).gloveArm].hand.z > field(tag).arms[field(tag).gloveArm].hand.z + 0.2)
   }
   assert.ok(waiting, 'no runner out on his slide')

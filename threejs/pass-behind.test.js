@@ -6,9 +6,10 @@ import { LEAST_M } from './pass-behind.js'
 import { wholeGames } from './replay-fixtures.js'
 import { poseAt } from './tracks.js'
 
-// Every ball in play of twelve games (#255).
+// Every ball in play of 24 games (#255). In twelve there are only about 40 meetings,
+// so one more or less at second base decides the share that is left.
 const played = []
-for (const { park, plays } of await wholeGames([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])) {
+for (const first of [1, 9, 17]) for (const { park, plays } of await wholeGames([0, 1, 2, 3, 4, 5, 6, 7].map((i) => first + i))) {
   plays.forEach((recorded, i) => {
     if (recorded.pitch?.call !== 'InPlay' || !recorded.catches) return
     played.push({ recorded, park, play: stagedPlay(recorded, park, plays[i + 1] ?? null), label: `play ${recorded.index}` })

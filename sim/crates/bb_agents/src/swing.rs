@@ -41,12 +41,17 @@ pub const TAKE_RETURN_S: f64 = 0.24;
 // docs/research/swing/13-betts-clip-stance.md): a plausible look, not measured MLB values.
 // They are [E] parameters; the formulas using them are in agent-models §3.6.
 
-/// Peak outward (away from the plate) hand offset through the slot, m [E]: the knob gets
-/// `SLOT_CLEARANCE_M · side · SLOT_BELL_NORM · u²(1−u)²` while the launch blend runs, so the
-/// hands stay in front of the torso instead of diving into the rear armpit.
-pub const SLOT_CLEARANCE_M: f64 = 0.07;
-/// Normalises the slot bell `u²(1−u)²` to 1 at its peak (`u = 1/2`): `1 / (1/2)⁴` [E].
-pub const SLOT_BELL_NORM: f64 = 16.0;
+/// The way through the slot: on top of the launch blend the hands go out from the chest (toward
+/// the plate) and drop, m, and the bat lags behind and stays steeper, rad. Each is multiplied by
+/// `SLOT_BELL_NORM · u⁴(1−u)³` while the blend runs. Fitted to the hands and the bat of 33
+/// professional hitters 110 to 40 ms before contact (Fortenbaugh 2011, Appendix E;
+/// docs/calibration/2026-12-26-hand-path.md, #971).
+pub const SLOT_CLEARANCE_M: f64 = 0.36;
+pub const SLOT_DROP_M: f64 = 0.12;
+pub const SLOT_LAG_RAD: f64 = 12.0 * DEG;
+pub const SLOT_STEEP_RAD: f64 = 15.0 * DEG;
+/// Normalises the slot bell `u⁴(1−u)³` to 1 at its peak (`u = 4/7`): `7⁷ / (4⁴·3³)`.
+pub const SLOT_BELL_NORM: f64 = 823_543.0 / 6_912.0;
 /// Mid-extension knob waypoint, as blends of the splice knob `k_e` and the finish knob [E]:
 /// x = `K_E_X·k_e.x + F_X·knob_f.x`, y = `knob_f.y`, z = `K_E_Z·k_e.z + F_Z·knob_f.z + LIFT_M`.
 /// The hands go most of the way to the finish by the knot, on a tight arc over the lead shoulder.
@@ -301,7 +306,6 @@ pub struct SwingTemplate {
     pub adj_phase_frac: f64,
     /// A check swing can start only before this fraction of the swing's start-to-contact
     /// *time* [E].
-    pub abort_time_frac: f64,
     /// Time relative to `t_c` (at `T_SWING_REF`) where the 3D launch shaping finishes joining
     /// the hitting plane, s [E] (negative, inside the contact window).
     pub launch_join_s: f64,
@@ -350,7 +354,6 @@ impl Default for SwingTemplate {
             aim_offset_z: -0.020,
             adj_cutoff_s: 0.150,
             adj_phase_frac: 0.10,
-            abort_time_frac: 0.6,
             launch_join_s: -0.020,
             follow_start_s: 0.022,
             follow_mid_s: 0.125,
@@ -607,6 +610,8 @@ pub struct Swing {
     /// Check swing: when braking starts (agent-models §3.6). Time-warp decays linearly to
     /// rest over [`BRAKE_S`].
     pub t_brake: Option<f64>,
+    /// How long a check swing takes to come to rest, s ([`Swing::brake`]).
+    pub brake_s: f64,
     /// Handedness sign (+1 RHB, −1 LHB).
     pub side: f64,
     /// Swing start-to-contact duration, s.
@@ -647,17 +652,43 @@ pub struct Swing {
     pub check_swing_azim_rad: f64,
 }
 
-/// Braking duration of a check swing, s [E] (agent-models §3.6).
+/// The shortest time in which a check swing comes to rest, s [E] (agent-models §3.6).
 pub const BRAKE_S: f64 = 0.040;
+/// How quickly his hands can slow the turning bat, rad/s² [D]: about as quickly as they bring
+/// it up to speed in a full swing (agent-models §3.6).
+pub const BRAKE_TURN: f64 = 700.0;
+/// From the moment he sees that he must stop to the moment the bat begins to slow, s [S: Hall
+/// et al. 2022, stopping a movement timed to a target, 36 adults, 226 ms; Gray 2009 found about
+/// 212 ms in a batting simulator] (agent-models §3.6).
+pub const STOP_REACTION_S: f64 = 0.226;
+/// Its spread from one stop to the next, SD in s [E]: Petrich & Clark's hitter (2018) always
+/// stopped with 380 ms left and never with less than 240 ms.
+pub const STOP_REACTION_SD_S: f64 = 0.030;
+
+/// One draw of how long he takes to react when he must stop a swing, s.
+pub fn stop_reaction(rng: &mut KeyedRng) -> f64 {
+    STOP_REACTION_S + STOP_REACTION_SD_S * rng.truncated_normal(3.0)
+}
 
 impl Swing {
+    /// Stop the swing from time `t` on (agent-models §3.6). A bat that already turns quickly needs
+    /// longer to come to rest, because his hands can slow it only at [`BRAKE_TURN`].
+    pub fn brake(&mut self, t: f64) {
+        self.t_brake = None;
+        self.brake_s = BRAKE_S.max(self.angular_speed(t) / BRAKE_TURN);
+        self.t_brake = Some(t);
+    }
+
     /// Time-warp braking: `(t_eff, dt_eff/dt)`. Exact chain rule gives C¹ velocity decay to 0.
     #[inline]
     fn brake_time(&self, t: f64) -> (f64, f64) {
         match self.t_brake {
             Some(tb) if t > tb => {
-                let s = (t - tb).min(BRAKE_S);
-                (tb + s - s * s / (2.0 * BRAKE_S), 1.0 - s / BRAKE_S)
+                let s = (t - tb).min(self.brake_s);
+                (
+                    tb + s - s * s / (2.0 * self.brake_s),
+                    1.0 - s / self.brake_s,
+                )
             }
             _ => (t, 1.0),
         }
@@ -715,18 +746,20 @@ impl Swing {
                 let w_el = 1.0 - s_el;
                 let dw_el = -ds_el_u / span;
 
-                // C¹ bell-shaped outward slot clearance (`16 u² (1-u)²`, zero value & slope at
-                // both ends) keeps the hands in front of the torso through the slot instead of
-                // diving back into the rear armpit as the planar circle starts from center_x.
+                // C² bell (value, slope and curvature are zero at both ends): the hands drop and
+                // go round clear of the chest, where the planar circle would take them through
+                // the rear armpit, and the bat lags behind them.
                 let om = 1.0 - u;
-                let slot_x = SLOT_CLEARANCE_M * self.side * (SLOT_BELL_NORM * u * u * om * om);
-                let dslot_x = SLOT_CLEARANCE_M * self.side * (2.0 * SLOT_BELL_NORM * u * om * (1.0 - 2.0 * u)) / span;
-                let knob = knob_p * (1.0 - w) + self.knob_l * w + Vec3::new(slot_x, 0.0, 0.0);
-                let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw + Vec3::new(dslot_x, 0.0, 0.0);
-                let az = (1.0 - w) * az_p + w * self.az_l;
-                let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p);
-                let el = (1.0 - w_el) * el_p + w_el * self.el_l;
-                let del = (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p);
+                let slot = Vec3::new(SLOT_CLEARANCE_M * self.side, 0.0, -SLOT_DROP_M);
+                let bell = SLOT_BELL_NORM * u * u * u * u * om * om * om;
+                let dbell = SLOT_BELL_NORM * u * u * u * om * om * (4.0 - 7.0 * u) / span;
+                let knob = knob_p * (1.0 - w) + self.knob_l * w + slot * bell;
+                let v_knob = vk_p * (1.0 - w) + (self.knob_l - knob_p) * dw + slot * dbell;
+                let az = (1.0 - w) * az_p + w * self.az_l - SLOT_LAG_RAD * bell;
+                let daz = (1.0 - w) * daz_p + dw * (self.az_l - az_p) - SLOT_LAG_RAD * dbell;
+                let el = (1.0 - w_el) * el_p + w_el * self.el_l + SLOT_STEEP_RAD * bell;
+                let del =
+                    (1.0 - w_el) * del_p + dw_el * (self.el_l - el_p) + SLOT_STEEP_RAD * dbell;
                 (knob, v_knob, az, el, daz, del)
             } else {
                 (knob_p, vk_p, az_p, el_p, daz_p, del_p)
@@ -777,7 +810,7 @@ impl Swing {
     /// rules-spec §4.5).
     pub fn max_angle(&self) -> f64 {
         match self.t_brake {
-            Some(tb) => self.unwrapped_azim(tb + BRAKE_S),
+            Some(tb) => self.unwrapped_azim(tb + self.brake_s),
             None => self.az_f,
         }
     }
@@ -788,7 +821,7 @@ impl Swing {
     /// bat at launch (`az < −180°`) is never ruled a swing before it unwinds past the catcher.
     pub fn judged_swing(&self) -> bool {
         let Some(tb) = self.t_brake else { return true };
-        self.unwrapped_azim(tb + BRAKE_S) >= self.check_swing_azim_rad
+        self.unwrapped_azim(tb + self.brake_s) >= self.check_swing_azim_rad
     }
 
     /// Continuous `(knob, az_unwrapped, el)` at time `t` (braking included) for timeline handoff.
@@ -933,6 +966,7 @@ fn build(
         t_c,
         u_cm,
         t_brake: None,
+        brake_s: BRAKE_S,
         side: g.side,
         t_swing: g.t_swing,
         follow_s,
@@ -1124,6 +1158,7 @@ pub fn apply_placement(i: &IntendedSwing, p: &Placement) -> Swing {
         shift,
     );
     r.t_brake = base.t_brake;
+    r.brake_s = base.brake_s;
     r
 }
 
@@ -1509,6 +1544,85 @@ mod tests {
         let mut late = i.swing;
         late.t_brake = Some(0.39);
         assert!(late.judged_swing());
+    }
+
+    /// Petrich & Clark 2018 (agent-models §3.6): a hitter who sees the stop light with 380 ms
+    /// left always holds his swing, and about half of the stops work near 280 ms. (Theirs never
+    /// worked under 240 ms; they do not say how far the bat could go and still count as held.)
+    #[test]
+    fn a_late_stop_light_comes_too_late() {
+        let (b, tpl, prof, mp) = setup();
+        let s = plan(
+            &b,
+            &tpl,
+            &prof,
+            &mp,
+            Vec3::new(0.0, tpl.contact_y0, 0.8),
+            0.4,
+        )
+        .swing;
+        let held = |left: f64| {
+            let n = 400;
+            let one = |i: u32| {
+                let key = RngKey {
+                    game_seed: 9,
+                    play_index: i,
+                    agent_id: 1,
+                    purpose: Purpose::SwingStop,
+                    sub_index: 0,
+                };
+                let mut s = s;
+                s.brake(s.t_c - left + stop_reaction(&mut KeyedRng::new(key)));
+                !s.judged_swing()
+            };
+            (0..n).filter(|&i| one(i)).count() as f64 / n as f64
+        };
+        for ms in (180..=400).step_by(20) {
+            println!("{ms} ms left: held {:.2}", held(ms as f64 * 0.001));
+        }
+        assert!(
+            held(0.38) == 1.0 && held(0.18) < 0.05,
+            "{} {}",
+            held(0.38),
+            held(0.18)
+        );
+        let half = (200..380)
+            .find(|&ms| held(ms as f64 * 0.001) >= 0.5)
+            .unwrap();
+        assert!(
+            (230..=300).contains(&half),
+            "half of the stops work with {half} ms left"
+        );
+        let dt = 1e-3;
+        let up = (0..150)
+            .map(|i| s.t_c - 0.15 + i as f64 * dt)
+            .map(|t| (s.angular_speed(t + dt) - s.angular_speed(t)) / dt);
+        println!("fastest speed-up {:.0} rad/s2", up.fold(0.0, f64::max));
+    }
+
+    /// A bat that already turns quickly takes longer to stop.
+    #[test]
+    fn a_faster_bat_takes_longer_to_stop() {
+        let (b, tpl, prof, mp) = setup();
+        let mut early = plan(
+            &b,
+            &tpl,
+            &prof,
+            &mp,
+            Vec3::new(0.0, tpl.contact_y0, 0.8),
+            0.4,
+        )
+        .swing;
+        let mut late = early;
+        early.brake(early.t_start() + 0.02);
+        late.brake(late.t_c - 0.02);
+        assert!(
+            early.brake_s == BRAKE_S && late.brake_s > early.brake_s + 0.005,
+            "{} {}",
+            early.brake_s,
+            late.brake_s
+        );
+        assert!(late.angular_speed(late.t_brake.unwrap() + late.brake_s + 1e-6) == 0.0);
     }
 
     #[test]

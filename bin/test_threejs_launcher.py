@@ -2,11 +2,13 @@
 
 The determinism check also needs Rust: it is skipped without cargo, and set BB_SKIP_SLOW=1 to skip it."""
 import base64
+import io
 import json
 import os
 import re
 import shutil
 import signal
+import socket
 import sys
 import subprocess
 import tempfile
@@ -1135,6 +1137,96 @@ class Flags(unittest.TestCase):
         with self.gh([]):
             self.assertEqual(list(app.threejs_flags.send_waiting(app.SAVED / "Play reports", root=app.ROOT, env={})), [])
 
+    def test_a_report_is_on_the_laptop_before_github_is_asked(self):
+        seen = []
+
+        def stops(*_, **__):
+            seen.extend((self.tmp / "saves/Play reports").glob("*.json"))
+            raise KeyboardInterrupt  # The launcher is closed while GitHub answers.
+        with patch.object(app.threejs_flags, "file_issue", stops), self.assertRaises(KeyboardInterrupt):
+            self.session.flag(dict(self.report, id="0123abcd-1"))
+        self.assertEqual(len(seen), 1)
+        url = "https://github.com/o/r/issues/9"
+        with self.gh([(0, url + "\n", "")]):  # The browser sends it once more. One record, one issue.
+            results = [self.session.flag(dict(self.report, id="0123abcd-1")) for _ in range(2)]
+        self.assertEqual([(r["issue"], r["record"]) for r in results], [(url, str(seen[0]))] * 2)
+        self.assertEqual(len(list((app.SAVED / "Play reports").glob("*.json"))), 1)
+
+    def test_a_kept_report_names_the_game_it_was_flagged_in(self):
+        earlier = {"id": "another", "seed": "77", "mode": "whole", "inning": None, "half": None, "commit": "feed123"}
+        with self.gh([(0, "https://github.com/o/r/issues/9\n", "")] * 2):
+            late = self.session.flag(dict(self.report, id="0123abcd-1", game=earlier))
+            self.assertIsNone(late["saved"])  # The game that is open now is not the one of the report.
+            self.assertEqual(app.list_saved(), [])
+            now = self.session.flag(dict(self.report, id="0123abcd-2", game=dict(earlier, id=self.session.id)))
+        self.assertIsNotNone(now["saved"])
+        body = self.calls[0][1]
+        for text in ("`77`", "Whole game", "`feed123`", "--serve 77 --whole-game"):
+            self.assertIn(text, body)
+        record = json.loads(Path(late["record"]).read_text())
+        self.assertEqual((record["seed"], record["mode"], record["game_commit"]), ("77", "whole", "feed123"))
+        self.assertIn("`42`", self.calls[1][1])
+        self.assertEqual(app.threejs_flags.clean_game(dict(earlier, commit="$(x)"))[1], "")
+        for bad in ({}, "x", dict(earlier, seed="7; rm"), dict(earlier, mode="other"),
+                    dict(earlier, mode="inning", inning=0, half="top"), dict(earlier, mode="inning", inning=1, half="x")):
+            with self.assertRaisesRegex(app.threejs_flags.FlagError, "which game"):
+                self.session.flag(dict(self.report, game=bad))
+
+    def test_waiting_reports_and_pictures_go_out_with_the_next_game(self):
+        picture = "data:image/jpeg;base64," + base64.b64encode(b"\xff\xd8\xff picture").decode()
+        with self.gh([(1, "", "error connecting to api.github.com")]):
+            record = Path(self.session.flag(dict(self.report, picture=picture))["record"])
+        added = []
+        with patch.object(app.threejs_reports, "add_picture", lambda number, *_, **__: added.append(number) or "https://p"), \
+                self.gh([(0, "https://github.com/o/r/issues/9\n", "")]):
+            app.send_waiting_reports()
+            app.send_waiting_reports()
+        self.assertEqual(added, [9])
+        kept = json.loads(record.read_text())
+        self.assertEqual((kept["issue"], kept["picture_url"]), ("https://github.com/o/r/issues/9", "https://p"))
+
+    def test_games_use_the_same_address_and_saved_ones_another(self):
+        with socket.socket() as one, socket.socket() as two:
+            for free in (one, two):
+                free.bind(("127.0.0.1", 0))
+            port, saved = one.getsockname()[1], two.getsockname()[1]
+        with patch.object(app, "SAVED_PORT", saved), patch.object(app, "PLACES", {port: "window"}):
+            self.session.port = port
+            self.session.serve(self.session.viewer)
+            self.assertEqual(self.session.server.server_port, port)
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/flag") as answer:
+                told = json.load(answer)
+            self.assertEqual((told["again"], told["game"]["id"], told["game"]["seed"]), ("window", self.session.id, "42"))
+            second = app.Session(open_browser=False)
+            self.addCleanup(second.stop)
+            second.port = port
+            second.serve(self.session.viewer)
+            self.assertNotEqual(second.server.server_port, port)
+            old = app.Session(open_browser=False)
+            self.addCleanup(old.stop)
+            old.port, old.saved_path = port, self.tmp
+            old.serve(self.session.viewer)
+            self.assertEqual(old.server.server_port, saved)
+            self.assertIsNone(old.server.leagues)
+
+    def test_the_viewer_gets_an_answer_whatever_goes_wrong(self):
+        self.session.serve(self.session.viewer)
+        origin = f"http://127.0.0.1:{self.session.server.server_port}"
+
+        def send(data):
+            request = urllib.request.Request(origin + "/flag", data=data,
+                                             headers={"Origin": origin, "Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(request)
+            with refused.exception as answer:
+                return answer.code, json.load(answer)["error"]
+        code, words = send(b" " * (app.threejs_reports.MAX_REQUEST + 1))
+        self.assertEqual((code, words), (400, "The request is too large."))
+        with patch.object(self.session, "flag", side_effect=KeyError("lost")), patch("sys.stderr", io.StringIO()):
+            code, words = send(json.dumps(self.report).encode())
+        self.assertEqual(code, 500)
+        self.assertIn("went wrong in the launcher", words)
+
     def test_bad_reports_are_refused_in_plain_words(self):
         for bad, words in [({**self.report, "note": "  "}, "Write a note"), ({**self.report, "play": "x"}, "which play"),
                            ({**self.report, "time": float("nan")}, "which moment"), ([], "expected form")]:
@@ -1148,6 +1240,25 @@ class Flags(unittest.TestCase):
         self.assertIsNone(result["saved"])
         self.assertEqual(app.list_saved(), [])
         self.assertIn("League game, day 12, BOS @ NYC", self.calls[0][1])
+        self.assertIn("go to day 12 and choose **Replay in 3D**", self.calls[0][1])
+
+    def test_a_report_from_a_practice_game_never_sends_anyone_to_the_league(self):
+        """#734: the league has no such game, and its next day is not the day of this one."""
+        now = {"teams": "NYS @ BOS", "practice": True}
+        for league in (now, dict(now, day=5), {"day": 5, "teams": "NYS @ BOS practice, seed 18"}):
+            for archive in (None, "2026 seed 18 play 7"):
+                with self.subTest(league=league, archive=archive):
+                    report = app.threejs_flags.clean(dict(self.report, league=league))
+                    link = app.threejs_flags.hash_link(report)
+                    text = app.threejs_flags.body(report, {"seed": "18"}, commit="abc1234", saved=None, hash_link=link,
+                                                  archive=archive)
+                    self.assertIn("| Game | Practice game, NYS @ BOS |", text)
+                    self.assertIn(f"`{link}`", text)
+                    self.assertNotIn("day 5", text)
+                    self.assertNotIn("Replay in 3D", text)
+                    self.assertEqual("bin/play_reports.py" in text and f"Play archives/{archive}`" in text, bool(archive))
+                    self.assertEqual(app.describe_saved_play(dict(report, seed="18")).split(" · ")[0],
+                                     "Practice game (NYS @ BOS)")
 
     def test_endpoint_checks_origin_and_answers_json(self):
         folder = self.tmp / "page"
@@ -1583,6 +1694,12 @@ class SavedPlays(unittest.TestCase):
         self.write("league.json", self.make_record(saved_game=None, league={"day": 12, "teams": "BOS @ NYC"}))
         with self.assertRaisesRegex(app.LaunchError, r"league game \(day 12, BOS @ NYC\).*League Hub"):
             app.Session(open_browser=False).open_saved_play({"name": "league.json"}, folder=self.saves)
+        self.write("practice.json", self.make_record(saved_game=None, league={"day": None, "teams": "BOS @ NYC", "practice": True}))
+        listed, = [play for play in app.list_saved_plays(self.saves) if play["name"] == "practice.json"]
+        self.assertNotIn("League Hub", listed["saved_game_error"])
+        for resimulate in (False, True):
+            with self.assertRaisesRegex(app.LaunchError, "practice game"):
+                app.Session(open_browser=False).open_saved_play({"name": "practice.json"}, resimulate, folder=self.saves)
 
         self.write("no-save.json", self.make_record(saved_game=None))
         with self.assertRaisesRegex(app.LaunchError, "doesn't have a saved game archive"):
@@ -1764,6 +1881,32 @@ class StandalonePlayArchive(unittest.TestCase):
         }
         base.update(overrides)
         return base
+
+    def test_a_report_kept_while_a_saved_play_was_open_is_taken_by_a_later_game(self):
+        """The page gets its game from GET /flag. Whatever a saved game or play says there must be good enough later."""
+        later = app.Session(open_browser=False)
+        self.addCleanup(later.stop)
+        later.meta, later.replay, later.viewer = {"seed": "42", "mode": "reel"}, self.replay, self.viewer
+        report = {"note": "Look here.", "play": 0, "time": 1}
+        with patch.object(app.threejs_flags, "file_issue", return_value=("https://github.com/o/r/issues/88", None)):
+            name = later.flag(self.single_play_report())["play_archive"]
+            single = app._load_play_archive(self.saves, name)
+            old = app.save_game({"seed": "7", "inning": 3, "whole_game": False}, self.replay, self.viewer, "Old")
+            whole = app.save_game({"seed": "8", "whole_game": True}, self.replay, self.viewer, "Old")
+            for saved, seed, mode in ((single, "9001", "reel"), (dict(single, path=old, seed="7", inning=3), "7", "inning"),
+                                      (dict(single, path=whole, seed="8", whole_game=True), "8", "whole")):
+                with self.subTest(mode=mode):
+                    session = app.Session(open_browser=False)
+                    self.addCleanup(session.stop)
+                    with patch.object(app, "check_saved"), patch.object(app, "_viewer_ready", return_value=True), \
+                            patch.object(app.Session, "serve"):
+                        session.open_saved(saved)
+                    session.viewer = self.viewer
+                    app.Session.serve(session, self.viewer)
+                    with urllib.request.urlopen(f"http://127.0.0.1:{session.server.server_port}/flag") as answer:
+                        game = json.load(answer)["game"]
+                    record = json.loads(Path(later.flag(dict(report, game=game))["record"]).read_text())
+                    self.assertEqual((record["seed"], record["mode"], record["saved_game"]), (seed, mode, None))
 
     def test_league_walkback_single_play_saves_and_reopens_without_league_file(self):
         session = app.Session(open_browser=False)

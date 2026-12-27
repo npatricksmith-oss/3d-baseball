@@ -90,8 +90,8 @@ pub struct Player {
     pub origin: NameOrigin,
     pub given: &'static str,
     pub family: &'static str,
-    /// The uniform number he asks for, 1–99 (a club gives him the nearest free one).
-    pub number: u8,
+    /// What his uniform number is made from, 1–99 ([`Player::wants_number`]).
+    pub number_draw: u8,
     pub throws: Hand,
     pub bats: Bats,
     pub archetype: Archetype,
@@ -186,6 +186,11 @@ pub fn bats_code(b: Bats) -> u8 {
 }
 
 impl Player {
+    /// The uniform number he asks for, 1–99 (a club gives him the nearest free one).
+    pub fn wants_number(&self) -> u8 {
+        crate::shirts::wants(self.role, self.number_draw, self.id)
+    }
+
     pub fn encode(&self, e: &mut Enc) {
         e.u32(self.id);
         e.u8(self.role as u8);
@@ -194,7 +199,7 @@ impl Player {
         e.u8(self.origin as u8);
         e.str(self.given);
         e.str(self.family);
-        e.u8(self.number);
+        e.u8(self.number_draw);
         e.u8(hand_code(self.throws));
         e.u8(bats_code(self.bats));
         e.u8(self.archetype as u8);

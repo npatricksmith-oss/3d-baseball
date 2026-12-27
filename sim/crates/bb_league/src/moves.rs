@@ -5,7 +5,8 @@
 //! up and every active player he could send down for him. Two reasons make a move:
 //!
 //! 1. **The staff has a hole.** A trade can leave a club with four starters, one catcher or a
-//!    short bullpen. He fills it with the best man for it.
+//!    short bullpen, or nobody on the bench who can play for a regular infielder or outfielder
+//!    on his day off ([`crate::rest`]). He fills it with the best man for it.
 //! 2. **A farm player is clearly better.** He compares what the club puts on the field with and
 //!    without the move: the nine of the automatic lineup, the rotation, the bullpen, and the
 //!    bench for a share. The club must gain [`GmConfig::call_up_gain`]. A prospect must bring
@@ -19,6 +20,7 @@ use crate::lineup::{
     ACTIVE, ACTIVE_PITCHERS, FIELD, GROWING_AGE, Jobs, ROTATION, Rated, Seen, auto_jobs,
 };
 use crate::player::{PlayerId, TeamId};
+use crate::rest::part;
 use crate::role::Role;
 use crate::scout::Lens;
 use crate::season::League;
@@ -80,7 +82,7 @@ pub(crate) fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &Value
             bats: p.bats,
             grades: &view.grades,
             pitches: p.arsenal.len(),
-            number: p.number,
+            number: p.wants_number(),
         };
         Man {
             rated: Rated::new(&seen, model),
@@ -94,7 +96,8 @@ pub(crate) fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &Value
 
 /// What 26 players are to their club.
 pub(crate) struct Side {
-    /// The jobs with nobody for them.
+    /// How much is missing: 3 for each job with nobody for it, and 1 for each part of the field
+    /// without a spare man. So a second catcher comes before both spare men.
     pub(crate) holes: usize,
     /// What the players do in their jobs, in Value runs a season.
     pub(crate) worth: f64,
@@ -107,11 +110,18 @@ pub(crate) fn side(men: &[Man], model: &ValueModel, cfg: &GmConfig) -> Option<Si
     let jobs = auto_jobs(&rated)?;
     let count = |role: Role| men.iter().filter(|m| m.rated.role == role).count();
     let pitchers = men.iter().filter(|m| m.pitches()).count();
+    let nine = |id: PlayerId| jobs.dh == id || jobs.field.contains(&id);
+    let spare = |like: Role| {
+        let bench = men.iter().filter(|m| !nine(m.id()));
+        bench.map(|m| part(m.rated.role)).any(|p| p == part(like))
+    };
     // Five starters, two catchers, and seven or eight relievers.
-    let holes = ROTATION.saturating_sub(count(Role::SP))
+    let jobs_open = ROTATION.saturating_sub(count(Role::SP))
         + 2usize.saturating_sub(count(Role::C))
         + (ACTIVE_PITCHERS - 1).saturating_sub(pitchers)
         + pitchers.saturating_sub(ACTIVE_PITCHERS);
+    let spares_missing = usize::from(!spare(Role::SS)) + usize::from(!spare(Role::CF));
+    let holes = 3 * jobs_open + spares_missing;
     let worth = |m: &Man| {
         let id = m.id();
         if id == jobs.dh {
@@ -146,6 +156,11 @@ impl League {
         let men = men(lens, club, &self.clubs[c], model);
         let next_day = self.next_day();
         let held = |id| self.return_day.get(&id).is_some_and(|d| *d > next_day);
+        // Nobody goes down again on the morning he comes up.
+        let mut today: Vec<PlayerId> = (self.moves.iter())
+            .filter(|m| m.club == club && m.day == next_day)
+            .map(|m| m.up)
+            .collect();
         let youth = self.gms[c].personality == Personality::YouthBuilder;
         let (mut active, mut farm): (Vec<Man>, Vec<Man>) = men
             .into_iter()
@@ -162,7 +177,7 @@ impl League {
                 for d in 0..active.len() {
                     let down = active[d];
                     // Pitchers for pitchers and hitters for hitters, but to fill a hole.
-                    if made.iter().any(|m| m.0 == down.id())
+                    if today.contains(&down.id())
                         || now.holes == 0 && up.pitches() != down.pitches()
                     {
                         continue;
@@ -198,6 +213,7 @@ impl League {
             }
             let Some((_, _, u, d)) = best else { break };
             made.push((farm[u].id(), active[d].id()));
+            today.push(farm[u].id());
             std::mem::swap(&mut farm[u], &mut active[d]);
         }
         made

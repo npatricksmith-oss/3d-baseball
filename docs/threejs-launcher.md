@@ -203,10 +203,12 @@ scouts know your own players best. The game never shows the true ratings.
 - **General managers** compares the clubs: what kind of general manager each one has, if the
   club wants to win now or builds for later, and its cap room. The list below the table says what each
   kind likes. Your own assistant has a kind too, and uses it when he decides for you.
-- **Managers** shows who runs each club's games and what he does his own way: when he takes his
+- **Managers** shows who runs each club's games, his age and record, and what he does his own way: when he takes his
   starter out, how often he uses a pinch hitter, when he walks a batter on purpose, when his infield
   comes in and how boldly his runners go. Choose your own club's under **Your manager**. He runs your games when you do not,
   and he is your bench coach in a practice game. The change counts from your next game.
+  In the winter the other clubs can let their managers go, most often after a bad season, and the **News** says who
+  came and who went. The managers without a club are in a table of their own: press **Hire** to take one.
 - **Trades**: choose one of your players under **Shop a player** to see what other clubs offer for
   him. Press an offer to look at it. You can also build an offer yourself, with up to three things from each
   club (players or picks of the next draft), and press **Ask their general manager**. The answer is yes, close or no, with
@@ -530,7 +532,13 @@ While watching, press **⚑ Flag play** (or the F key) at the moment that looks 
 pauses. Write what the agents should look at and press **Save and send to GitHub** (or press
 Ctrl+Enter / Cmd+Enter).
 The window closes at once and a notice at the bottom of the game says when the report is
-sent, with a link to it. If sending fails, **Try again** brings back your note.
+sent, with a link to it. If the report is refused, **Try again** brings back your note.
+
+If the launcher was closed while the page stayed open, the notice says so. Your browser keeps the
+report, also when you close the page. Open **3D Baseball (Three.js)** and watch a new game, and the
+report goes out by itself with the right seed and play. If you flagged the play in a saved game, open a
+saved game. If the game came from [another laptop](#from-another-laptop) or a terminal, start it that way again.
+
 After sending or cancelling, press **Play** or **Space** to continue from the same moment.
 The viewer restores game sound at your previous volume and keeps it off if you chose **Mute**.
 If the browser interrupts sound just after play resumes, the viewer tries again while the game
@@ -541,10 +549,15 @@ runs. Sounds missed during the interruption stay skipped.
 - In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
   `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again, with the clubs and
   your note. It does not need the league file. This also works while the players walk back.
+  A practice game is not saved in the league, so this recording is the only one, and the report says so.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
-  reached, the report is kept there and `bin/threejs_launcher.py --send-reports` sends it later.
+  reached, the report is kept there and goes out by itself the next time you start a game.
+  `bin/threejs_launcher.py --send-reports` sends it at once.
+- Games use the same local address each time, because the browser keeps waiting reports for each address:
+  port 23170 for the window, 23171 for a terminal and 23172 for saved games. If a second launcher finds
+  its address in use, it takes any free one. A report from that game can't wait for a later game, and the notice says so.
 - A viewer address ending in `#play=12&t=1.250&view=game` opens play 12 of the list at
   1.250 seconds with the game camera. Each issue gives the one for its moment.
 

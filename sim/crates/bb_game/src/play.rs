@@ -15,8 +15,17 @@ pub fn base_pos(b: u8) -> Vec3 {
     }
 }
 
+/// The share of a pitcher's throws to a base that slip. He makes few of them, off his follow-through
+/// or on the run, and throws worse than the infielders: in MLB in 2023 and 2024 he threw 3.1% of
+/// his ground balls away, over half the length of a shortstop's throw (2.2%); the second baseman,
+/// at about the same length, 1.1%. On 17,029 throws to first with a runner there, 0.85% cost an
+/// error (`analysis/retrosheet/errors_by_kind.py`). Fitted to both.
+const PITCHER_SLIP: f64 = 0.07;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FielderAttrs {
+    /// Standing height, m: how high he lets a throw go ([`FielderAttrs::release_z`]).
+    pub height: f64,
     pub speed: f64,
     pub tau_a: f64,
     /// Lateral acceleration when changing direction, m/s² (`Agility`, agent-models §10).
@@ -26,6 +35,8 @@ pub struct FielderAttrs {
     pub arm: f64,
     /// Throw direction σ, rad.
     pub arm_sigma: f64,
+    /// The share of his throws to a base that slip ([`bb_agents::motor::ThrowNoise::slip`]).
+    pub slip: f64,
     /// Catch to release of a throw made with time in hand, before turn and footwork, s
     /// (agent-models §5.5): his ordinary game exchange.
     pub transfer: f64,
@@ -85,10 +96,21 @@ pub struct FielderAttrs {
 /// catcher's receive-and-tag was found; one replaces this when found.
 pub const HOME_TAG_EXTRA_S: f64 = 0.30;
 
-/// The extra time a tag play at base `base` (4 = home) takes beyond the tagger's
-/// `tag_apply_s`: [`HOME_TAG_EXTRA_S`] at home, nothing elsewhere. Runners and fielders know
-/// it (league knowledge, like the typical tag).
+/// What a throw adds on average to the tagger's `tag_apply_s`, s: the glove comes down from
+/// where he caught the ball, off to one side, high or on a short hop, not from the spot he
+/// wanted it (`live/tag_throw.rs`; docs/calibration/2026-12-26-low-throws-for-tags.md).
+/// [`HOME_TAG_EXTRA_S`] has it in it.
+pub const THROWN_TAG_EXTRA_S: f64 = 0.12;
+
+/// The extra time a tag on a throw to base `base` (4 = home) takes beyond the tagger's
+/// `tag_apply_s`: [`HOME_TAG_EXTRA_S`] at home, [`THROWN_TAG_EXTRA_S`] elsewhere. Runners and
+/// fielders know it (league knowledge, like the typical tag).
 pub fn tag_extra_at(base: u8) -> f64 {
+    if base == 4 { HOME_TAG_EXTRA_S } else { THROWN_TAG_EXTRA_S }
+}
+
+/// The same for a man who has the ball already and brings it to the base: only home takes longer.
+pub fn held_tag_extra_at(base: u8) -> f64 {
     if base == 4 { HOME_TAG_EXTRA_S } else { 0.0 }
 }
 
@@ -163,7 +185,7 @@ pub const BACK_SLOW_OF_MPS: f64 = 2.9;
 /// (Statcast's one foot per second, Tango, MLB.com 2017).
 pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 
-/// An average fielder's acceleration time constant, s [E, sourced], infield and outfield alike:
+/// An average fielder's acceleration time constant, s [E, sourced]:
 /// v = v_max(1 − e^(−t/τ)). Fourteen college baseball fielders starting sideways for a steal at
 /// full effort, on force plates (Miyanishi & Endo, ISBS, Table 1): 2.4–2.5 m/s 0.56 s after the
 /// signal and 3.4–3.5 m/s 0.80 s after it. Less a 0.2 s reaction, that is τ = 0.94–1.07 s at an
@@ -171,15 +193,37 @@ pub const BACK_SLOW_DOWN_MPS: f64 = 0.3048;
 /// grounders 2–3 m farther off than Statcast's do.
 /// docs/calibration/2026-12-23-ground-ball-hits.md.
 pub const FIELDER_TAU_S: f64 = 1.0;
+/// An average infielder's (1B, 2B, 3B, SS), s [E, sourced]: he waits for the ball on his toes, in
+/// a ready stance, and does not start from a lead. Twenty-two trained athletes who ran sideways
+/// from that stance covered 5 m in 1.21 to 1.31 s after their first movement (Vuong, Edel, Voß &
+/// Ferrauti 2023, J. Human Kinetics 85, Table 2): τ = 0.70 to 0.87 s at 7.9 m/s, the middle taken.
+/// The 2026-12-23 fit to 1.0 s was made with a ground ball that came too slowly.
+/// docs/calibration/2026-12-27-quick-ground-ball.md.
+pub const INFIELDER_TAU_S: f64 = 0.78;
+
+/// An average player's standing height by position, m (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8): the
+/// means the league makes its players with (`bb_league::generate::GenConfig::height_mean`).
+pub const HEIGHT_MEAN_M: [f64; 9] = [1.91, 1.84, 1.91, 1.80, 1.86, 1.84, 1.86, 1.85, 1.88];
 
 impl FielderAttrs {
+    /// How high above the ground he lets a throw go from position `pos`, m, after a ground ball
+    /// (`grounder`) or a ball taken in the air ([`bb_agents::throwing::release_share`]).
+    pub fn release_z(&self, pos: usize, grounder: bool) -> f64 {
+        bb_agents::throwing::release_share(pos, grounder) * self.height
+    }
+
     pub fn average(pos: usize) -> Self {
         // `pos` is the zero-based index used everywhere (P0 C1 1B2 2B3 3B4 SS5 LF6 CF7 RF8).
         let outfield = pos >= 6;
         Self {
+            height: HEIGHT_MEAN_M[pos],
             // Outfielders chase a fly while tracking it, a little under sprint speed [E].
             speed: if outfield { 8.2 } else { 7.9 },
-            tau_a: FIELDER_TAU_S,
+            tau_a: if (2..=5).contains(&pos) {
+                INFIELDER_TAU_S
+            } else {
+                FIELDER_TAU_S
+            },
             a_lat: 7.0,
             // From contact to the start of his push, s [E]. Outfield: fitted to Statcast's
             // Outfielder Jump split (league 2022-2025: 6.5 ft in the first 1.5 s after the
@@ -207,6 +251,7 @@ impl FielderAttrs {
             hands: 0.0165,
             arm: arm_strength_50_mps(pos),
             arm_sigma: 1.2f64.to_radians(),
+            slip: if pos == 0 { PITCHER_SLIP } else { 0.0 },
             transfer: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_SET_TRANSFER_50_S },
             transfer_quick: if outfield { 0.85 } else { bb_agents::throwing::INFIELD_TRANSFER_50_S },
             tau_read: 0.6,
@@ -458,6 +503,20 @@ pub fn positions_called(
     home
 }
 
+/// How far in front of his place on the rubber the pitcher is when his delivery is over, m [E]:
+/// his front foot lands 82-85% of his height in front of the rubber (Oi et al. 2019, US
+/// professionals; Kageyama et al. 2014, college pitchers), 1.5-1.6 m for a man of 1.88 m, and
+/// with his trunk bent forward his hips stay a little behind that foot (agent-models §5.9).
+pub const PITCHER_LANDS_M: f64 = 1.25;
+
+/// The fielders once the pitch is on its way: as they stood for it ([`positions_called`]), but
+/// the pitcher is where his delivery leaves him, [`PITCHER_LANDS_M`] nearer home. Everything he
+/// does on a ball in play or a pitch that gets away starts here, not from the rubber.
+pub fn after_the_pitch(mut home: [Vec3; 9]) -> [Vec3; 9] {
+    home[0] = home[0] - home[0].normalized() * PITCHER_LANDS_M;
+    home
+}
+
 /// Standard pre-pitch positions for a neutral right-handed batter with bases empty.
 pub fn home_positions() -> [Vec3; 9] {
     home_positions_for(bb_observe::Hand::Right, false, false, 0)
@@ -539,10 +598,17 @@ mod attr_tests {
     // outfielders share the outfield values and no infielder has them.
     #[test]
     fn all_three_outfielders_get_outfield_values() {
-        // (They differ in arm: each position has its own measured mean.)
+        // (They differ in arm and height: each position has its own mean.)
         let cf = FielderAttrs::average(7);
         for i in [6, 8] {
-            assert_eq!(FielderAttrs { arm: cf.arm, ..FielderAttrs::average(i) }, cf);
+            assert_eq!(
+                FielderAttrs {
+                    arm: cf.arm,
+                    height: cf.height,
+                    ..FielderAttrs::average(i)
+                },
+                cf
+            );
         }
         for i in 0..6 {
             assert_ne!(FielderAttrs::average(i).read_sigma0, cf.read_sigma0, "position index {i}");

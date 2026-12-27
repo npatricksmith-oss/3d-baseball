@@ -2,6 +2,7 @@
 // with an editor for the note, pictures, comments and closing. The launcher
 // does the GitHub work (POST /reports); a static Vite build has no Reports.
 import { parseFlagLink } from './flag.js'
+import { post } from './launcher-link.js'
 
 // "Inning 1 · Pitch 7/307 · Logan Marshall (entry 7 in the viewer's play list)" → the list's name.
 export function playName(play) {
@@ -10,7 +11,7 @@ export function playName(play) {
 
 // Whether a report was flagged in the game on screen, so its moment can be shown here.
 export function sameGame(report, game) {
-  if (!report || !game || game.league || /^League/.test(report.game)) return false
+  if (!report || !game || game.league || /^(League|Practice)/.test(report.game)) return false
   return report.seed === game.seed && !!parseFlagLink(report.link)
 }
 
@@ -51,11 +52,7 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
   let busy = false
 
   async function call(action, fields = {}) {
-    const response = await fetch('/reports', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, ...fields }),
-    })
+    const response = await post('/reports', { action, ...fields })
     if (!response.headers.get('content-type')?.includes('application/json'))
       throw new Error('Open a new game in the Three.js launcher to see play reports.')
     const data = await response.json()

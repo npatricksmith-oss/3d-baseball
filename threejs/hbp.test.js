@@ -1,18 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Quaternion, Vector3 as V } from 'three'
+import { drawnArms } from './body-angles.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { batDrop, batPose } from './bat-drop.js'
+import { batToss } from './bat-toss.js'
 import { applyHbpBat, hbpBallAt, hbpBallPlan, hbpInfo, hbpMotion } from './hbp.js'
 import { soleHeight } from './legs.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
-import { swingBat, swingPose } from './swing.js'
+import { carriedBat, swingBat, swingPose } from './swing.js'
 import { ballAt } from './tracks.js'
+import { BOTTOM_GRIP, TOP_GRIP } from './grips.js'
 
 const flat = soleHeight(0)
-const sampleSeeds = Array.from({ length: 15 }, (_, i) => i + 1)
+// Fifteen games, and on from there until one of them has a hit batter: he is
+// rarer than one in six games.
+const sampleGames = 15
+const mostGames = 60
 const flipY = new Quaternion(0, 1, 0, 0)
 let sample
 
@@ -20,7 +26,7 @@ function loadSample() {
   if (sample) return sample
   const hbps = []
   const ordinary = []
-  for (const seed of sampleSeeds) {
+  for (let seed = 1; seed <= sampleGames || (!hbps.length && seed <= mostGames); seed++) {
     const { park, plays } = wholeGame(seed)
     for (const play of plays) {
       const pitch = play.pitch
@@ -82,6 +88,14 @@ function checkHbpPlay(play, base, label) {
   const { stature } = profile(hitter)
   const drop = batDrop(play, hitter, batting)
   assert.ok(drop, label + ' still produces a bat drop')
+  const lowers = batToss(play, hitter, batting).from
+  assert.ok(lowers > info.at + 0.1, label + ' puts the bat down before the ball has hit him')
+
+  const drawnElbows = (t) => {
+    const p = pose(t)
+    drawnArms(p, stature)
+    return p.arms.map((arm) => arm.elbow)
+  }
 
   let maxChestTurn = 0
   let maxAwayShift = 0
@@ -104,20 +118,29 @@ function checkHbpPlay(play, base, label) {
     } else {
       assert.ok(now.pelvis.z > 0.88 * stature, label + ' still crouched leaving box at ' + t.toFixed(2))
     }
-    // Check held bat stays locked to both hands during the recoil.
-    if (t <= drop.at) {
+    // Check held bat stays locked to both hands during the recoil, and then to the
+    // bottom hand until he tosses it away.
+    if (t > lowers && t <= drop.at) {
+      const held = carriedBat(play, hitter, t, batting, base)
+      const grip = new V(BOTTOM_GRIP, 0, 0).applyQuaternion(held.rotation).add(held.position)
+      grip.x *= now.mirror
+      assert.ok(now.arms[1].hand.distanceTo(grip) < 1e-5, label + ' bottom hand separated from bat at ' + t.toFixed(2))
+    } else if (t <= lowers) {
       const held = applyHbpBat(swingBat(play, hitter, Math.min(t, batting.finish)), motion, hitter, mirror)
       now.arms.forEach(({ hand }, i) => {
-        const grip = new V(i ? 0.077 : 0.177, 0, 0).applyQuaternion(held.rotation).add(held.position)
+        const grip = new V(i ? BOTTOM_GRIP : TOP_GRIP, 0, 0).applyQuaternion(held.rotation).add(held.position)
         grip.x *= now.mirror
         assert.ok(hand.distanceTo(grip) < 1e-5, label + ' hand separated from bat at ' + t.toFixed(2))
       })
     }
     if (t > 0) {
       assert.ok(now.pelvis.distanceTo(prev.pelvis) < 0.08, label + ' pelvis jumped at ' + t.toFixed(2))
-      const limit = t <= info.went ? 0.05 : 0.09
-      now.arms.forEach((arm, i) => {
-        assert.ok(arm.elbow.distanceTo(prev.arms[i].elbow) < limit, label + ' elbow jumped at ' + t.toFixed(2))
+      // His hands come from behind the back shoulder.
+      const limit = t <= lowers ? 0.05 : 0.095
+      // Once the bat comes down, his arms are measured as they are drawn (rig.js).
+      const elbows = t <= lowers ? [prev, now].map((p) => p.arms.map((arm) => arm.elbow)) : [t - 0.01, t].map(drawnElbows)
+      now.arms.forEach((_, i) => {
+        assert.ok(elbows[1][i].distanceTo(elbows[0][i]) < limit, label + ' elbow jumped at ' + t.toFixed(2))
       })
     }
     prev = now
@@ -130,13 +153,8 @@ function checkHbpPlay(play, base, label) {
   if (info.zone === 'low') assert.ok(minLook < -0.45, label + ' low hit should glance down sharply')
   if (info.zone === 'mid') assert.ok(minLook < -0.18, label + ' mid hit should glance down')
 
-  // Bat drop starts cleanly from the exact end-of-flinch pose.
-  const atDrop = applyHbpBat(
-    swingBat(play, hitter, Math.min(drop.at, batting.finish)),
-    hbpMotion(info, drop.at),
-    hitter,
-    mirror,
-  )
+  // The bat leaves his hand from where he has it, without a jump.
+  const atDrop = carriedBat(play, hitter, drop.at, batting, base)
   const released = batPose(drop, drop.at)
   assert.ok(released.position.distanceTo(atDrop.position) < 1e-6, label + ' bat jumped on release')
   assert.ok(released.rotation.angleTo(atDrop.rotation) < 1e-5, label + ' bat rotated on release')

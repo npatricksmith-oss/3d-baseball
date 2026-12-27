@@ -63,15 +63,12 @@ pub struct Seen<'a> {
 }
 
 /// Uniform numbers for a club, in the order given: each player gets the number he asks for,
-/// or the next free one above it (after 99 comes 1).
+/// or the nearest free one ([`crate::shirts`]).
 pub fn numbers(asks: impl Iterator<Item = (PlayerId, u8)>) -> BTreeMap<PlayerId, u8> {
     let mut used = [false; 100];
     let mut out = BTreeMap::new();
     for (id, ask) in asks {
-        let mut n = ask.clamp(1, 99);
-        while used[n as usize] {
-            n = if n == 99 { 1 } else { n + 1 };
-        }
+        let n = crate::shirts::nearest_free(ask, &used);
         used[n as usize] = true;
         out.insert(id, n);
     }
@@ -253,7 +250,7 @@ pub fn auto_lineup_seen(
             bats: v.player.bats,
             grades: &v.grades,
             pitches: v.player.arsenal.len(),
-            number: v.player.number,
+            number: v.player.wants_number(),
         })
         .collect();
     auto_lineup(&seen, model)
@@ -625,8 +622,10 @@ impl Lineup {
         }
         // Everyone keeps his number, and the new man takes a free one.
         self.numbers.remove(&down);
-        let kept = self.numbers.iter().map(|(id, n)| (*id, *n));
-        self.numbers = numbers(kept.chain([(up, people[&up].player.number)]));
+        let mut used = [false; 100];
+        self.numbers.values().for_each(|n| used[*n as usize] = true);
+        let wants = people[&up].player.wants_number();
+        self.numbers.insert(up, crate::shirts::nearest_free(wants, &used));
         self
     }
 
@@ -636,18 +635,22 @@ impl Lineup {
     pub fn team_spec_full(&self, name: &str, people: &BTreeMap<PlayerId, Person>, starter: PlayerId, facing: Hand, players: &[PlayerId], load: &dyn Fn(PlayerId) -> bb_agents::fatigue::ArmLoad) -> TeamSpec {
         let mut t = self.team_spec(name, people, starter, facing);
         t.fielders[0].load = load(starter);
-        let num = |id: PlayerId| self.numbers.get(&id).copied().unwrap_or(1);
         let in_lineup = |id: &PlayerId| self.field.contains(id) || *id == self.dh || *id == starter;
         let mut ids: Vec<PlayerId> = players.iter().copied().filter(|id| !in_lineup(id) && people.contains_key(id)).collect();
         ids.sort_unstable();
         // Uniform numbers: the club's, or a free one for a player the lineup has none for.
-        let mut used: Vec<u8> = t.fielders.iter().chain(t.dh.iter()).map(|p| p.who.number).collect();
+        let mut used = [false; 100];
+        for p in t.fielders.iter().chain(&t.dh) {
+            used[p.who.number as usize] = true;
+        }
         let mut number = |id: PlayerId| {
-            let mut n = num(id);
-            while used.contains(&n) {
-                n = if n >= 99 { 1 } else { n + 1 };
-            }
-            used.push(n);
+            // His own as it is, also one that no new man can get (a 42 from before `shirts`).
+            let his = self.numbers.get(&id).copied();
+            let n = his.filter(|n| !used[*n as usize]).unwrap_or_else(|| {
+                let wants = his.unwrap_or_else(|| people[&id].player.wants_number());
+                crate::shirts::nearest_free(wants, &used)
+            });
+            used[n as usize] = true;
             n
         };
         for id in ids.iter().copied().filter(|id| !people[id].player.role.is_pitcher()) {
@@ -724,7 +727,17 @@ mod tests {
     #[test]
     fn a_call_up_keeps_the_managers_orders() {
         use crate::season::League;
-        let mut l = League::new(4, 2, 3).unwrap();
+        // A club whose farm can spare a man of either kind.
+        let spare = |l: &League| {
+            let farm = l.farm_players(0);
+            let arms = farm
+                .iter()
+                .filter(|id| l.people[*id].player.role.is_pitcher())
+                .count();
+            arms > 8 && farm.len() - arms > 8
+        };
+        let mut leagues = (4..).map(|seed| League::new(seed, 2, 3).unwrap());
+        let mut l = leagues.find(spare).unwrap();
         let line = &mut l.lineups[0];
         line.order.reverse();
         line.rotation.reverse();
@@ -791,8 +804,8 @@ mod tests {
         assert_eq!(n[&1], 7);
         assert_eq!(n[&2], 8);
         assert_eq!(n[&3], 99);
-        assert_eq!(n[&4], 1);
-        assert_eq!(n[&5], 2);
+        assert_eq!(n[&4], 98);
+        assert_eq!(n[&5], 1);
     }
 
     /// Every startup club gets a legal lineup that a game accepts: nine hitters at their own
@@ -807,8 +820,10 @@ mod tests {
             let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
             let l = auto_lineup_of(&s.people, &ids, &model).expect("a full club has a lineup");
             assert_eq!(l.rotation.len(), ROTATION);
-            for (i, id) in l.field.iter().enumerate() {
-                assert_eq!(s.people[id].player.role.position() as usize, i + 2, "club {t}: a fielder out of position");
+            for (id, role) in l.field.iter().zip(FIELD) {
+                let there = s.people[id].player.role == role;
+                let nobody = ids.iter().all(|id| s.people[id].player.role != role);
+                assert!(there || nobody, "club {t}: a fielder out of position");
             }
             assert!(!s.people[&l.dh].player.role.is_pitcher());
             for hand in [Hand::Right, Hand::Left] {
@@ -836,6 +851,35 @@ mod tests {
         }
         let spec = GameSpec { teams: [sides[0].clone(), sides[1].clone()], game_id: 0 };
         assert_eq!(spec.check(), Ok(()));
+    }
+
+    /// A 42 from before [`crate::shirts`] stays on the man who has it, on the bench too, until
+    /// the whole league gets new numbers: a game that waits must begin again as it was.
+    #[test]
+    fn an_old_number_stays_as_it_is() {
+        let l = crate::season::League::new(5, 2, 6).unwrap();
+        let active = &l.active[0];
+        let mut line = l.lineups[0].clone();
+        let starts = |id: &PlayerId| line.order.contains(id) || line.rotation.contains(id);
+        let spare: Vec<PlayerId> = active.iter().copied().filter(|id| !starts(id)).collect();
+        assert!(spare.len() > 5);
+        for man in spare {
+            let own = line.numbers.insert(man, 42).unwrap();
+            let starter = line.starter(0);
+            let load = |_| Default::default();
+            let side = line.team_spec_full("Club", &l.people, starter, Hand::Right, active, &load);
+            let men = side.bench.iter().chain(side.bullpen.iter().map(|(p, _)| p));
+            let men = men.chain(&side.fielders).chain(&side.dh);
+            let worn: BTreeMap<_, _> = men.map(|p| (p.who.player_id, p.who.number)).collect();
+            assert!(worn.len() >= ACTIVE);
+            assert!(worn.iter().all(|(id, n)| line.numbers[id] == *n));
+            // Another man's call-up does not take it from him.
+            let (up, down) = (l.farm.lineups[0].order[0], line.order[0]);
+            let auto = line.clone();
+            let after = line.clone().after_call_up(&l.people, up, down, auto);
+            assert_eq!(after.numbers[&man], 42);
+            line.numbers.insert(man, own);
+        }
     }
 
     /// League-spec §3.1 item 4 (GitHub issue 11, test 4): a farm club with eight hitters has

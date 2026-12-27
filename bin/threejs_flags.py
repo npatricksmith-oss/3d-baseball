@@ -5,8 +5,11 @@ keeps a copy of the game's replay (once per game), writes a small record under
 `<saved games>/Play reports/` and files a GitHub issue labelled `play-report` for
 the agents. If GitHub can't be reached the local record still stands and says so.
 """
+import contextlib
+import fcntl
 import json
 import math
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -89,7 +92,21 @@ def clean(report):
             "day": day if isinstance(day, int) and not isinstance(day, bool) else None,
             "teams": _text(league.get("teams"), 40, "teams"),
         }
+        if league.get("practice") is True:
+            out["league"].update(day=None, practice=True)  # It is on no day of the league.
     return out
+
+
+# Until #734 the viewer wrote these words after the clubs of a practice game.
+_PRACTICE_WORDS = re.compile(r" practice(, seed \d+)?$")
+
+
+def league_game(league):
+    """What kind of game a league report comes from: (is it a practice game, its day or None, its clubs)."""
+    teams = league.get("teams") or ""
+    clubs = _PRACTICE_WORDS.sub("", teams)
+    practice = league.get("practice") is True or clubs != teams
+    return practice, None if practice else league.get("day"), clubs
 
 
 def _check_play(play_data):
@@ -162,6 +179,8 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     day_raw = raw_report.get("day") if raw_report.get("day") is not None else (league["day"] if league else None)
     if day_raw is not None and (type(day_raw) is not int or day_raw < 0):
         raise FlagError("The saved play day must be a whole number.")
+    practice, day_raw, matchup = league_game(
+        {"teams": matchup, "day": day_raw, "practice": bool(league and league.get("practice"))})
     players = raw_report.get("players")
     if players is not None and not isinstance(players, (list, dict)):
         raise FlagError("The saved play players are not in the expected form.")
@@ -175,6 +194,10 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     batting = raw_report.get("batting")
     if batting is not None and not isinstance(batting, dict):
         raise FlagError("The saved play batting figures are not in the expected form.")
+    thrown = raw_report.get("thrown")
+    if thrown is not None and not (isinstance(thrown, list) and len(thrown) == len(plays)
+                                   and all(type(n) is int and 0 <= n < 1000 for n in thrown)):
+        raise FlagError("The saved play pitch counts are not in the expected form.")
 
     walk_back = bool(report.get("walk_back") or raw_report.get("walkBack") is True or report["time"] > float(duration))
     archive_link = hash_link({"play": 0, "time": report["time"], "camera": report["camera"]})
@@ -196,13 +219,19 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         replay["names"] = names
     if batting is not None:
         replay["batting"] = batting
+    if thrown is not None:
+        replay["thrown"] = thrown
+    if practice:
+        replay["practice"] = True
     if raw_report.get("inSeason") is True:
         replay["inSeason"] = True
-    codes = [code.split(" ")[0] for code in matchup.split(" @ ")]  # A practice game adds words after the clubs.
+    codes = matchup.split(" @ ")
     if len(codes) == 2 and all(codes):
         replay["codes"] = codes
     # The recording says by itself which play it is, so it needs no other file.
     game = matchup + (f", day {day_raw}" if day_raw is not None else "") if matchup else f"Seed {seed}"
+    if practice:
+        game = f"Practice game, {game}"
     replay["saved"] = {"about": " · ".join(filter(None, [game, report["play_label"]])), "note": report["note"],
                        "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "commit": game_commit}
     try:
@@ -238,6 +267,26 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     return {"replay": replay, "bytes": raw_bytes, "meta": archive_meta}
 
 
+def clean_game(raw):
+    """The game a kept report was flagged in, when it is sent through a later launcher."""
+    if not isinstance(raw, dict):
+        raise FlagError("The report does not say which game it is from.")
+    seed, mode, inning, half = (raw.get(key) for key in ("seed", "mode", "inning", "half"))
+    # A saved play and the oldest saved games have no mode of their own.
+    mode = mode or ("whole" if raw.get("whole_game") else "reel" if inning is None else "inning")
+    half = half or "both"
+    commit = raw.get("commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{0,64}", commit):
+        commit = ""  # Only a help for the agents. The report goes without it.
+    if (not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or mode not in ("reel", "inning", "whole")):
+        raise FlagError("The report does not say which game it is from.")
+    if mode != "inning":
+        inning = half = None
+    elif type(inning) is not int or not 1 <= inning <= 99 or half not in ("both", "top", "bottom"):
+        raise FlagError("The report does not say which game it is from.")
+    return {"seed": seed, "mode": mode, "inning": inning, "half": half, "whole_game": mode == "whole"}, commit
+
+
 def _quote(note):
     return "\n".join("> " + line if line else ">" for line in note.splitlines())
 
@@ -259,13 +308,15 @@ def title(report, meta):
     return f"Play report: {first} (seed {meta.get('seed')}, play {report['play'] + 1})"
 
 
-def body(report, meta, *, commit, saved, hash_link):
+def body(report, meta, *, commit, saved, hash_link, archive=None):
     """Markdown for the issue. Written for an agent reproducing the moment."""
     lines = ["**Nathan's note**", "", _quote(report["note"]), ""]
     rows = [("Seed", f"`{meta.get('seed')}`")]
     league = report.get("league")
     if league:
-        rows.append(("Game", f"League game, day {league['day']}, {league['teams']}".strip(", ")))
+        practice, day, clubs = league_game(league)
+        rows.append(("Game", ", ".join(filter(None, [
+            "Practice game" if practice else "League game", f"day {day}" if day is not None else "", clubs]))))
     else:
         rows.append(("Game", _what(meta)[0]))
     rows += [
@@ -278,11 +329,24 @@ def body(report, meta, *, commit, saved, hash_link):
     rows.append(("Game code", f"`{commit}`" if commit else "unknown"))
     if saved:
         rows.append(("Saved replay", f"`~/3D Baseball Saved Games/{saved}`"))
+    if archive:
+        rows.append(("Saved play", f"`~/3D Baseball Saved Games/Play archives/{archive}`"))
     lines += ["| | |", "|---|---|"] + [f"| {k} | {v} |" for k, v in rows] + [""]
     lines += ["**Watch it again**", ""]
     if league:
-        lines.append(f"Open the league in the launcher, go to day {league['day']} and choose **Replay in 3D**, "
-                     f"then pick the play and add `{hash_link}` to the address.")
+        if practice:
+            lines.append("- This was a practice game. It is not saved in the league, so the League Hub can't show it"
+                         " again." + ("" if archive else " No recording of the play was kept."))
+        if archive:
+            lines.append("- The laptop that flagged it kept this play. There, `bin/play_reports.py` with the number of "
+                         "this issue shows the moment and takes pictures. Or press **Saved plays** in the viewer and "
+                         "find the play by its note.")
+        if practice:
+            lines.append(f"- In the play list of the whole game the moment was `{hash_link}`.")
+        else:
+            lines.append((f"- To see the whole game, open the league in the launcher, go to day {day}" if day is not None
+                          else "- To see the whole game, open the league in the launcher, find the game")
+                         + f" and choose **Replay in 3D**. Then pick the play and add `{hash_link}` to the address.")
     else:
         if saved:
             lines.append(f"- Exactly as Nathan saw it: `bin/threejs_launcher.py --open-saved \"{saved}\" --open`")
@@ -317,6 +381,36 @@ def write_record(folder, record):
     raise OSError("Too many play reports in one second.")
 
 
+def update_record(path, record):
+    """Replace a record in one step, so a stop in the middle leaves the old one whole."""
+    path = Path(path)
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    new.replace(path)
+
+
+def find_record(folder, report_id):
+    """The record of a report that arrived before, as (path, record), or (None, None)."""
+    for path in sorted(Path(folder).glob("*.json"), reverse=True):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("report_id") == report_id:
+            return path, record
+    return None, None
+
+
+@contextlib.contextmanager
+def sending(folder):
+    """Only one report goes to GitHub at a time, from all launchers together. So none is filed twice."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".sending", "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def file_issue(issue_title, issue_body, *, root, env, run=None):
     """Return (url, None) or (None, plain-words reason)."""
     run = run or subprocess.run  # Looked up now so tests can stand in for gh.
@@ -342,21 +436,45 @@ def file_issue(issue_title, issue_body, *, root, env, run=None):
     return (url or None), (None if url else "GitHub did not return a link.")
 
 
-def send_waiting(folder, *, root, env, run=None):
-    """File every saved report that never reached GitHub. Yields (path, url, problem)."""
+def send_waiting(folder, *, root, env, run=None, add_picture=None):
+    """File every saved report that never reached GitHub, and add the pictures that are missing.
+    Yields (path, url, problem)."""
+    folder = Path(folder)
     try:
-        paths = sorted(Path(folder).glob("*.json"))
+        paths = sorted(folder.glob("*.json"))
     except OSError:
         return
     for path in paths:
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            if not _waits(json.loads(path.read_text(encoding="utf-8")), add_picture):
+                continue
+            with sending(folder):
+                record = json.loads(path.read_text(encoding="utf-8"))  # Another launcher may have sent it meanwhile.
+                if not _waits(record, add_picture):
+                    continue
+                send_record(path, record, root=root, env=env, run=run, add_picture=add_picture)
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict) or record.get("issue") or not record.get("issue_body"):
-            continue
+        yield path, record.get("issue"), record.get("issue_problem")
+
+
+def _waits(record, add_picture):
+    if not isinstance(record, dict) or not record.get("issue_body"):
+        return False
+    return not record.get("issue") or bool(add_picture and record.get("picture_file") and not record.get("picture_url"))
+
+
+def send_record(path, record, *, root, env, run=None, add_picture=None):
+    """Send one saved report, or the part of it that is still missing, and write down how it went."""
+    if not record.get("issue"):
         url, problem = file_issue(record["issue_title"], record["issue_body"], root=root, env=env, run=run)
-        if url:
-            record.update(issue=url, issue_problem=None)
-            path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        yield path, url, problem
+        record.update(issue=url, issue_problem=problem)
+        update_record(path, record)  # Before the picture: a stop now must not file it twice.
+    if add_picture and record["issue"] and record.get("picture_file") and not record.get("picture_url"):
+        try:
+            picture = (Path(path).parent / Path(record["picture_file"]).name).read_bytes()
+            record["picture_url"] = add_picture(int(record["issue"].rstrip("/").rsplit("/", 1)[-1]), picture)
+            record["issue_problem"] = None
+        except (FlagError, OSError, ValueError) as error:
+            record["issue_problem"] = f"The report was sent but its picture was not. {error}"
+        update_record(path, record)

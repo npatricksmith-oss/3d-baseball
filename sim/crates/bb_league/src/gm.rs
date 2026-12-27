@@ -366,6 +366,44 @@ pub fn places(strength: &[f64], win_pct: &[f64], share: f64) -> Vec<f64> {
         .collect()
 }
 
+/// Final orders of the draft that can still come, when each club can move `reach` places each way
+/// from the place to be expected ([`places`]): a fixed number of made-up ones. With no reach, the
+/// one order that is known.
+pub fn final_orders(places: &[f64], reach: f64) -> Vec<Vec<TeamId>> {
+    let n = places.len() as u64;
+    let orders = 0..if reach > 0.0 { 64 } else { 1 };
+    let order = |k: u64| {
+        // A fixed scatter from -1 to 1 for each order and club (splitmix64's last steps).
+        let scatter = |t: u64| {
+            let mut z = (k * n + t + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            2.0 * ((z ^ (z >> 31)) as f64 / u64::MAX as f64) - 1.0
+        };
+        let end: Vec<f64> = (0..n)
+            .map(|t| places[t as usize] + reach * scatter(t))
+            .collect();
+        let mut order: Vec<TeamId> = (0..n as TeamId).collect();
+        order.sort_by(|a, b| end[*a as usize].total_cmp(&end[*b as usize]).then(a.cmp(b)));
+        order
+    };
+    orders.map(order).collect()
+}
+
+/// How likely each club is to get each turn of a round: its share of those `orders`. One club
+/// holds each turn in every order, so the clubs together expect the first pick once, and not
+/// each of the weak ones for itself.
+pub fn place_odds(orders: &[Vec<TeamId>]) -> Vec<Vec<f64>> {
+    let clubs = orders.first().map_or(0, Vec::len);
+    let mut odds = vec![vec![0.0; clubs]; clubs];
+    for order in orders {
+        for (place, t) in order.iter().enumerate() {
+            odds[*t as usize][place] += 1.0 / orders.len() as f64;
+        }
+    }
+    odds
+}
+
 /// The best `mode_share` of each league are Contenders and the worst are Rebuilders.
 fn modes_by(strength: &[f64], leagues: &[u8], cfg: &GmConfig) -> Vec<Mode> {
     let mut modes = vec![Mode::Balanced; strength.len()];
@@ -393,6 +431,24 @@ mod tests {
     use crate::bootstrap::{BootConfig, startup};
     use crate::develop::DevConfig;
     use crate::stream::Seeds;
+
+    /// Every order that can still come has each club once, so the odds of a club and of a turn
+    /// both add up to one. A weak club picks early more often, and a known order is certain.
+    #[test]
+    fn one_club_gets_each_turn_of_the_draft() {
+        let places: Vec<f64> = (0..12).map(f64::from).collect();
+        let odds = place_odds(&final_orders(&places, 4.2));
+        for k in 0..12 {
+            let club: f64 = odds[k].iter().sum();
+            let turn: f64 = odds.iter().map(|o| o[k]).sum();
+            assert!((club - 1.0).abs() < 1e-9 && (turn - 1.0).abs() < 1e-9);
+        }
+        let mean = |o: &Vec<f64>| -> f64 { o.iter().enumerate().map(|(k, x)| k as f64 * x).sum() };
+        assert!(mean(&odds[0]) < mean(&odds[5]) && mean(&odds[5]) < mean(&odds[11]));
+        assert!(odds[0][0] < 1.0 && odds[0][1] > 0.0);
+        let known = place_odds(&final_orders(&[2.0, 0.0, 1.0], 0.0));
+        assert_eq!(known, [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+    }
 
     #[test]
     fn personalities_repeat_and_differ() {
