@@ -467,10 +467,11 @@ toward his dugout (`bat-drop.js`).
 
 ## A swing he starts and holds up
 
-About once every other game a hitter starts his swing and stops it. The
-game brakes his bat before the moment the swing was timed to meet the
-ball, and the bat's recorded track ends there, 0.04 to 0.09 s after the
-swing began. The viewer used to play this as a full swing. When the pitch
+About three times a game a hitter starts his swing and holds it up, and one or
+two more times he tries but the bat goes too far. The game brakes his bat, and
+its recorded track ends 0.05 to 0.2 s after the swing began, at the latest
+about 0.05 s after the moment the swing was timed to meet the ball. A whole
+swing goes on for a third of a second (`STOPPED_S` in `review.js`). The viewer used to play this as a full swing. When the pitch
 was ball four the hitter spun through a finish, flung the bat aside as if
 he had hit the ball and ran a first step on the spot, and one shoe went
 through his other heel (game 13, [#419](https://github.com/npatricksmith-oss/3d-baseball/issues/419)).
@@ -501,14 +502,23 @@ ball until it is in the mitt. The viewer now does this (`CHECK` in
   the next 0.06 s [E], so his body and his bat stop together.
 - He holds the bat still for 0.2 s, brings it back to his shoulder in 0.35 s,
   and looks into the mitt for 0.25 s more. Both feet stay where they are.
+- A bat that stopped out near the plate has up to 4 m to go back. In 0.35 s the
+  barrel would move at 30 m/s, about as fast as a swing. So it takes up to
+  0.6 s, while he looks into the mitt, and 15 m/s at the most [E].
 - He steps back into his stance in 0.6 s and looks at the pitcher again.
 - On ball four the game sends him about 0.7 s after the bat stopped. He
   stands up as he brings the bat back, and goes from there: the bat tossed
   toward his dugout, a walking first step and an upright jog.
 
-The way of the bat back is its recorded way in reverse. The game stops the bat
-earlier than MLB hitters do: in 24 games all 25 held-up swings ended with the
-barrel still behind him, while in the clips it is out near the plate.
+The way of the bat back is its recorded way in reverse.
+
+Until December 26 the game stopped every bat while the barrel was still behind
+him. Now it often stops out near the plate, as in the clips. In the Angels clip
+the hitter's chest then still faces the plate, he is bent about 45 degrees over
+it and his front arm is long. So from 0.065 s before contact the hips and
+shoulders of a hitter who stops go on at a third of their pace, and he leans 13
+degrees farther over the plate (`holdsBack` and `HELD_OVER` in
+`batting-form.js`). A hitter who stops earlier than that is not changed.
 
 ## After a miss
 

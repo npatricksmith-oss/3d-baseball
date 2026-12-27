@@ -87,7 +87,8 @@ test('a hitter who holds up his swing stops, looks the ball into the mitt and st
     const hands = (t) => pose(t).arms[1].hand
     const off = (t) => hands(t).distanceTo(hands(batting.launch))
     assert.ok(hands(finish).distanceTo(hands(finish + CHECK.hold)) < 0.002, 'the bat does not stay stopped' + at(finish))
-    assert.ok(off(finish + CHECK.hold + CHECK.back) < 0.002, 'the bat is not back at his shoulder' + at(steps))
+    const back = Math.min(steps, went ?? steps)
+    assert.ok(off(back) < 0.002, 'the bat is not back at his shoulder' + at(back))
     const drop = batDrop(play, hitter, batting)
     if (went == null) {
       assert.equal(drop, null, 'he lets go of the bat' + at(until))
