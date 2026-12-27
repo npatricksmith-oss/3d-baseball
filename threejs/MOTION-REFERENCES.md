@@ -505,6 +505,10 @@ ball until it is in the mitt. The viewer now does this (`CHECK` in
 - A bat that stopped out near the plate has up to 4 m to go back. In 0.35 s the
   barrel would move at 30 m/s, about as fast as a swing. So it takes up to
   0.6 s, while he looks into the mitt, and 15 m/s at the most [E].
+- He begins to stand up as he looks into the mitt, about 0.12 m at the neck in
+  0.4 s. The Angels hitter comes up about twice as far. His hands go down to
+  his belt, but our bat goes back the way that it came, so more would pull our
+  hitter's shoulders out.
 - He steps back into his stance in 0.6 s and looks at the pitcher again.
 - On ball four the game sends him about 0.7 s after the bat stopped. He
   stands up as he brings the bat back, and goes from there: the bat tossed
