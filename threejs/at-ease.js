@@ -6,9 +6,9 @@ import { clamp, lerp, turn } from './motion.js'
 import { sideChangePose } from './side-change.js'
 
 // When the play is over the recording leaves each fielder as he was at that moment,
-// often bent and with his feet apart, until the next hitter comes. On film the men stand
-// up, let their arms hang and turn to walk back to their places. This is the viewer's own.
-// All the times are estimates.
+// often bent and with his feet apart, until the next hitter comes. On film a man is upright
+// again in about a second and walks on with loose arms (MOTION-REFERENCES.md). This is the
+// viewer's own. All the times are estimates.
 // He goes on watching this long after the play, and one man a little longer than another, s.
 const WATCHES_S = 0.3
 const STAGGER_S = 0.09
