@@ -241,7 +241,7 @@ const pickups = new WeakMap()
 function plan(event, pose, base) {
   const full = footwork(event, pose, base)
   const { soft } = full
-  if (!soft) return flips(event) || takesItHimself(event) ? unhurried(full, event) : full
+  if (!soft) return flips(event) || takesItHimself(event) ? unhurried(full, event) : ontoBackFoot(full)
   const easy = footwork(event, pose, base, EASY_STEP)
   const same = full.steps.every((list, k) => list.length === easy.steps[k].length)
   if (soft === 1 || !same) return soft < 0.5 ? full : unhurried(easy, event)
@@ -252,6 +252,18 @@ function plan(event, pose, base) {
     return print
   }
   return unhurried({ ...most, steps: most.steps.map((list, k) => list.map((print, i) => between(print, other.steps[k][i]))) }, event)
+}
+// Turning round on the run to throw, he picks that shoe up sooner for a long step onto it.
+const FASTEST_SHOE_MPS = 8.5
+function ontoBackFoot(plan) {
+  for (const list of plan.steps) {
+    const k = list.findIndex((s) => s.drive)
+    if (k < 1) continue
+    const [a, b] = [list[k - 1], list[k]]
+    const swing = a.ankle.distanceTo(b.ankle) / FASTEST_SHOE_MPS
+    if (b.land - a.off < swing) a.off = Math.max(b.land - swing, Math.min(a.off, a.land + 0.06))
+  }
+  return plan
 }
 // In a toss, a soft throw, or a throw after a run to the base, each shoe has the time to
 // swing to its next print: it leaves the last one sooner, or comes down later.

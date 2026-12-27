@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { across, clamp, ease, forward, turn } from './axes.js'
+import { across, angle, clamp, ease, forward, turn } from './axes.js'
 
 // Half the distance between the centres of the hip joints, in metres.
 export const HIP_HALF = 0.092
@@ -167,6 +167,17 @@ export function solveLeg(leg, ground = 0) {
   }
   if (leg.under) outFromUnder(leg)
   return leg
+}
+
+// The toe of a shoe in the air points no farther from the way of its knee than an ankle
+// and a hip let it. `share` is how much of it that is.
+const TOE_OFF_KNEE = 0.4
+export function toeWithKnee(leg, share) {
+  // Across the plane that the thigh and the shin bend in.
+  const hinge = leg.knee.clone().sub(leg.hip).cross(leg.ankle.clone().sub(leg.knee)).divideScalar(leg.length ** 2)
+  const way = new Vector3(hinge.y, -hinge.x, 0)
+  const off = turn(0, leg.toe - angle(way), 1)
+  leg.toe += (clamp(off, -TOE_OFF_KNEE, TOE_OFF_KNEE) - off) * share * ease(way.length(), 0.05, 0.15)
 }
 
 // The other end of `withinReach`: a knee bends only so far. Hips that sink

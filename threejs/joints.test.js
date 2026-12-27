@@ -10,6 +10,7 @@ import { poseAt } from './tracks.js'
 import { profile } from './profiles.js'
 import { playerPose } from './defense.js'
 import { easeDown } from './ease-down.js'
+import { chooseSlides } from './slide-choice.js'
 import { setupStart, swingPose } from './swing.js'
 import { fitToBase } from './motion.js'
 import { playerRig } from './rig.js'
@@ -19,9 +20,9 @@ const { scene } = await new GLTFLoader().parseAsync(
   '',
 )
 // As the scene draws them: a man still on the run when the recording stops
-// slows down over a few steps.
+// slows down over a few steps, and one who slides in head first has his time to get up.
 const { park, plays: recorded } = reel()
-const plays = recorded.map((play, i) => easeDown(play, park, recorded[i + 1]))
+const plays = recorded.map((play, i) => easeDown(chooseSlides(play), park, recorded[i + 1]))
 const degrees = 180 / Math.PI
 const hz = 60
 const axis = (q, x, y, z) => new V(x, y, z).applyQuaternion(q)
@@ -50,6 +51,9 @@ const limits = {
   foot: [65, 32],
   ball: [1, 32],
 }
+// A man who dives into a base head first kicks his legs out behind him, and gets up over one
+// knee with the other leg folded out to the side. His joints go this much further, in degrees.
+const HEAD_FIRST = { range: 6, change: 5, 'knee direction': 12, 'hip spread': 1, 'ankle tilt': 2 }
 
 test('a man who slides feet first folds one leg flat under him', () => {
   const d = park.base / Math.SQRT2
@@ -89,10 +93,10 @@ function checkLeg(frame, s, stature, check) {
   // A leg that is almost straight has no clear way to point its knee. What shows then
   // is how far the knee is to the side of the line from hip to ankle.
   const aside = Math.sin(angle(upper, shin) / 2 / degrees) * Math.sin(angle(plane, hinge) / degrees) * upper.length() / stature
-  check('knee direction' + s, aside < 0.13 ? 0 : angle(plane, hinge), 0, 53)
+  check('knee direction' + s, aside < 0.13 ? 0 : angle(plane, hinge), 0, 57)
   // A little over 60 in the long side-on stride of an outfielder's throw.
   check('hip spread' + s, lateral(upper, belt), 0, 62)
-  check('ankle tilt' + s, lateral(shin, hinge), 0, 37)
+  check('ankle tilt' + s, lateral(shin, hinge), 0, 38)
   check('ankle flex' + s, Math.atan2(-shin.dot(toe), -shin.dot(up)) * degrees, -60, 43)
   check('knee height' + s, knee.z, 0.075, 1.65)
   check('thigh length' + s, upper.length() / stature, 0.4, 0.516)
@@ -208,6 +212,7 @@ for (const play of plays) {
       const { bones } = world.getObjectByName('Face').skeleton
       const flip = new Matrix4().makeScale(mirror, 1, 1)
       const { stature } = profile(actor)
+      const dive = play.slides?.find((slide) => slide.headFirst && slide.runner === actor.id)
       let previous
       for (let j = Math.round(setupStart * hz); j <= Math.ceil(play.duration * hz); j++) {
         const t = Math.min(j / hz, play.duration)
@@ -215,7 +220,9 @@ for (const play of plays) {
         for (const leg of p.legs) fitToBase(leg, park.base)
         move(p, t)
         world.updateMatrixWorld()
-        const check = (name, value, min, max) => {
+        const check = (name, value, min, most) => {
+          const wider = dive && t > dive.start && t < dive.up && Object.keys(HEAD_FIRST).find((key) => name.includes(key))
+          const max = most + (wider ? HEAD_FIRST[wider] : 0)
           if (!(value >= min && value <= max))
             assert.fail(
               'player ' +

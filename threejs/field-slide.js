@@ -1,6 +1,6 @@
 import { poseAt } from './tracks.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
-import { HIP_HALF, legTarget, soleHeight } from './legs.js'
+import { HIP_HALF, legTarget, soleHeight, toeWithKnee } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
 import { besideShoe, betweenShoes } from './gait.js'
 
@@ -197,6 +197,14 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       if (over) kneel = joint(hip, solved.ankle, down.setZ(lerp(-0.85, 0.2, over)), leg.length)
       solved.knee.lerp(kneel, gather * (1 - fold) * (1 - ease(step, 0.6, 0.95)))
     }
+    if (fold > 0 || (gather && stand < 1)) {
+      // Between two bends of the knee the thigh and the shin keep their lengths, and no knee
+      // goes into the dirt. As he slides over the base it stays as high as it is.
+      const half = solved.ankle.clone().add(hip).multiplyScalar(0.5)
+      const bent = joint(hip, solved.ankle, solved.knee.clone().sub(half), leg.length)
+      solved.knee.lerp(bent.setZ(Math.max(bent.z, 0.08)), 1 - ease(above(solved.knee), 0.1, 0.7) * (1 - ease(gather, 0.3, 0.7)))
+    }
+    toeWithKnee(solved, ease(step, 0, 0.15) * (1 - ease(step, 0.8, 1)))
     solved.runner = true
   }
 }

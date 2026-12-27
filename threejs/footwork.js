@@ -88,7 +88,9 @@ export function coveringStance(play, track, base) {
         // round in a full circle.
         let to = turn(end, then, 1)
         if (Math.abs(to - end) > 2.3 && (to - end) * wound > 0) to -= 2 * Math.PI * Math.sign(wound)
-        return lerp(set, now + to - then, ease(t, settled, settled + 0.5))
+        // A long way round takes longer: his shoes have to go round with him.
+        const turns = Math.max(0.5, 0.35 * Math.abs(to - end))
+        return lerp(set, now + to - then, ease(t, settled, settled + turns))
       },
       center(t) {
         const root = poseAt(track, t).position

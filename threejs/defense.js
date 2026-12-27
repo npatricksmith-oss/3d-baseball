@@ -3,7 +3,7 @@ import { hipBend, prepStep, stanceHalf, stepBack, staysTall } from './prep-step.
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { asDrawn } from './bat-hold.js'
-import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
+import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, toeWithKnee, trails, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
 import {
@@ -2445,6 +2445,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     withinReach(hip, ankle, 0.443 * style.stature, stepOff)
     // Nor does a man who throws at a run hold on to the grass with the front one.
     if (glove && !stance) withinReach(hip, ankle, 0.443 * style.stature, throwMove * ease(release, 0.05, 0.12), 1)
+    // Where his hips cannot go far enough over a planted foot, it gives way before the leg
+    // gets longer than it is: after a dive he can step to his throw away from that foot.
+    if (!weightShift?.probe) {
+      ankle.z += lift
+      withinReach(hip, ankle, 0.443 * style.stature, 1, 1)
+      ankle.z -= lift
+    }
     // The solver can pitch the toe down to fit a crouching shin. Keep
     // the whole sole of a swinging shoe off the dirt until it lands.
     // Only for a shoe that is where its stride put it: one held on a
@@ -2474,6 +2481,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       clear,
       split?.stepThrough && !glove ? 1 - ease(dt, 0, 0.2) : 1,
     )
+    if (actor.fielding) toeWithKnee(leg, following * ease(ankle.z, 0.1, 0.2))
     leg.lift = lift
     if (!glove && opened) leg.slack = EDGE * opened
     leg.grip = 1 - Math.max(pushed, stepOff)
@@ -2517,6 +2525,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const fromToe = rear.hip.clone().add(spine).sub(rear.ankle.clone().setZ(Math.max(rear.ankle.z, onToe)))
       const past = Math.max(0, fromToe.length() - LONGEST * style.stature)
       spine.addScaledVector(fromToe.normalize(), -past)
+      // His hips do not go so far off his front foot that this leg gets longer. His chest comes down.
+      const front = legs[throwingSide > 0 ? 0 : 1]
+      const fromFront = front.hip.clone().add(spine).sub(front.ankle)
+      const reach = Math.max(2.1 * front.length, front.hip.distanceTo(front.ankle))
+      fromFront.setLength(Math.max(0, fromFront.length() - reach))
+      spine.sub(fromFront)
+      neck.sub(fromFront)
       pelvis.add(spine)
       for (const leg of legs) {
         leg.hip.add(spine)
@@ -3251,8 +3266,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const oneLeg = oneStep ? freeLeg(event.at, steps, throwingSide) : null
   const leaves = stay ? ease(t, 0.75, 1.25) : ease(t, 0.38, 1.04)
   const pitch = role === 1 ? (1 - (oneLeg ? ease(t, oneLeg.lands - 0.24, oneLeg.over) : leaves)) * (1 - faceBall) : 0
-  // His feet finish their steps back also when he already turns to a ball.
-  const stepping = role === 1 && t > 0 && t < (oneLeg?.follows ?? 1.04)
+  // His feet and his hips finish their way back also when he already turns to a ball.
+  const stepping = role === 1 && t > 0 && t < (oneLeg ? Math.max(oneLeg.follows, oneLeg.over) : 1.04)
   return pitch || stepping || (stay && t < HOME_S)
     ? delivery(play, actor, t, style, pose, pitch, {
         resetAt,
