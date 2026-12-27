@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playerPose } from './defense.js'
+import { soleHeight } from './legs.js'
 import { angle, turn } from './motion.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { review } from './review.js'
@@ -61,14 +62,14 @@ test('he shuffles with his shoes across the throw and does not patter', () => {
   for (const { e, hard, hand, pose, closed, label } of throws) {
     const landings = []
     // A shoe that has come down and rolls a few millimetres has not taken
-    // another step. It has to leave the ground before it can land again.
+    // another step. It has to leave the ground, toe and all, before it can land again.
     const up = pose(e.at - e.throwAt).legs.map(({ ankle }) => ankle.z >= 0.095)
     for (let t = e.at; t <= e.throwAt; t += 1 / 120) {
-      pose(t - e.throwAt).legs.forEach(({ ankle }, i) => {
+      pose(t - e.throwAt).legs.forEach(({ ankle, heel }, i) => {
         if (up[i] && ankle.z < 0.095) {
           landings.push({ t, i })
           up[i] = false
-        } else if (ankle.z > 0.102) up[i] = true
+        } else if (ankle.z > soleHeight(heel) + 0.01) up[i] = true
       })
     }
     const most = Math.max(5, Math.ceil((e.throwAt - e.at) / 0.29))

@@ -159,17 +159,17 @@ export function getSet(run, plan, t, stature, gaitAt) {
     const { ankle, toe, heel } = gaitAt(strideAt).foot(-foot)
     plan.onBag.set(stature, clamp(cleatRise({ ankle, toe, heel, bank: 0 }, ankle.clone().sub(bag)) / 0.09, 0, 1))
   }
-  // The other shoe can stand on the dirt right beside the base. It goes straight
-  // up before it goes onto it, or it slides into the side.
+  // Either shoe can stand on the dirt right beside the base. It goes straight
+  // up before it goes on, or it slides into the side.
   const startOn = from - 0.06 * quick
   plan.beside ??= new Map()
-  if (!plan.beside.has(stature)) {
-    const { ankle, toe, heel } = gaitAt(startOn).foot(foot)
+  if (!plan.beside.has(stature)) plan.beside.set(stature, new Map([[foot, startOn], [-foot, strideAt]].map(([side, at]) => {
+    const { ankle, toe, heel } = gaitAt(at).foot(side)
     const off = ankle.clone().sub(bag).setZ(0)
     const nearer = off.clone().setLength(Math.max(0, off.length() - BESIDE))
     const rise = (offset) => cleatRise({ ankle, toe, heel, bank: 0 }, offset)
-    plan.beside.set(stature, rise(off) <= 0 && rise(nearer) > 0 ? { ankle, toe } : null)
-  }
+    return [side, rise(off) <= 0 && rise(nearer) > 0 ? { ankle, toe } : null]
+  })))
   const step = run.foot
   // The way each shoe turns on its way to the stance: with the step he is in.
   // The shorter way can change in the middle of a turn, and the shoe snaps round.
@@ -206,7 +206,7 @@ export function getSet(run, plan, t, stature, gaitAt) {
       shoe.clear = Math.max(shoe.clear, over)
       shoe.ankle.z = Math.max(shoe.ankle.z, soleHeight(shoe.heel) + over)
     }
-    const beside = back && t < land ? plan.beside.get(stature) : null
+    const beside = t < land ? plan.beside.get(stature).get(side) : null
     if (beside) {
       const u = (t - start) / (land - start)
       const stay = 1 - ease(u, 0.07, 0.3)

@@ -21,10 +21,13 @@ const FOLDED = 34.5 * Math.PI / 180
 const X = new V(1, 0, 0)
 const Z = new V(0, 0, 1)
 // Out to the front-arm side, ahead and up, from the middle of his hips. Shares of his height.
-const HANDS = [[0.3, 0.05, -0.2], [0.1, 0.35, 0.13]]
-const BARREL = [[0.19, 0.73, -0.66], [-0.1, 0.46, 0.88]]
-// How much of a free hand's swing the hand with the bat has.
-const BAT_SWING = 0.35
+const HANDS = [[0.32, 0.05, -0.2], [0.1, 0.35, 0.13]]
+const BARREL = [[0.2, 0.62, -0.76], [-0.1, 0.46, 0.88]]
+// How much of a free arm's swing the arm with the bat has. The bat goes with it
+// in one piece: as the arm comes forward the barrel comes up.
+// It goes back less far, because the thigh of that side is then in front.
+const BAT_SWING = 0.5
+const BAT_BACK = 0.36
 // Which way each elbow bends: out to its own side, ahead and up.
 const ELBOWS = [[0.45, -0.75, -0.45], [0.6, -0.25, -0.75]]
 const STEPS = 40
@@ -191,20 +194,22 @@ export function batHold(stance, bat, stature) {
 export function holdBat(pose, hold, k) {
   const { stature } = hold
   const frame = chestFrame(pose)
-  const barrel = hold.barrelAt(k).applyQuaternion(frame.turn)
   const u = ease(k, FRONT, 1)
   // At his side the bat goes with the arm as he walks, less far than a free hand.
-  const swinging = pose.arms[1].hand.clone().sub(pose.arms[1].shoulder)
-  const swung = forward(pose.chest).multiplyScalar(
-    BAT_SWING * swinging.dot(forward(pose.chest)) * (1 - ease(k, 0, 0.35)))
-  const handAt = (i) => frame.out(hold.handAt(k, i)).add(swung)
+  const { shoulder: joint } = pose.arms[1]
+  const free = pose.arms[1].elbow.clone().sub(joint)
+  const ahead = Math.atan2(free.dot(forward(pose.chest)), -free.z)
+  const swing = new Quaternion().setFromAxisAngle(across(pose.chest),
+    lerp(BAT_BACK, BAT_SWING, ease(ahead, -0.3, 0.3)) * ahead * (1 - ease(k, 0, 0.18)))
+  const barrel = hold.barrelAt(k).applyQuaternion(frame.turn).applyQuaternion(swing)
+  const handAt = (i) => frame.out(hold.handAt(k, i)).sub(joint).applyQuaternion(swing).add(joint)
   const arms = hold.arms.map((arm, i) => {
     const { side } = arm
     const free = { ...pose.arms[i] }
     for (const key of ['shoulder', 'elbow', 'hand']) free[key] = free[key].clone()
     delete free.carry
     const natural = shoulderCap(pose, free)
-    const palm = frame.turn.clone().multiply(arm.palmAt(k))
+    const palm = swing.clone().multiply(frame.turn).multiply(arm.palmAt(k))
     const hand = handAt(i)
     const wrist = hand.clone().sub(arm.offsetAt(k).applyQuaternion(palm))
     const cap = natural.clone().lerp(frame.out(arm.cap), u)

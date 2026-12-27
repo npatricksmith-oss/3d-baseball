@@ -113,12 +113,16 @@ impl Sim<'_> {
     }
 
     /// How long fielder `i` has watched the ball's flight as it comes to his glove, s, and how far
-    /// his glove goes from it because he goes by where he believes it is, m (across the ball's
+    /// his glove goes from it because he goes by where he believes it is (lost in the sun, or off
+    /// a bad hop), m (across the ball's
     /// path: level, then up). A man who sees it all the way has no such error.
     pub(super) fn glove_sight(&self, i: usize) -> (f64, [f64; 2]) {
         let view = self.view_time(self.t);
         let g = &self.f[i].glare;
-        if (g.lost, g.found) == (None, None) || !self.ball_still_up() {
+        if !self.ball_still_up() {
+            return (view, self.bad_hop(i));
+        }
+        if (g.lost, g.found) == (None, None) {
             return (view, [0.0; 2]);
         }
         let seen = g.view(self.t, view);

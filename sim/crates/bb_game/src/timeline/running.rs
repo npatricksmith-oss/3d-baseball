@@ -149,6 +149,9 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
 /// an easy start, about a third of a sprinter's. Presentation only, like the jog itself.
 pub(super) const JOG_ACCEL: f64 = 3.0;
 
+/// How a man slows who has run on through a base, m/s² [E].
+const COAST_MPS2: f64 = 4.0;
+
 /// Slower than this as the ball goes dead, m/s [E], a man is taken as standing: he waits for
 /// the call and starts from rest. Faster, he is running and goes on.
 const RUNNING_MPS: f64 = 1.0;
@@ -248,6 +251,21 @@ pub(super) fn award_jog(track: &mut Vec<(f64, Vec3)>, from: u8, to: u8, t_jog: f
     } else {
         (t_jog, 0.0)
     };
+    // One who was running another way (on through first behind a runner who tags up) runs
+    // that out before he goes back: nobody stops dead.
+    if v0 == 0.0 && speed > RUNNING_MPS {
+        let out = speed / COAST_MPS2;
+        let stop = here + velocity * (0.5 * out);
+        track.extend((1..=5).map(|k| {
+            let left = 1.0 - 0.2 * k as f64;
+            (
+                t_last + (1.0 - left) * out,
+                stop + (here - stop) * (left * left),
+            )
+        }));
+        // He goes on from there.
+        return award_jog(track, from, to, t_jog, pace);
+    }
     // Anyone else stands where he is until he goes (root tracks interpolate linearly, so
     // without this knot he would drift toward the base path from the moment of release).
     // (When his take ends just as he goes, its last knot is already this one: two knots at

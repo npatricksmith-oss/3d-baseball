@@ -13,7 +13,8 @@ BAG = (19.4, 19.4)  # m, home plate at (0, 0)
 
 def men(row):
     """The fielders in the first sentence of the play's description, in order."""
-    return ''.join(CODE[m] for m in re.findall('|'.join(CODE), row['des'].split('.')[0]))
+    text = re.sub(r'\b(Jr|Sr|[A-Z])\.', '', row['des'])  # these dots end no sentence
+    return ''.join(CODE[m] for m in re.findall('|'.join(CODE), text.split('.')[0]))
 
 
 def from_bag(row):
