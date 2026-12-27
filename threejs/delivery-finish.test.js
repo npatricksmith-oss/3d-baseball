@@ -134,6 +134,26 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   }
 })
 
+test('on a ball in play he goes on from where the pitch leaves him, and not back up the mound', () => {
+  const RUBBER_M = 60 * 0.3048
+  const played = pitches.filter((p) => p.pitcher.track[0][1][1] < RUBBER_M - 0.6)
+  assert.ok(played.length, 'no ball in play')
+  for (const p of played) {
+    // He still throws from the rubber.
+    assert.ok(Math.abs(p.pose(-0.8).legs[p.back].ankle.y - RUBBER_M) < 0.25, 'he does not throw from the rubber' + where(p, -0.8))
+    let prior = p.pose(0.3).pelvis
+    const far = prior.y
+    // After that he can have a reason to go anywhere.
+    for (let t = 0.32; t <= 0.64; t += 0.02) {
+      const { pelvis } = p.pose(t)
+      const pace = Math.hypot(pelvis.x - prior.x, pelvis.y - prior.y) / 0.02
+      assert.ok(pace < 3, `his hips move at ${pace.toFixed(1)} m/s` + where(p, t))
+      assert.ok(pelvis.y < far + 0.25, 'he goes back up the mound' + where(p, t))
+      prior = pelvis
+    }
+  }
+})
+
 test('a pitcher with a higher arm leans his trunk farther to his glove side', async () => {
   // Trunk lean for low, middle and high arms, 288 professionals: "A motion of
   // his own" in MOTION-REFERENCES.md. Each man also lets the ball go lower and

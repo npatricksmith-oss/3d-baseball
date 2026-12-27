@@ -10,7 +10,7 @@ import { umpireBreakPlan } from './umpire-break.js'
 import { review } from './review.js'
 import { strideBody } from './stride.js'
 import { LOOSE_SHOULDER, playerPose } from './defense.js'
-import { HOME_S } from './delivery.js'
+import { HOME_S, pitchesFrom } from './delivery.js'
 import { dugoutFloorZ, dugoutSpecs, gateHalfWidth } from './dugouts.js'
 import { SETTLE_S, clearWay, sendBack, sendToCircle, sendToPlate, strikeoutMover, walkersOf } from './hitter-walk.js'
 
@@ -240,7 +240,7 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
     const pos = actor.id & 127
     const isCatcher = pos === 2
     const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
-    const to = new V(...actor.track[0][1]).setZ(0)
+    const to = (pos === 1 ? pitchesFrom(actor) : new V(...actor.track[0][1])).setZ(0)
     const from = doorwayPoint(nextFieldDugout, to, spread)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
