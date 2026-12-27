@@ -5020,9 +5020,13 @@ mod tests {
         for club in 0..2 {
             // The numbers were the bare draws.
             let mut line = league.lineups[club].clone();
-            let draws = line.numbers.keys().map(|id| (*id, league.people[id].player.number_draw));
+            let draws = line
+                .numbers
+                .keys()
+                .map(|id| (*id, league.people[id].player.number_draw));
             line.numbers = crate::lineup::numbers(draws);
-            save.commit_lineup(&mut league, club as TeamId, line).unwrap();
+            save.commit_lineup(&mut league, club as TeamId, line)
+                .unwrap();
         }
         let old = league.lineups.clone();
         assert!(save.advance_day(&mut league, 4).unwrap());
@@ -5050,11 +5054,20 @@ mod tests {
         save.give_real_numbers(&mut league).unwrap();
         for (line, before) in league.lineups.iter().zip(&old) {
             assert_ne!(line.numbers, before.numbers);
-            let asks = line.numbers.keys().map(|id| (*id, league.people[id].player.wants_number()));
+            let asks = line
+                .numbers
+                .keys()
+                .map(|id| (*id, league.people[id].player.wants_number()));
             assert_eq!(line.numbers, crate::lineup::numbers(asks));
             // Only the numbers are new.
             let numbers = before.numbers.clone();
-            assert_eq!(&Lineup { numbers, ..line.clone() }, before);
+            assert_eq!(
+                &Lineup {
+                    numbers,
+                    ..line.clone()
+                },
+                before
+            );
         }
         assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
         save.close().unwrap();
