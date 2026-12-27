@@ -243,8 +243,11 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 items.push((t, EventBody::BattedBall, bb.as_union_value()));
             }
         }
-        // A wild pitch or passed ball is charged when it let somebody advance (OBR 9.13).
+        // A wild pitch or passed ball is charged when it let somebody advance (OBR 9.13). A
+        // batter who is on first only because the catcher threw wild is there on that error.
+        let thrown_away = contests.iter().find(|c| c.uncaught_third && c.throwing_error()).map(|c| c.runner);
         let loose = rules.iter().find_map(|e| match e {
+            RE::RunnerAdvanced { runner, .. } if Some(*runner) == thrown_away => None,
             RE::RunnerAdvanced { cause: bb_rules::AdvanceCause::WildPitch, .. } => Some(ev::RulingKind::WildPitch),
             RE::RunnerAdvanced { cause: bb_rules::AdvanceCause::PassedBall, .. } => Some(ev::RulingKind::PassedBall),
             _ => None,
