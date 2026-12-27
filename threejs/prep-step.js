@@ -37,13 +37,15 @@ const habit = (id, k) => {
 // infield some stay tall, with their hands at the belt.
 const sitsDown = (id, role) => habit(id, 5) < (role >= 7 ? 0.2 : 0.45)
 export const staysTall = (id, role) => role > 2 && role < 7 && !sitsDown(id, role) && habit(id, 6) < 0.45
+// How far a man bends at the hips for the pitch, as a share of an outfielder's bend.
+export const hipBend = (id, role) => role < 3 ? 0 : role > 6 || sitsDown(id, role) ? 1 : staysTall(id, role) ? 0.3 : 0.75
 
 export function waitsLike(id, role) {
   const at = habit(id, 1)
   if (sitsDown(id, role)) return at < 0.4 ? 'knees' : 'loose'
   // More of the men at the corners and in the outfield rest on their knees.
   const down = role === 4 || role === 6 ? 0.25 : 0.45
-  return at < down ? 'knees' : at < down + 0.4 ? 'loose' : 'together'
+  return at < down ? 'knees' : at < down + 0.3 ? 'loose' : 'together'
 }
 
 // `steps` is false for a man who leaves his place before the ball is hit.
@@ -95,6 +97,8 @@ export function prepStep(id, role, side, t, contact, steps = true) {
     ready: lerp(lerp(0, out ? 0.5 : 0.62, bent), 1, set),
     knees: wait.knees * (1 - ease(t, BENDS[0] + bends, BENDS[0] + bends + 0.35)),
     together: wait.together * (1 - ease(t, BENDS[0] + bends, BENDS[1] + bends)),
+    // From in front of his hip the glove goes out as he lands.
+    in: 1 - at(goes, contact),
     feet: { [-1]: foot(-1), 1: foot(1) },
   }
 }
