@@ -20739,7 +20739,9 @@ mod tests {
     /// throw, not a full one, which comes 0.07 s sooner (Codex review of PR #761).
     #[test]
     fn the_holder_predicts_the_relay_the_world_makes() {
-        relay_as_predicted(None, 0.15);
+        // From the wall he expects it a little late: 0.14 s, and 0.17 s since a bounce takes less
+        // from a throw that comes in flat (physics-spec §9.2).
+        relay_as_predicted(None, 0.18);
         relay_as_predicted(Some(25.0), 0.05);
     }
 

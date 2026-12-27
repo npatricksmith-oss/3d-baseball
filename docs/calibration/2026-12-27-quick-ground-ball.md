@@ -116,7 +116,7 @@ First and third basemen are right to about 1 m. **Open:** second basemen and sho
 
 ## 5. In games
 
-300 games a set, with the new batting of the same shared run (`161bed06`), before → after. No rules warnings.
+300 games a set, on a version with new batting that is not in the game yet (`161bed06`), before → after. The seventh shared run measures the games again on its own version. No rules warnings.
 
 | | Seeds 0 to 299 | Seeds 1000 to 1299 |
 |---|---:|---:|
