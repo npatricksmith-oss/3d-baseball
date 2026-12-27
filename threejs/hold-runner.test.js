@@ -10,7 +10,7 @@ import { profile } from './profiles.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playStart, setTime } from './swing.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
 // The first baseman who holds a runner, as the viewer shows him (#242, #437).
@@ -40,7 +40,7 @@ for (let seed = 1; seed <= 48 && (overs < 3 || seed < 9); seed += 4) {
       held.push({
         play, info, park, bag, mound, actor, runner, throwOver, glove, scale: profile(actor).stature,
         pose: (t, who = actor) => momentAt(play, t, info, park).poseOf(who),
-        contact: info.timing?.contact ?? info.events[0]?.at ?? 0.45,
+        contact: info.timing?.contact ?? pitchEnd(play, info.events) ?? 0.45,
         label: `${play.index ?? 'throw over'} (${play.summary})`,
       })
     })

@@ -86,13 +86,17 @@ test('runners go back to their bases on a clear foul', async (ctx) => {
       for (let t = 0; t <= play.duration; t += 0.1)
         assert.ok(off(t) < Math.min(off(seen) + 1.5 * pace + 1, 0.9 * park.base), `${raw.summary}: ${id} runs on`)
       // He needs a second or two to stop and turn. From then on he only comes nearer.
+      // With a fielder on the base he waits beside that man.
+      const last = play.duration
+      const taken = play.actors.some((a) => a.fielding && Math.hypot(at(a, last).x - bags[i][0], at(a, last).y - bags[i][1]) < 0.5)
+      const home = taken ? 2.5 : 1.6
       let turned = seen
       for (let t = seen; t <= play.duration; t += 0.05) if (off(t) > off(turned)) turned = t
       if (play.duration > seen + 2.5) {
         assert.ok(turned < seen + 2.5, `${raw.summary}: ${id} has not turned back`)
         for (let t = turned; t < play.duration - 0.25; t += 0.25)
-          assert.ok(off(t + 0.25) < Math.max(1.6, off(t) + 0.01), `${raw.summary}: ${id} runs off again`)
-        assert.ok(off(play.duration) < Math.max(1.6, off(turned) - 0.5 * (play.duration - turned - 1)), `${raw.summary}: ${id} is not on his way back`)
+          assert.ok(off(t + 0.25) < Math.max(home, off(t) + 0.01), `${raw.summary}: ${id} runs off again`)
+        assert.ok(off(play.duration) < Math.max(home, off(turned) - 0.5 * (play.duration - turned - 1)), `${raw.summary}: ${id} is not on his way back`)
       }
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
