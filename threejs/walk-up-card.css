@@ -1,0 +1,137 @@
+/* The score and pitcher stay put. On a phone the field depends on the
+   height of the score box, so keep the empty row's space there. */
+.between-hitters #game-info .bug-matchup,
+.between-hitters #scoreboard .bug-footer div:has(.bug-batter) {
+  visibility: hidden;
+}
+@media (min-width: 681px) and (min-height: 541px) {
+  .between-hitters #scoreboard .bug-footer div:has(.bug-batter) {
+    display: none;
+  }
+}
+
+#walk-up-card {
+  grid-area: 2 / 1;
+  place-self: end center;
+  z-index: 1;
+  pointer-events: none;
+  margin-bottom: clamp(8px, 1.8dvh, 22px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  width: min(94vw, 37em);
+  font: 700 clamp(14px, min(1.34vw, 2.15dvh), 24px)/1.1 'Score Box', 'Arial Narrow', sans-serif;
+  color: white;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  background: linear-gradient(115deg, #203c50, var(--ink) 65%);
+  border-top: .19em solid var(--gold);
+  box-shadow: 0 4px 18px #000a;
+  animation: banner-in .32s ease-out;
+}
+#walk-up-card[hidden] {
+  display: none;
+}
+#walk-up-card b {
+  display: grid;
+  place-items: center;
+  min-width: 2.1em;
+  padding: 0 .3em;
+  font-size: 2.15em;
+  background: var(--slate);
+}
+#walk-up-card div {
+  padding: .65em 1em;
+  align-self: center;
+}
+#walk-up-card small {
+  display: block;
+  font-size: .82em;
+  color: var(--gold);
+  letter-spacing: .08em;
+}
+#walk-up-card strong {
+  display: block;
+  margin-top: .1em;
+  font-size: 1.75em;
+  overflow-wrap: anywhere;
+}
+#walk-up-card section {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  margin-right: 1em;
+  border-left: 1px solid #ffffff40;
+}
+#walk-up-card section > small {
+  margin: 0 .7em 0 1.1em;
+  color: #c5d4df;
+}
+#walk-up-card span {
+  font-size: 1.48em;
+  min-width: 2em;
+  text-align: center;
+}
+#walk-up-card span small {
+  font-size: .56em;
+  margin-bottom: .24em;
+}
+#walk-up-card p {
+  position: static;
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: .52em 1em;
+  background: #f4f6f8;
+  color: var(--ink);
+  font: 600 .9em/1.2 system-ui, sans-serif;
+  text-transform: none;
+}
+#walk-up-card p::before {
+  content: '';
+  display: inline-block;
+  width: .58em;
+  height: .58em;
+  margin: 0 .85em .08em .15em;
+  transform: rotate(45deg);
+  background: #ad6b03;
+}
+@media (max-width: 560px) {
+  #walk-up-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  #walk-up-card b {
+    grid-row: 1 / 3;
+  }
+  #walk-up-card div {
+    padding: .4em .8em;
+  }
+  #walk-up-card strong {
+    font-size: 1.45em;
+  }
+  #walk-up-card section {
+    grid-column: 2;
+    border: 0;
+    margin: 0 0 .55em;
+    justify-content: space-evenly;
+  }
+  #walk-up-card section > small {
+    margin: 0;
+  }
+  #walk-up-card span {
+    font-size: 1.3em;
+  }
+  #walk-up-card span small {
+    font-size: .64em;
+  }
+}
+@media (max-height: 460px) {
+  #walk-up-card {
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #walk-up-card {
+    animation: none;
+  }
+}
