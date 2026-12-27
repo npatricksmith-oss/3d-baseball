@@ -1454,6 +1454,14 @@ arms go little by little from that throw to the full one. A checker who saw four
 them in the right order. An older recording does not have the two values. The speed and the height of the ball then
 stand for them.
 
+After the ball the finish grows with the effort as well. Read from the Morrell and Bullock films above and from three more
+(Santana, De La Torre, Rollins): after a hard throw from a stand the chest bows over the front leg and turns on past the
+target, the arm sweeps down past the other knee and the elbow then bends again, and the back leg rises late, long and high.
+The front foot stays down until the other one lands. After a soft throw he stays upright and his feet stay near the ground.
+`DEEPER` in `fielding-body.js`, `goesOn` in `defense.js`, `PAST` in `throw-arm.js` and `braced` in `field-steps.js` hold this.
+Moving, he runs on through the throw and the leg does not go up. **Still different:** on the films he goes on one or two
+steps toward the target. The recording stops him where he throws. The amounts are **by eye**.
+
 **An infielder who takes the ball to the base himself.** [Chisholm](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-04/17/61f94f2e-55c8c9ee-62c190ec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, release at
 20.8 s), [Albies](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-08/20/b58ad384-98f0659e-5d11f937-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, 23.0 s), [Winn](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/15/8b83fbaa-11dd32c1-cdefce0e-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and
 [Volpe](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-08/20/aada4404-5ad7b4f5-93e97adc-csvm-diamondx64-asset_1280x720_59_4000K.mp4) all run with both hands on the ball at the chest. The hands part about 0.3 s before the release, as the foot

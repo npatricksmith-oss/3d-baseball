@@ -200,7 +200,8 @@ function reach(release, { after = 0, shoulder, spine, chest, side, length, soft 
   }
   made[0] += PAST[0] * past
   // Then the elbow bends again, and the hand comes up in front of his belt.
-  made[3] = Math.max(8, made[3] + PAST[1] * past) + 45 * after * ease(release, 0.24, 0.42)
+  made[1] += 34 * after * ease(release, 0.16, 0.42)
+  made[3] = Math.max(8, made[3] + PAST[1] * past) + 50 * after * ease(release, 0.2, 0.4)
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
   if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
   if (leaps) {

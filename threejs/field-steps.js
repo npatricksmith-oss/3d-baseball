@@ -1019,18 +1019,20 @@ export function pickupSteps(event, t, sample, split, base) {
       // it along the ground at a run reads as sliding.
       // The stride into a throw reaches out low.
       const reaching = (1 - 0.55 * b.stride * ease(u, 0.28, 0.7)) * (1 - 0.95 * reaches) * (b.turns ? 0.35 : 1)
-      ankle.z += (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
+      // After a hard throw that shoe drags off the ground late, and goes up with the leg.
+      const drags = a.drive ? 1 - 0.75 * a.braced * (1 - ease(t - event.throwAt, 0.02, 0.2)) : 1
+      ankle.z += drags * (0.111 + 0.245 * run) * (1 - 0.795 * low * (1 - 0.45 * run)) * recovery * shift * reaching
       // Clear a nearby base before the studs reach the raised edge.
       ankle.z += (0.144 - 0.069 * run) * Math.max(a.near, b.near) * lift * shift
       if (b.hop) ankle.z += 0.15 * lift ** 2
-      if (a.drive) ankle.z += (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
+      if (a.drive) ankle.z += drags * (a.outfield ? 0.252 : 0.175) * lift ** 2 * (1 - 0.53 * run)
       // After a set throw the trailing leg counterbalances the trunk. The heel
       // follows the throw, then swings out and down to the original print. On film the knee
       // comes up beside the front one before the shoe kicks up behind it.
       // Leave running feeds and bags alone.
       const finish = a.push && !a.runs && !event.pickoff
         ? a.push * ease(b.land - event.throwAt, 0.18, 0.31) *
-          ease(t - event.throwAt, -0.02 + 0.03 * a.braced - 0.08 * (a.ownSlot ?? 0), 0.2 + 0.07 * a.braced - 0.08 * (a.ownSlot ?? 0)) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22 + 0.1 * a.braced), b.land)) *
+          ease(t - event.throwAt, -0.02 + 0.05 * a.braced - 0.08 * (a.ownSlot ?? 0), 0.2 + 0.08 * a.braced - 0.08 * (a.ownSlot ?? 0)) * (1 - ease(t, event.throwAt + (a.outfield ? 0.25 : 0.22 + 0.11 * a.braced), b.land)) *
           ease(u, 0, 0.29)
         : 0
       if (a.runs) {
@@ -1039,9 +1041,9 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       if (finish) {
         const aim = angle(event.target)
-        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0) - 0.28 * a.braced) * finish)
+        ankle.addScaledVector(forward(aim), (a.outfield ? -0.36 : -0.4 + 0.14 * (a.ownSlot ?? 0) - 0.42 * a.braced) * finish)
         ankle.addScaledVector(across(aim), side * 0.096 * finish)
-        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0) + 0.24 * a.braced) * finish
+        ankle.z += (a.outfield ? 0.44 : 0.54 - 0.3 * (a.ownSlot ?? 0) + 0.3 * a.braced) * finish
       }
       const toe = stepTurn(a.toe, b.toe, u, travel)
       const heel = 0.264 * finish - 0.4 * reaches * ease(u, 0.3, 0.6) * (1 - ease(u, 0.86, 1)) +
