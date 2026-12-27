@@ -127,9 +127,26 @@ function travel(track) {
     // Follow the recorded positions, but choose the running direction
     // from the first stride. The tiny reversal can add an entire spin.
     if (!steps.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
-    steps.push({ start, end, speed, heading: Math.atan2(dy, -dx), off: Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) })
+    steps.push({ start, end, from: a, to: b, speed, heading: Math.atan2(dy, -dx), off: Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) })
   }
-  return steps.slice(creeps(steps))
+  return withoutRocking(steps.slice(creeps(steps)))
+}
+
+// A man who stands and only shifts his weight a few centimetres out and back does not
+// turn round for it. So a move that ends within this many metres of where he stood, and
+// never goes farther, gives no new direction.
+const ROCKS_M = 0.25
+function withoutRocking(steps) {
+  const kept = []
+  for (let i = 0; i < steps.length;) {
+    let j = i + 1
+    while (j < steps.length && steps[j].start - steps[j - 1].end < 0.01) j++
+    const move = steps.slice(i, j)
+    const [x, y] = move[0].from
+    if (!i || move.some(({ to }) => Math.hypot(to[0] - x, to[1] - y) > ROCKS_M)) kept.push(...move)
+    i = j
+  }
+  return kept
 }
 
 // How many of his first steps are a creep of a few centimetres another way before he
