@@ -864,6 +864,14 @@ The angles, the 0.4 s and the length of the step are by eye. The table is from
 before the comparison with film in December 2026. Since then his chest is farther
 out over his feet, the belt is higher and the hand stays lower.
 
+**The long swing of the arm.** Compared again with film on December 27, 2026:
+[Singleton](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/12/bb64d5ea-7ecac985-9712a706-csvm-diamondx64-asset_1280x720_59_4000K.mp4)
+(slow replay, release at 12.95 s), [Kreidler](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/05/de179f27-a1ef3657-e4aa0d6e-csvm-diamondx64-asset-4000K.mp4)
+(5.77 s) and the Washington second baseman above. All three do what the coaches advise against: with room, the hand takes
+the ball back past the thigh and swings it through beside the front knee on a long arm, in one pendulum. The front foot
+lands 0.13 s before the release, the back leg stretches behind him and comes through after the ball, and the hand goes up
+to the height of the shoulder. That is `flip-throw.js`. A softer toss is a smaller one: less swing, less turn and a shorter step.
+
 ## A relay man waiting for the throw (#192)
 
 [CoachUp, Hitting the Cutoff Man](https://www.coachup.com/nation/?p=1787): the
@@ -1436,6 +1444,23 @@ last round the shoulder on the throwing side was put lower at the release and th
 different:** the feet come together about 0.1 s later than on film, he looks at the target earlier, and the high throw
 rests on one close film, in which the glove goes up in front of the face. Ours keeps it in front of the chest.
 All angles are **by eye**.
+
+**From a toss to a full throw.** Between these there is a whole range, and the recording says how much of his arm a man
+uses: `effort` in the catch, 1 for his own full throw, with `throw` for the way of the hand (`flip` is underhand). The
+softest overhand one is read from [Singer](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-07/26/34ba17ef-e89cdf73-3d4a2762-csvm-diamondx64-asset_1280x720_59_4000K.mp4)
+(release at 11.2 s), who walks into a throw to first: upright, the ball goes from the chest straight up past the ear, the
+glove hangs low, and he walks on. That is `easy-throw.js`. From an effort of 0.58 to 0.92 the body, the feet, the turn and both
+arms go little by little from that throw to the full one. A checker who saw four of these throws, without the numbers, put
+them in the right order. An older recording does not have the two values. The speed and the height of the ball then
+stand for them.
+
+**An infielder who takes the ball to the base himself.** [Chisholm](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-04/17/61f94f2e-55c8c9ee-62c190ec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, release at
+20.8 s), [Albies](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-08/20/b58ad384-98f0659e-5d11f937-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) (slow replay, 23.0 s), [Winn](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/15/8b83fbaa-11dd32c1-cdefce0e-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and
+[Volpe](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-08/20/aada4404-5ad7b4f5-93e97adc-csvm-diamondx64-asset_1280x720_59_4000K.mp4) all run with both hands on the ball at the chest. The hands part about 0.3 s before the release, as the foot
+comes to the base, and the arm goes up the short way. `takesItHimself` in `exchange.js` picks these plays. Before, he
+held the ball beside his ear while he still ran. A checker found five large differences between ours and Chisholm, and
+five between Chisholm and Albies. **Still different:** Chisholm throws while his foot is on the base, ours one step past it,
+where the recording has him. All angles are **by eye**.
 
 **The jump throw from the hole.** Six plays of 2024, chosen by the thrower and the height of the release: Peña
 ([September 22](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-09/22/c66b1339-af8c2629-edabe0de-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), slow replay, release at 12.62 s, and
