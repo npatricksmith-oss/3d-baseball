@@ -410,26 +410,6 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
-### 2026-12-27 (running through a force, PR #1014)
-
-From `5cb901eb` to `8558fda1` the fielder crosses a force bag at running speed when there is no second play to set up, then eases to rest ([agent models §5.5](agent-models.md#55-transfer-and-throw)). Both builds used the same two sets of 300 games.
-
-| Measure | Seed 0 | Seed 1000 |
-| --- | --- | --- |
-| Runs/team-game | 4.84 → 4.84 | 4.80 → 4.79 |
-| K% | 19.6 → 19.6 | 19.4 → 19.4 |
-| BB% | 11.5 → 11.5 | 11.6 → 11.5 |
-| HR/PA | 2.59 → 2.59 | 2.72 → 2.71 |
-| Reached on BIP | 31.6 → 31.6 | 30.9 → 30.8 |
-| GB hit | .248 → .248 | .236 → .236 |
-| LD hit | .689 → .689 | .687 → .686 |
-| FB hit | .111 → .111 | .111 → .111 |
-| PU hit | .003 → .003 | .003 → .003 |
-| PA/team-game | 39.1 → 39.1 | 39.4 → 39.4 |
-| Pitches/game | 289 → 289 | 289 → 289 |
-
-The earlier touch changes the time the holder weighs against a throw. A different play can change the rest of the game. The extra recorded steps after the play ends cannot change an out or a run. The small changes in other rates in the second set are not explained individually.
-
 ### 2026-12-27 (middle infielders before the first hop, PR #1007)
 
 The second baseman and shortstop already running to a grounder allow more room for error in their estimate before the bounce ([agent models §5.3](agent-models.md#53-movement)). Before is the PR #985 row below (`c9620683`, identical simulator sources to base `93294fd0`). After is `672b701e`, 300 games per set, with the optional Rerun visualizer disabled. No rules warnings.
@@ -449,6 +429,26 @@ The second baseman and shortstop already running to a grounder allow more room f
 | Pitches/game | 299 → 299 | 298 → 298 |
 
 On the reported grounder (exhibition 96951, third inning), the second baseman had turned to take the relay at 0.989 s. Now he dives and stops the ball at 1.989 s. Both plays score a single. The change can put a glove on a few more grounders. The small shifts in other hit types and home runs in the second set were not traced to individual plays. Walk rates remain above the 12% envelope in both sets. Steal success moved from 85.1% to 84.9% [85.0% to 85.2%], still near the 85% upper limit.
+
+### 2026-12-27 (running through a force, PR #1014)
+
+From `5cb901eb` to `8558fda1` the fielder crosses a force bag at running speed when there is no second play to set up, then eases to rest ([agent models §5.5](agent-models.md#55-transfer-and-throw)). Both builds used the same two sets of 300 games.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.84 → 4.84 | 4.80 → 4.79 |
+| K% | 19.6 → 19.6 | 19.4 → 19.4 |
+| BB% | 11.5 → 11.5 | 11.6 → 11.5 |
+| HR/PA | 2.59 → 2.59 | 2.72 → 2.71 |
+| Reached on BIP | 31.6 → 31.6 | 30.9 → 30.8 |
+| GB hit | .248 → .248 | .236 → .236 |
+| LD hit | .689 → .689 | .687 → .686 |
+| FB hit | .111 → .111 | .111 → .111 |
+| PU hit | .003 → .003 | .003 → .003 |
+| PA/team-game | 39.1 → 39.1 | 39.4 → 39.4 |
+| Pitches/game | 289 → 289 | 289 → 289 |
+
+The earlier touch changes the time the holder weighs against a throw. A different play can change the rest of the game. The extra recorded steps after the play ends cannot change an out or a run. One game accounts for the whole scoring change and the extra double play (seed 1,000,003,155, 16 runs → 4). With the bases loaded and none out, the first baseman originally gave up his carry to throw home and got no out. Starting 3.89 m away, he now reaches first in 0.50 s, before he can release the throw home. The runner from third scores either way. The new out changes the rest of that game. The other small rate changes have not been traced individually.
 
 ### 2026-12-27 (six changes in one merge, PR #991)
 
