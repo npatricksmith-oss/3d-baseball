@@ -46,5 +46,58 @@ Professional baseball hitters who saw only the first 0.15 s of a pitch in virtua
 
 When he decides to swing, and at each later look that can stop the swing, he leaves out 40% of the bend that is still to come (`batter::LATE_CURVE_MISSED`, `batter::late_curve_miss`; agent-models §3.3). In height the bend counts from the acceleration he is used to, -6.4 m/s², the one at which MLB's swing area sits on the zone.
 
-The 40% is not from the walks. It is the share with which the same fit, on our games, gives the 2.4 cm of MLB: 60 games gave 0.2 cm with 0%, 2.6 cm with 43% and 3.1 cm with 54%.
+The 40% is not from the walks. It is the share with which the same fit, on our games, gives the 2.4 cm of MLB: 60 games gave 0.2 cm with 0%, 2.6 cm with 43% and 3.1 cm with 54%. With 40% they give 2.3 cm.
 
+**Fitted again:** how often a hitter takes a pitch, or sits on one, before he sees it (`APPROACH_SHARE`), by the same rule as before: swings at pitches down the middle as in MLB, 450 games. The largest change is at 2-1 (he sits on a strike 66% of the time, before 45%).
+
+## 4. What it does
+
+Two sets of 300 full games, on the fifth shared run with the late checked swings, before and after:
+
+| | Seed 0 before | Seed 0 after | Seed 1000 before | Seed 1000 after | MLB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Walks (% of plate appearances) | 11.5 | 9.7 | 11.5 | 9.9 | 7.9 |
+| Strikeouts (%) | 19.6 | 19.9 | 19.4 | 20.0 | 22.4 |
+| Home runs (%) | 2.59 | 2.46 | 2.73 | 2.55 | 3.1 |
+| Runs per team | 4.84 | 4.41 | 4.81 | 4.45 | 4.45 |
+| Fouls per game | 34.4 | 34.8 | 34.6 | 33.9 | 38 |
+| Pitches per game | 289 | 282 | 289 | 278 | 289 |
+
+Our hitters' swing area now moves 2.3 cm for each m/s² of acceleration (MLB 2.4), and they swing at 24 to 26% of the pitches outside the zone (MLB 28). The share by distance from the edge follows MLB at every number of strikes.
+
+**With the new directions of batted balls** ([note](2026-12-26-ball-direction.md)), which join it in the same shared run, 300 games from seed 0 [1000]: without this change 3.98 runs a team [3.95], strikeouts 22.1% [22.7], walks 11.3% [11.5], home runs 2.71% [2.84]; with both 3.81 [3.69], 23.5% [23.4], 9.5% [9.6], 2.85% [2.64].
+
+So together the runs are too few. For each team and game, 120 of our games beside MLB's 570:
+
+| | Ours, both changes | MLB |
+| --- | ---: | ---: |
+| Singles | 4.67 | 5.28 |
+| of these on ground balls / line drives | 2.43 / 1.91 | 2.57 / 2.21 |
+| Doubles | 1.49 | 1.53 |
+| Triples | 0.09 | 0.14 |
+| Home runs | 1.00 | 1.16 |
+| Walks | 3.63 | 2.93 |
+| Strikeouts | 9.16 | 8.35 |
+| Pop-ups caught | 3.83 | 2.52 |
+
+The missing runs are in singles and home runs. The balls that should be line drives are pop-ups, and hitters miss too often: they meet the ball on 67% of their swings (MLB 75%). The walks still add runs that MLB does not have.
+
+## 5. What is left
+
+- **Full counts.** At 3-2 our hitters swing at 53% of the pitches, MLB hitters at 71%. This is now the largest gap in the swings, and it holds the walks up. Most hitters protect the plate there; ours weigh the walk.
+- **0-2.** They swing at about half of the pitches outside (MLB 32%).
+- Misses, pop-ups and fouls: "Direction of batted balls" (#166, #167).
+- Inside one kind of pitch, MLB's shares differ (four-seam across 0.8 cm, slider 4.1 cm). One share for all is the simplest that fits.
+
+## 6. How to repeat
+
+```
+python3 -I analysis/statcast/swing_area_by_movement.py DATA
+cd sim
+cargo run --release -p bb_game --example count_table_probe -- 60 0 > sim.csv
+python3 -I ../analysis/statcast/count_table.py DATA sim.csv
+cargo run --release -p bb_game --example approach_fit_probe -- 150 0
+cargo run --release -p bb_cli -- games --n 300 --seed 0
+```
+
+The last argument of `count_table_probe` scales the error: `60 0 0` gives hitters who know the bend.
