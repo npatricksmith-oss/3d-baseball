@@ -8,6 +8,7 @@ import { across, ease, forward, joint, lerp, point } from './motion.js'
 import { CATCHER } from './catcher.js'
 import { curve } from './kinetics.js'
 import { HIP_HALF, legTarget, soleHeight } from './legs.js'
+import { share } from './profiles.js'
 import { placed } from './throw-arm.js'
 import { easeWrist } from './wrist.js'
 
@@ -72,7 +73,7 @@ const HANGS = { roll: 0.7, hinge: 0.2, deviation: 0 }
 // Half of them keep the knee on the throwing side up. It stays with the player.
 export function kneeUp(actor) {
   const id = actor.playerId ?? 4 * ((actor.id >> 8) & 1) + 1
-  return (Math.imul(id ^ 0x2f63, 0x9e3779b1) >>> 16) % 2 === 0
+  return share(id, 0x2f63) < 0.5
 }
 
 // Put him on his knees at `release` seconds from letting the ball go. `pose` is any
