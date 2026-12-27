@@ -697,13 +697,13 @@ impl Game {
             use crate::pa::Call;
             matches!(rec.call, Call::Ball | Call::CalledStrike | Call::SwingingStrike)
                 .then(|| {
-                    let home = crate::play::positions_called(
+                    let home = crate::play::after_the_pitch(crate::play::positions_called(
                         mu.batter.bats,
                         plan.delivery.plays_for_first(),
                         bases_before[1].is_some(),
                         st.outs,
                         field_call,
-                    );
+                    ));
                     let catch = crate::loose_pitch::Receiving {
                         env: &mu.env,
                         field: &self.field,
