@@ -29,7 +29,7 @@ const root = (actor, at) => poseAt(actor.track, at).position
 // From a foot on the bag to the ball: his leg, his back and his arm in one line, by stature.
 const FROM_THE_BAG = 2.1
 
-function reception(ball, actor, at, base) {
+export function reception(ball, actor, at, base) {
   const point = ballAt(ball, at)
   const incoming = ballAt(ball, at - 0.12).sub(point)
   const offset = point.clone().sub(root(actor, at)).setZ(0)
