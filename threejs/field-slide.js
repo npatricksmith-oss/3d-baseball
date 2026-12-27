@@ -53,7 +53,7 @@ export function diveBack(pose, dive, tag, t, style) {
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
   hand.z = 0.137 + descent + palm
   const neck = point(hand, heading, -0.16, -0.55 * style.stature, 0)
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to, drawn: gather }, style)
+  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to, stepsOff: true, drawn: gather }, style)
 }
 
 const CHEST_UP = 0.3

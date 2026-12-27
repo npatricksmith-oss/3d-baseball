@@ -1484,7 +1484,9 @@ export function gait(
     // heel comes up farther when the hips are farther past it.
     const behind = stays ? 0 : free * ease(past, -0.05, 0.25) * ease(support, 0.1, 0.5)
     if (behind) {
-      const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + (at === t ? bob : 0))
+      // Off a stand he is still low as this foot leaves the ground: the swing begins where it was.
+      const low = at === t ? bob : bob * (1 - ease(print.speed, 0.5, 1.5))
+      const hip = (at === t ? root : center(at)).clone().setZ(0.92 * stature + low)
       for (let i = 0; i < 3 && heel < TOE_OFF; i++) {
         const over = ankle.distanceTo(hip) / stature - TOE_OFF_REACH
         heel = Math.min(TOE_OFF, heel + behind * excess(over, 0.024) * stature / 0.11)

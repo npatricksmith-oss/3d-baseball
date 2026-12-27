@@ -145,12 +145,23 @@ impl Sim<'_> {
             let going = |j: usize| j != i && matches!(self.known(j), (true, _, true));
             let first = (0..9)
                 .filter(|&j| going(j))
-                .all(|j| mine < self.seen_intercept(j, pred).0);
+                .all(|j| mine < self.has_it_at(j, pred));
             // Nobody known to be going: the staff's own rule for that (`fallback_chaser`).
             if first && (0..9).any(going) {
                 self.apply(i, Decision::Go);
             }
         }
+    }
+
+    /// When teammate `j` can put a hand on the ball, as a man who reads it as `pred` judges it. To a
+    /// ball that lies still `Sim::seen_intercept` counts the run until `j` stands on it, and a man
+    /// who runs at it a little off the line first goes past it and comes back: 3 s for 2.7 m. Two
+    /// outfielders took such a ball from each other for 35 s (game 1000003099, play 54).
+    fn has_it_at(&self, j: usize, pred: &BallPath) -> f64 {
+        let t_end = pred.t_end();
+        let rest = pred.at(t_end).0;
+        let at_rest = (self.t + self.eta(j, Vec3::new(rest.x, rest.y, 0.0))).max(t_end);
+        self.seen_intercept(j, pred).0.min(at_rest)
     }
 
     /// A batter who has hit the ball to the outfield and is plainly on his way to second leaves

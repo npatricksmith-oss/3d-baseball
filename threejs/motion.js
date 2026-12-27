@@ -366,6 +366,12 @@ export function fitToBase(leg, base) {
           solveLeg(leg)
           liftLeg(leg, rise)
         }
+        // A shoe on its toes can roll again as the leg folds to that height.
+        for (let i = 0; i < 4; i++) {
+          const more = cleatRise(leg, bagOffset(ankle, base))
+          if (Math.abs(more) <= 1e-7 || Math.abs(more) > 0.01) break
+          liftLeg(leg, more)
+        }
       }
     }
     return
