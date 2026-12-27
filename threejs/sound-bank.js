@@ -1,6 +1,7 @@
 // Two local files keep the launcher and saved replays self-contained without
 // opening a connection per take. See audio/README.md for the packing layout.
 // [start ms, slot length ms, number of takes], with 100 ms between slots.
+export const noticeDelay = 4.5 // Replay seconds after the last play of the half.
 export const fieldBank = {
   'fielder/cut': [0, 445, 4],
   'fielder/i_got_it': [2180, 840, 4],

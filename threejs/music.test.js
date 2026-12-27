@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { fieldBank } from './sound-bank.js'
 import { musicBank, musicCue, musicCues, stadiumMusic } from './music.js'
 import { stagedPlay } from './moment.js'
 import { breakAfter, isNextHitter, isPitchingChange } from './pitching-change.js'
@@ -36,7 +37,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
       const play = stagedPlay(raw, park, next)
       const change = breakAfter(plays, i, play, park, { hitters: true })
       if (!change) continue
-      const pa = listenTo(play, review(play), park).reactions.some(cue => cue.kind === 'pa')
+      const pa = listenTo(play, review(play), park).reactions.find(cue => cue.kind === 'pa')
       if (pa) counts.pa++
       assert.equal(musicCue(play, next, { ...change, duration: 1 }, seed), null)
       assert.equal(musicCue(play, next, change, seed, 4), null)
@@ -47,7 +48,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
         assert.deepEqual(cues, musicCues(play, next, change, seed, rate))
         const main = musicCue(play, next, change, seed, rate)
         if (full && main?.track !== full.track) counts.shortened++
-        if (pa) assert.equal(main, null)
+        if (pa?.message === 1) assert.equal(main, null)
         if (cues.length > 1) handoffs++
         let last = play.duration
         for (const cue of cues) {
@@ -58,10 +59,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
           const [start, duration] = musicBank[cue.track]
           assert.ok(cue.offset >= start / 1000)
           assert.ok(Math.abs(cue.offset + cue.seconds - (start + duration) / 1000) < 1e-6)
-          if (pa) {
-            assert.equal(cue.kind, 'walkUp')
-            assert.ok(cue.at >= play.duration + 12.5 * rate)
-          }
+          if (pa) assert.ok(cue.at >= pa.at + (fieldBank.pa[1] / 1000 + .4) * rate)
           if (cue.kind === 'walkUp' || cue.kind === 'rally') assert.equal(next.pitch.before.top, false)
           if (cue.kind === 'pitcher') assert.equal(play.pitch.before.top, true)
           if (genreTracks.includes(cue.track)) assert.equal(cue.kind, 'change')
@@ -94,7 +92,7 @@ test('inning breaks rotate ten tracks, reserve the stretch and replay the same m
         const first = { pitch: { before: after } }
         const pick = () => musicCue(last, first, change, seed)
         const cue = pick()
-        if ((inning === 1 && top) || (!top && inning % 2 === 0)) {
+        if (!top && inning % 2 === 0) {
           assert.equal(cue, null)
         } else if (inning === 7 && top) {
           assert.equal(cue.track, 'stretch')
@@ -165,7 +163,7 @@ test('nine different home songs follow the hitters through an entrance, rally an
     const [music] = musicCues(last, arriving, walk, 1)
     assert.equal(music.kind, 'walkUp')
     songs.add(music.track)
-    const [lead] = musicCues(first, arriving, change, 1)
+    const lead = musicCues(first, arriving, change, 1).find(c => c.kind === 'walkUp')
     assert.equal(lead.track, music.track)
     assert.ok(lead.at >= play.duration + change.walkUpAt)
     assert.ok(lead.at + 4.6 < play.duration + change.duration)
@@ -177,6 +175,47 @@ test('nine different home songs follow the hitters through an entrance, rally an
     assert.deepEqual(musicCues(last, arriving, { ...walk, duration: 2 }, 1), [])
   }
   assert.equal(songs.size, 9)
+})
+
+test('opening music follows the notice, then hands off to the home hitter', () => {
+  const before = { ...state, inning: 1, top: true }
+  const last = { ...play, pitch: { before, lineScore: {} } }
+  const home = { ...next, pitch: { before: { ...before, top: false, outs: 0 } } }
+  for (const rate of [.5, 1, 2]) {
+    const plan = { ...change, duration: 4.5 + 26 * rate, walkUpAt: 8 }
+    const [song, lead] = musicCues(last, home, plan, 5, rate)
+    assert.equal(song.kind, 'change')
+    assert.ok(song.at >= last.duration + 4.5 + (fieldBank.pa[1] / 1000 + .4) * rate)
+    assert.equal(lead.kind, 'walkUp')
+    assert.ok(song.at + song.length < lead.at)
+    const brief = { ...plan, walkUpAt: null }
+    assert.deepEqual(musicCues(last, home, brief, 5, rate).map(c => c.kind), ['change'])
+    assert.deepEqual(musicCues(last, home, { ...plan, duration: 4.5 + 3 * rate }, 5, rate), [])
+  }
+})
+
+test('one home slot gets the country-pop song per game and visitors get no personal songs', () => {
+  const walk = { duration: 12, walkUp: { depart: .4 } }
+  const home = { ...state, top: false, bases: [] }
+  const visitor = { ...home, top: true }
+  const all = new Set()
+  for (let seed = 0; seed < 9; seed++) {
+    const songs = []
+    for (let slot = 1; slot <= 9; slot++) {
+      const batter = { batter: 256 + slot, pitch: { before: home } }
+      const [song] = musicCues(next, batter, walk, seed)
+      assert.equal(song.kind, 'walkUp')
+      songs.push(song.track)
+      all.add(song.track)
+      const away = { batter: slot, pitch: { before: visitor } }
+      for (const [prev, plan] of [[play, walk], [next, change]]) {
+        assert.ok(!musicCues(prev, away, plan, seed).some(c => c.kind === 'walkUp'))
+      }
+    }
+    assert.equal(new Set(songs).size, 9)
+    assert.equal(songs.filter(s => s === 'countryPop').length, 1)
+  }
+  assert.equal(all.size, 10)
 })
 
 test('the organ backs the defense after an out, leaving visiting hits and late threats alone', () => {

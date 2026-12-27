@@ -16,7 +16,10 @@ press **Play**.
   in a close game with runners on, the organist lets the crowd take over.
 - Each of the nine home batting slots has a different walk-up song. When
   the lineup comes around, listen for the same drum groove, brass, guitar
-  or marimba. A substitute inherits the song for that spot. A hit or walk
+  or marimba. Each game, one home spot gets **Neon Cleats**, a country-pop
+  track with banjo and electric guitar. A substitute inherits the song
+  for that spot. Visiting hitters get an introduction without a personal
+  song. A hit or walk
   can get a quick organ reply before the next hitter's music starts.
   If there's only room for one, the hitter gets his song.
   After a run, the music waits for the first wave of cheering. A hit
@@ -32,11 +35,14 @@ press **Play**.
   Each game can start at a different point in the rotation. Going back
   to the same break brings back the same song.
 - The stadium messages have space to play after the top of the first
-  and bottom of the fourth. At the seventh-inning stretch, listen for
+  and bottom of the fourth. In the first, the inning music starts after
+  the notice. At the seventh-inning stretch, listen for
   “Take Me Out to the Ball Game”. If time is short, the organist skips
   the prelude and comes straight in on the refrain.
   As the home team comes to bat, the inning music can give way to the
-  leadoff hitter's song. The music level dips under introductions.
+  leadoff hitter's song. Music can continue during either lineup's
+  introductions. It dips about 10 dB for the words and comes back up
+  over just under half a second.
 
 Older games that lack player identities can still play the leadoff
 song when the teams change sides, even when they skip other entrances.
@@ -57,8 +63,8 @@ Speeding up can bring the ending forward to keep the next pitch clear.
 Seeking back into the break lets you hear the entrance again.
 At higher speeds all stadium sound is off.
 
-There are 35 tracks in **music.mp3**. OpenAI Sound generated 33 original
-instrumentals for this game, including the nine walk-up songs. The other
+There are 36 tracks in **music.mp3**. OpenAI Sound generated 34 original
+instrumentals for this game, including the ten walk-up songs. The other
 two are new instrumental renditions of public-domain music.
 
 - **Take Me Out to the Ball Game** uses the opening of the refrain by
@@ -90,13 +96,14 @@ for each piece. The separate `starts` table gives later entry points in
 seconds from the start of the recording for that piece. Check these
 against the beat when replacing a track. At 120 beats per minute, the
 24.54-second country song can start one to six bars in, in two-second
-steps. Each version keeps the band's final stop.
+steps. The 7.46-second country-pop walk-up at 132 beats per minute can
+start one or two bars in. Each version keeps the band's final stop.
 
 Leave a 100 ms gap after each piece, including the last. The file uses
 gapless metadata, 24 kHz mono and FFmpeg libmp3lame quality 2. The
-country track was appended without re-encoding the earlier tracks.
+two country tracks were appended without re-encoding the earlier tracks.
 Check decoded offsets and padding after any edit to the file.
-One decoded buffer uses about 38 MB. The music
+One decoded buffer uses about 39 MB. The music
 is optional and independent of the field and crowd files. Run
 `node --test music.test.js sound.test.js stands-sound.test.js` from
 `threejs/` after setting up the viewer to check the timing and controls.

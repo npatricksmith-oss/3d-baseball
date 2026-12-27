@@ -1,3 +1,5 @@
+import { fieldBank, noticeDelay } from './sound-bank.js'
+
 // One mono recording, decoded once at 24 kHz. Start and length in ms, with
 // 100 ms of silence between pieces. The PA reflections are in each recording.
 export const musicBank = {
@@ -36,6 +38,7 @@ export const musicBank = {
   boardwalk: [351430, 20470],
   galop: [372000, 3500],
   country: [375600, 24540],
+  countryPop: [400240, 7460],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
@@ -55,7 +58,7 @@ const starts = {
   garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
   hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
   reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
-  country: [2, 4, 6, 8, 10, 12],
+  country: [2, 4, 6, 8, 10, 12], countryPop: [1.82, 3.64],
   marimba: [2.05], twang: [1.87], trap: [1.27, 2.58], steps: [1.72, 3.5], stomp: [1.42],
   guitar: [1.88, 3.8], funk: [1.9, 3.85], dance: [1.8], brass: [1.35],
 }
@@ -75,7 +78,9 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   const game = Number(gameSeed) >>> 0
   const key = game + half * 3 + slot + (play.index ?? 0)
   const answer = organ[key % organ.length]
-  const signature = entrances[(slot - 1) % entrances.length]
+  // Feature the country-pop track in one home slot per game. Everyone
+  // keeps the same entrance when the order comes around again.
+  const signature = slot - 1 === game % entrances.length ? 'countryPop' : entrances[(slot - 1) % entrances.length]
   const cues = []
   const end = change.duration - .55 * rate
   function add(kind, delay, until, ...choices) {
@@ -100,7 +105,7 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   } else if (change.walkUp) {
     if (play.pitch.hitBatter || play.pitch.call === 'HitByPitch') return []
     let delay = Math.max(1.35 * rate, change.walkUp.depart ?? 0)
-    if (before.top) {
+    if (next.top) {
       // Play the defense off after an out, never cheer a visiting hit.
       // A late, close call or a runner in scoring position gets more air.
       if (!scored && next.outs > before.outs && !(close && runners(next)) &&
@@ -124,14 +129,14 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
     }
   } else if (!change.pitchers) {
     // Reserve the last part of the break for the home leadoff hitter.
-    // The first public address message has usually finished by 12 s.
+    // The notice starts on the replay clock but plays at natural speed.
+    const notice = play.pitch.lineScore && half === 1
+    const afterNotice = notice ? noticeDelay + (fieldBank.pa[1] / 1000 + .45) * rate : 0
     const room = Math.max(6.1, musicBank[signature][1] / 1000 + .59) * rate
-    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room,
-      half === 1 ? 12.5 * rate : 0)
+    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room, afterNotice)
     const leadoff = !next.top && change.walkUpAt != null && entrance + 4.6 * rate <= end
     const until = leadoff ? entrance - .45 * rate : end
-    const pa = play.pitch.lineScore && (half === 1 || half === 8)
-    if (!pa && !(scored && before.top)) {
+    if (notice || !(scored && before.top)) {
       if (half === 13) {
         add('change', (close ? 5 : 3.5) * rate, until, 'stretch', 'shuffle', 'climb')
       } else if (!(close && runners(before)) && half % 4 !== 0) {
@@ -140,7 +145,8 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
         const pick = (game + slotNumber) % intermissions.length
         // The park's previous stretch shuffle still gets a turn in the rotation.
         const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
-        add('change', (close || runners(before) ? 4.55 : 2.7) * rate, until, song, 'shuffle', answer)
+        const delay = Math.max(afterNotice, (close || runners(before) ? 4.55 : 2.7) * rate)
+        add('change', delay, until, song, 'shuffle', answer)
       }
     }
     if (leadoff) add('walkUp', entrance, end, signature)
@@ -156,7 +162,7 @@ export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
   return first ?? null
 }
 
-// Decode to a single mono buffer at its native rate (about 38 MB). The
+// Decode to a single mono buffer at its native rate (about 39 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null

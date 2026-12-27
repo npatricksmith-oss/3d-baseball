@@ -1,4 +1,5 @@
 // A seat a few rows behind the plate. The stands stay put across camera cuts.
+import { noticeDelay } from './sound-bank.js'
 import { crowdResponse } from './fan-reactions.js'
 import { umpireSignals } from './umpires.js'
 import { ballAt } from './tracks.js'
@@ -19,7 +20,7 @@ export function listenTo(play, info, park) {
   const lull = t => message < 0 && !crowd.lead && crowd.stakes < .36 && crowd.tension < .25 &&
     before?.strikes !== 2 && (t < -.65 || t > play.duration)
   const reactions = [...crowd.reactions]
-  if (message >= 0) reactions.push({ kind: 'pa', at: play.duration + 4.5, level: .24, message })
+  if (message >= 0) reactions.push({ kind: 'pa', at: play.duration + noticeDelay, level: .24, message })
 
   function levels(t, _strength, attendance) {
     const { anticipation, drive, impact, cheer, hush, energy } = crowd.at(t)
