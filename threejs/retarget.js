@@ -102,7 +102,7 @@ function fingers(bones, rest, side, suffix) {
   const bind = neutral.transpose()
   return (arm, cuff) => {
     const { release = 0, open = 0.35, ballGrip = 0 } = arm
-    const hold = arm.grip || arm.finishGrip ? 1 - release : 0
+    const hold = arm.grip || arm.finishGrip ? 1 - (arm.empty ?? release) : 0
     // A fist closes further than a relaxed hand and folds the thumb under.
     const { fist = 0 } = arm
     // Fingers that let go open from where they were on the handle.

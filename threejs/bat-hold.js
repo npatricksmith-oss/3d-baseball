@@ -70,7 +70,7 @@ const mix = (rows, stance, k) => k < FRONT
 const slerp = (a, b, u) => a.clone().applyQuaternion(
   new Quaternion().slerp(new Quaternion().setFromUnitVectors(a, b), u))
 
-function bend(cap, wrist, pole, upper, lower) {
+export function bend(cap, wrist, pole, upper, lower) {
   const axis = wrist.clone().sub(cap)
   const reach = axis.length()
   axis.normalize()
@@ -80,7 +80,7 @@ function bend(cap, wrist, pole, upper, lower) {
 }
 
 // How far a wrist and forearm are from an easy hold, in the angles of bat-arm.js.
-function strain(cap, elbow, wrist, palm, side) {
+export function strain(cap, elbow, wrist, palm, side) {
   const fore = wrist.clone().sub(elbow).normalize()
   const upper = elbow.clone().sub(cap).normalize()
   const hand = fore.clone().applyQuaternion(palm.clone().invert())

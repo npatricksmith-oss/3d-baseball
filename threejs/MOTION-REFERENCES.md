@@ -511,8 +511,9 @@ ball until it is in the mitt. The viewer now does this (`CHECK` in
   hitter's shoulders out.
 - He steps back into his stance in 0.6 s and looks at the pitcher again.
 - On ball four the game sends him about 0.7 s after the bat stopped. He
-  stands up as he brings the bat back, and goes from there: the bat tossed
-  toward his dugout, a walking first step and an upright jog.
+  stands up and goes from there: the bottom hand takes the bat straight from
+  where it stopped to the toss ("The bat after a walk"), then a walking first
+  step and an upright jog.
 
 The way of the bat back is its recorded way in reverse.
 
@@ -1594,3 +1595,29 @@ How far he leans, how far he looks down and how he slows down after the base are
 
 **Still different:** Santana gets to the base in a full running stride. The recording slows our man down before the
 base, so his steps are short and his hips are low there.
+
+## The bat after a walk
+
+Until December 27 a hitter with his base let the bat fall beside the plate. Real hitters toss it to where the bat boy
+picks it up. Read frame by frame from 15 MLB walks of 2026. The time is when the bat leaves the hand in the clip.
+
+| Source | Released | What it shows |
+| --- | --- | --- |
+| [Mitchell](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/28/b2f88712-92f5613b-94d29696-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), left-handed, dugout ahead of him | 5.12 s | The bat hangs from his front hand, almost straight down. A short swing forward, and the hand floats up beside his face. The other hand stays folded at his chest. |
+| [Alonso](https://bdata-producedclips.mlb.com/2ceab86e-95ff-4165-a8f7-e68cd7e38685.mp4), right-handed, dugout behind him | 4.40 s | Both hands bring the bat down in front of his belt. The front hand tosses it from beside his thigh and stays low. |
+| [Caissie](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/20/8c834291-de74e72c-6ee7e38f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), left-handed, dugout across the plate | 1.80 s | Across his body and quick, on his first step. |
+| [Gelof](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/06/27841b4d-e246c84d-437dedce-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Contreras](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/08/76074be4-51b8d458-937c5f51-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Rafaela](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-07/01/46b576ee-ab1f8da0-97252f6f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Lewis](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/03/2c1f838e-a00c4183-cabb6c55-csvm-diamondgcp-asset-4000K.mp4) | about 2.5 s, 2.2 s, 3.6 s, 6.15 s | The same underhand toss with one hand. |
+| [Altuve](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/30/af9903e7-f9f73743-b88d5198-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Stewart](https://bdata-producedclips.mlb.com/4a9ec180-8e2f-4147-91f3-718aa95c762c.mp4), [Machado](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/22/c832eb08-7b309330-eb6a46bf-csvm-diamondgcp-asset-4000K.mp4), [Bauers](https://bdata-producedclips.mlb.com/0607d22b-2de6-4fc4-80df-98d2cb2f6a72.mp4), [Carpenter](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/22/f0e20d89-eae37955-f0492eb0-csvm-diamondgcp-asset-4000K.mp4), [Bleday](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/15/4448fff7-bce8febd-64436113-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Shaw](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/15/0851af72-f23dc516-3c378bae-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Olson](https://bdata-producedclips.mlb.com/2c566f5b-f5b7-4a97-a31d-cce95ec9845b.mp4) | not timed | The same toss, toward their own dugout. |
+
+What they have in common, and where it is in `bat-toss.js`:
+
+- The bottom hand tosses it, low, toward his own dugout. He looks that way.
+- The hand opens at about the height of his belt, with the arm on its way up (`LINE.leaves`).
+- The bat turns end over end at about 4 radians a second and lands 3 to 4.5 m away. Ours turns at 2 to 3.6 (`TURNS_AT`)
+  and lands 3.3 to 4.8 m away. These values are read **by eye** from one camera.
+- The hand stops low or beside his face (`LINE.low`, `LINE.high`). How many men do each is **an estimate**.
+
+One who runs on a foul after a held-up swing only lets the bat fall.
+
+**Still different:** some hitters carry the bat far up the line before they toss it. Most real hitters walk a few steps
+first; ours jogs at once, because the track of the game does so.

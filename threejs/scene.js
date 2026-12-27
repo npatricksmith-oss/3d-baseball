@@ -273,9 +273,9 @@ function createScene(renderer, canvas, data, athlete) {
       ? null
       : drop && playTime > drop.at
         ? batPose(drop, playTime)
-        : drop?.kind === 'swing' && playTime > batting.finish
-          ? carriedBat(play, hitter, playTime, batting, data.park.base)
-          : batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
+        // Between his two hands and the dirt only the bottom hand has it.
+        : (drop && playTime > batting.finish && carriedBat(play, hitter, playTime, batting, data.park.base))
+          || batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     for (const each of bats) each.visible = false
     if (drawnBat) drawBat(drawnBat)
     const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
