@@ -16,7 +16,14 @@ fn out_for(sim: &mut Sim, i: usize, job: Role, ago: f64, pos: Vec3) {
     f.role = job;
     f.pos = pos;
     f.vel = Vec3::ZERO;
-    f.shown.push(Shown { motion: false, at, role: job, backs, tier: 0, asks: None });
+    f.shown.push(Shown {
+        motion: false,
+        at,
+        role: job,
+        backs,
+        tier: 0,
+        asks: None,
+    });
 }
 
 #[test]
@@ -29,17 +36,31 @@ fn the_man_who_is_out_keeps_the_relay_job_as_the_ball_moves() {
         let mut sim = new_sim(&inp, &mut st);
         sim.t = 6.0;
         // Nobody out yet: the nearer man, and which one that is changes with the spot.
-        let first: Vec<usize> = (-30..=30).map(|x| sim.deep_relay_man(spots(f64::from(x)), 4)).collect();
+        let first: Vec<usize> = (-30..=30)
+            .map(|x| sim.deep_relay_man(spots(f64::from(x)), 4))
+            .collect();
         assert!(first.contains(&B2) && first.contains(&SS), "{first:?}");
         // One is out, in line for a ball up the middle; his partner is on second.
-        out_for(&mut sim, out, Role::Relay(4), 2.0, Vec3::new(0.0, 50.0, 0.0));
+        out_for(
+            &mut sim,
+            out,
+            Role::Relay(4),
+            2.0,
+            Vec3::new(0.0, 50.0, 0.0),
+        );
         sim.f[8 - out].pos = base_pos(2);
         for x in -30..=30 {
             let from = spots(f64::from(x));
             assert_eq!(sim.deep_relay_man(from, 4), out, "ball at {x}");
         }
         // His partner goes out later: the first man still has it.
-        out_for(&mut sim, 8 - out, Role::Relay(4), 1.0, Vec3::new(1.0, 50.0, 0.0));
+        out_for(
+            &mut sim,
+            8 - out,
+            Role::Relay(4),
+            1.0,
+            Vec3::new(1.0, 50.0, 0.0),
+        );
         assert_eq!(sim.deep_relay_man(spots(0.0), 4), out);
     }
 }
@@ -52,7 +73,13 @@ fn a_partner_who_is_much_nearer_takes_the_relay_job() {
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
     // The shortstop is out for the throw to third; the ball goes by the right fielder.
-    out_for(&mut sim, SS, Role::Relay(3), 2.0, Vec3::new(-12.0, 32.0, 0.0));
+    out_for(
+        &mut sim,
+        SS,
+        Role::Relay(3),
+        2.0,
+        Vec3::new(-12.0, 32.0, 0.0),
+    );
     sim.f[B2].pos = base_pos(2);
     assert_eq!(sim.deep_relay_man(Vec3::new(40.0, 95.0, 0.0), 4), B2);
 }
@@ -90,14 +117,36 @@ fn two_men_do_not_stay_on_one_bag() {
     sim.t = 6.0;
     held_at(&mut sim, SS, base_pos(2));
     // Both the first baseman, near his bag, and the pitcher are on their way to first.
-    out_for(&mut sim, B1, Role::Cover(1), 1.0, base_pos(1) + Vec3::new(-2.0, 0.0, 0.0));
-    out_for(&mut sim, P, Role::Cover(1), 1.0, base_pos(1) + Vec3::new(-9.0, 0.0, 0.0));
+    out_for(
+        &mut sim,
+        B1,
+        Role::Cover(1),
+        1.0,
+        base_pos(1) + Vec3::new(-2.0, 0.0, 0.0),
+    );
+    out_for(
+        &mut sim,
+        P,
+        Role::Cover(1),
+        1.0,
+        base_pos(1) + Vec3::new(-9.0, 0.0, 0.0),
+    );
     sim.one_to_a_bag();
     assert_eq!(sim.f[B1].role, Role::Cover(1));
-    assert_ne!(sim.f[P].role, Role::Cover(1), "the pitcher leaves it to him");
+    assert_ne!(
+        sim.f[P].role,
+        Role::Cover(1),
+        "the pitcher leaves it to him"
+    );
     // Alone he goes on.
     out_for(&mut sim, B1, Role::Idle, 1.0, base_pos(1));
-    out_for(&mut sim, P, Role::Cover(1), 1.0, base_pos(1) + Vec3::new(-9.0, 0.0, 0.0));
+    out_for(
+        &mut sim,
+        P,
+        Role::Cover(1),
+        1.0,
+        base_pos(1) + Vec3::new(-9.0, 0.0, 0.0),
+    );
     sim.one_to_a_bag();
     assert_eq!(sim.f[P].role, Role::Cover(1));
 }
@@ -106,17 +155,34 @@ fn two_men_do_not_stay_on_one_bag() {
 fn with_the_run_from_third_scoring_the_infield_lines_up_for_the_next_runner() {
     const R1: AgentId = 0x0007;
     const R3: AgentId = 0x0003;
-    let man = |id, base| RunnerIn { id, base, speed: 8.2, tau_s: bb_agents::running::LEAGUE_TAU_S };
+    let man = |id, base| RunnerIn {
+        id,
+        base,
+        speed: 8.2,
+        tau_s: bb_agents::running::LEAGUE_TAU_S,
+    };
     // Runners on first and third, or on third alone; the run going home, or holding.
-    for (first, going, want) in [(true, true, 3), (false, true, 2), (true, false, 4), (false, false, 4)] {
-        let on: &[(AgentId, u8)] = if first { &[(R1, 1), (R3, 3)] } else { &[(R3, 3)] };
+    for (first, going, want) in [
+        (true, true, 3),
+        (false, true, 2),
+        (true, false, 4),
+        (false, false, 4),
+    ] {
+        let on: &[(AgentId, u8)] = if first {
+            &[(R1, 1), (R3, 3)]
+        } else {
+            &[(R3, 3)]
+        };
         let fx = fixture(on);
         let mut runners = vec![man(fx.st.batter, 0)];
         runners.extend(on.iter().map(|&(id, b)| man(id, b)));
         let inp = input(&fx, runners);
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
-        sim.out.facts.push(Input::BallTouched { t: 0.5, what: Touch::Ground { x: 1.0, y: 9.0 } });
+        sim.out.facts.push(Input::BallTouched {
+            t: 0.5,
+            what: Touch::Ground { x: 1.0, y: 9.0 },
+        });
         for r in sim.r.iter_mut() {
             (r.s, r.v) = match r.start {
                 0 => (0.9 * BASE_L, 0.0),
@@ -127,11 +193,19 @@ fn with_the_run_from_third_scoring_the_infield_lines_up_for_the_next_runner() {
         }
         for of in LF..=CF {
             held_at(&mut sim, of, Vec3::new(-25.0, 65.0, 0.0));
-            assert_eq!(sim.relay_base(false, of), want, "runner on first {first}, going {going}");
+            assert_eq!(
+                sim.relay_base(false, of),
+                want,
+                "runner on first {first}, going {going}"
+            );
             // The pitcher gets behind the base the throw is for.
             sim.f[P].role = Role::Idle;
             let behind = sim.backup_job(P, sim.f[of].pos).and_then(|j| j.1);
-            assert_eq!(behind, Some(want), "the pitcher, runner on first {first}, going {going}");
+            assert_eq!(
+                behind,
+                Some(want),
+                "the pitcher, runner on first {first}, going {going}"
+            );
         }
     }
 }
