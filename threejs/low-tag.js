@@ -18,14 +18,14 @@ const FAR = 1.1 // farther than this from the catch to that place he has to run
 const DOWN = 0.42 // how long he takes to get down, and up again
 const UP = 0.62
 const STAYS = 0.6 // after the tag
-const HIPS = 0.48
-const KNEE = { side: 0.13, back: -0.23, ankle: 0.16, heel: 1.42 }
+const HIPS = 0.42
+const KNEE = { side: 0.13, back: -0.15, ankle: 0.13, heel: 2.3 }
 // The other foot is flat, out to the side, with the knee up over it.
-const FOOT = { side: 0.47, ahead: 0, open: 1 }
+const FOOT = { side: 0.47, ahead: -0.12, open: 1.25, out: 0.95 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
-// and how far he goes. His other knee comes down too.
-const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.1, back: 0.1 }
-const ARM = 1.06 // from his hips to the glove at the tag, along the ground
+// and how far he goes. He is carried up and over him, chest first. His other knee comes down too.
+const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.36, back: 0, up: 0.22, chestUp: 0.62 }
+const ARM = 0.95 // from his hips to the glove at the tag, along the ground
 const BESIDE = 0.88 // from the runner's way
 const NEARER = 0.62
 const SLIDING = 0.62 // a runner's hips are lower than this
@@ -93,7 +93,7 @@ function roomFor(pose, plan, style) {
     for (let tries = 0; tries < 3; tries++) {
       const man = solid(kneeling(pose, plan, t, style, room))
       const gap = Math.min(...man.flatMap(([p, q, r]) => him.map(([s, u, v]) => segmentDistance(p, q, s, u) - r - v)))
-      const share = ease(t, plan.tag + 0.03, plan.tag + 0.42)
+      const share = ease(t, plan.tag + 0.02, plan.tag + 0.34)
       if (gap > 0 || share < 0.1) break
       room = Math.min(MOST_ROOM, room + (0.01 - gap) / share)
     }
@@ -112,13 +112,13 @@ function kneeling(pose, plan, t, style, room) {
   const scale = style.stature
   const turned = ease(t, at - 0.02, Math.min(tag - 0.12, at + 0.32))
   const out = ease(t, Math.max(at + 0.04, tag - 0.42), tag)
-  const after = ease(t, tag + 0.03, tag + 0.42)
+  const after = ease(t, tag + 0.02, tag + 0.34)
   const hips = plan.facing + plan.open * (1 - turned) + plan.after * FOLLOWS.hips * after
-  const pelvis = point(from, plan.facing, 0, -0.16 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
+  const pelvis = point(from, plan.facing, 0, -0.16 + plan.go * out, (HIPS - 0.03 * out + FOLLOWS.up * after) * scale)
     .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -(FOLLOWS.back + room) * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
-  const lean = lerp(lerp(lerp(0.4, 0.98, low), 0.9, turned), 1.12, out) - 0.3 * shown
+  const lean = lerp(lerp(lerp(0.4, 0.86, low), 0.78, turned), 0.98, out) - Math.max(0.3 * shown, FOLLOWS.chestUp * after)
   const chest = hips - 0.12 * glove * out + plan.after * FOLLOWS.chest * after * (1 - shown)
   const neck = point(pelvis, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
 
@@ -130,8 +130,8 @@ function kneeling(pose, plan, t, style, room) {
       const step = plan.go * ease(t, Math.max(at + 0.03, tag - 0.4), tag - 0.1)
       const flat = point(from, plan.facing, side * FOOT.side * scale, -0.1 + FOOT.ahead * scale + step, 0.092)
       flat.z += 0.07 * ease(plan.go, 0.05, 0.3) * Math.sin(Math.PI * step / Math.max(plan.go, 0.01))
-      const ankle = flat.lerp(point(pelvis, hips, side * 0.2, KNEE.back * scale, 0).setZ(KNEE.ankle), after)
-      return legTarget(hip, ankle, hips + side * lerp(0.5, 0.12, after), KNEE.heel * after, hips, leg.length, side * lerp(FOOT.open, 0.1, after))
+      const ankle = flat.lerp(point(pelvis, hips, side * 0.32, (KNEE.back - 0.12) * scale, 0).setZ(KNEE.ankle), after)
+      return legTarget(hip, ankle, hips + side * lerp(FOOT.out, 0.45, after), KNEE.heel * after, hips, leg.length, side * lerp(FOOT.open, 0.1, after))
     }
     // The knee is ahead of him and slides on. The toe of that shoe stays behind.
     const ankle = point(from, plan.facing, side * KNEE.side, -0.1 + KNEE.back * scale + 0.6 * plan.go * out, KNEE.ankle)
@@ -151,12 +151,14 @@ function kneeling(pose, plan, t, style, room) {
     const shoulder = point(neck, chest, side * style.build * 0.2, 0, 0)
     const palm = hand.clone()
     // The bare hand is beside the glove and a little behind it.
-    if (side !== glove) palm.add(point(new V(), chest, side * 0.13, -0.08, 0.03))
+    // The arms go round the runner as he comes in under them.
+    const round = after * (1 - shown)
+    if (side !== glove) palm.add(point(new V(), chest, side * lerp(0.13, 0.34, round), lerp(-0.1, 0, round), lerp(0.03, 0.12, round)))
     palm.sub(shoulder).clampLength(0, 0.675 * scale).add(shoulder)
-    const pole = point(new V(), chest, side, -0.4, -0.6)
+    const pole = point(new V(), chest, side, -0.4 * (1 - round), lerp(-0.6, 0.5, round))
     return { ...arm, shoulder, hand: palm, elbow: joint(shoulder, palm, pole, 0.343 * scale) }
   })
-  return { ...pose, pelvis, neck, hips, chest, hipPitch: 0, head: chest, look: lerp(-0.55, -0.15, shown), legs, arms, twoHands: 1 - shown }
+  return { ...pose, pelvis, neck, hips, chest, hipPitch: 0, head: chest, look: lerp(-0.4, -0.15, shown), legs, arms, twoHands: 1 - Math.max(shown, 0.9 * after) }
 }
 
 // How far he is down: 0 to 1. He gets up in `afterTag` (defense.js).
