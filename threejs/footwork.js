@@ -350,12 +350,13 @@ function onTheEdge(event, incoming, root) {
         ankle.z += 0.11 * Math.sin(Math.PI * step)
         return { ankle, toe: lerp(incoming - side * 0.25, aim - side * 0.05, step) }
       }
-      const step = steps * ease(u, 0.08, 0.46)
+      // A short step takes less time: it is down before the glove foot goes.
+      const step = ease(u, 0.08, lerp(0.2, 0.46, steps))
       const release = dt - span
       const kick = ease(release, 0.02, 0.24)
       const land = ease(release, 0.24, 0.46)
-      const ankle = back.clone().lerp(push, ease(u, 0.08, 0.46)).lerp(at(lets, aim, 0.22, 0.42), kick)
-      ankle.z += 0.12 * Math.sin(Math.PI * step) + 0.2 * (kick - land)
+      const ankle = back.clone().lerp(push, step).lerp(at(lets, aim, 0.22, 0.42), kick)
+      ankle.z += 0.12 * steps * Math.sin(Math.PI * step) + 0.2 * (kick - land)
       // He is up on the toes of it as the ball goes.
       return { ankle, heel: 0.8 * ease(release, -0.12, 0.02) * (1 - land), toe: lerp(incoming + side * 0.3, aim + side * lerp(1.25, 0.3, kick), ease(u, 0.1, 0.5)) }
     },

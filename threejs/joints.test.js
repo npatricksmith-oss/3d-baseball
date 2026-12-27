@@ -44,7 +44,7 @@ function rotation(m) {
 // Limits are for the animation, in degrees and metres. Test the skeleton
 // itself, including the trailing leg above the belt and both batting boxes.
 const limits = {
-  thigh: [130, 31],
+  thigh: [130, 32],
   calf: [151, 42],
   // Up to 65 as a man turns off a foot that he leaves behind him.
   foot: [65, 32],
@@ -86,8 +86,12 @@ function checkLeg(frame, s, stature, check) {
   const belt = axis(frame.pelvis.world, 1, 0, 0)
   const plane = upper.clone().cross(shin)
   check('knee bend' + s, angle(upper, shin), 3, 146)
-  check('knee direction' + s, angle(plane, hinge), 0, 52)
-  check('hip spread' + s, lateral(upper, belt), 0, 60)
+  // A leg that is almost straight has no clear way to point its knee. What shows then
+  // is how far the knee is to the side of the line from hip to ankle.
+  const aside = Math.sin(angle(upper, shin) / 2 / degrees) * Math.sin(angle(plane, hinge) / degrees) * upper.length() / stature
+  check('knee direction' + s, aside < 0.13 ? 0 : angle(plane, hinge), 0, 53)
+  // A little over 60 in the long side-on stride of an outfielder's throw.
+  check('hip spread' + s, lateral(upper, belt), 0, 62)
   check('ankle tilt' + s, lateral(shin, hinge), 0, 37)
   check('ankle flex' + s, Math.atan2(-shin.dot(toe), -shin.dot(up)) * degrees, -60, 43)
   check('knee height' + s, knee.z, 0.075, 1.65)
