@@ -15,9 +15,9 @@ const LANDS_S = 0.05 // before the ball gets to the bat
 const SPLIT_S = 0.23 // from the first shoe off the ground to both down again
 const STEP_S = 0.24
 const BENDS = [-1.35, -0.55] // from release
-const DEEP_M = 0.13
+const DEEP_M = 0.24 // how far a man goes down who sits right down first
 // Half the distance between his ankles as the ball is hit, for a man of 1.82 m.
-export const STANCE = { infield: 0.36, outfield: 0.29 }
+export const STANCE = { infield: 0.4, outfield: 0.32 }
 
 // The ways to wait: his hands on his knees, at ease with his arms down, or
 // upright with the bare hand in the glove.
@@ -33,8 +33,14 @@ const habit = (id, k) => {
   return s - Math.floor(s)
 }
 
+// Some men sit right down as the pitcher starts home. Of the others in the
+// infield some stay tall, with their hands at the belt.
+const sitsDown = (id, role) => habit(id, 5) < (role >= 7 ? 0.2 : 0.45)
+export const staysTall = (id, role) => role > 2 && role < 7 && !sitsDown(id, role) && habit(id, 6) < 0.45
+
 export function waitsLike(id, role) {
   const at = habit(id, 1)
+  if (sitsDown(id, role)) return at < 0.4 ? 'knees' : 'loose'
   // More of the men at the corners and in the outfield rest on their knees.
   const down = role === 4 || role === 6 ? 0.25 : 0.45
   return at < down ? 'knees' : at < down + 0.4 ? 'loose' : 'together'
@@ -43,19 +49,22 @@ export function waitsLike(id, role) {
 // `steps` is false for a man who leaves his place before the ball is hit.
 export function prepStep(id, role, side, t, contact, steps = true) {
   const out = role >= 7
-  const wait = WAITS[waitsLike(id, role)]
+  const sits = steps && sitsDown(id, role)
+  const wait = { ...WAITS[waitsLike(id, role)] }
+  const stance = out ? STANCE.outfield : STANCE.infield
+  // To sit down he already has his feet well apart.
+  if (sits) wait.width = 0.9 * stance
   const bends = 0.4 * (habit(id, 2) - 0.5)
   const bent = ease(t, BENDS[0] + bends, BENDS[1] + bends)
   const lands = contact - LANDS_S - 0.04 * habit(id, 3)
   const goes = lands - SPLIT_S - STEP_S
   const far = (out ? 0.12 : 0.17) + 0.14 * habit(id, 4)
-  const stance = out ? STANCE.outfield : STANCE.infield
   // He comes in with his weight going forward, up a little on the hop, and
   // sinks as he lands.
   const set = ease(t, lands - 0.16, contact)
   // Some men sit right down first, and come up into the step.
-  const deep = steps && habit(id, 5) < (out ? 0.2 : 0.4)
-    ? ease(t, BENDS[0] + bends, BENDS[1] + bends) * (1 - ease(t, goes - 0.35, goes + 0.16)) : 0
+  const deep = sits
+    ? ease(t, BENDS[0] + bends, BENDS[1] + bends) * (1 - ease(t, goes - 0.3, goes + 0.2)) : 0
   const hop = Math.sin(Math.PI * clamp((t - (lands - SPLIT_S)) / SPLIT_S, 0, 1))
   const at = (from, to) => ease(t, from, to)
   const over = (from, to) => Math.sin(Math.PI * clamp((t - from) / (to - from), 0, 1)) ** 1.5
@@ -80,9 +89,9 @@ export function prepStep(id, role, side, t, contact, steps = true) {
   }
   return {
     back: steps ? far * (1 - lerp(0.42 * at(goes + 0.02, goes + STEP_S + 0.06), 1, at(goes + STEP_S - 0.06, lands + 0.03))) : 0,
-    sit: wait.sit * (1 - bent) + 0.07 * deep,
-    rise: wait.rise * (1 - bent) - DEEP_M * deep + (steps ? 0.022 * hop * (out ? 0.6 : 1) : 0),
-    bow: wait.bow * (1 - bent) + 0.16 * deep,
+    sit: wait.sit * (1 - bent) + 0.13 * deep,
+    rise: wait.rise * (1 - bent) - DEEP_M * deep + (steps ? 0.045 * hop * (out ? 0.6 : 1) : 0),
+    bow: wait.bow * (1 - bent) + 0.3 * deep,
     ready: lerp(lerp(0, out ? 0.5 : 0.62, bent), 1, set),
     knees: wait.knees * (1 - ease(t, BENDS[0] + bends, BENDS[0] + bends + 0.35)),
     together: wait.together * (1 - ease(t, BENDS[0] + bends, BENDS[1] + bends)),

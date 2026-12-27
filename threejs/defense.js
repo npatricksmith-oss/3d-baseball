@@ -1,5 +1,5 @@
 import { restMotion } from './locomotion.js'
-import { STANCE, prepStep } from './prep-step.js'
+import { STANCE, prepStep, staysTall } from './prep-step.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
 import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
@@ -1696,8 +1696,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   // An outfielder waits for the pitch bent over from the hips, his back flat and his
   // hands hanging by his knees.
-  // An infielder is lower, with his back less flat.
-  const hinge = role > 2 ? (1 - (signs?.weight ?? 0)) * (1 - target) * (outfield ? 1 : 0.75) * ready * (1 - moving) * (1 - field) * (1 - throwMove) * (1 - brace) * style.stature : 0
+  // An infielder is lower, with his back less flat. Some hardly bend.
+  const staysUp = staysTall(actor.playerId ?? actor.id, role)
+  const hinge = role > 2 ? (1 - (signs?.weight ?? 0)) * (1 - target) * (outfield ? 1 : staysUp ? 0.3 : 0.75) * ready * (1 - moving) * (1 - field) * (1 - throwMove) * (1 - brace) * style.stature : 0
   if (hinge) {
     neck.addScaledVector(front, 0.17 * hinge)
     neck.z -= 0.075 * hinge
@@ -2490,6 +2491,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.addScaledVector(front, (glove ? -0.074 : -0.11) * shift)
       hand.addScaledVector(across(heading), side * (glove ? 0.048 : 0.012) * shift)
       hand.z -= (glove ? 0.081 : 0.043) * shift
+    }
+    // An infielder holds the open glove out beyond his knee, and the bare hand beside the
+    // other one. A man who stays tall has both by his belt, with his elbows out.
+    if (hinge && !outfield) {
+      if (staysUp) hand.lerp(facing(neck, side * (glove ? 0.4 : 0.27), glove ? 0.23 : 0.2, glove ? -0.42 : -0.43), Math.min(1, hinge / 0.3))
+      else hand.addScaledVector(across(heading), side * (glove ? 0.1 : 0.02) * hinge).addScaledVector(front, (glove ? 0 : -0.06) * hinge)
     }
     if (prep?.together) hand.lerp(facing(neck, side * 0.07, 0.29, -0.33), prep.together)
     // The glove has more inertia than an empty hand. Keep the same
