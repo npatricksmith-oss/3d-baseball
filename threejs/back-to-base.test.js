@@ -6,7 +6,7 @@ import { angle } from './motion.js'
 import { stagedPlay } from './moment.js'
 import { wholeGame } from './pool-games.js'
 import { review } from './review.js'
-import { poseAt } from './tracks.js'
+import { pitchEnd, poseAt } from './tracks.js'
 
 // Nathan, 2026-12-27: after a pitch the runner shuffled part of the way, crouched and
 // stopped, and stood on first when the next pitch began.
@@ -41,7 +41,7 @@ test('he turns for his base, walks to it upright and turns to the infield on it'
   for (const w of walks.filter((x) => x.actor.turnsBack != null)) {
     const { actor, play, park } = w
     const { events, timing, ballEnd } = review(play)
-    const contact = timing?.contact ?? Math.min(ballEnd, play.ball.at(-1)[0])
+    const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
     const pose = (t) => playerPose(play, actor, t, contact, events, park.base)
     const lead = pose(0)
     for (let t = actor.turnsBack + 0.5; t < actor.backOn - 0.4; t += 0.2) {
