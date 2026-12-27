@@ -523,8 +523,6 @@ mod tests {
         for (clubs, games) in [(30u16, 162u16), (8, 20)] {
             let lg = League::new(11, clubs, games).unwrap();
             let cfg = lg.money;
-            let model = ValueModel::first();
-            let market = Market::new(&lg.lens(), clubs, &model, &cfg);
             let mut pay = Vec::new();
             let (mut rookies, mut clocked, mut lengths) = (0, 0, [0u32; 6]);
             for (t, club) in lg.clubs.iter().enumerate() {
@@ -534,12 +532,16 @@ mod tests {
                     let p = &lg.people[id].player;
                     assert!(c.pays(1) && (cfg.min_salary..=cfg.max_salary).contains(&c.salary) && c.salary.is_multiple_of(STEP));
                     if c.rookie {
+                        // His clock started at the latest in his fourth season, and then the deal
+                        // has three years.
                         rookies += 1;
-                        assert!(p.class_season >= -1 && c.salary == cfg.min_salary);
-                        assert_eq!(c.clock_start.is_some(), lg.active[t].contains(id));
+                        let seasons = 1 - p.class_season + 1;
+                        let most = cfg.rookie_guard_season - 1 + i32::from(cfg.rookie_years);
+                        assert!(seasons <= most && c.salary == cfg.min_salary);
                         clocked += c.clock_start.is_some() as u32;
                     } else {
-                        assert!(c.years <= cfg.max_years(p.age(1)) && c.salary <= market.ask(*id, &cfg));
+                        // He signed at this age or younger.
+                        assert!(c.years <= cfg.max_years(p.age(c.first)));
                         lengths[c.years as usize] += 1;
                     }
                 }

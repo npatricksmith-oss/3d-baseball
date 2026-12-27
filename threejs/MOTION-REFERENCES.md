@@ -424,19 +424,18 @@ of the real hitters do was changed. All of it is read by eye.
 | What the readers saw | Real hitters | In the viewer now |
 | --- | --- | --- |
 | Hands in the stance | Behind the back shoulder, barrel tipped over the head toward the pitcher | The same (`WAITS` in `bat-look.js`). The game holds them at the chest, barrel straight up |
-| Hands as the bat comes down | They drop 15 to 25 cm and go round clear of the body | Up to 10 cm lower and 10 cm farther out than in the game (`SWEEP`) |
+| Hands as the bat comes down | They drop 15 to 25 cm and go round clear of the body | The same. The game carries them so ([note](../docs/calibration/2026-12-26-hand-path.md)) |
 | Finish | Hands as high as the head, barrel up | The same (`ENDS`). In the game the barrel hangs behind his back |
 | Back foot | Up on the toe from contact on, sole to the catcher | The same. It rolls over the ball of the shoe and then its tip |
 | Trunk | Leans over the plate and away from the pitcher at contact | About 17° and 19° |
 
-The drawn bat is exactly the bat of the game from 0.03 s before contact to 0.09 s
-after it, so what he hits and misses does not change (`bat-look.test.js`).
+The drawn bat is exactly the bat of the game from the start of the swing to 0.09 s
+after contact, so what he hits and misses does not change (`bat-look.test.js`).
 
 What is still different, largest first:
 
-- As the bat comes down the front elbow bends about 105°, and lab hitters bend it
-  58°. The game carries the hands too high and too close to the chest there
-  ([#971](https://github.com/npatricksmith-oss/3d-baseball/issues/971)).
+- As the bat comes down the front elbow bends 74 to 82°, and lab hitters bend it 60 to
+  67°.
 - At contact the front elbow is about as high as the shoulder. In most of the
   frames it is lower.
 - The wrists bend more than in the photos, and the forearms make a wider V.

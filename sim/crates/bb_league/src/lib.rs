@@ -22,6 +22,7 @@ pub mod offseason;
 pub mod parks;
 pub mod picks;
 pub mod player;
+pub mod rest;
 pub mod restore;
 pub mod role;
 pub mod runner;

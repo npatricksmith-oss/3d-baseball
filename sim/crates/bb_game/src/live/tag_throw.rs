@@ -16,7 +16,7 @@ pub(super) const SHORT_HOP_S: f64 = crate::play::IF_REACTION_S;
 const LONG_HOP_FROM_M: f64 = 50.0;
 /// ... coming down this far before the bag, m [E]: far enough that a throw which carries a
 /// little more or less than he meant is still no short hop.
-const LONG_HOP_OUT_M: f64 = 6.0;
+pub(super) const LONG_HOP_OUT_M: f64 = 6.0;
 /// What the hop costs a throw, s for each metre of its length: 0.05 s at 60 m, 0.08 s at 88 m
 /// [E, from the same flights].
 const LONG_HOP_COST_S_PER_M: f64 = 0.0009;
@@ -43,13 +43,9 @@ impl Sim<'_> {
     pub(super) fn tag_play_at(&self, b: u8) -> bool {
         let bag = b as f64 * BASE_L;
         let live = |r: &&Runner| !r.out && !r.scored;
-        // (Going back to a base after a catch, he is out when it is touched.)
-        let retouch = self.caught()
-            && self
-                .r
-                .iter()
-                .filter(live)
-                .any(|r| r.start == b && r.s > bag + 0.1);
+        // (A runner who left too soon on a catch is out when his base is touched. One who tagged
+        // up and then left has to be tagged.)
+        let retouch = (0..self.r.len()).any(|k| self.r[k].start == b && self.owes_retouch(k));
         !self.force_pending_at(b)
             && !retouch
             && self.r.iter().filter(live).any(|r| {

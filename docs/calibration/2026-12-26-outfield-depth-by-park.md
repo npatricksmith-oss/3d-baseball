@@ -52,7 +52,7 @@ Game by game, runs fall by 0.61 ± 0.23, triples by 0.56 ± 0.05 and doubles by 
 
 ## What is still not like the major leagues
 
-- **Too many home runs in Denver** (1.33 against 1.05). Not explained. Batted balls leave the bat 0.8 mph faster in Denver than in the other parks; in MLB the two are equal.
+- **Too many home runs in Denver** (1.33 against 1.05). The cause is the baseball: see [damp baseballs in Denver](2026-12-26-damp-baseballs-in-denver.md), built next.
 - **Strikeouts fall less than in MLB** (0.98 against 0.90), so fewer balls are put in play and fewer become singles. Not explained.
 - **In every park, too many hard line drives become doubles** (.283 of line drives; MLB .195).
 - **Outfielders do not yet allow for the fence,** as in Boston and Cleveland.

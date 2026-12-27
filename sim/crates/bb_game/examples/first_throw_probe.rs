@@ -6,8 +6,8 @@
 //! (m), `kind` (Statcast's zones; Beyond: never within 8 ft), `out` at first, `margin`: how long
 //! after the ball got there the batter did (s), `hurry`, `off` balance, `stood`: how far from the
 //! bag its catcher was (m, −1 nobody within 3 s), `by` whom, `speed` of the throw (m/s), the
-//! height of its `release` (m), how far he `ran` to the ball (m, + to his right), `error` (the
-//! scorer's kind, 0 none).
+//! height of its `release` (m), how far he `ran` to the ball (m, + to his right), `jump` (1 for
+//! a jump throw), `error` (the scorer's kind, 0 none).
 use bb_game::play::base_pos;
 use bb_stats::errors::fielding_errors;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +23,7 @@ fn main() {
     let games = a.first().copied().unwrap_or(100);
     let first = a.get(1).copied().unwrap_or(0);
     println!(
-        "seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,speed,release,ran,error"
+        "seed,play,pos,length,wide,z,kind,out,margin,hurry,off,stood,by,t,speed,release,ran,jump,error"
     );
     let next = AtomicU64::new(first);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -68,7 +68,6 @@ fn game(seed: u64) -> String {
         if along < 4.0 * side.abs() || length < 5.0 {
             continue;
         }
-        let wide = side * length / along;
         let take = viz.secured.iter().find(|s| s.0 > t);
         let end = take.map_or(f64::INFINITY, |s| s.0).min(t + 3.0);
         let off = |p: &[f64; 4]| (p[1] - bag.x).hypot(p[2] - bag.y);
@@ -78,6 +77,13 @@ fn game(seed: u64) -> String {
             .iter()
             .position(|p| off(p) <= NEAR)
             .unwrap_or(flown - 1);
+        // How far to the side of the bag it goes, from the last of its way there (it curves).
+        let (p, q) = (path[at.saturating_sub(3)], path[at.max(1)]);
+        let u = (line.0 / length, line.1 / length);
+        let last = (q[1] - p[1], q[2] - p[2]);
+        let left = (bag.x - q[1]) * u.0 + (bag.y - q[2]) * u.1;
+        let drift = (last.0 * u.1 - last.1 * u.0) / (last.0 * u.0 + last.1 * u.1);
+        let wide = (q[1] - bag.x) * u.1 - (q[2] - bag.y) * u.0 + drift * left;
         let bounce = path[..=at]
             .windows(3)
             .find(|w| w[1][3] < 0.12 && w[1][3] <= w[0][3] && w[1][3] <= w[2][3])
@@ -133,13 +139,14 @@ fn game(seed: u64) -> String {
             pos,
             t,
             format!(
-                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2},{speed:.2},{:.2},{ran:.2}",
+                "{seed},{},{pos},{length:.2},{wide:.3},{z:.2},{kind},{},{:.2},{:.2},{},{stood:.2},{by},{t:.2},{speed:.2},{:.2},{ran:.2},{}",
                 viz.play,
                 out as u8,
                 batter - path[at][0] - off(&path[at]).min(NEAR) / 30.0,
                 viz.hurry[0].0,
                 viz.hurry[0].1 as u8,
-                path[0][3]
+                path[0][3],
+                viz.jump_throws.contains(&(t, id)) as u8,
             ),
         ));
     }

@@ -89,12 +89,14 @@ fn a_man_who_runs_away_from_home_and_first_stops() {
     assert!(at < 3.0 && brake > 3.0, "{at:.1} m/s, braked at {brake:.1}");
 }
 
+/// The third baseman's hand on the run: from his bare hand he throws lower than the arm slot he
+/// has on average.
 #[test]
 fn a_ball_in_his_bare_hand_leaves_low() {
-    let home = Vec3::new(0.7, -0.7, 0.0);
-    let (bare, glove) = (throw(home, 15.0, true).2, throw(home, 15.0, false).2);
+    let bare = throw(Vec3::new(0.7, -0.7, 0.0), 15.0, true).2;
+    let height = FielderAttrs::average(THIRD).height;
     assert!(
-        (0.9..1.5).contains(&bare) && glove > 1.5,
-        "{bare:.2} m, from the glove {glove:.2} m"
+        (0.5 * height..0.78 * height + 0.01).contains(&bare),
+        "{bare:.2} m"
     );
 }

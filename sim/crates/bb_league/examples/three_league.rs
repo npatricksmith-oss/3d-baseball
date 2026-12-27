@@ -1022,8 +1022,10 @@ fn box_score(save: &Save, game: &GameRecord) -> Result<Value, String> {
 /// Put back the lineups that started a finished game, from its log. My club's manager can
 /// change the standing lineup after the game, and the replay needs the one that played. Newer
 /// saves keep the whole club that played (`Save::restore_played`). Call this after that: an older
-/// save can have kept a lineup that was edited after the game.
+/// save can have kept a lineup that was edited after the game. The men who started are the ones
+/// after the day's days off, so nobody rests again.
 fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::BoxScore) {
+    let mut both = true;
     for (side, club) in [game.away, game.home].into_iter().enumerate() {
         // A substitute's line comes after the starter's in the same batting place. The numbers
         // in the header are the scorer's: 2-9 in the field and 10 for the designated hitter.
@@ -1039,6 +1041,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         };
         let field: Option<Vec<u32>> = (2..=9).map(at).collect();
         let (Some(field), Some(dh)) = (field, at(10)) else {
+            both = false;
             continue;
         };
         let order = starters.map(|l| l.map_or(0, |l| l.player_id));
@@ -1049,6 +1052,7 @@ fn restore_starters(league: &mut League, game: &GameRecord, score: &bb_stats::Bo
         line.order = order;
         line.vs_left = order;
     }
+    league.days_off &= !both;
 }
 
 // The day is already final. Never run a second league day to get another
@@ -2281,11 +2285,25 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
         actions.last().unwrap()["pitch"]["after"]["score"],
         json!(result.runs)
     );
+    // To watch it again, the men who started come back into the orders, and nobody rests twice.
+    let (save, mut again) = Save::open_read_only(&file).unwrap();
+    save.restore_played(&mut again).unwrap();
+    let score = save.box_score(result.game_id).unwrap();
+    save.close().unwrap();
+    restore_starters(&mut again, result, &score);
+    assert!(!again.days_off);
+    let rested = [result.away, result.home].iter().any(|club| {
+        let started = again.lineups[*club as usize].order;
+        let standing = &loaded.lineups[*club as usize];
+        started != standing.order && started != standing.vs_left
+    });
+    assert!(rested, "this game has no man with a day off");
     for (side, club) in [result.away, result.home].into_iter().enumerate() {
         let lines = &played["box"][side];
         let batters = lines["batters"].as_array().unwrap();
         let facing = loaded.people[&result.starters[1 - side]].player.throws;
-        for (slot, player) in loaded.lineups[club as usize]
+        for (slot, player) in loaded
+            .orders_today(club, result.day)
             .order_against(facing)
             .iter()
             .enumerate()
