@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1011 · The metrics ledger now has the numbers for wild pitches, the lead off third and the other game changes of PR #991.
 - 2026-12-27 · #992 · Players wear numbers like real major leaguers of their position, so there are far fewer high numbers.
 - 2026-12-27 · #1007 · Second basemen and shortstops keep running for a close grounder when an early look makes it seem just out of reach.
 - 2026-12-27 · #1006 · The checks on a proposed change share the work across more computers and reuse matching viewer games within a run.
