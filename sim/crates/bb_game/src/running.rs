@@ -431,14 +431,16 @@ pub enum Action {
 }
 
 // Pitcher's estimate [E], in metres. A moving runner continues through the
-// read and must brake before reversing. The middle infielder's approach
-// gives the runner on second more warning.
+// read and must brake before reversing. A usual lead tells him nothing: he
+// looks for one that is longer, by a little more off second and third, where
+// the infielder's approach gives the runner more warning.
 fn exposure(base: u8, lead: f64, velocity: f64, early: bool) -> f64 {
-    let alert = match base {
-        1 => 4.34,
-        2 => 5.30,
-        _ => 3.48,
+    let beyond = match base {
+        1 => 1.24,
+        2 => 1.45,
+        _ => 1.38,
     };
+    let alert = run::PRIMARY_LEAD_M[(base as usize).min(3)] + beyond;
     lead + velocity.max(0.0) * 0.55 + if early { 1.4 } else { 0.0 } - alert
 }
 
