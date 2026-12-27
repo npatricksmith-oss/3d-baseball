@@ -221,6 +221,9 @@ function besideBall(caught, side, share, stature) {
 // The rest comes from his arm.
 const SIT = 0.8
 
+// How high his hips are when he has stood up with the ball, by stature.
+const UP = 0.9
+
 const plans = new WeakMap()
 const softPlans = new WeakMap()
 
@@ -402,6 +405,10 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush: 0, hurries: 0, tilt: 1, line, sideArmed: 0, beside: setting, pocket: caught.pocket }
   }
   const gather = Math.max(low, lerp(low, lerp(GATHER, 0.77, setting) * stature, ease(time, 0.35, (event.actor.id & 127) === 2 ? 0.55 : 0.75)))
+  // With nobody to throw to yet, or all the time he wants, he does not stay down
+  // over his feet. He stands up with the ball and looks where it will go.
+  const waits = infield ? ease(time, 1, 1.45) * (1 - runs) : 0
+  const stood = [at + 0.62, throwAt - 0.62].filter((s, i, [from]) => i ? s > from + 0.12 : throwAt - s > 0.44)
   const striding = throwAt - Math.min(infield ? 0.42 : 0.37, 0.44 * time)
   heights.push(
     ...high ? up.filter(([t]) => t < striding - 0.05) : [
@@ -409,8 +416,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
       ...runs > 0.5 ? [] : [[after(0.27, 0.36), lerp(low, gather, 0.62)]],
     ],
     ...runs > 0.5 ? HEIGHT.filter(([s]) => time + s > 0.16).map(([s, high]) => [throwAt + s, high * stature]) : [
+      ...waits ? stood.map((s) => [s, lerp(gather, UP * stature, waits)]) : [],
       // An outfielder stands tall over his back leg as the front one comes past it.
-      [striding, infield ? gather : Math.max(gather, 0.9 * stature)],
+      [striding, infield ? lerp(gather, 0.86 * stature, waits) : Math.max(gather, 0.9 * stature)],
       [before(0.2, 0.2), Math.min(gather, STRIDE * stature)],
     ],
     [throwAt, hips.z],
@@ -424,7 +432,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     ...setting > 0.05 && time > 0.55 ? [[at + 0.17, lerp(lean(0.85), ahead, setting), lerp(0.7, 0.98, setting) * aside]] : [],
     // Over that foot until the ball is out of the glove.
     [after(0.27, 0.36), lerp(lerp(lerp(0.6, 0.84, setting), 0.98, folded), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    [before(0.36, 0.38), infield ? lerp(lerp(0.52, 0.76, setting), 0.88, folded) : 0.3, 0],
+    ...waits ? stood.map((s) => [s, lerp(0.6, 0.2, waits), 0]) : [],
+    [before(0.36, 0.38), infield ? lerp(lerp(lerp(0.52, 0.76, setting), 0.88, folded), 0.22, waits) : 0.3, 0],
   )
   return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? folded * (1 - runs) * (1 - beside) : 0 }
 }
