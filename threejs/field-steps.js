@@ -266,8 +266,9 @@ function footwork(event, pose, base, own = null) {
   const tossed = way ? -way.land : TOSS_STEP
   const gained = release?.flip || way
     ? release.pelvis.clone().sub(sample(throwAt - tossed).pelvis).dot(forward(angle(event.target))) : 0
-  const tossStep = release?.flip || way
+  const stepsIn = release?.flip || way
     ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / tossed, 1.5, way ? 5 : 4)) : 0
+  const tossStep = stepsIn
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
@@ -381,6 +382,8 @@ function footwork(event, pose, base, own = null) {
     }
     if (way && !anchor && i === releaseIndex - 1) {
       const aim = angle(event.target)
+      // That foot needs time to get there.
+      const tossStep = stepsIn * ease(throwAt - event.at, 0.4, 0.6)
       ankle.lerp(point(release.pelvis, aim, side * 0.13, -way.behind * release.stature, 0).setZ(0.092), tossStep)
       toe = turn(toe, aim + side * 0.5, tossStep)
       land = lerp(land, Math.min(land, throwAt - 0.34), tossStep)

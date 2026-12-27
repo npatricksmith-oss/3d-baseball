@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { wholeGames } from './replay-fixtures.js'
 import { RAISE_S, chaseOf } from './chase.js'
+import { takesItHimself } from './exchange.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { bagDistance } from './motion.js'
 import { moundHeight } from './mound.js'
@@ -19,7 +20,8 @@ for (const { plays, park } of games)
     const info = review(play)
     for (const event of info.events) {
       const chase = chaseOf(play, event, park.base)
-      if (chase) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
+      // One who takes it to a base himself keeps it in both hands (exchange.js).
+      if (chase && !takesItHimself(event)) chases.push({ play, event, chase, park, moment: (t) => momentAt(play, t, info, park) })
     }
   }
 

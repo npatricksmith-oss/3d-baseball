@@ -333,8 +333,9 @@ checkEvents('underhand feeds on a running turn leave the palm facing up',
     assert.ok(sample(-0.035).hand.z < release.hand.z)
     // The hand goes on up a little after the ball. On film (a second baseman's toss, slow replay,
     // see "Underhand tosses" in MOTION-REFERENCES.md) it is hardly higher 0.05 s after it than at the release.
+    // On two others with a long swing it is 0.2 m higher by then.
     const rise = sample(0.055).hand.z - release.hand.z
-    assert.ok(rise > 0.02 && rise < 0.16, `hand rises ${rise.toFixed(3)} m`)
+    assert.ok(rise > 0.02 && rise < 0.26, `hand rises ${rise.toFixed(3)} m`)
     const side = pose(event, event.throwAt).gloveArm ? -1 : 1
     assert.ok(-side * release.palm.elements[10] > 0.83)
   },

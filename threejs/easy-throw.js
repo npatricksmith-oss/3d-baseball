@@ -24,7 +24,8 @@ export function softness(event) {
   if (!event?.target || event.throwAt == null) return 0
   if (!shares.has(event)) {
     const role = event.actor.id & 127
-    const other = role === 2 || flips(event) || jumps(event) || onTheRun(event)
+    // Nor when he hops into it, or has the ball up already as he goes after a runner.
+    const other = role === 2 || flips(event) || jumps(event) || onTheRun(event) || event.hop || event.chases
     shares.set(event, other ? 0 : (event.share == null ? 1 - ease(event.releasePace, ...SPEED)
       : (1 - ease(event.share, ...EFFORT)) * (role >= 7 ? 1 - ease(event.releasePace, ...FAR) : 1)) *
       ease(event.throwAt - event.at, ...TIME))

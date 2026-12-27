@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { playerPose } from './defense.js'
 import { across, course, fitToBase, forward } from './motion.js'
 import { fitMound } from './mound.js'
+import { sideArm, slotOf } from './throw-arm.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
@@ -563,7 +564,8 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       // Extend through the ball. On a high release the elbow used
       // to open early, fold at release, then open again.
       // An outfielder lets go at up to 2 m, and is a little straighter by then.
-      assert.ok(sample(-0.026).bend > release.bend + 12)
+      // From beside him the arm is open sooner (arm-slot.test.js).
+      assert.ok(sample(-0.026).bend > release.bend + (low && sideArm(slotOf(event.releaseHeight, profile(actor).stature)) > 0.5 ? 0 : 12))
       // It stays nearly straight past the release and folds slowly after that.
       assert.ok(sample(0.024).bend < release.bend + 6 && sample(0.08).bend < release.bend + 15)
       // On film an infielder's arm stays long until it is past his chest.
@@ -579,8 +581,8 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(outfielder ? load.glove - release.glove > 0.08 : release.glove < 0.45, where)
       // A soft toss needs less of a follow-through than a throw.
       const speed = Math.hypot(...play.ball.find(([at]) => Math.abs(at - throwAt) < 1e-6)[2])
-      // From a low arm it comes round across him, more level than down.
-      const down = release.hand.z < 1.5 ? 0.2 : speed < 10 ? 0.5 : 0.56
+      // From a low arm it comes round across him, level, and on film ends near his other shoulder.
+      const down = release.hand.z < 1.5 ? 0.05 : speed < 10 ? 0.5 : 0.56
       assert.ok(finish.hand.z < release.hand.z - down, `play ${play.index} fielder ${actor.id}: his hand goes down ${(release.hand.z - finish.hand.z).toFixed(2)} m`)
       assert.deepEqual(sample(0), release)
     }

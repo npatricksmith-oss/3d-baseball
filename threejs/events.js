@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from 'three'
 import { across, angle, forward, turn } from './motion.js'
 import { ballAt, poseAt } from './tracks.js'
 import { setForm } from './catch-form.js'
+import { chaseOf } from './chase.js'
 import { profile } from './profiles.js'
 
 // In older reels, infer possession from a ball following a player at
@@ -306,6 +307,7 @@ export function fieldingEvents(play, contact) {
     const down = reachesFor(play).find((r) => r.knocked && r.actor.id === e.actor.id && r.at < e.at && e.at - r.at < KNOCKED_S)
     if (down) e.flight = down.form.from
     setForm(e)
+    e.chases = Boolean(chaseOf(play, e, d * Math.SQRT2))
   }
   return events
 }

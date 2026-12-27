@@ -87,7 +87,8 @@ export const DRIVE = [0.52, 0.44]
 // down again after it.
 const STEP = { land: -0.13, ahead: 0.36, behind: 0.58, leaves: -0.01, through: 0.38, on: 0.16, trails: 1.1 }
 // How big the step, the turn and the way of his hips are in this toss.
-export const size = (event) => lerp(SOFTER, 1, firm(event))
+// With little time it is a small one.
+export const size = (event) => lerp(SOFTER, 1, firm(event)) * lerp(0.4, 1, ease(event.throwAt - event.at, ...TIME))
 export const stepOf = (event) => ({ ...STEP, ahead: STEP.ahead * size(event), behind: STEP.behind * size(event), on: STEP.on * size(event) })
 // The glove goes with the front shoulder, out of the way of the ball. From the neck: out to
 // that side, ahead and up, by stature.

@@ -55,7 +55,7 @@ export function gatherBall(pose, event, t) {
   // In a jump throw both hands go up to that shoulder, and part as he leaves the ground.
   const leaps = jumps(event)
   const parts = leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - (himself ? 0.13 : 0.245)), leave)
-  const separate = lerp(parts, ease(dt, span + APART[0], span + APART[1]), softness(event))
+  const separate = lerp(parts, ease(dt, Math.max(split, span + APART[0]), Math.max(split + 0.1, span + APART[1])), softness(event))
   // Pick up the target before the shoulders finish coming around. Use
   // the same signed turn from the incoming direction through the pivot.
   if (event.facing) {

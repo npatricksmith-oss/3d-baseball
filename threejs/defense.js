@@ -1394,8 +1394,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const whole = sideOn && turnFrom < -0.5 ? ease(round, 2.3, 2.9) : 0
   const runs = onTheRun(event)
   const leaps = jumps(event)
-  // On his feet with a little room he swings a long arm (flip-throw.js).
-  const swung = flip && role !== 2 && fieldsFreely(event) ? 1 : 0
+  // On his feet with a little time he swings a long arm (flip-throw.js). A quick feed comes straight from the glove.
+  const swung = flip && role !== 2 && fieldsFreely(event) && event.throwAt - event.at >= 0.4 ? 1 : 0
   const soft = softly(event)
   const winds = swung ? ease(release, -0.45, -0.25) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.4, 0.8)) : runs * ease(release, runs ? -clamp(event.throwAt - event.at - 0.03, 0.5, 0.62) : -0.5, -0.24) * ease(dt, 0.02, 0.2) * (1 - ease(release, 0.21, 0.52)) + (1 - runs) * lerp(sideOn, 1, whole) * ease(release, turnStart, turnDone) * ease(dt, 0.02, 0.26) *
     (1 - ease(release, 0.21, 0.52))
@@ -1537,8 +1537,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // For a low arm he does not turn his back to the target: his chest goes down over the ball
   // instead. Nor does he turn as far for a high one.
   // His hips open a little sooner, over the long step.
-  const squarer = releasePoint && inside && !runs
-    ? Math.max(sideArm(slotOf(releasePoint.z, style.stature)), 0.7 * highArm(releasePoint.z, style.stature)) : 0
+  const squarer = event?.releaseHeight && inside && !runs
+    ? Math.max(sideArm(slotOf(event.releaseHeight, style.stature)), 0.7 * highArm(event.releaseHeight, style.stature)) : 0
   const closed = (keys, first = 0) => squarer ? keys.map(([s, a]) => [s, a - squarer * (0.75 * Math.max(0, a - 88) + first * ease(s, -0.4, -0.24) * (1 - ease(s, -0.18, -0.07)))]) : keys
   const hipTurn = twist(
     heading + 0.039 * sway +

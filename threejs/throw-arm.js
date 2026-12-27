@@ -149,6 +149,8 @@ const HIGH = [
 ]
 // The lowest ones leave at his belt: the elbow comes down closer to his ribs.
 const LOWEST = [-20, 0, -24, 0]
+// From a little below the shoulder the elbow is as high as the shoulder, not under it.
+const HIGHEST = [22, 0, 8, 0]
 // How much of a throw that is, from its slot: all of it below about 1.2 m.
 export const sideArm = (slot) => ease(slot, 0.12, 0.42)
 
@@ -187,8 +189,8 @@ function reach(release, { shoulder, spine, chest, side, length, soft = 0, own = 
   if (soft) curve(release, SOFT).forEach((a, i) => (made[i] = lerp(made[i], a, soft)))
   const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28)
   if (beside) {
-    const share = ease(slot, 0.65, 1) * ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
-    const low = LOWEST.map((a) => a * share)
+    const near = ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
+    const low = LOWEST.map((a, i) => near * (a * ease(slot, 0.65, 1) + HIGHEST[i] * (1 - ease(slot, 0.3, 0.65))))
     curve(at, SIDE).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], beside)))
   }
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
