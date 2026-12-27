@@ -60,7 +60,8 @@ test('fingers point up above the waist and down below it, with the palm to the b
     assert.equal(form.fingers, form.kind === 'basket' || form.height < CATCH.waist ? -1 : 1)
     // The glove hangs at his side as he picks one up with his bare hand.
     if (bareHanded(event)) continue
-    assert.ok(palm.angleTo(event.incoming) < 0.68, name + ' palm')
+    // A throw that comes up at him off the ground meets the palm at a slant.
+    assert.ok(palm.angleTo(event.incoming) < (event.incoming.z > 0.1 ? 0.8 : 0.68), name + ' palm')
     if (form.fingers < 0) assert.ok(fingers.z < 0.05, name + ' fingers down')
     // At his belt either way is natural, and for a throw that comes up at him off the ground.
     else if (form.height < CATCH.waist + 0.02 || event.incoming.z > 0.1) continue

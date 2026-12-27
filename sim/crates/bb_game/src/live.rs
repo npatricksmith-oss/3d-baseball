@@ -27006,9 +27006,10 @@ mod tests {
         let mut entrants = vec![RunnerIn { id: fx.st.batter, base: 0, speed: 8.2, tau_s: RUNNER_TAU }];
         entrants.extend(runners.map(|(id, base)| RunnerIn { id, base, speed: 8.2, tau_s: RUNNER_TAU }));
         let mut inp = input(&fx, entrants);
-        // A 2 m/s shuffle from its first step 0.64 s before the release to the contact here,
+        // A 1.5 m/s shuffle (a walk off third) from its first step 0.64 s before the release to the contact here,
         // 1.04 s later: he loses half the time his push takes to get him to speed.
-        inp.runner_start.shuffle.speed_mps = 2.0;
+        let mps = bb_agents::running::WALK_OFF_THIRD_MPS;
+        inp.runner_start.shuffle.speed_mps = mps;
         inp.record = true;
         let mut st = fx.st.clone();
         let (out, ticks) = runner_trace::capture(|| simulate_live(&inp, &mut st));
@@ -27020,17 +27021,17 @@ mod tests {
             assert!((at_release.0 + 0.64).abs() < 1e-9, "his first step at {:.3} s", at_release.0);
             assert!(track.windows(2).all(|pair| pair[0].0 < pair[1].0));
             let push = bb_agents::running::SHUFFLE_ACCEL_MPS2[base as usize];
-            let gain = 2.0 * (1.04 - 0.5 * 2.0 / push);
+            let gain = mps * (1.04 - 0.5 * mps / push);
             assert!(((at_contact.1 - at_release.1).dot(along) - gain).abs() < 1e-9);
             let before = track[contact - 1];
             let approach_mps = (at_contact.1 - before.1).dot(along) / (at_contact.0 - before.0);
-            assert!((approach_mps - 2.0).abs() < 0.2);
+            assert!((approach_mps - mps).abs() < 0.2);
             let start = ticks.iter().find(|tick| tick.runner == id).unwrap();
             let later = ticks.iter().find(|tick| tick.runner == id && tick.t > inp.t_contact + 0.24).unwrap();
-            assert_eq!(start.signed_mps, 2.0);
-            // At the start of the 15th elapsed tick, fourteen ticks of the 2 m/s
-            // shuffle have passed. The runner has covered 14 × 2/60 m.
-            assert!((later.s - start.s - 14.0 * 2.0 / 60.0).abs() < 1e-9);
+            assert_eq!(start.signed_mps, mps);
+            // At the start of the 15th elapsed tick, fourteen ticks of the
+            // shuffle have passed.
+            assert!((later.s - start.s - 14.0 * mps / 60.0).abs() < 1e-9);
             if base == 3 {
                 // The third-base line is x + y = 0. The contact position is
                 // 0.6 m to its foul side while the feet head parallel to it.

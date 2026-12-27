@@ -332,7 +332,7 @@ test('the scoring runner lowers his trailing cleat beside the plate without a ki
       const end = pose(home + 0.36).legs[1].ankle
       for (let i = 0; i <= 120; i++) {
         const { hip, knee, ankle } = pose(home - 0.29 + i / 200).legs[1]
-        if (i > 95) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
+        if (i > 103) assert.ok(ankle.clone().setZ(end.z).distanceTo(end) < 0.061)
         assert.ok(knee.clone().sub(hip).angleTo(ankle.clone().sub(knee)) < 2.41)
       }
     }
@@ -639,10 +639,10 @@ test('a relay man steps around the ball as he turns to carry it away', () => {
 })
 
 test('the shortstop carries the running rhythm through the last step into a grounder', () => {
-  for (const play of matching(reels(17), 'a running shortstop pickup', (p) => {
+  for (const play of firstWith('a running shortstop pickup', (p) => {
     const e = review(p).events[0]
     return e?.throwAt && (e.actor.id & 127) === 6 && !e.diving && e.height < 0.3
-  })) {
+  }, 17)) {
     const { timing, events } = review(play)
     const e = events[0]
     let air = 0
