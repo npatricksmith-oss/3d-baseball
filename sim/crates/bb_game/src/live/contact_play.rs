@@ -54,7 +54,7 @@ impl Sim<'_> {
         let on = |b: usize| self.st.bases[b].is_some();
         let infield_in = matches!(
             self.inp.runner_start.field.infield,
-            Infield::In | Infield::Corners
+            Infield::In | Infield::Corners | Infield::Bunt
         );
         let share = if infield_in {
             let state = if on(0) { 2 } else { usize::from(on(1)) };

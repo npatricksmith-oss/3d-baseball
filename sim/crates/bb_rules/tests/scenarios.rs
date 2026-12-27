@@ -86,6 +86,7 @@ fn parse_input(v: &Value) -> Parsed {
                 Loose::WildPitch
             },
         },
+        "BuntOffered" => Input::BuntOffered { t },
         "BatContact" => Input::BatContact { t },
         "InfieldFlyJudged" => Input::InfieldFlyJudged { t },
         "BallTouched" => {

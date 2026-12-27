@@ -314,7 +314,31 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         };
         let def_launch = default_launch_target(ba, at);
         let side = SwingTemplate::side(ba.bats);
-        if let Some(sw) = &rec.swing {
+        if let Some(bunt) = &rec.bunt {
+            // He holds the bat as in the load until he turns; then the bunt itself moves it.
+            use bb_physics::contact::BatPose;
+            // If he stays in the box he then takes it back to his stance.
+            let stays = batter_track
+                .last()
+                .is_none_or(|k| gone_from_box(k.0).is_none());
+            let t1 = if stays {
+                bunt.goes_home()[1]
+            } else {
+                bunt.t_end()
+            };
+            let t0 = bunt.kind.turns_at().min(0.0);
+            let n = ((t1 - t0) / BAT_SAMPLE_DT_S).ceil() as usize;
+            bat_samples.extend((0..=n).map(|i| {
+                let t = (t0 + i as f64 * BAT_SAMPLE_DT_S).min(t1);
+                let k = if stays {
+                    bunt.at_and_home(t)
+                } else {
+                    bunt.at(t)
+                };
+                let knob = gone_from_box(t).map_or(k.knob, |gone| k.knob + gone);
+                tl::BatSample::new(t as f32, &v3f(knob), &quat_from_x(k.axis))
+            }));
+        } else if let Some(sw) = &rec.swing {
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
             let t1 = match sw.t_brake {
@@ -449,7 +473,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // straight to the next pitch (owner's play, seed 3647 play 62).
     // An uncaught foul: only it scores a foul pitch (a caught foul fly is an out, and a throw
     // after it that goes out of play is a throw, kind 1; agy review 2026-11-16 P2-2).
-    let foul = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::PitchResult { call: bb_rules::PitchCall::Foul, .. }));
+    let foul = step.rules_events.iter().any(|e| {
+        matches!(
+            e,
+            bb_rules::Event::PitchResult {
+                call: bb_rules::PitchCall::Foul | bb_rules::PitchCall::FoulBunt,
+                ..
+            }
+        )
+    });
     let reason = step.rules_events.iter().find_map(|e| match e {
         bb_rules::Event::BallDead { reason } => Some(match reason {
             bb_rules::DeadBall::OutOfPlay if foul => 4u8,

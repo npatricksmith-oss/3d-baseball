@@ -1470,7 +1470,8 @@ mod tests {
     fn with_a_man_on_third_the_runner_goes_and_the_catcher_may_keep_the_ball() {
         use bb_rules::{AdvanceCause, Event};
         let (mut kept, mut thrown) = (0, 0);
-        let start = on_first();
+        let mut start = on_first();
+        start.person_manages(0);
         for play in 0..400 {
             let mut g = start.clone();
             g.play = play;
@@ -1484,6 +1485,14 @@ mod tests {
             let Some(c) = step.viz.contests.iter().find(|c| c.runner == runner) else {
                 continue;
             };
+            // On a wild pitch he has nothing to keep.
+            if step
+                .facts
+                .iter()
+                .any(|f| matches!(f, bb_rules::Input::PitchGotAway { .. }))
+            {
+                continue;
+            }
             if c.ball.is_empty() {
                 kept += 1;
                 assert!(step.rules_events.iter().any(|e| matches!(*e, Event::RunnerAdvanced { runner: r, to: 2, cause: AdvanceCause::Steal, .. } if r == runner)));

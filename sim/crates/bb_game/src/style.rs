@@ -33,6 +33,8 @@ pub struct Habits {
     /// How many times better than average a hitter must control his bat for a hit and run.
     /// `None`: he never calls one, as most big-league managers today hardly do.
     pub hit_and_run: Option<f64>,
+    /// Times the usual odds that a hitter of his bunts (`crate::bunt`).
+    pub bunt_odds: f64,
     /// From this inning his outfield plays deep with a lead of one, against the tying run.
     pub deep_from: Option<u8>,
 }
@@ -49,6 +51,7 @@ impl Habits {
         signs: false,
         around_edge_mps: None,
         hit_and_run: None,
+        bunt_odds: 1.0,
         deep_from: None,
     };
 
@@ -135,6 +138,7 @@ impl Style {
                 bench: 0.75,
                 walk_edge_mps: None,
                 infield_in_odds: 0.4,
+                bunt_odds: 0.4,
                 around_edge_mps: Some(2.3),
                 deep_from: None,
                 ..usual
@@ -144,6 +148,7 @@ impl Style {
                 bench: 1.25,
                 walk_edge_mps: Some(1.0),
                 infield_in_odds: 2.5,
+                bunt_odds: 2.5,
                 caution_z: 0.1,
                 around_edge_mps: Some(1.3),
                 hit_and_run: Some(1.6),

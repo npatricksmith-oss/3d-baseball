@@ -1697,3 +1697,26 @@ estimate**: all four men on film throw right-handed.
 
 **Still different:** the real hand often hangs with the fingers down. Ours stays up with the palm to the pitcher, as Nathan
 asked. Real men also lean more into the run, and their glove swings lower with the stride.
+
+## The bunt (#899, December 27)
+
+Twelve big-league bunts on video (June 2026: Cox twice, Díaz, Taylor, Carrigg, Robinson, Freeman, Dubón, Duran, Mack,
+Nuñez, Collins), seen beside ours from the same camera angle and moment. All angles, distances and times are **by eye**.
+How the bat moves comes from the game (`docs/agent-models.md` §3.9); `bunt.js` draws the man round it.
+
+| What the films show | In the viewer |
+| --- | --- |
+| He turns on both feet to face the pitcher, with the toes of the back foot opened and that heel up. The belt turns less than the chest. | `PIVOTS`, `SQUARE` |
+| He sits: a half squat, seat down and back, chest over the plate, eyes just over the bat. Some left-handed hitters stay taller. | `SITS`, `SQUARE` |
+| Both hands are in front of the chest with bent elbows. The top hand slides up near the label. The barrel is 20 to 35 degrees above the hands as he waits, and nearly level at the ball. | `HIGH_GRIP`, `HANDS`, `BUNT_ARMS` |
+| He pushes with the arms in the last tenth of a second. He does not swing. | `pushedOut` |
+| The bat comes back in front of the chest with both hands on it for about 0.3 s. He drops it 0.4 to 0.6 s after the ball, already running. | `bat-drop.js` |
+| He leaves low and leans toward first, 0.1 to 0.2 s after the ball. | `LOW_START`, `LEANS_OUT` |
+| He pulls the bat back from a ball and goes back to his stance. | `pulled`, `home` |
+
+What fresh checkers still named, after four rounds: the first step is a little upright, a right-handed hitter has his feet
+close together 0.3 to 0.5 s after the ball, and a left-handed hitter keeps his trunk more upright and his arms closer than
+in the films. The real hitters differ from each other as much as that.
+
+`bunt.test.js` checks 14 bunts of the game (`fixtures/bunts-d3b920c7.json.br`): the hands stay on the bat, he faces the
+pitcher and sits, and nothing jumps.

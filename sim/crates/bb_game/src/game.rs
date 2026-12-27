@@ -798,7 +798,11 @@ impl Game {
                 t += 0.01;
             }
         }
+        let charge = crate::bunt::charge(rec.bunt.as_ref(), &plan.covers);
         let mut facts = vec![Input::PitchDelivered { t: 0.0 }];
+        if rec.bunt.is_some_and(|b| b.offered()) {
+            facts.push(Input::BuntOffered { t: rec.t_decide });
+        }
         // A runner going with the pitch leaves his base for the next one with the pitcher's
         // first move: a steal attempt (rules-spec §8).
         for (i, r) in bases_before.iter().enumerate() {
@@ -1306,10 +1310,15 @@ impl Game {
             // What the fielders can see of the swing: the bat's horizontal angle at the instant
             // of contact, from the executed swing (world truth; each fielder reads it with his
             // own error inside the play, agent-models §5.10). Never the ball's launch.
-            let bat_yaw = rec.swing.map(|s| {
-                let a = bb_physics::contact::BatPose::at(&s, t_c).axis;
+            let at_contact = |bat: &dyn bb_physics::contact::BatPose| {
+                let a = bat.at(t_c).axis;
                 bb_math::m::atan2(a.x, a.y)
-            });
+            };
+            let bat_yaw = match (&rec.swing, &rec.bunt) {
+                (Some(s), _) => Some(at_contact(s)),
+                (None, Some(b)) => Some(at_contact(b)),
+                (None, None) => None,
+            };
             // And the swing's lead: how long before the pitch reached the plate the bat started
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
@@ -1334,6 +1343,8 @@ impl Game {
                 record,
                 runner_start: crate::live::RunnerStartParams {
                     covers: plan.covers,
+                    charge,
+                    bunt: rec.bunt.map(|b| b.kind),
                     hold_first: Some(plan.delivery.hold_first),
                     sizes: Some(leads),
                     extra_lead_m: plan.extra_lead_m,
@@ -1404,6 +1415,7 @@ impl Game {
                 misplays: book.misplays(),
                 batter, runners: scorer_runners, first_touch, first_handling: out.first_handling,
                 secured, margin, throws: out.scorer_throws.clone(), carries: out.scorer_carries.clone(), touches, batter_eta: if first_touch.is_none() { out.batter_first_eta } else { None },
+                bunt: rec.bunt.map(|b| b.kind),
             });
             if record {
                 // Every other tick, and always the last one (the instant the play ended) and
@@ -1485,7 +1497,7 @@ impl Game {
         }
         if record && batted.is_none() {
             // Even a dead pitch or an uncontested advance has the same initial break.
-            for run in plan.covers.into_iter().flatten() {
+            for run in plan.covers.into_iter().chain(charge).flatten() {
                 let id = crate::running::fid(1 - side, run.index);
                 if viz.actors.iter().any(|a| a.0 == id) { continue; }
                 let spot = viz.standing[run.index].1;
@@ -1759,7 +1771,10 @@ impl Game {
                     }
                 }
                 Event::GameEnded { walk_off, .. } => res.walk_off = *walk_off,
-                Event::PitchResult { call: bb_rules::PitchCall::Foul, .. } => res.fouls += 1,
+                Event::PitchResult {
+                    call: bb_rules::PitchCall::Foul | bb_rules::PitchCall::FoulBunt,
+                    ..
+                } => res.fouls += 1,
                 Event::RulesWarning { code } => res.warnings.push(code),
                 _ => {}
             }
@@ -1787,6 +1802,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::PitchGotAway { t, .. }
+        | Input::BuntOffered { t }
         | Input::BatContact { t }
         | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }

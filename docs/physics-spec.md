@@ -332,8 +332,8 @@ At q = 0.215 the sanity anchor gives **≈ 109.4 mph exit velocity** (107 at the
 ### 8.3 Scale of contact sensitivity
 For offset D between the ball's center and the bat axis (perpendicular to the swing direction), the normal tilts by asin(D / (R + R_bat)). With R + R_bat ≈ 0.0687 m for a 2.5-in barrel, that is **≈ 0.83° per mm** near center. Launch angle also depends on the bat's attack angle, the pitch's descent angle, and friction. **M2 deliverable:** the measured map from (vertical offset, horizontal offset, timing) to (exit velocity, launch angle, spray angle, spin), used to size swing-noise parameters in `agent-models.md`.
 
-### 8.4 Bunts (M5)
-A bunt uses the same solver. "Deadening" the ball with soft hands is modeled as a bunt-grip multiplier on e_n (< 1) [E]. It is a physical parameter of the bunt technique, not an outcome adjustment.
+### 8.4 Bunts
+*(Built 2026-12-27, #899; [note](calibration/2026-12-27-bunts.md).)* A bunt uses the same solver with nothing changed. The bat moves slowly, so the ball leaves slowly: a bat that stands still sends a pitch met squarely off at about 20 mph. Big leaguers' bunts leave at 34 mph (median of 291, Statcast 2025), so the barrel goes toward the ball at 3.6 m/s when they meet (agent-models §3.9). A softer grip was planned as a multiplier on e_n. It is not needed, and it is not built.
 
 ---
 

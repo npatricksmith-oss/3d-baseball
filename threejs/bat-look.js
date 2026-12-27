@@ -36,6 +36,11 @@ function starts(track) {
 const meets = (play) =>
   play.ball?.find(([t], i) => i && t === play.ball[i - 1][0])?.[0] ?? play.pitch?.swing?.[1] ?? Infinity
 
+// A bunt leaves that place slowly, and comes back to it if he stays in the box.
+const TURNS_S = 0.24
+const waitsToBunt = ({ turns, home }, t, end) =>
+  1 - ease(t, turns, turns + TURNS_S) + (end > home[0] ? ease(t, ...home) : 0)
+
 const looks = new WeakMap()
 export function drawnBat(play) {
   const track = play.bat
@@ -43,10 +48,11 @@ export function drawnBat(play) {
   if (!looks.has(track)) {
     const start = starts(track)
     const contact = meets(play)
+    const bunt = play.pitch?.bunt
     looks.set(track, track.map((knot) => {
       const [t, knob, turn, ...rest] = knot
-      const waits = 1 - ease(t, start + JOINS[0], start + JOINS[1])
-      const ends = ease(t, contact + LEAVES[0], contact + LEAVES[1])
+      const waits = bunt ? waitsToBunt(bunt, t, track.at(-1)[0]) : 1 - ease(t, start + JOINS[0], start + JOINS[1])
+      const ends = bunt ? 0 : ease(t, contact + LEAVES[0], contact + LEAVES[1])
       if (!waits && !ends) return knot
       const rotation = new Quaternion(...turn)
       const position = new V(...knob)

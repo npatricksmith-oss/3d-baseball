@@ -857,7 +857,8 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     [EV_1B, EV_1B, EV_2B, EV_3B, EV_HR][(bases as usize).min(4)]
                 }
                 Outcome::Out | Outcome::ReachedOnError | Outcome::FieldersChoice | Outcome::Undetermined | Outcome::ReachedOnThrowAward => {
-                    b.ab = !ruling.sacrifice_fly as u32;
+                    b.ab = !ruling.sacrifice() as u32;
+                    b.sh = ruling.sacrifice_bunt as u32;
                     b.sf = ruling.sacrifice_fly as u32;
                     b.fc = (ruling.outcome == Outcome::FieldersChoice) as u32;
                     EV_OUT
@@ -882,8 +883,35 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     l.add(&b);
                 }
             }
-            let against = PitLine { bf: 1, ab: b.ab, h: b.h, d2: b.d2, d3: b.d3, hr: b.hr, bb: b.bb, ibb: b.ibb, k: b.k, hbp: b.hbp, sf: b.sf, gidp: b.gidp, bbe: b.bbe, gb: b.gb, ld: b.ld, fb: b.fb, pu: b.pu, hard: b.hard, ev_dms: b.ev_dms, ..Default::default() };
-            for l in r.book.sides[pit.0].pitchers[pit.1].lines.iter_mut().zip(pit_in).filter_map(|(l, on)| on.then_some(l)) {
+            let against = PitLine {
+                bf: 1,
+                ab: b.ab,
+                h: b.h,
+                d2: b.d2,
+                d3: b.d3,
+                hr: b.hr,
+                bb: b.bb,
+                ibb: b.ibb,
+                k: b.k,
+                hbp: b.hbp,
+                sf: b.sf,
+                sh: b.sh,
+                gidp: b.gidp,
+                bbe: b.bbe,
+                gb: b.gb,
+                ld: b.ld,
+                fb: b.fb,
+                pu: b.pu,
+                hard: b.hard,
+                ev_dms: b.ev_dms,
+                ..Default::default()
+            };
+            for l in r.book.sides[pit.0].pitchers[pit.1]
+                .lines
+                .iter_mut()
+                .zip(pit_in)
+                .filter_map(|(l, on)| on.then_some(l))
+            {
                 l.add(&against);
             }
             // The event's part of the run environment. The state after is the state the

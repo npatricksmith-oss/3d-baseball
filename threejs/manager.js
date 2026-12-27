@@ -273,6 +273,7 @@ export function managerPanel(root, { open, play }) {
       ['normal', 'Normal', 'Your infield plays its usual positions.'],
       ['in', 'In', 'Your infield plays in for this half-inning, to throw a runner out at home. More ground balls get through.'],
       ['corners', 'Corners', 'Your first and third basemen play in for this half-inning.'],
+      ['bunt', 'For a bunt', 'Your first and third basemen play close in for this half-inning, for a bunt. Hard ground balls get past them.'],
       ['lines', 'Lines', 'Your first and third basemen guard the lines for this half-inning, against a double.'],
       ['shift', 'Shift', 'Three infielders play on the side where each batter pulls the ball, for this half-inning.'],
     ]],
@@ -286,6 +287,8 @@ export function managerPanel(root, { open, play }) {
       ['take', 'Take', 'The batter does not swing at the next pitch.'],
       ['patient', 'Be patient', 'The batter swings only at good pitches in this at-bat.'],
       ['protect', 'Protect', 'The batter also swings at close pitches in this at-bat, so as not to strike out looking.'],
+      ['sacrifice', 'Sacrifice bunt', 'The batter bunts at strikes in this at-bat to move the runners. A foul bunt with two strikes is an out.'],
+      ['bunt', 'Bunt for a hit', 'The batter bunts at strikes in this at-bat and tries to beat the throw. A foul bunt with two strikes is an out.'],
     ]],
     running: ['On a hit', [
       ['normal', 'Normal', 'Your runners take an extra base when it looks safe.'],

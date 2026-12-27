@@ -2,6 +2,7 @@
 
 pub mod bench;
 pub mod bullpen;
+mod bunt;
 pub mod cage;
 pub mod credits;
 pub mod describe;

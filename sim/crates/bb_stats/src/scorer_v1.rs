@@ -347,6 +347,7 @@ pub(super) fn score_play(play: ev::PlayRecord<'_>, outs_before: u32) -> Option<P
         outcome,
         choice_base: None,
         sacrifice_fly: sf,
+        sacrifice_bunt: false,
         rbi,
         ground_double_play,
     })

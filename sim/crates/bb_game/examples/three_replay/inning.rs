@@ -326,8 +326,18 @@ fn pitch_replay(
     p["pitch"] = json!({
         "before": before, "after": after, "batter": name(step.batter),
         "pitcher": name(((1 - side as u16) << 8) | 0x81),
-        "call": format!("{call:?}"), "fair": fair, "hitBatter": rec.hit_batter,
+        "call": match call {
+            // To everyone on the field they are a foul and a miss; "bunt" says the rest.
+            bb_rules::PitchCall::FoulBunt => "Foul".to_string(),
+            bb_rules::PitchCall::MissedBunt => "SwingingStrike".to_string(),
+            call => format!("{call:?}"),
+        },
+        "fair": fair, "hitBatter": rec.hit_batter,
         "decision": rec.t_decide,
+        "bunt": rec.bunt.as_ref().map(|b| json!({
+            "hit": b.kind == bb_agents::bunt::BuntKind::ForHit,
+            "turns": b.kind.turns_at(), "contact": b.t_c, "back": b.t_back, "home": b.goes_home(),
+        })),
         "swing": rec.swing.as_ref().map(|s| [s.t_start(), s.t_c]),
         "contact": rec.contact_state.map(|c| c.0 as f32),
         "pitchType": format!("{:?}", rec.ty)

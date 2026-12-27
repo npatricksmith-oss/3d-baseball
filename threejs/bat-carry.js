@@ -24,6 +24,11 @@ function handle(slide) {
 const HANG = [0.4, -0.6, -0.7, 0.565]
 // On the way there his arm opens wide, long and out to his side, and on behind him.
 const WIDE = [0.8, -0.55, 0.05, 0.58]
+// After a bunt the bat is across his chest and he is low. He only opens his arm
+// to that side and lets the bat go: this share of the way to where the arm
+// points here. Down at his side the barrel would go through his leg and the dirt.
+const OPENS_BUNT = [0.7, 0.2, -0.6, 0.54]
+const LOWERS_BUNT = 0.35
 // The bat then trails: where the barrel points, out, forward and up.
 const TRAILS = [0.42, -0.9, -0.08]
 // The hand hangs palm out, with the thumb turned back and away from his leg:
@@ -50,28 +55,29 @@ function bendElbow(cap, wrist, pole, upper, lower) {
 
 // His bottom arm `since` seconds after the swing, with the bat in it. `last`
 // is his pose as the swing ends, and the rest is where his body is now.
-export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature }, since) {
+export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature }, since, bunt = false) {
   const start = last.arms[1]
   const { slide = 1 } = start
   const from = gripChain(start, 1, stature)
   const turned = new Quaternion().setFromAxisAngle(UP, last.chest - chest)
-  const u = ease(since, 0, LOWER_S)
+  const u = ease(since, 0, LOWER_S) * (bunt ? LOWERS_BUNT : 1)
   const cap = from.cap.clone().sub(last.neck).applyQuaternion(turned).add(neck)
     .lerp(shoulderCap({ neck, pelvis }, { shoulder }), u)
   const ahead = forward(heading)
   const out = across(heading)
 
   const reach = from.wrist.clone().sub(from.cap).applyQuaternion(turned)
-  const hang = out.clone().multiplyScalar(HANG[0]).addScaledVector(ahead, HANG[1])
-    .addScaledVector(UP, HANG[2]).normalize()
-  const wide = out.clone().multiplyScalar(WIDE[0]).addScaledVector(ahead, WIDE[1])
-    .addScaledVector(UP, WIDE[2]).normalize()
+  const points = ([side, on, up]) =>
+    out.clone().multiplyScalar(side).addScaledVector(ahead, on).addScaledVector(UP, up).normalize()
+  const [first, end] = bunt ? [OPENS_BUNT, OPENS_BUNT] : [WIDE, HANG]
+  const wide = points(first)
+  const hang = points(end)
   // Round to the side first, then down: one smooth curve between the two.
   const from0 = reach.clone().normalize()
   const over = swing(from0, wide, ease(u, 0, 0.75))
   const way = from0.clone().applyQuaternion(over)
   over.premultiply(swing(way, hang, ease(u, 0.3, 1)))
-  const long = lerp(lerp(reach.length(), WIDE[3] * stature, ease(u, 0, 0.6)), HANG[3] * stature, ease(u, 0.5, 1))
+  const long = lerp(lerp(reach.length(), first[3] * stature, ease(u, 0, 0.6)), end[3] * stature, ease(u, 0.5, 1))
   const wrist = from0.clone().applyQuaternion(over).multiplyScalar(long).add(cap)
   const pole = from.elbow.clone().sub(from.cap).applyQuaternion(turned)
   pole.addScaledVector(reach, -pole.dot(reach) / reach.lengthSq()).normalize()
@@ -87,11 +93,11 @@ export function carryArm(last, { neck, pelvis, chest, heading, shoulder, stature
   // farther round than it can (#228).
   const held = forearm({ cap, elbow, wrist }).multiply(
     forearm(from).invert().multiply(new Quaternion().setFromRotationMatrix(from.palm)).slerp(HANGS, u))
-  // The barrel stays behind him all the way down.
-  const trails = out.clone().multiplyScalar(TRAILS[0]).addScaledVector(ahead, TRAILS[1])
-    .addScaledVector(UP, TRAILS[2]).normalize()
+  // The barrel stays behind him all the way down. After a bunt it is in front of
+  // him, and stays there: round behind him it would go through his chest.
+  const trails = points(TRAILS)
   held.premultiply(new Quaternion().slerp(
-    new Quaternion().setFromUnitVectors(handle(slide).applyQuaternion(held), trails), u ** 0.7))
+    new Quaternion().setFromUnitVectors(handle(slide).applyQuaternion(held), trails), bunt ? 0 : u ** 0.7))
   const grip = handle(slide).applyQuaternion(held)
   const hand = new V(lerp(...batReach, slide), 0, -batDepth).applyQuaternion(held).add(wrist)
   // The same arm as the rest of the pose has it, from shoulder joint to palm.
