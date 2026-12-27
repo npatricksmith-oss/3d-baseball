@@ -1046,6 +1046,9 @@ goes out over his front foot. The glove drops to his waist, so that the other
 man sees the ball. The hand swings past the thigh, not behind it, and stays up
 at the target for 0.4 s. Unless he runs at full speed, across the toss or away
 from it, he steps at the target with the glove-side foot just before the toss.
+With room his arm swings back past his thigh first. How big the swing, the turn
+and the step are comes from the share of his full throw that the recording gives
+(`effort`), and an overhand throw grows in the same way from an easy one to a full one.
 For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
 
 A man with time in hand who runs at his target with the ball before he lets it go,
