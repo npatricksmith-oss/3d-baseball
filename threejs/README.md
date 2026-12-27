@@ -853,6 +853,14 @@ long arc behind the plate umpire toward third. The route keeps clear of the
 umpire, the catcher and the other runners, and goes on through the pause before
 the next batter. A tag at the plate comes first. The cameras, the calls and the
 score box still use the recorded route.
+
+A caught fly ends the recorded route of its batter wherever he is. He stood there
+until the next pitch, and a runner who went back to first ran through him.
+`fly-out-walk.js` carries him on: he keeps his run for a moment, jogs, then
+walks to his own dugout. In MLB clips the batter meets that runner on the
+outfield side, so he goes on past first before he turns, but no more than 4.5 m
+into the outfield if there is another way. A batter who had stopped may let the
+runner go by first. After the third out both clubs leave together instead.
 If only the bevel of a cleat would catch the wall, the runner plants it
 farther onto the rounded shoulder. A shoe swinging back across the bag
 from outside still lifts to clear it, even when the toe points down.
