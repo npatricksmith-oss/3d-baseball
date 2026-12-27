@@ -405,6 +405,18 @@ impl Contest {
     }
 }
 
+/// A base stealer who has been safe for longer than this is not tagged any more, s [E]: the
+/// umpire has called him, and the man at the bag, who had to pick the ball up first, only holds it.
+const LATE_TAG_S: f64 = 0.6;
+
+impl Contest {
+    /// The man at the bag puts the tag on him, in time or not. On an easy throw to hold a
+    /// runner he always does.
+    pub fn tagged(&self) -> bool {
+        self.t_tag.is_finite() && (self.pickoff || self.t_tag <= self.t_touch + LATE_TAG_S)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Pickoff {
     pub before_pitch: u32,

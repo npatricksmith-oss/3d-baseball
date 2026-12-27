@@ -494,7 +494,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // View state after the play.
     let view = view_state(&mut fbb, st);
     for c in &step.viz.contests {
-        if c.t_tag.is_finite() { t_end = t_end.max(c.t_tag + 0.25); }
+        if c.tagged() { t_end = t_end.max(c.t_tag + 0.25); }
     }
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let mut text = crate::describe::describe_credited(

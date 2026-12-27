@@ -37,7 +37,7 @@ The game has no catcher's interference (MLB 3.3 a club and season) and no error 
 2. **The pitcher's throws were too good.** MLB's pitchers throw away 3.1% of the batted balls they field and throw; shortstops, from twice as far, 2.2%. Most of their throws are fine; a few are far off. So 7% of the pitcher's throws are now four times as wild [E, fitted to MLB's count].
 3. **The first baseman's mitt.** His mitt is 12.5 to 13 in. long, a middle infielder's glove 11.25 to 11.75 in. ([sizes](https://homerunsports.com/blogs/news/choosing-the-right-glove)). The game gave all men one glove. A ball that is off the middle of his hand is now easier for him by that ratio.
 4. **Catchers grabbed at bunts and slow rollers while still in the crouch.** Now they first rise, 0.45 s [E].
-5. **The tag on a steal.** Real throws that vary in height made our tags late, and too many runners were safe. The time from the catch to the tag on steals was 0.164 s on average, with a spread of 0.116 s, in 178 steals of second ([Suzuki et al. 2019](https://doi.org/10.5432/jjpehss.18035)). The quickest tag on a steal is now 0.105 s, which gives that average. 79.0% of steals are safe in 400 games (MLB about 80%), before 80.5%.
+5. **The tag on a steal.** Real throws that vary in height made our tags late, and too many runners were safe. The time from the catch to the tag on steals was 0.164 s on average, with a spread of 0.116 s, in 178 steals of second ([Suzuki et al. 2019](https://doi.org/10.5432/jjpehss.18035)). The quickest tag on a steal is now 0.105 s, which gives that average. In 400 games with clubs of differing players, 79.0% of steals are safe (MLB about 80%), before 80.5%.
 6. **Outfielders.** 224 of the 225 errors on outfielders' throws in MLB in 2023 and 2024 were for bases that runners took. The game's scorer also charged them for an out that a better throw might have made. He no longer does.
 7. **Close plays at first.** See below.
 
@@ -56,7 +56,19 @@ Savant lists every throw to first by third basemen and shortstops that came with
 
 The game charged every one from 0.15 s. The rule book asks the scorer for "ordinary effort" and gives no time. The game now asks for 0.30 s for an out lost by a wild throw (`THROW_MARGIN_S`); other errors keep 0.15 s. That changes no play, only the ruling: hit in place of error.
 
-## 4. What is left
+## 4. Other results
+
+300 standard games each, on the fourth shared run (`970c6e65`), before and after:
+
+| | Seeds 0 to 299 | Seeds 1000 to 1299 |
+| --- | --- | --- |
+| Runs a team-game | 4.79 → 4.74 | 4.82 → 4.71 |
+| Steal attempts a game | 1.84 → 1.82 | 1.89 → 1.93 |
+| Steals that are safe | 85.0% → 83.5% | 85.0% → 82.2% |
+| Pickoffs a game | 0.067 → 0.060 | 0.103 → 0.080 |
+| Hits on ground balls | .246 → .248 | .242 → .245 |
+
+## 5. What is left
 
 - **Third basemen** still throw away 12.6 batted balls a season (MLB 8.0). Their throws spread to the side as MLB's do at each length:
 

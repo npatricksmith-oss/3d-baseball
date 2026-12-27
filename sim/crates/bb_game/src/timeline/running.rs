@@ -136,7 +136,7 @@ pub(super) fn signals<'a>(fbb: &mut FlatBufferBuilder<'a>, marks: &mut Marks<'a>
                 add(c.t_touch - 0.45, MarkerKind::SlideStart, c.runner, c.base, bag);
             }
         }
-        if c.t_tag.is_finite() {
+        if c.tagged() {
             add(c.t_tag, MarkerKind::Tag, c.cover, c.base, bag);
         }
         if c.t_touch <= c.t_tag {

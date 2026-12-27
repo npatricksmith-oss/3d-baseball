@@ -400,7 +400,7 @@ mod tests {
                     .viz
                     .contests
                     .iter()
-                    .filter(|c| c.t_tag.is_finite())
+                    .filter(|c| c.tagged())
                     .collect();
                 if tagged.is_empty() {
                     continue;
