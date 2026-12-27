@@ -407,9 +407,21 @@ fn settle(
         }
         let (mut people_next, mut clubs_next) = (people.clone(), clubs.clone());
         let (mut pool_next, mut id_next) = (pool.clone(), *next_id);
+        let draft_market = {
+            let lens = Lens::new(
+                people,
+                &clubs,
+                exposure.clone(),
+                seeds.stream(),
+                fog,
+                season,
+            );
+            Market::new(&lens, teams, model, &money)
+        };
         let mut front = Front {
             offices: &BTreeMap::new(),
             picks: &BTreeMap::new(),
+            draft_market: &draft_market,
             books,
             gms: &mut gms,
             win_pct: &vec![None; teams as usize],

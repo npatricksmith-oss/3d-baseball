@@ -1,3 +1,5 @@
+import { fieldBank, noticeDelay, noticeIndex } from './sound-bank.js'
+
 // One mono recording, decoded once at 24 kHz. Start and length in ms, with
 // 100 ms of silence between pieces. The PA reflections are in each recording.
 export const musicBank = {
@@ -35,12 +37,14 @@ export const musicBank = {
   reggaeton: [325980, 25350],
   boardwalk: [351430, 20470],
   galop: [372000, 3500],
+  country: [375600, 24540],
+  countryPop: [400240, 7460],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
 const entrances = ['steps', 'stomp', 'brass', 'guitar', 'funk', 'dance', 'marimba', 'twang', 'trap']
 const intermissions = [
-  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'pedal',
+  'reggaeton', 'roll', 'garage', 'relay', 'latin', 'hipHop', 'rock', 'pop', 'pedal', 'country',
 ]
 
 // Alternative starts on the beat, in seconds. For a shorter break the DJ
@@ -54,9 +58,12 @@ const starts = {
   garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
   hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
   reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
+  country: [2, 4, 6, 8, 10, 12], countryPop: [1.82, 3.64],
   marimba: [2.05], twang: [1.87], trap: [1.27, 2.58], steps: [1.72, 3.5], stomp: [1.42],
   guitar: [1.88, 3.8], funk: [1.9, 3.85], dance: [1.8], brass: [1.35],
 }
+
+const shortest = track => musicBank[track][1] / 1000 - (starts[track]?.at(-1) ?? 0)
 
 // A change of sides can have two songs: the longer intermission and the
 // first home hitter's own entrance. During a rally a short organ cue can
@@ -73,7 +80,9 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   const game = Number(gameSeed) >>> 0
   const key = game + half * 3 + slot + (play.index ?? 0)
   const answer = organ[key % organ.length]
-  const signature = entrances[(slot - 1) % entrances.length]
+  // Feature the country-pop track in one home slot per game. Everyone
+  // keeps the same entrance when the order comes around again.
+  const signature = slot - 1 === game % entrances.length ? 'countryPop' : entrances[(slot - 1) % entrances.length]
   const cues = []
   const end = change.duration - .55 * rate
   function add(kind, delay, until, ...choices) {
@@ -98,7 +107,7 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   } else if (change.walkUp) {
     if (play.pitch.hitBatter || play.pitch.call === 'HitByPitch') return []
     let delay = Math.max(1.35 * rate, change.walkUp.depart ?? 0)
-    if (before.top) {
+    if (next.top) {
       // Play the defense off after an out, never cheer a visiting hit.
       // A late, close call or a runner in scoring position gets more air.
       if (!scored && next.outs > before.outs && !(close && runners(next)) &&
@@ -113,33 +122,35 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
         // Reserve the transition and the shortest cut of this hitter's
         // song, with at least five seconds for the introduction.
-        const shortest = musicBank[signature][1] / 1000 - (starts[signature]?.at(-1) ?? 0)
-        const finish = add('rally', delay, end - Math.max(5, shortest + .28) * rate,
+        const finish = add('rally', delay, end - Math.max(5, shortest(signature) + .28) * rate,
           key % 2 ? 'climb' : 'bounce', answer, 'slide')
         if (finish) delay = finish + .28 * rate
       }
       add('walkUp', delay, end, signature)
     }
   } else if (!change.pitchers) {
-    // Reserve the last part of the break for the home leadoff hitter.
-    // The first public address message has usually finished by 12 s.
+    // Every change of sides has music. Give the crowd a little longer
+    // after a run or a close escape. Both park notices play at real speed.
+    const stretch = half === 13
+    const pause = stretch ? (close ? 5 : 3.5) : (scored || close || runners(before) ? 4.55 : 2.7)
+    const afterNotice = noticeIndex(play.pitch) < 0 ? 0 : noticeDelay + (fieldBank.pa[1] / 1000 + .45) * rate
+    // Protect a complete refrain at the stretch, even at double speed.
+    // In a tight window shorten the pause, then the home entrance.
+    const minimum = shortest(stretch ? 'stretch' : 'skip') * rate
+    const delay = Math.max(afterNotice, 1.35 * rate, Math.min(pause * rate, end - minimum))
+    const gap = .45 * rate
     const room = Math.max(6.1, musicBank[signature][1] / 1000 + .59) * rate
-    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room,
-      half === 1 ? 12.5 * rate : 0)
-    const leadoff = !next.top && change.walkUpAt != null && entrance + 4.6 * rate <= end
-    const until = leadoff ? entrance - .45 * rate : end
-    const pa = play.pitch.lineScore && (half === 1 || half === 8)
-    if (!pa && !(scored && before.top)) {
-      if (half === 13) {
-        add('change', (close ? 5 : 3.5) * rate, until, 'stretch', 'shuffle', 'climb')
-      } else if (!(close && runners(before)) && half % 4 !== 0) {
-        // Fixed quiet breaks and the stretch don't use up a song.
-        const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
-        const pick = (game + slotNumber) % intermissions.length
-        // The park's previous stretch shuffle still gets a turn in the rotation.
-        const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
-        add('change', (close || runners(before) ? 4.55 : 2.7) * rate, until, song, 'shuffle', answer)
-      }
+    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room, delay + minimum + gap)
+    const leadoff = !next.top && change.walkUpAt != null &&
+      entrance + Math.max(4.6, shortest(signature)) * rate <= end
+    const until = leadoff ? entrance - gap : end
+    if (stretch) {
+      add('change', delay, until, 'stretch')
+    } else {
+      // The stretch is the only break outside the rotation.
+      const pick = (game + half - Number(half > 13)) % intermissions.length
+      const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
+      add('change', delay, until, song, 'shuffle', answer, 'skip')
     }
     if (leadoff) add('walkUp', entrance, end, signature)
   }
@@ -154,7 +165,7 @@ export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
   return first ?? null
 }
 
-// Decode to a single mono buffer at its native rate (about 34 MB). The
+// Decode to a single mono buffer at its native rate (about 39 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null
