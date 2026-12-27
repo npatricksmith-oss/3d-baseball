@@ -343,6 +343,7 @@ function reach(pose, actor, point, weight, tag) {
 
 // Bend from the waist, keeping the spine the same length. Carry the
 // remaining reach through both hips and refit the knees over the prints.
+const LOWEST_HIPS = 0.42
 function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const stride = ease(offset.length() / stature, 1, 1.45)
   if (!stride && !lean.lengthSq()) return
@@ -350,9 +351,21 @@ function tagStance(pose, { plant, offset, step: out }, lean, stature) {
   const step = ease(out, 0, 0.94)
   lean.z -= 0.14 * stature * stride * step
   const spine = pose.neck.clone().sub(pose.pelvis)
-  const bend = lean.clone().clampLength(0, 0.32 * stature)
-  const tilted = spine.clone().add(bend).setLength(spine.length())
-  const shift = spine.add(lean).sub(tilted)
+  const shifted = (most) => {
+    const tilted = spine.clone().add(lean.clone().clampLength(0, most * stature)).setLength(spine.length())
+    return spine.clone().add(lean).sub(tilted)
+  }
+  let shift = shifted(0.32)
+  // He bends down farther before his hips go to the ground.
+  if (pose.pelvis.z + shift.z < LOWEST_HIPS * stature) {
+    let [less, most] = [0.32, 1.1]
+    for (let i = 0; i < 12; i++) {
+      const half = (less + most) / 2
+      if (pose.pelvis.z + shifted(half).z < LOWEST_HIPS * stature) less = half
+      else most = half
+    }
+    shift = shifted(most)
+  }
   pose.pelvis.add(shift)
 
   // Step under a long tag. Fix the landing relative to the tag instant,

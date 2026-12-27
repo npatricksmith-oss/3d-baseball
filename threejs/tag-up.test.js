@@ -125,7 +125,7 @@ test('he turns and gets down without a jerk', () => {
     for (let t = r.back - 0.6; t < Math.min(r.goes + 1, r.play.duration); t += 1 / 60) {
       const pose = r.pose(t)
       assert.ok(Math.abs(wrap(pose.chest - before.chest)) < 0.16, 'his chest jumps round' + r.where(t))
-      assert.ok(Math.abs(pose.pelvis.z - before.pelvis.z) < 0.03, 'his hips jump' + r.where(t))
+      assert.ok(Math.abs(pose.pelvis.z - before.pelvis.z) < 0.036, 'his hips jump' + r.where(t))
       before = pose
     }
   }

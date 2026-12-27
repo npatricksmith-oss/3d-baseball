@@ -522,7 +522,7 @@ export function headFirst(pose, actor, slide, t, style) {
   const mirror = away ? -away : 1
   const ahead = slide.reach ?? 0
   // He pushes up off the dirt while he still slides on.
-  const lying = Math.max(touched ? Math.max(at + 0.2, end - 0.15) : end + 0.1, slide.tag ?? 0)
+  const lying = Math.max(touched && !home ? Math.max(at + 0.2, end - 0.15) : end + 0.1, slide.tag ?? 0)
   const phase = (t - lying) / Math.max(0.001, up - lying)
   const gather = ease(phase, 0, 0.34)
   const stand = ease(phase, 0.55, 1)
