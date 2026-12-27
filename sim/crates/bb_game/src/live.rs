@@ -43,6 +43,7 @@ mod infield_fly;
 mod jump_throw;
 mod keep_after;
 mod leave_to_second;
+mod let_it_come;
 mod misplay;
 mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
@@ -7597,6 +7598,8 @@ impl<'a> Sim<'a> {
             .fold(f64::NEG_INFINITY, f64::max);
         // The take under control: (ready, take point, ball time, arrival speed).
         let mut controlled: Option<(f64, Vec3, f64, f64)> = None;
+        // An infielder then lets the ball come for as long as that costs him no out.
+        let mut wait = let_it_come::Wait::default();
         // A ball coming at him (at his intercept it is moving toward where he is) he takes in
         // front of him, never at a point it reaches after passing him: a real fielder does not
         // back off a ball he can take in front of him (`ball_passed_him`).
@@ -7615,7 +7618,7 @@ impl<'a> Sim<'a> {
         let mut t = fd.t_int;
         while t <= t_last + 1e-9 {
             let settled =
-                !for_bag && (controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest);
+                !for_bag && (!wait.on() && controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest);
             if settled && best.is_some_and(|b| t >= b.0) {
                 break;
             }
@@ -7682,7 +7685,15 @@ impl<'a> Sim<'a> {
                     let straight = vc.map_or(f64::INFINITY, |vc| t + each.clone().map(|k| at_base(p, along * vc, k)).fold(f64::INFINITY, f64::min));
                     // Under control: the first take down to `CONTROL_MPS` that leaves a set throw its
                     // margin; with none, the slowest that does. (Down to it he brakes no further.)
-                    if let Some(vc) = vc.map(|vc| if first { v } else { vc })
+                    let slow = vc.map(|vc| if first { v } else { vc });
+                    if wait.on() {
+                        match slow.filter(|&vc| {
+                            vc <= CONTROL_MPS && wait.keeps(&deadline, |b| t + at_base(p, along * vc, b))
+                        }) {
+                            Some(vc) => controlled = Some((straight, p, t, vc)),
+                            None => wait = Default::default(),
+                        }
+                    } else if let Some(vc) = slow
                         && controlled
                             .is_none_or(|c| c.3 > CONTROL_MPS && vc < c.3 - CONTROL_STEP_MPS)
                         && deadline.iter().enumerate().any(|(k, d)| {
@@ -7690,6 +7701,9 @@ impl<'a> Sim<'a> {
                         })
                     {
                         controlled = Some((straight, p, t, vc));
+                        if i < 6 && vc <= CONTROL_MPS {
+                            wait = let_it_come::Wait::from(&deadline, |b| t + at_base(p, along * vc, b));
+                        }
                     }
                     let take = (straight, if first { f64::INFINITY } else { vc.unwrap_or(v) });
                     // Rounding it for the base: from w = p − ROUND_M·u, then through p toward the
@@ -16449,6 +16463,7 @@ mod tests {
     mod keep_after_tests;
     mod leave_to_second_tests;
     mod left_fly_tests;
+    mod let_it_come_tests;
     mod liner_freeze_tests;
     mod no_hurry_tests;
     mod on_the_run_tests;
@@ -21483,7 +21498,8 @@ mod tests {
     // An outfielder runs down a deep fly on a direct route. On the owner's saved play (seed
     // 67906, play 10) he looped 8.45 m wide toward the wall and back, because his read put a
     // spinning ball's landing spot far from the real one. In three games, on each catch in the
-    // air after a run of 15 m or more, take how far he strays from the straight line.
+    // air after a run of 15 m or more, take how far he strays from the straight line. A ball
+    // between two men does not count: one of them first runs behind the other to back him up.
     #[test]
     fn outfielders_run_down_deep_flies_without_circling() {
         let mut strays = Vec::new();
@@ -21502,6 +21518,15 @@ mod tests {
                 let (Some(p0), Some(p1)) = (pts.first(), pts.last()) else { continue };
                 let chord = Vec3::new(p1.x - p0.x, p1.y - p0.y, 0.0);
                 if m::hypot(chord.x, chord.y) < 15.0 {
+                    continue;
+                }
+                let between = step.viz.actors.iter().any(|(id, track)| {
+                    *id != f_id
+                        && id >> 7 == f_id >> 7
+                        && (7..=9).contains(&(id & 0x7F))
+                        && track.iter().rfind(|(t, _)| *t <= t_sec).is_some_and(|(_, p)| m::hypot(p.x - p1.x, p.y - p1.y) < 12.0)
+                });
+                if between {
                     continue;
                 }
                 let u = chord.normalized();
