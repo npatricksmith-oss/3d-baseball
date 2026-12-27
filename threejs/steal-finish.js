@@ -54,7 +54,7 @@ export function finishSteals(play, park, nextPlay) {
   if (!play.pitch?.before || !play.actors) return play
   const slides = play.actors.flatMap((actor) => {
     const slide = stealSlide(play, actor)
-    return slide ? [{ actor, up: slide.end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) }] : []
+    return slide && slide.up == null ? [{ actor, up: slide.end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) }] : []
   })
   if (!slides.length) return play
   const goesOn = halfGoesOn(play)

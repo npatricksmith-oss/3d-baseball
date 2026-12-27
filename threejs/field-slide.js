@@ -196,6 +196,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
 // The export names the runners who go in head first (play.headFirst). Draw the
 // others feet first, including the trail runner of a double steal, without
 // inferring a slide on an ordinary walk. With no throw he goes in standing up.
+// If the throw gets away he is up again at once (`up`) and runs on from the bag.
 const steals = new WeakMap()
 // How far past the base the recording has him slide on, head first.
 const SLID_ON_S = 0.9
@@ -213,12 +214,19 @@ export function stealSlide(play, actor) {
   const track = actor.recorded ?? actor.track
   if (steals.has(track)) return steals.get(track)
   let slide = null
+  let up
   for (let i = track.length - 1; i > 0; i--) {
     const [end, to] = track[i]
     const [start, origin] = track[i - 1]
     const delta = new V(...to).sub(new V(...origin))
+    if (delta.length() < 0.001) continue
+    // Steps he runs after the slide, away from the bag he slid into.
+    if (from && delta.x > 0 && delta.y < 0 || !from && delta.x < 0 && delta.y < 0) {
+      up = start
+      continue
+    }
     // Head first he slides on past the base and comes back, in steps of a tenth of a second.
-    if (delta.length() < 0.001 || end - start < 0.101 && (end - track.at(-1)[0]) > -2.3) continue
+    if (end - start < 0.101 && end - (up ?? track.at(-1)[0]) > -2.3) continue
     const tagged = play.catches?.some(c => c.tags?.some(tag => tag.runner === actor.id))
     if (end - start <= 0.451 && (tagged || end - start >= 0.449) &&
         delta.length() > 1 && delta.x < 0 && (from ? delta.y < 0 : delta.y > 0)) {
@@ -226,7 +234,7 @@ export function stealSlide(play, actor) {
       const short = from ? Math.abs(to[0] + to[1]) / Math.SQRT2 : Math.abs(to[0]) * Math.SQRT2
       slide = { from, start, end, heading: angle(delta), spot: new V(...to),
         speed: delta.length() / (end - start), headFirst: play.headFirst?.includes(actor.id) ?? false,
-        short, touched: short < 0.07, past: pastOf(track, new V(...to), angle(delta), end) }
+        up, short, touched: short < 0.07, past: pastOf(track, new V(...to), angle(delta), end) }
     }
     break
   }

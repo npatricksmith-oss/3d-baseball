@@ -1573,3 +1573,20 @@ After the ball is gone and there is nothing to field, a pitcher now comes up slo
 back leg swings on and lands turned (`until`, `easyHips`, `easyArm` in `delivery.js`), as in six MLB clips from center field.
 
 **Still different:** real clothes hang and fold, and ours are smooth. Many real pitchers step off the mound to the side after a pitch.
+
+## Before the pitch
+
+Every fielder used to stand still in the same half crouch until just before the pitch arrived. `prep-step.js` gives
+each man a way to wait, a bend, a step and a hop.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Perry Hill, infield coach, "The 6 F's of Infielding"](https://www.youtube.com/watch?v=pkRofgRjcP0) (read from the transcript) | Stand as you like. At the pitcher's first move bend the back and take the glove off the body. As his arm goes forward, a step of half a shoe with the right foot, then the feet separate. Down on the balls of the feet with the ball in the hitting zone. A base 2 to 3 inches wider than the shoulders on each side | The order and the clock (`BENDS`, `STEP_S`, `SPLIT_S`, `LANDS_S`). The step is 12 to 31 cm, **by eye** |
+| [MLB.com on the Phillies' infielders, 2021](https://www.mlb.com/news/phillies-infielders-work-on-setup-drills) | They move with the pitcher: a shuffle, a quick hop or a bend, ready just before the ball gets to the plate | Everything ends by contact |
+| [GRB Academy](https://grbacademy.com/2020/01/29/the-importance-of-pre-pitch-movement/) and [Diamond Defense Academy](https://www.diamonddefenseacademy.com/pre-pitch-routine) | One step with each foot and a small hop, 1 to 2 inches high; middle infielders split, corner infielders hop | The hop lifts the shoes 2 to 5 cm |
+| The owner's reference films of two shortstops, not in the repository | One stays tall, with his bare hand at the belt and the glove swinging out as he lands. The other sits down with his thighs level and comes up into the step | `staysTall`, `sitsDown`, `hipBend`, `stanceHalf`, all **by eye** |
+
+Which man has which habit comes from his player number. No source gives how many men do each. Outfielders do the same
+with a smaller step and hop, which is **an estimate**.
+
+**Still different:** the real shortstop has his weight a little more over one leg as he steps, and both films show a rounder back.

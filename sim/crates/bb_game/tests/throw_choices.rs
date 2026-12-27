@@ -686,7 +686,10 @@ fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
         "{wild} throws of {} got away",
         short + enough
     );
-    assert!(short >= 10, "{short} balls left him 0.25 to 0.7 s at second");
+    assert!(
+        short >= 10,
+        "{short} balls left him 0.25 to 0.7 s at second"
+    );
     assert!(enough >= 10, "{enough} balls left him 0.75 s at second");
 }
 

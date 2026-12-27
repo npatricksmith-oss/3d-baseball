@@ -11,7 +11,7 @@ import { HIP_HALF, legTarget, soleHeight, studShift, withinReach } from './legs.
 import { Vector3 as V, MathUtils, Quaternion } from 'three'
 import { poseAt, batAt } from './tracks.js'
 import { BOX_APART, BOX_OPEN, EASY_SWING, SETTLE_BACK, gait, passThigh, runningArm, runningTorso, tipHips, turnLean, shoulderTip } from './gait.js'
-import { across, ease, forward, joint, turn as angleMix } from './motion.js'
+import { across, bagDistance, ease, forward, joint, turn as angleMix } from './motion.js'
 import { profile } from './profiles.js'
 import { between as angleTo } from './crew-look.js'
 import { eyesAt, headTurn, NECK } from './eyes.js'
@@ -832,6 +832,10 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       // Off the ground behind him the knee has begun to bend, or it folds in one frame.
       // It bends little by little over 10 cm of height, or the shoe jerks up.
       withinReach(hip, ankle, 0.424 * stature, ease(ankle.z - soleHeight(heel), 0.02, 0.1) * (1 - ease(run.walk, 0, 0.5)))
+      // Where the leg is too short to keep the shoe flat on a base, he stays on it with his toes.
+      const over = ankle.z - 0.09 - soleHeight(heel)
+      if (over > 0 && bagDistance(ankle, base) < 0.36)
+        heel += Math.min(0.35, over / 0.142) * (1 - ease(step.clear ?? 0, 0, 0.1))
     }
     // Keep the whole sole clear through the crossover as well as in the run.
     const crossover = step.initial && !lead && run.box ? 0.045 * Math.sin(Math.PI * step.travel) : 0

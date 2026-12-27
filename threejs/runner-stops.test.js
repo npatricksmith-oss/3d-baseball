@@ -170,17 +170,21 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
         const settled = at + 0.4
         let set = null
         let still = [true, true]
-        let last = shoes(at + 0.25)
-        for (let t = at + 0.3; t < at + 1; t += 0.05) {
+        let last = shoes(at + 0.3 - 1 / 60)
+        // If he turns round on the bag to go on from there, he steps round one foot at a time.
+        const faces = (t) => momentAt(play, t, info, park).poseOf(actor).hips
+        const by = faces(at + 1) - faces(at + 0.3)
+        const round = Math.abs(Math.atan2(Math.sin(by), Math.cos(by))) > 1
+        for (let t = at + 0.3; t < at + 1; t += 1 / 60) {
           const now = shoes(t)
-          assert.ok(now.some((shoe, n) => on(shoe) && on(last[n]) && distance(shoe, last[n]) < 0.015),
+          assert.ok(now.some((shoe, n) => on(shoe) && on(last[n]) && distance(shoe, last[n]) < 0.005),
             label + ' moves both feet at once after he has stopped on the bag')
           last = now
           if (t < settled - 1e-6) continue
           set ??= now
           still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.03)
         }
-        assert.ok(still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
+        assert.ok(round || still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
       }
     }
   }
