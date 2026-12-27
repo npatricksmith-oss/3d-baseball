@@ -13,8 +13,9 @@ const MOVING_MPS = 2
 const AT_BAG_M = 0.28
 // How far before and after the base the curve may start and end, in metres.
 // The one that asks least of his legs is drawn.
-// The first two are for one who starts from close to the base.
-const IN_M = [0.8, 1.6, 2.5, 4, 6, 8, 10, 12]
+const IN_M = [2.5, 4, 6, 8, 10, 12]
+// For one who starts from close to the base, when none of those will do.
+const NEAR_IN_M = [0.8, 1.6]
 const OUT_M = [1.2, 2, 3.5, 5, 7, 9]
 // How far the curve keeps to its own way at each end, as a share of its length.
 const EASY = 1.3
@@ -159,14 +160,17 @@ export function roundBases(play, base) {
         const [before, after] = [way(track, at - LOOK_S, at), way(track, at, at + LOOK_S)]
         if (Math.min(before.length(), after.length()) < LOOK_S * MOVING_MPS || before.angleTo(after) < SHARP) continue
         let best = null
-        for (const from of IN_M.map((m) => awayAt(track, at, -1, m)))
-          for (const to of OUT_M.map((m) => awayAt(track, at, 1, m))) {
-            if (from == null || to == null || (id === play.batter && from < swung) || from < LOOK_S) continue
-            if (kept.some(([a, b]) => a < to + 0.1 && b > from - 0.1)) continue
-            const next = bend(track, bag, at, from, to)
-            if (!next || (raced(at) && Math.abs(next.crossed - at) > SAME_S)) continue
-            if (!best || next.hardest < best.hardest) best = next
-          }
+        for (const metres of [IN_M, NEAR_IN_M]) {
+          if (best) break
+          for (const from of metres.map((m) => awayAt(track, at, -1, m)))
+            for (const to of OUT_M.map((m) => awayAt(track, at, 1, m))) {
+              if (from == null || to == null || (id === play.batter && from < swung) || from < LOOK_S) continue
+              if (kept.some(([a, b]) => a < to + 0.1 && b > from - 0.1)) continue
+              const next = bend(track, bag, at, from, to)
+              if (!next || (raced(at) && Math.abs(next.crossed - at) > SAME_S)) continue
+              if (!best || next.hardest < best.hardest) best = next
+            }
+        }
         if (best) track = onCurve(track, best)
       }
     })
