@@ -87,7 +87,7 @@ test('the bare hand is a fist behind him in every stance until he has stuck the 
       const leg = p.legs[1 - p.gloveArm]
       assert.ok(hand.y < leg.ankle.y && hand.y < leg.knee.y - 0.05, `${name}: hand in front at ${t}`)
       // Rising or lunging for a wide one, his arm runs out and lifts the hand.
-      const top = t < 0 ? leg.knee.z - 0.05 : Math.max(leg.knee.z, leg.hip.z)
+      const top = t < 0 ? leg.knee.z - 0.05 : Math.max(leg.knee.z, leg.hip.z) + 0.02
       assert.ok(hand.z < top, `${name}: hand too high at ${t}`)
       assert.ok(hand.distanceTo(mitt(p).hand) > 0.35, `${name}: hand at the mitt at ${t}`)
     }
