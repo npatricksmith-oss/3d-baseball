@@ -13,6 +13,8 @@ import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
 import { FIRST_PITCH_MIN, bannerFor, changeBanner, pitcherBanner } from './change-banner.js'
+import { betweenHitters, walkUpCard, walkUpIndex } from './walk-up-card.js'
+import './walk-up-card.css'
 import { homeRunCard, homeRunFor } from './home-run-card.js'
 import { managerMoment, managerPanel, nextWait } from './manager.js'
 import { halfAfter, landing, nextShown, reached, skipChoices, worthWatching } from './pacing.js'
@@ -206,6 +208,7 @@ async function start(initial = null) {
   viewerReady = true
   const card = lineScoreCard(byId('line-score'))
   const banner = changeBanner(byId('change-banner'))
+  const hitterCard = walkUpCard()
   const homeRun = homeRunCard(byId('home-run'))
   // The play whose card has been shown (and dismissed) on this pass.
   let cardDone = -1
@@ -619,7 +622,13 @@ async function start(initial = null) {
     return !!live && !live.over && list.selectedIndex === data.plays.length - 1
   }
   const everyPitch = () => show.value === 'every'
-  const upcomingSound = () => breakSound(data.plays, list.selectedIndex, sideChange, everyPitch())
+  // Keep the graphic and the announcement on the same plan when
+  // skipping pitches or replacing a hitter during a break.
+  let entrance
+  function planEntrance() {
+    entrance = breakSound(data.plays, list.selectedIndex, sideChange, everyPitch())
+    return entrance
+  }
   // Open the Manager menu now if the ball is not in play. Returns false if it is, or 'soon'
   // while the simulator still works on the next pitch.
   function openManager() {
@@ -746,7 +755,7 @@ async function start(initial = null) {
       // The half is over or a new pitcher comes in: the players move behind the banner.
       readBanner()
       // In a live game the viewer learns about this break only now.
-      sound.planMusic(play, data.plays[newest], upcomingSound(), data.seed, {
+      sound.planMusic(play, data.plays[newest], planEntrance(), data.seed, {
         pinch: substitute || entersToHit(data.plays, newest), first: firstTrip(data.plays, newest),
       })
       maxTime = play.duration + sideChange.duration
@@ -902,7 +911,7 @@ async function start(initial = null) {
         byId('cues').replaceChildren(...cueItems().map(cueButton))
       }
     }
-    const planned = upcomingSound()
+    const planned = planEntrance()
     if (previous === planned) return
     // Leave the current pitch, its sounds and the running clock alone.
     sound.planMusic(play, data.plays[index], planned, data.seed, {
@@ -949,7 +958,7 @@ async function start(initial = null) {
       continuous,
       opening, pinch: sideChange && entersToHit(data.plays, index), first: sideChange && firstTrip(data.plays, index),
     })
-    const planned = upcomingSound()
+    const planned = planEntrance()
     if (planned !== sideChange) sound.planMusic(play, nextPlay, planned, data.seed, { opening })
     time.min = startTime
     if (inning) controls(list.selectedIndex)
@@ -1067,7 +1076,12 @@ async function start(initial = null) {
     const firstSign = changing ? null : firstSignText(play, t)
     const call = changing ? null : activeCall(signals, t)
     const clubs = clubColors?.map((color) => ({ color, text: clubText(color) }))
-    banner.show(changing ? breakBanner : null, clubs)
+    const incoming = !inning || again || reel || data.saved || card.visible ? null
+      : walkUpIndex(data.plays, list.selectedIndex, t, play.duration, opening, entrance, rate)
+    document.body.classList.toggle('between-hitters', !!inning && !data.saved && !again && !reel &&
+      betweenHitters(play, data.plays[list.selectedIndex + 1], t))
+    hitterCard.show(data, incoming, gameCodes, clubs)
+    banner.show(changing && incoming == null ? breakBanner : null, clubs)
     homeRun.show(homer && t >= homer.at && !changing && !card.visible ? homer : null, clubs)
     // Keeps its place while the banner is up: on phones the field would change size without it.
     if (inning) byId('scoreboard').style.visibility = changing && !!breakBanner && !sideChange.pitchers ? 'hidden' : ''
