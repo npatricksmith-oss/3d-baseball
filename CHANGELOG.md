@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #993 · Pitchers step straight to a ball hit back at them, fielders reach lower and longer for a backhand, the catcher tags with his body over the runner, hitters leave the box with the short front step of real ones, every fielder hops into his stance before each pitch, a first baseman runs on over the base after he takes the ball there himself, and a runner walks back to his base after a pitch that nobody hits.
 - 2026-12-27 · #1011 · The metrics ledger now has the numbers for wild pitches, the lead off third and the other game changes of PR #991.
 - 2026-12-27 · #992 · Players wear numbers like real major leaguers of their position, so there are far fewer high numbers.
 - 2026-12-27 · #1007 · Second basemen and shortstops keep running for a close grounder when an early look makes it seem just out of reach.
