@@ -1725,7 +1725,9 @@ fn practice(path: &Path, opponent: &str, place: &str, seed: &str) -> Result<(Liv
 /// the one it began with, there is no game, and the opening says only that (league-spec §9.7).
 fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), String> {
     let id: u32 = id.parse().map_err(|_| "Invalid game number.")?;
-    let (save, league, club) = open_my_club(path)?;
+    let (mut save, mut league, club) = open_my_club(path)?;
+    save.give_real_numbers(&mut league)
+        .map_err(|e| e.to_string())?;
     let next = league
         .next_game_of(club)
         .map_err(|e| format!("The day could not be played: {e:?}"))?
