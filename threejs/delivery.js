@@ -669,14 +669,21 @@ export function holdSet(play, actor, t, style, pose, weight) {
 }
 
 // `stay` is a pitch after which he has nowhere to go: see finishClock.
+const STILL_BENT = 55 * rad
 export function delivery(play, actor, now, style, pose, weight,
-  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false }) {
+  { resetAt, hurry, fieldTurn = 0, throwOver = false, stepping = false, stay = false, bent = 0 }) {
   const t = stay ? finishClock(now, style.delivery.lands) : now
   const stretch = throwOver || play.actors.some((a) => !a.fielding && a.id !== play.batter)
   const reach = reachFor(play, actor, style, stretch)
   const { residual, raise: armUp } = reach
   const b = place(body(play, actor, t, style, stretch, throwOver, stay, reach), style, reach.shift, carried(t))
   const { hand, at, heading, m, e, form } = b
+  // With a ball coming right back at him he does not come up out of his finish.
+  if (bent) {
+    const up = b.neck.clone().sub(b.pelvis)
+    const more = bent * Math.max(0, STILL_BENT - up.angleTo(new V(0, 0, 1))) * ease(t, 0.2, 0.36)
+    if (more) b.neck.copy(b.pelvis).add(up.applyAxisAngle(new V(0, 0, 1).cross(forward(home)).normalize(), more))
+  }
   const s = style.stature
   // He bends at the hip joints, so the belt tips with the trunk.
   const spine = b.neck.clone().sub(b.pelvis).normalize()

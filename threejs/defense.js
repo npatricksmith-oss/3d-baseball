@@ -42,7 +42,7 @@ import { playStart } from './swing.js'
 import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
 import { HOP_RISE } from './crow-hop.js'
-import { fieldingBody, fieldsFreely } from './fielding-body.js'
+import { fieldingBody, fieldsFreely, staysBent } from './fielding-body.js'
 import { highArm, leadArm, sideArm, slotOf, throwingArm } from './throw-arm.js'
 import { cutHands, cutPlan, plannedCut, pointing } from './cut-call.js'
 import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-ready.js'
@@ -1923,8 +1923,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     })
     if (body) {
       // A pitcher has to come out of his finish first. A ball that is on him
-      // sooner he takes as he is.
-      const free = role === 1 ? ease(t, 0.85, 1.12) * ease(event.at, 1.1, 1.4) : 1
+      // sooner he takes as he is. For a low one he is still bent, and goes on down from there.
+      const free = role === 1 ? lerp(ease(t, 0.85, 1.12) * ease(event.at, 1.1, 1.4), ease(t, 0.42, 0.88), staysBent(event, contact)) : 1
       const own = body.weight * free * (flip ? 1 - ease(dt, 0.05, 0.3) : 1)
       if (event.hop) {
         const rise = curve(release, HOP_RISE)[0] * style.stature * ease(dt, 0.05, 0.3)
@@ -3080,6 +3080,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         hurry,
         fieldTurn: offMound ? opening : 0,
         stay,
+        bent: staysBent(event, contact),
       })
     : pose
 }
