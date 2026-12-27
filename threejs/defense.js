@@ -2043,6 +2043,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     heading + (watching && back.head * watching) + reset * ease(dt, 0.085, 0.34) - 0.057 * throwingSide * finish + 0.094 * rest.shift * loose +
     (!actor.fielding ? run.bank * 0.9 * (1 - shuffle) : 0) +
     glance * (1 - faceThrow) * (1 - faceBall)
+  // Up with the ball and in no hurry, he looks for the man he will throw it to.
+  if (event?.target && event.throwAt != null && role > 2 && !outfield && !flip && !event.bag && !event.caughtInAir) {
+    const looks = ease(event.throwAt - event.at, 1, 1.45) * ease(dt, 0.4, 0.8) * (1 - ease(release, -0.5, -0.1))
+    const over = clamp(turn(0, angle(event.target) - heading, 1), chest - heading - NECK, chest - heading + NECK)
+    head = lerp(head, heading + over, looks)
+  }
   // Check the way back over the left shoulder.
   const checkBase = run.lead?.glance ?? 0
   head -= checkBase
@@ -2432,7 +2438,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // that his hands part a tenth of a second sooner.
   const circle = throws && role > 2 && role < 7 ? ease(event.throwAt - event.at, 0.6, 0.85) : 0
   const parts = 0.1 * circle
-  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41 - parts, -0.165 - 1.6 * parts)) : 0
+  // With a long wait before the throw he holds the ball in the glove at his belt.
+  const funnel = takenAt ? beside * ease(dt, -0.32, -0.16) * (1 - ease(release, -0.41 - parts, -0.165 - 1.6 * parts)) *
+    (1 - ease(event.throwAt - event.at, 1, 1.45) * ease(dt, 0.45, 0.95)) : 0
   // The glove forearm crosses in front of that thigh and over it, not through it.
   function overThigh(at) {
     const { hip, knee } = legs[throwingSide > 0 ? 1 : 0]
