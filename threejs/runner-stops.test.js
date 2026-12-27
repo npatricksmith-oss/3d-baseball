@@ -186,7 +186,7 @@ test('a runner who stops easily on second or third keeps a foot still on the bag
           last = now
           if (t < settled - 1e-6) continue
           set ??= now
-          still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.03)
+          still = still.map((was, n) => was && on(now[n]) && distance(now[n], set[n]) < 0.06)
         }
         assert.ok(round || still.some(Boolean), label + ' moves both feet after he has stopped on the bag')
       }

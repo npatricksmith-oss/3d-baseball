@@ -16,8 +16,10 @@ const IN_WAY_M = 1
 
 // When he sets off again after the slide, if he does. Head first he may first slide on past the
 // base and come back (`past`).
-function movesOn({ track }, { end }, { spot, past }) {
-  return track.find(([t, at]) => t > end + 0.1 && spot.distanceTo(new V(...at)) > MOVED_M + past)?.[0] ?? Infinity
+function movesOn({ track }, { end, to }, { spot, past }) {
+  // At home he comes to rest past the plate.
+  const rests = to ? new V(...to) : spot
+  return track.find(([t, at]) => t > end + 0.1 && rests.distanceTo(new V(...at)) > MOVED_M + past)?.[0] ?? Infinity
 }
 
 // The side to go by on: away from the man who has the ball at the base, or is

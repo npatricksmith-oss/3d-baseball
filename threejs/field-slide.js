@@ -378,7 +378,7 @@ export function feetFirst(pose, actor, slide, t, style) {
       from.addScaledVector(forward(heading), late)
       // The heel that comes up to his seat as he runs goes down before that.
       const flat = Math.hypot(from.x, from.y)
-      const near = 0.7 * leg.length
+      const near = 0.64 * leg.length
       if (flat < near) ankle.z = Math.min(ankle.z, leg.hip.z + (seat.z - leg.hip.z) * weight - Math.sqrt(near ** 2 - flat ** 2))
     }
     // Put out on the way in, he slides on across the base, and his legs ride up over it. The

@@ -167,18 +167,25 @@ function movement(play, actor, base) {
   }
 }
 
-// A man who steals head first touches the bag with his hand, not a shoe.
+// A man who goes in head first touches the bag with his hand, not a shoe.
 // The open hand is laid on top of the 9 cm bag, inside its edge. Tagged out
 // just short of it, he touches nothing.
 function handTouch(play, actor, base) {
+  const own = play.slides?.find((s) => s.runner === actor.id && s.headFirst && s.at != null && s.base < 4)
+  if (own) return { bag: own.base, on: handOn(play, actor, base, own) }
   const slide = stealSlide(play, actor)
   if (!slide?.headFirst) return null
   const bag = slide.from ? 3 : 2
   if (!slide.touched) return { bag, on: !play.pitch.after.bases.includes(actor.id) }
+  return { bag, on: handOn(play, actor, base, slide) }
+}
+
+function handOn(play, actor, base, { base: bag, from, end }) {
   const { timing, events } = current.review(play)
-  const { arms } = current.playerPose(play, actor, slide.end, timing?.contact ?? pitchEnd(play, events), events, base)
-  const on = arms.some(({ hand }) => Math.hypot(hand.x - slide.spot.x, hand.y - slide.spot.y) < 0.23 && hand.z < 0.16)
-  return { bag, on }
+  const { arms } = current.playerPose(play, actor, Math.min(end, play.duration), timing?.contact ?? pitchEnd(play, events), events, base)
+  const d = base / Math.SQRT2
+  const [x, y] = (bag ?? (from ? 3 : 2)) === 3 ? [-d, d] : [0, 2 * d]
+  return arms.some(({ hand }) => Math.hypot(hand.x - x, hand.y - y) < 0.23 && hand.z < 0.16)
 }
 
 function measure(view, play, actor, base, route) {

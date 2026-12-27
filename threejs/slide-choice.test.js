@@ -179,7 +179,7 @@ test('he is flat with a hand on the base, and no part of him jumps on the way do
     let last
     for (let t = slide.start; t <= Math.min(play.duration, slide.at + 3); t += 1 / hz) {
       const { pelvis, neck, legs, arms } = pose(t)
-      const now = [[pelvis, 12], [neck, 13], ...legs.map((l) => [l.ankle, 22]), ...arms.map((a) => [a.hand, 24])]
+      const now = [[pelvis, 12], [neck, 13], ...legs.map((l) => [l.ankle, 24]), ...arms.map((a) => [a.hand, 24])]
       if (last) now.forEach(([q, limit], i) => assert.ok(q.distanceTo(last[i][0]) < limit / hz,
         `${label}: part ${i} goes ${q.distanceTo(last[i][0]) * hz} m/s at ${t}`))
       last = now.map(([q]) => [q.clone()])

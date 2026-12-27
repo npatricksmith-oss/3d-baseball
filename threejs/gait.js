@@ -1807,6 +1807,12 @@ export function gait(
       // extra room on the outside while the player pivots.
       const pivot = ease(Math.abs(to.toe - from.toe), 1.8, 2.9)
       ankle.addScaledVector(wide, side * 0.075 * pivot * passing)
+      // Where he turns round so quickly that it comes across the other shoe, it goes round that one.
+      const about = ease(Math.abs(to.toe - from.toe), 1.25, 1.8) * ease(lift, 0, 0.12)
+      if (about) {
+        const [way, gap] = betweenShoes({ ankle, toe }, support)
+        ankle.addScaledVector(way, about * Math.max(0, SHOE_WIDTH - gap))
+      }
       // Carry the swinging toes over a planted cleat on the restart.
       if (support.restart) {
         const close = 1 - ease(ankle.distanceTo(support.ankle), 0.28, 0.43)
