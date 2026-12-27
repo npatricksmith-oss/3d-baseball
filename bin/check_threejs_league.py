@@ -222,7 +222,8 @@ def front_office(page, capture, click, screenshot, before):
         page.locator("#hub-tabs").get_by_text("Front office", exact=True).click()
     market = answer.value.json()
     club = next(c for c in market["clubs"] if c["id"] == mine)
-    room = f"${(market['cap'] - club['payroll'][0]) / 100:.1f}M"
+    left = market["cap"] - club["payroll"][0]
+    room = f"${left / 100:.{2 if left % 10 else 1}f}M"
     expect(content.locator(".scout-sum")).to_contain_text(room)
     expect(content.locator(".stat-table tbody tr")).to_have_count(sum(p["club"] == mine for p in market["players"]))
     screenshot("front-contracts")

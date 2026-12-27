@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import random
 import re
+import secrets
 import shutil
 import signal
 import stat
@@ -48,6 +49,12 @@ STATE = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "3d-ba
 SAVED = Path(os.getenv("BB_SAVED_GAMES", Path.home() / "3D Baseball Saved Games"))
 HALVES = ("both", "top", "bottom")
 MAX_INNING = 99
+# Games use the same address each time. Then a page can still send its reports after the launcher was
+# closed and opened again, and the next game finds the reports that an earlier page had to keep.
+# A terminal has its own, so that a game from another laptop (threejs_remote.sh) does not need the address
+# of a game here. A saved page can hold its own scripts, so it never shares an address with the league.
+WINDOW_PORT, TERMINAL_PORT, SAVED_PORT = 23170, 23171, 23172
+PLACES = {WINDOW_PORT: "window", TERMINAL_PORT: "terminal", SAVED_PORT: "saved"}  # What must be opened again.
 SAVE_VERSION = 1
 REEL, INNING, WHOLE = range(3)
 
@@ -768,7 +775,12 @@ def respond_json(handler, answer, limit):
         return
     try:
         length = int(headers.get("Content-Length", "0"))
-        if not 0 < length <= limit:
+        if length > limit:
+            # Read it all the same. The browser takes an answer in the middle of its request for a lost connection.
+            while length > 0 and (part := handler.rfile.read(min(length, 1 << 20))):
+                length -= len(part)
+            raise threejs_flags.FlagError("The request is too large.")
+        if length <= 0:
             raise ValueError()
         result, status = answer(json.loads(handler.rfile.read(length))), 200
     except threejs_flags.FlagError as error:
@@ -777,6 +789,9 @@ def respond_json(handler, answer, limit):
         result, status = {"error": "The request is not in the expected form."}, 400
     except (LaunchError, OSError) as error:
         result, status = {"error": f"Could not keep the play report. {error}"}, 500
+    except Exception as error:  # Without an answer the viewer would say that the launcher has stopped.
+        print(f"{handler.path} failed. {type(error).__name__}: {error}", file=sys.stderr)
+        result, status = {"error": f"Something unexpected went wrong in the launcher. {error}"}, 500
     payload = json.dumps(result).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
@@ -786,6 +801,21 @@ def respond_json(handler, answer, limit):
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        # The page asks once which game it shows. A report that has to wait can then be sent
+        # through the launcher of a later game.
+        session = getattr(self.server, "session", None)
+        if self.path == "/flag" and session and session.meta:
+            payload = json.dumps({"game": dict(session.meta, id=session.id, commit=session.commit),
+                                  "again": PLACES.get(self.server.server_port)}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+        super().do_GET()
+
     def do_POST(self):
         session = getattr(self.server, "session", None)
         if self.path == "/flag" and session:
@@ -832,6 +862,8 @@ class Session:
     def __init__(self, progress=lambda message: None, open_browser=True):
         self.progress = progress
         self.open_browser = open_browser
+        self.id = secrets.token_hex(8)
+        self.port = 0  # The address to use if it is free. 0 takes any.
         self.meta = None
         self.url = None
         self.server = None
@@ -1015,7 +1047,13 @@ class Session:
         if self.cancelled.is_set():
             raise Cancelled()
         handler = lambda *a, **k: Quiet(*a, directory=str(directory), **k)  # noqa: E731
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        port = self.port if self.saved_path is None else self.port and SAVED_PORT
+        try:
+            self.server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+        except OSError:
+            if not port:
+                raise
+            self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)  # Another game has it.
         self.server.leagues = self.league_jobs if self.saved_path is None else None
         self.server.session = self
         self.server.daemon_threads = True
@@ -1144,42 +1182,57 @@ class Session:
     def flag(self, report):
         """Keep a flagged moment: save the game or standalone play, write a record, file a GitHub issue."""
         raw_report = report
-        picture = raw_report.get("picture") if isinstance(raw_report, dict) else None
         report = threejs_flags.clean(raw_report)
+        picture = raw_report.get("picture")
         if picture is not None:
             picture = threejs_reports.picture_bytes(picture)
+        report_id = raw_report.get("id")
+        if report_id is not None and not (isinstance(report_id, str) and re.fullmatch(r"[0-9a-f-]{8,64}", report_id)):
+            raise threejs_flags.FlagError("The report is not in the expected form.")
         if not self.meta:
             raise LaunchError("There is no game to flag yet.")
-        archive = threejs_flags.clean_play_archive(raw_report, report, self.meta, commit=self.commit)
+        meta, commit, here = self.meta, self.commit, True
+        game = raw_report.get("game")
+        if game is not None and (not isinstance(game, dict) or game.get("id") != self.id):
+            # The page of an earlier game kept this one until a launcher was open again.
+            (meta, commit), here = threejs_flags.clean_game(game), False
+        archive = threejs_flags.clean_play_archive(raw_report, report, meta, commit=commit)
+        folder = SAVED / PLAY_REPORTS_DIR
+        with threejs_flags.sending(folder):
+            path, record = threejs_flags.find_record(folder, report_id) if report_id else (None, None)
+            if not record:
+                path, record = self.keep_report(report, picture, archive, meta, commit, here, report_id)
+            threejs_flags.send_record(path, record, root=ROOT, env=tool_env(), add_picture=add_picture)
+        result = {"issue": record["issue"], "problem": record["issue_problem"], "record": str(path),
+                  "saved": record["saved_game"], "picture": record["picture_url"]}
+        if record.get("play_archive"):
+            result["play_archive"] = record["play_archive"]
+        return result
+
+    def keep_report(self, report, picture, archive, meta, commit, here, report_id):
+        """Write the report on this laptop, before GitHub has a part in it. Returns (path, record)."""
         play_archive = None
         with self.save_lock:
             # A league game has its own save; only the exhibition is archived here.
-            if not self.saved_path and "league" not in report and self.replay and self.replay.is_file():
+            whole = here and "league" not in report
+            if not self.saved_path and whole and self.replay and self.replay.is_file():
                 self.saved_path = save_game(self.meta, self.replay, self.viewer, "Flagged: " + report["note"])
                 self.saved_by_flag = True
-            saved = self.saved_path.name if self.saved_path and "league" not in report else None
+            saved = self.saved_path.name if self.saved_path and whole else None
             if archive is not None:
                 play_archive = save_play_archive(archive, self.viewer).name
         link = threejs_flags.hash_link(report)
-        issue_meta = dict(self.meta, seed=archive["meta"]["seed"]) if archive else self.meta
-        title = threejs_flags.title(report, issue_meta)
-        body = threejs_flags.body(report, issue_meta, commit=archive["meta"]["game_commit"] if archive else self.commit,
-                                  saved=saved, hash_link=link, archive=play_archive)
-        url, problem = threejs_flags.file_issue(title, body, root=ROOT, env=tool_env())
-        picture_url = None
-        if picture and url:
-            try:
-                picture_url = threejs_reports.add_picture(int(url.rstrip("/").rsplit("/", 1)[-1]),
-                                                          base64.b64encode(picture[0]).decode(), "",
-                                                          root=ROOT, env=tool_env())
-            except (threejs_flags.FlagError, ValueError) as error:
-                problem = f"The report was sent but its picture was not. {error}"
-        record = dict(report, seed=issue_meta.get("seed"), mode=self.meta.get("mode"), inning=self.meta.get("inning"),
-                      half=self.meta.get("half"),
-                      game_commit=archive["meta"]["game_commit"] if archive else self.commit,
-                      saved_game=saved, viewer_link=link,
-                      flagged_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), issue=url, issue_problem=problem,
-                      issue_title=title, issue_body=body, picture_url=picture_url)
+        issue_meta = dict(meta, seed=archive["meta"]["seed"]) if archive else meta
+        commit = archive["meta"]["game_commit"] if archive else commit
+        record = dict(report, seed=issue_meta.get("seed"), mode=meta.get("mode"), inning=meta.get("inning"),
+                      half=meta.get("half"), game_commit=commit, saved_game=saved, viewer_link=link,
+                      flagged_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"), issue=None, issue_problem=None,
+                      issue_title=threejs_flags.title(report, issue_meta),
+                      issue_body=threejs_flags.body(report, issue_meta, commit=commit, saved=saved, hash_link=link,
+                                                    archive=play_archive),
+                      picture_url=None)
+        if report_id:
+            record["report_id"] = report_id
         if archive is not None:
             record["play_archive"] = play_archive
             record["archive_link"] = archive["meta"]["archive_link"]
@@ -1190,15 +1243,12 @@ class Session:
                     record[key] = archive["meta"][key]
         path = threejs_flags.write_record(SAVED / PLAY_REPORTS_DIR, record)
         if picture:
-            # Keep the picture beside the record so --send-reports can add it later.
+            # Keep the picture beside the record, so that it can be sent later too.
             picture_path = path.with_suffix("." + picture[1])
             picture_path.write_bytes(picture[0])
             record["picture_file"] = picture_path.name
-            path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        result = {"issue": url, "problem": problem, "record": str(path), "saved": saved, "picture": picture_url}
-        if play_archive:
-            result["play_archive"] = play_archive
-        return result
+            threejs_flags.update_record(path, record)
+        return path, record
 
     def start_work(self):
         self.workspace = Workspace(STATE / "threejs-sessions")
@@ -1215,6 +1265,21 @@ class Session:
         if self.workspace:
             self.workspace.close()  # A later launch can clean up once this process is gone.
             self.workspace = None
+
+
+def add_picture(number, raw):
+    return threejs_reports.add_picture(number, base64.b64encode(raw).decode(), "", root=ROOT, env=tool_env())
+
+
+def send_waiting_reports():
+    """Send the reports that are still on this laptop only. Stops when GitHub does not take one."""
+    try:
+        for _, url, _ in threejs_flags.send_waiting(SAVED / PLAY_REPORTS_DIR, root=ROOT, env=tool_env(),
+                                                    add_picture=add_picture):
+            if not url:
+                return
+    except Exception as error:  # The game goes on. They wait for the next one.
+        print(f"The waiting play reports were not sent. {error}", file=sys.stderr)
 
 
 # ---------------------------------------------------------------- terminal mode
@@ -1239,23 +1304,10 @@ def main_cli(argv):
     args = parser.parse_args(argv)
     if args.send_reports:
         failed = 0
-        folder = SAVED / "Play reports"
-        for path, url, problem in threejs_flags.send_waiting(folder, root=ROOT, env=tool_env()):
-            print(f"{path.name}\t{url or problem}", flush=True)
-            failed += not url
-        for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
-            try:
-                record = json.loads(path.read_text(encoding="utf-8"))
-                if not record.get("issue") or record.get("picture_url") or not record.get("picture_file"):
-                    continue
-                picture = base64.b64encode((folder / Path(record["picture_file"]).name).read_bytes()).decode()
-                record["picture_url"] = threejs_reports.add_picture(
-                    int(record["issue"].rstrip("/").rsplit("/", 1)[-1]), picture, "", root=ROOT, env=tool_env())
-                path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-                print(f"{path.name}\tpicture added", flush=True)
-            except (OSError, ValueError, AttributeError, threejs_flags.FlagError) as error:
-                print(f"{path.name}\tpicture not sent: {error}", flush=True)
-                failed += 1
+        for path, url, problem in threejs_flags.send_waiting(SAVED / PLAY_REPORTS_DIR, root=ROOT, env=tool_env(),
+                                                             add_picture=add_picture):
+            print(f"{path.name}\t{problem or url}", flush=True)
+            failed += bool(problem or not url)
         return 1 if failed else 0
     if args.list_saved:
         for game in list_saved():
@@ -1266,6 +1318,7 @@ def main_cli(argv):
             print(f"{play['name']}\t{saved_play_title(play)}\t{describe_saved_play(play)}")
         return 0
     session = Session(progress=lambda m: print(m, flush=True), open_browser=args.open)
+    session.port = TERMINAL_PORT
     waiting = False
 
     def terminate(*_):
@@ -1306,6 +1359,7 @@ def main_cli(argv):
         waiting = True
         if not session.cancelled.is_set():
             print(f"URL {session.url}", flush=True)
+            Thread(target=send_waiting_reports, daemon=True).start()
             sys.stdin.read()  # Run until the terminal or the parent closes the pipe.
     except Cancelled:
         pass
@@ -1505,6 +1559,7 @@ def _run_gui():
             status.set_text("Your game is open in the browser. Close this window to stop it.")
             url_label.set_text(url)
             show("playing")
+            Thread(target=send_waiting_reports, daemon=True).start()
             save_button.set_visible(session.saved_path is None)  # A game opened from a save is already saved.
 
         def begin(session, task):
@@ -1522,10 +1577,12 @@ def _run_gui():
                 status.set_text(str(error))
                 return
             session = Session(progress=say)
+            session.port = WINDOW_PORT
             begin(session, lambda: session.new_game(text, index, inning_value, half_value))
 
         def open_saved(game, resimulate):
             session = Session(progress=say)
+            session.port = WINDOW_PORT
             begin(session, lambda: session.open_saved(game, resimulate))
 
         def show_saved(*_):
@@ -1555,6 +1612,7 @@ def _run_gui():
 
         def open_saved_play(play, resimulate):
             session = Session(progress=say)
+            session.port = WINDOW_PORT
             begin(session, lambda: session.open_saved_play(play, resimulate))
 
         def show_saved_plays(*_):
