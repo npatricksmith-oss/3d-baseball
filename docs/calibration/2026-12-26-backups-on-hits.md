@@ -70,7 +70,7 @@ The scores do not move, and that is expected: only about 36 throws in 100 games 
 
 ## 5. Still open
 
-- With a runner on second or third, two of three throws to second still have nobody behind them. The pitcher is at home, the first baseman is the cutoff man or holds first, and the far outfielder has 60 m to run.
+- With a runner on second or third, two of three throws to second still have nobody behind them. The pitcher is at home, the first baseman is the cutoff man or holds first, and the far outfielder has 60 m to run. Measured again on 2026-12-27: a man can stop two of three, and the rest is mostly as the guides have it ([note](2026-12-27-throws-to-second.md)).
 - The sources have two men behind third on some plays and warn against it on others (1). We put the left fielder on the infield side and the pitcher in foul ground.
 
 Probe: `examples/backup_probe.rs -- [games] [first seed] [list]`.
