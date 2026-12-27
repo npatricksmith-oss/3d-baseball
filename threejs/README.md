@@ -104,6 +104,12 @@ has loaded.
     `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
+- As each hitter walks up, a card shows his name, uniform number, position and a fact from the
+  roster or the game so far. The previous hitter leaves the score box when his turn ends.
+  The new hitter takes his place when the next pitch comes up.
+  League hitters get season average, home runs and runs batted in
+  when those figures are available. Otherwise look for today's hits and at-bats, home runs,
+  runs batted in and walks. The card works with sound off and clears before the pitch.
 - Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**.
   If you skip a hitter’s whole turn, the announcer skips his name and the DJ skips his walk-up song.
   Switch back to **Every pitch** during a play to get the next hitter’s entrance.
