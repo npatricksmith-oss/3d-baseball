@@ -38,7 +38,7 @@ function slidePlay(id, no, { headFirst = false, fielder, past = 0 } = {}) {
     for (let i = 0; i <= 10; i++) track.push([start + ((end - start) * i) / 10, point(-3.4 * (1 - i / 10) ** 1.5), 0])
   }
   const to = new V(...track.at(-1)[1])
-  if (past) for (let i = 1; i <= 20; i++) track.push([end + i / 10, point(past * Math.min(1, i / 4) * Math.min(1, (20 - i) / 10)), 0])
+  if (past) for (let i = 1; i <= 20; i++) track.push([end + i / 10, point(past * Math.min(1, i / 2) * Math.min(1, (20 - i) / 10)), 0])
   track.push([end + 4, to.toArray(), 0])
   const runner = { id, fielding: false, track }
   const actors = [runner]
@@ -110,7 +110,7 @@ test('he goes by on the far side from the man with the ball and reaches back wit
 test('he slides on past the base as far as the recording has him, over it and not through it', () => {
   for (const no of [2, 3]) for (const past of [0.3, 0.8, 1.6]) {
     const { slide, dir, pose } = slidePlay(roster[no], no, { headFirst: true, past })
-    const stopped = pose(slide.end + 0.42)
+    const stopped = pose(slide.end + 0.21)
     const beyond = stopped.pelvis.clone().sub(bags[no]).dot(dir)
     assert.ok(Math.abs(beyond - (past - 0.9)) < 0.25, `${past}: hips ${beyond} m past it`)
     // A hand or a foot is still on it.

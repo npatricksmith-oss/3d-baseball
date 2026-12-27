@@ -919,7 +919,7 @@ export function gait(
   const d = base / Math.SQRT2
   const atBase = base ? ease(-Math.min(...[[0, 0], [d, d], [0, 2 * d], [-d, d]].map(([x, y]) => Math.hypot(here.x - x, here.y - y))), -2.5, -1.2) : 1
   const settle = !free || down || actor.fielding ? 0
-    : atBase * free * ease(velocity(t - 1.2), 3.2, 4.8) * (1 - ease(speed, 0.2, 2)) * (1 - shuffle) * (1 - runOut)
+    : atBase * free * ease(velocity(t - 1.3), 3.2, 4.8) * (1 - ease(speed, 0.5, 2.8)) * (1 - shuffle) * (1 - runOut)
   const sit = stature * Math.max(BRAKE_SINK * braking * (1 - runOut), SETTLE_SINK * settle)
   const bob = -sit + lerp(
     ease(speed, 0.8, 2) * lerp(TROT_BOUNCE, 1, ease(speed, 5, 7.5)) * (contact ? bounce(age, contact.hold, flight(index - 1), flight(index)) : 0),

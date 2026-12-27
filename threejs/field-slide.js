@@ -127,11 +127,11 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     // there as he gets up.
     let plant = leg.print
     if (!leads && bag) {
-      const onBag = Math.hypot(plant.x - bag.x, plant.y - bag.y) < 0.2
-      plant = (onBag ? plant.clone() : point(bag, heading, -0.16 * mirror, -0.025, 0)).setZ(0.092 + BAG_TOP)
+      const onBag = 1 - ease(Math.hypot(plant.x - bag.x, plant.y - bag.y), 0.16, 0.34)
+      plant = point(bag, heading, -0.16 * mirror, -0.025, 0).lerp(plant, onBag).setZ(0.092 + BAG_TOP)
       // If he then stands beside the bag, he steps down off it as he comes up.
-      if (stepsOff && !onBag) {
-        const off = ease(phase, 0.8, 1)
+      if (stepsOff && onBag < 1) {
+        const off = ease(phase, 0.8, 1) * (1 - onBag)
         plant.lerp(leg.print, off)
         plant.z += 0.1 * Math.sin(Math.PI * off)
       }
@@ -501,6 +501,9 @@ function bowOver(pose, heading, angle) {
   }
   if (pose.hipPitch != null) pose.hipPitch += 0.6 * angle
 }
+// How far a man who slid in head first turns to the base as he gets up, rad.
+const TURNS_TO_BASE = 0.85
+
 export function headFirst(pose, actor, slide, t, style) {
   const { at, end, touched = true } = slide
   const start = slide.start
@@ -517,9 +520,9 @@ export function headFirst(pose, actor, slide, t, style) {
   const away = slide.away ?? 0
   const mirror = away ? -away : 1
   const ahead = slide.reach ?? 0
-  const lying = Math.max(end + 0.27, slide.tag ?? end)
+  const lying = Math.max(end + 0.1, slide.tag ?? end)
   const phase = (t - lying) / Math.max(0.001, up - lying)
-  const gather = ease(phase, 0, 0.38)
+  const gather = ease(phase, 0, 0.34)
   const stand = ease(phase, 0.55, 1)
   const down = lerp(start, at, 0.62)
   const reach = ease(t, off, down)
@@ -537,7 +540,9 @@ export function headFirst(pose, actor, slide, t, style) {
   if (!home && touched && along < 0) line.addScaledVector(forward(heading), along + on)
   if (!home && touched && t > at) {
     const speed = slide.speed ?? HEAD_FIRST_MPS
-    line.addScaledVector(forward(heading), GIVE * (1 - Math.exp((-speed * (t - at)) / GIVE)))
+    // The recording that takes him past the base has this in it.
+    const give = Math.max(0, GIVE - (slide.past ?? 0))
+    line.addScaledVector(forward(heading), give * (1 - Math.exp((-speed * (t - at)) / GIVE)))
   }
   const wide = away * (home ? WIDE.plate : WIDE.bag) * stature * ease(t, start, lerp(start, at, 0.8))
   const behind = away ? 0.44 : 0.55
@@ -563,6 +568,8 @@ export function headFirst(pose, actor, slide, t, style) {
     const { z } = hand
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror,
+  // On his hands and knees he comes round to the hand that keeps the base.
+  const faced = heading + (home ? 0 : TURNS_TO_BASE * mirror * gather)
+  prone(pose, { heading: faced, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror,
     flying: 4 * reach * (1 - reach), legsUp: ease(reach, 0, 0.7) * (1 - ease(t, down - 0.06, down + 0.14)), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
 }
