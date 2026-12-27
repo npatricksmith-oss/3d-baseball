@@ -26,7 +26,7 @@ export function softness(event) {
     const role = event.actor.id & 127
     const other = role === 2 || flips(event) || jumps(event) || onTheRun(event)
     shares.set(event, other ? 0 : (event.share == null ? 1 - ease(event.releasePace, ...SPEED)
-      : (1 - ease(event.share, ...EFFORT)) * (1 - ease(event.releasePace, ...FAR))) *
+      : (1 - ease(event.share, ...EFFORT)) * (role >= 7 ? 1 - ease(event.releasePace, ...FAR) : 1)) *
       ease(event.throwAt - event.at, ...TIME))
   }
   return shares.get(event)
@@ -50,11 +50,11 @@ export const TRUNK = [
 // His front foot is down this long before the release, and that far in front of his hips at
 // the release. The back one is that far behind them, leaves the ground as the ball goes and
 // comes down in front of him: he walks on.
-export const STEP = { land: -0.42, ahead: -0.04, behind: 0.62, leaves: -0.08, through: 0.26, on: 0.24, trails: 0.12 }
+export const STEP = { land: -0.42, ahead: -0.04, behind: 0.56, leaves: -0.05, through: 0.26, on: 0.2, trails: 0.12, glides: 0.75 }
 // How high his hips are through it, by stature: he stays tall.
 export const HEIGHT = { step: 0.925, least: 0.87, most: 0.965, after: [[0.14, 0.935], [0.3, 0.93], [0.5, 0.925]] }
 export const height = (high, stature) => clamp(high, HEIGHT.least * stature, HEIGHT.most * stature)
 // How far his hips go in the last 0.42 s, and in the 0.25 s after it, by stature.
-export const DRIVE = [0.46, 0.4, 0.42]
+export const DRIVE = [0.46, 0.26, 0.42]
 // His hands part this early, and the glove goes out low in front of him.
 export const PART = [-0.62, -0.46]

@@ -76,16 +76,16 @@ export const CHEST = [[-0.45, 30], [-0.3, 38], [-0.2, 30], [-0.12, 12], [-0.05, 
 // His trunk, as the sine of its lean at the target. It stays over his front leg as his hand
 // passes that knee, and comes up as he walks on after the ball.
 export const TRUNK = [
-  [-0.5, 0.66, 0], [-0.3, 0.64, 0], [-0.13, 0.62, 0], [0, 0.56, 0], [0.12, 0.5, 0], [0.3, 0.36, 0], [0.55, 0.16, 0], [0.85, 0.12, 0],
+  [-0.5, 0.7, 0], [-0.3, 0.72, 0], [-0.13, 0.72, 0], [0, 0.66, 0], [0.12, 0.57, 0], [0.3, 0.4, 0], [0.55, 0.16, 0], [0.85, 0.12, 0],
 ]
 // How high his hips are then, by stature: low through the step, and up over the front leg.
-export const HEIGHT = { step: 0.77, least: 0.77, most: 0.9, after: [[0.14, 0.885], [0.3, 0.925], [0.5, 0.925]] }
+export const HEIGHT = { step: 0.75, least: 0.75, most: 0.9, after: [[0.14, 0.87], [0.3, 0.925], [0.5, 0.925]] }
 // How far his hips go at the target in the last 0.24 s, and in the 0.25 s after it, by stature.
-export const DRIVE = [0.46, 0.42]
+export const DRIVE = [0.52, 0.44]
 // His front foot is down this long before the release, that far in front of his hips at the
 // release. The back one is that far behind them, leaves the ground with the ball and comes
 // down again after it.
-const STEP = { land: -0.13, ahead: 0.36, behind: 0.5, leaves: -0.02, through: 0.38, on: 0.16, trails: 1.1 }
+const STEP = { land: -0.13, ahead: 0.36, behind: 0.58, leaves: -0.01, through: 0.38, on: 0.16, trails: 1.1 }
 // How big the step, the turn and the way of his hips are in this toss.
 export const size = (event) => lerp(SOFTER, 1, firm(event))
 export const stepOf = (event) => ({ ...STEP, ahead: STEP.ahead * size(event), behind: STEP.behind * size(event), on: STEP.on * size(event) })

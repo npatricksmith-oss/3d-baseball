@@ -239,7 +239,7 @@ function plan(event, pose, base) {
   const [most, other, share] = soft < 0.5 ? [full, easy, soft] : [easy, full, 1 - soft]
   const between = (a, b) => {
     const print = { ...a, ankle: a.ankle.clone().lerp(b.ankle, share), toe: turn(a.toe, b.toe, share) }
-    for (const key of ['land', 'off', 'push', 'pivot', 'throws', 'stride', 'early', 'late']) print[key] = lerp(a[key], b[key], share)
+    for (const key of ['land', 'off', 'push', 'pivot', 'throws', 'stride', 'glides', 'early', 'late']) print[key] = lerp(a[key], b[key], share)
     return print
   }
   return { ...most, steps: most.steps.map((list, k) => list.map((print, i) => between(print, other.steps[k][i]))) }
@@ -597,6 +597,8 @@ function footwork(event, pose, base, own = null) {
       off,
       run,
       low,
+      // After a soft throw he walks on: that foot stays near the ground.
+      glides: way && !anchor && i === releaseIndex - 1 ? (way.glides ?? 0) * tossStep : 0,
       drive,
       hop: drive && hops,
       anchored: Boolean(anchor),
@@ -789,7 +791,7 @@ export function pickupSteps(event, t, sample, split, base) {
       const swung = swingShoe(u, plain.time, plain.pace, plain.stature, plain.hip, { ...last, velocity },
         { ankle: end, heel: strike, velocity: forward(to.toe).multiplyScalar(0.16 * plain.pace).setZ(down) },
         // The foot he threw from comes after him low.
-        from.runs ? 0.35 : 0)
+        from.runs ? 0.35 : from.glides)
       own.ankle.lerp(swung.ankle, plain.weight)
       own.heel = lerp(own.heel, swung.heel, plain.weight)
       const gap = (print) => Math.hypot(own.ankle.x - print.ankle.x, own.ankle.y - print.ankle.y)
