@@ -150,9 +150,12 @@ test('steals slide to the recorded stop and the receiver clears the lead leg aft
           const s = slide(at)
           const { pose, ball } = field(at)
           assert.ok(s.pelvis.distanceTo(pose.pelvis) > 0.44)
-          assert.deepEqual(ball, pose.arms[pose.gloveArm].hand)
-          if (previous) assert.ok(ball.distanceTo(previous) < 20 / hz)
-          previous = ball
+          // On a quick tag the first frames can still be before the catch.
+          // The glove must move smoothly even while the ball is in flight.
+          const glove = pose.arms[pose.gloveArm].hand
+          assert.deepEqual(ball, at < event.at ? undefined : glove)
+          if (previous) assert.ok(glove.distanceTo(previous) < 20 / hz)
+          previous = glove
         }
         assert.deepEqual(field(tag.at), atTag)
         assert.deepEqual(slide(end), low)

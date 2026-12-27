@@ -541,8 +541,9 @@ function stepOff(play, park, recorded, distances = STEPS_M) {
       const beside = new Set()
       for (const stay of stays) {
         const busy = duties(play, actor.id, (at) => at > stay.from && at < stay.to)
-        // On a wild throw he has to reach the bag before stepping aside.
-        const on = play.catches.length ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
+        // On a wild throw he has to reach the bag before stepping aside. Somebody can pick it up
+        // after he has gone from there.
+        const on = play.catches.some((c) => c.at < stay.to) ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
         if (on) busy.push({ from: -Infinity, to: Math.min(on[0], stay.from), ball: null })
         const whole = busy.some(({ ball, from, to }) => ball && from < stay.to && to > stay.from) &&
           !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) && spotFor(stay, [stay.from, stay.to], busy)
