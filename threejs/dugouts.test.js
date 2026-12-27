@@ -215,7 +215,8 @@ test('both benches track the ball, react to outcomes without spoiling early, and
   const outPlay = pool.find(({ play }) => {
     const b = play.pitch?.before
     const a = play.pitch?.after
-    return b && a && a.outs > b.outs && play.pitch.call === 'InPlay'
+    // Not one that lets a run in: that is no cheer for the fielding bench.
+    return b && a && a.outs > b.outs && a.score.join() === b.score.join() && play.pitch.call === 'InPlay'
   })
   const hitPlay = pool.find(({ play }) =>
     play.pitch?.call === 'InPlay' &&

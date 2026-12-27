@@ -41,8 +41,9 @@ function plan(event) {
   // comes up in front.
   const low = (1 - ease(form.height, 0.85, 1.15)) * ease(form.speed, 2, 4.5)
   const high = ease(form.height, 1.75, 2.05)
-  // The ball carries a glove far over his head on across it. On the run it stays up.
-  const across = high * (1 - over) * (1 - 0.7 * ease(run, 0.55, 1))
+  // The ball carries a glove far over his head on across it. On the run it stays up,
+  // and with a quick throw to make there is no time for it.
+  const across = high * (1 - over) * (1 - 0.7 * ease(run, 0.55, 1)) * ease(pace, 0.3, 0.8)
   // How far back he puts his head.
   const back = Math.max(over, high * lerp(1, 0.7, ease(run, 0.55, 1)))
   return { over, run, low, high, across, back, throws: time < Infinity, hang: calm.hang * pace, end: calm.end * pace, pace }
@@ -55,13 +56,17 @@ export function gloveAt(plan, dt, from) {
   const down = end - hang
   const last = throws ? [0.1, 0.3, -0.21] : [0.17, 0.29, -0.36]
   const on = plan.across
+  // A quick throw squeezes the times, but they stay in order.
+  const gives = Math.min(0.09, 0.4 * hang + 0.03)
+  const stays = Math.max(gives + 0.05, 0.75 * hang)
+  const falls = Math.max(stays + 0.08, hang + 0.4 * down)
   const high = curve(dt, [
     [0, ...from],
     // It gives a little with the ball.
-    [Math.min(0.09, 0.4 * hang + 0.03), from[0] + 0.005 - 0.12 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
-    [Math.max(0.1, 0.75 * hang), lerp(from[0] + 0.01 + 0.08 * over, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over, 0.17, on), lerp(from[2] - 0.035, 0.49, on)],
-    [hang + 0.4 * down, 0.31, 0.27, Math.min(from[2], -0.03)],
-    [Math.max(end, 0.1), ...last],
+    [gives, from[0] + 0.005 - 0.12 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
+    [stays, lerp(from[0] + 0.01 + 0.08 * over, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over, 0.17, on), lerp(from[2] - 0.035, 0.49, on)],
+    [falls, 0.31, 0.27, Math.min(from[2], -0.03)],
+    [Math.max(falls + 0.12, end), ...last],
   ])
   if (!low) return high
   // He is bent over, so his hand is far under his neck.

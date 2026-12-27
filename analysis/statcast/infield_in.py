@@ -100,7 +100,7 @@ def main():
         if r["hit_location"] not in ("1", "2", "3", "4", "5", "6"):
             continue
         third = re.search(r"(\S+) out at home", r["des"])
-        end = "out at home" if third else "scores" if r["post_bat_score"] > r["bat_score"] else "stays"
+        end = "out at home" if third else "scores" if int(r["post_bat_score"]) > int(r["bat_score"]) else "stays"
         for outs in (r["outs_when_up"] + " out", "all"):
             ends[bases(r), outs, r["if_fielding_alignment"]][end] += 1
     print("\nGround balls to an infielder: the runner on third, percent (balls)")

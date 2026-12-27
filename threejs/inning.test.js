@@ -177,7 +177,8 @@ function checkTag(play, event, runnerId, tag = event.tags[0]) {
   } else {
     // body-tag.test.js checks the leather itself. Here the ball must be a
     // glove's thickness from him, not inside him.
-    const him = playerPose(play, runner, tag.at, timing?.contact ?? events[0].at, events)
+    // With the base distance, as the picture has it: he is drawn differently near a bag.
+    const him = playerPose(play, runner, tag.at, timing?.contact ?? events[0].at, events, 27.432)
     const parts = [[him.pelvis, him.neck], ...him.arms.flatMap((a) => [[a.shoulder, a.elbow], [a.elbow, a.hand]]),
       ...him.legs.flatMap((l) => [[l.hip, l.knee], [l.knee, l.ankle]])]
     const gap = Math.min(...parts.map(([a, b]) => segmentDistance(point, point, a, b)))

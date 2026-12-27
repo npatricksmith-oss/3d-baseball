@@ -652,6 +652,7 @@ Steals keep the straddle of the bag, and dives back their own step (`bag-room.js
 
 A fielder who runs after a runner caught between two bases, and then throws, holds
 the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
+The hand stays clear above the shoulder when he runs bent over.
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
@@ -1000,6 +1001,9 @@ first step before the ball arrives. He finishes the throw where he stands and th
 steps clear of the runner. A man who comes across the bag on the run touches it with
 his glove-side foot, plants the other one and strides (`bag-pivot.test.js`).
 
+A man who takes a force and then walks off the base starts his step as his hips go.
+Each knee stays over its own shoe while he turns (`hand-over.test.js`).
+
 On an underhand toss he stays low. His hips stay behind the ball and his chest
 goes out over his front foot. The glove drops to his waist, so that the other
 man sees the ball. The hand swings past the thigh, not behind it, and stays up
@@ -1046,8 +1050,8 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
-| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. |
-| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. That arm hangs to the ball and the glove stays out on the other side (`bare-hand.js`). |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -1534,6 +1538,10 @@ A new `*.test.js` file is included without a change to the workflow.
   his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
   game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
   side, the ball stays in that hand, and nothing jumps.
+- `jump-throw.test.js` follows two saved throws in the air from deep in the hole
+  (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
+  He goes up from the foot on his glove side, the other leg kicks out behind him, both feet
+  are off the ground as the ball leaves his hand, and nothing jumps. It checks a left-hander too.
 - `low-tag.test.js` follows three saved tags on runners who slide after a throw
   (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
   way, the glove stays low from the catch to the tag with both hands at it, it stays on the
