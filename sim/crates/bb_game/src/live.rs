@@ -69,6 +69,14 @@ mod third_coach;
 pub use third_coach::{CoachAdvice, HomeDecision};
 
 pub(crate) const DT: f64 = 1.0 / 60.0;
+
+/// Whether a wait of `need` is up after `since`, s. Times are sums of ticks, so they carry a
+/// little rounding: a wait of a whole number of ticks is up on its last one, whenever the play
+/// began.
+fn is_up(since: f64, need: f64) -> bool {
+    since + 1e-9 >= need
+}
+
 const REPLAN_S: f64 = 0.4;
 /// How far from his body's centre a fielder's glove takes the ball on his feet, m [E,
 /// sourced]: half the arm span of a man of a big-league height. ANSUR II (US Army 2012
@@ -5253,6 +5261,24 @@ fn glove_deflection(v: Vec3, ex: f64, ez: f64, d: f64) -> Vec3 {
 fn view_on(path: &BallPath, t: f64) -> f64 {
     let last = |v: &[(f64, f64, f64)]| v.iter().map(|x| x.0).filter(|&x| x <= t).fold(f64::NEG_INFINITY, f64::max);
     (t - path.t_start().max(last(&path.walls))).max(0.0)
+}
+
+/// When and where a ball on `path` leaves the field over a wall or into a dugout. `None` for a
+/// path that ends on the field.
+fn left_the_field(path: &BallPath, field: &Field, r: f64) -> Option<(f64, Vec3)> {
+    let SegmentEnd::OverFence { .. } = path.end() else {
+        return None;
+    };
+    let Some(bb_physics::ground::Segment::Flight { tr, .. }) = path.segments.last() else {
+        return None;
+    };
+    let wall = bb_physics::flight::Crossing::Boundary { field: *field, r };
+    let crossed = tr.find(wall).map(|t| (t, tr.at(t).0));
+    crossed.or_else(|| {
+        // A path that starts at the wall (a throw over it): it left there.
+        let a = tr.first();
+        (field.ball_clearance(a.s.r.x, a.s.r.y, r).dist <= 1e-6).then_some((a.t, a.s.r))
+    })
 }
 
 /// A fielder's position and velocity after the movement step of the tick at time `t`
@@ -11077,7 +11103,8 @@ impl<'a> Sim<'a> {
             let mut r = rng(seed, play, 0x0200, Purpose::SurfaceBounce, k0 + k);
             (surf.roughness * r.truncated_normal(4.0), surf.roughness * r.truncated_normal(4.0))
         });
-        self.bounce_k += path.bounces.len() as u32 + 1;
+        // One key for each contact, with the ground or a wall: `batted_path` counts both.
+        self.bounce_k += (path.bounces.len() + path.walls.len()) as u32 + 1;
         self.ball = Ball::Free { path, next_touch: 0, next_wall: 0, settled_sent: false };
         // A new ball (off a glove, or a throw on the ground): any call off the old one is over.
         self.ball_since = self.t;
@@ -11103,6 +11130,7 @@ impl<'a> Sim<'a> {
         let floor = self.last_fact_t;
         let mut facts = Vec::new();
         let pending = matches!(&self.st.play, bb_rules::PlayState::Live(lp) if lp.fair == bb_rules::FairFoul::Pending);
+        let thrown = matches!(&self.st.play, bb_rules::PlayState::Live(lp) if lp.throw.is_some());
         if let Ball::Free { path, next_touch, next_wall, settled_sent } = &mut self.ball {
             if pending {
                 if let Some(f) = passed_base(path, self.inp.field, (t - DT).max(floor), t.min(path.t_end()), self.inp.env.ball.radius) {
@@ -11119,7 +11147,17 @@ impl<'a> Sim<'a> {
                 facts.push(Input::BallTouched { t: tw.max(floor), what: Touch::Wall { x, y } });
                 *next_wall += 1;
             }
-            if t >= path.t_end() && !*settled_sent {
+            let r = self.inp.env.ball.radius;
+            // A throw is dead as it leaves the field, also after a hop or a carom: nobody can
+            // catch it in the seats for an out (rules-spec §5.3, §7.2). A batted ball is dead
+            // only once it is down there.
+            let over = if thrown {
+                left_the_field(path, self.inp.field, r).map(|(t, _)| t)
+            } else {
+                None
+            };
+            let over = over.unwrap_or(path.t_end());
+            if t >= over && !*settled_sent {
                 *settled_sent = true;
                 let (p, _) = path.at(path.t_end());
                 match path.end() {
@@ -11128,16 +11166,7 @@ impl<'a> Sim<'a> {
                         // Where it left the field (fair or foul is judged there, rules-spec
                         // §5.2). A batted ball is dead only once it is down in the seats: until
                         // then a fielder at the rail may reach over for it (rules-spec §5.3).
-                        let r = self.inp.env.ball.radius;
-                        let exit = match path.segments.last() {
-                            Some(bb_physics::ground::Segment::Flight { tr, .. }) => tr.find(bb_physics::flight::Crossing::Boundary { field: *self.inp.field, r }).map(|tc| tr.at(tc).0).or_else(|| {
-                                // A path that starts at the wall (a throw over it): it left there.
-                                let a = tr.first().s.r;
-                                (self.inp.field.ball_clearance(a.x, a.y, r).dist <= 1e-6).then_some(a)
-                            }),
-                            _ => None,
-                        };
-                        let q = exit.unwrap_or(p);
+                        let q = left_the_field(path, self.inp.field, r).map_or(p, |(_, q)| q);
                         // Over the outfield fence the path ends as the ball clears. For the
                         // picture of the play, fly it on to where it comes down. (Over any
                         // other wall the path has already taken it down into the seats; which
@@ -11150,7 +11179,7 @@ impl<'a> Sim<'a> {
                             let k = tr.last();
                             self.out.beyond = Some(bb_physics::ground::beyond_the_fence(self.inp.env, k.s, k.t));
                         }
-                        facts.push(Input::BallTouched { t: path.t_end().max(floor), what: Touch::OutOfPlay { x: q.x, y: q.y, z: q.z, in_flight } });
+                        facts.push(Input::BallTouched { t: over.max(floor), what: Touch::OutOfPlay { x: q.x, y: q.y, z: q.z, in_flight } });
                     }
                     SegmentEnd::Rest => facts.push(Input::BallSettled { t: path.t_end().max(floor), x: p.x, y: p.y }),
                     _ => {}
@@ -14045,6 +14074,13 @@ impl<'a> Sim<'a> {
                     if self.done {
                         return;
                     }
+                } else if self.beat_the_carry(&fd, base) {
+                    self.emit(Input::BaseTouched {
+                        t: self.t,
+                        agent: fd.id,
+                        base,
+                        holding_ball: true,
+                    });
                 }
             }
         }
@@ -14255,14 +14291,14 @@ impl<'a> Sim<'a> {
         // there sooner (not when it would wait for the man covering the bag anyway).
         let su = self.set_up_for(by, leg);
         let since = self.t - fd.up_at;
-        if since < su.earliest_s || self.t < self.carry_touch_ready(by, leg) {
+        if !is_up(since, su.earliest_s) || !is_up(self.t, self.carry_touch_ready(by, leg)) {
             return;
         }
         // He can let the ball go: his two-out choice is made. (The record is for the probes.)
         if self.f[by].two_out.settle(pair) && pair.is_some() {
             self.trace_choice(by, "decide", b, through, best, &options);
         }
-        if since < su.set_s {
+        if !is_up(since, su.set_s) {
             // A force with a second out behind it that he would try (a force continuation): the
             // feed is a race for that one too, so he lets it go as soon as that gets it there
             // sooner, however much time he has on the lead runner (as for its effort, below).
@@ -14585,7 +14621,7 @@ impl<'a> Sim<'a> {
             return;
         }
         let su = self.set_up_for(by, rp);
-        if self.t < fd.up_at || self.t - fd.up_at < su.set_s {
+        if self.t < fd.up_at || !is_up(self.t - fd.up_at, su.set_s) {
             return;
         }
         let s_rec = along(rp).clamp(lo as f64 * BASE_L, hi as f64 * BASE_L);
@@ -14960,6 +14996,22 @@ impl<'a> Sim<'a> {
         if self.f[by].carry_to.take().is_some() {
             self.f[by].target = stop_point(&self.f[by]);
         }
+    }
+
+    /// Whether the man that carrier `fd` ran to `base` to force got there first, and the rules do
+    /// not know yet that he tried: that was a play, so a wild throw after it is not on the first
+    /// play (rules-spec §7.2).
+    fn beat_the_carry(&self, fd: &Fielder, base: u8) -> bool {
+        let there = |r: &Runner| !r.out && r.start + 1 == base && r.s >= base as f64 * BASE_L;
+        let tried = matches!(&self.st.play, bb_rules::PlayState::Live(lp)
+            if lp.tried || lp.throws > 0 || lp.caught || !lp.outs.is_empty());
+        !tried
+            && self
+                .r
+                .iter()
+                .enumerate()
+                .any(|(k, r)| there(r) && self.forced(k))
+            && fd.carry_to == Some(base)
     }
 
     /// Earliest release time imposed by a carrier's force touch on a bag before throwing to
@@ -16452,6 +16504,7 @@ mod tests {
     mod no_hurry_tests;
     mod on_the_run_tests;
     mod out_at_first_tests;
+    mod out_of_play_tests;
     mod overthrow_tests;
     mod pickup_tests;
     mod retouch_tests;

@@ -178,6 +178,10 @@ pub struct LivePlay {
     pub sampled: bool,
     /// Throws made so far in this play.
     pub throws: u8,
+    /// A fielder with the ball tried for an out and the runner was safe: a tag that found him on
+    /// his base, or a touch of the base he was forced to after he got there. A play too, so the
+    /// throw after it is not the first play (rules-spec §7.2).
+    pub tried: bool,
     /// The ball is a thrown ball: released by a throw and not secured since (rules-spec §7.2).
     pub throw: Option<ThrowAward>,
     /// Active dead-ball award awaiting runner trot completion (`PlayEndCheck`) when

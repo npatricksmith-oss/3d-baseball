@@ -411,7 +411,7 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 // last touched, including on the way back.
                 let legal = |r: &RunnerState| if r.retouch_required && !r.retouched { r.start_base } else if r.scored_at.is_some() { 4 } else { r.at };
                 let advanced = lp.runners.iter().filter(|r| !r.out).all(|r| legal(r) > r.start_base);
-                let first_play = lp.throws == 0 && lp.outs.is_empty();
+                let first_play = lp.throws == 0 && lp.outs.is_empty() && !lp.tried;
                 let from_pitch = infielder && first_play && !advanced;
                 // From the time of the pitch a runner counts from his base then, but a run
                 // already legally scored stands.
@@ -515,7 +515,13 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
                 // the preceding runner is entitled to it unless the following runner is forced
                 // there (and then the preceding one was retired by force just above); the other
                 // one is out when tagged.
-                let Some(o) = lp.runners.iter().find(|o| o.runner != runner && !o.out && o.scored_at.is_none() && o.on_base == Some(b)) else { return ev };
+                let Some(o) = lp.runners.iter().find(|o| o.runner != runner && !o.out && o.scored_at.is_none() && o.on_base == Some(b)) else {
+                    // Safe on his base: a try for an out all the same.
+                    if let PlayState::Live(lp) = &mut st.play {
+                        lp.tried = true;
+                    }
+                    return ev;
+                };
                 let (pre, fol) = if r.start_base > o.start_base { (r, o) } else { (o, r) };
                 let entitled = if fol.forced_to == Some(b) { fol.runner } else { pre.runner };
                 if entitled != runner {
@@ -1119,6 +1125,7 @@ fn new_live_play(st: &RulesState) -> LivePlay {
         pending_passes: Vec::new(),
         sampled: false,
         throws: 0,
+        tried: false,
         throw: None,
         award: None,
     }
@@ -1353,6 +1360,7 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
             // A walk-off: the game ended with the winning run; nobody behind him is awarded
             // anything more (rules-spec §4.1; the batter's credit is the scorer's, OBR 9.06(f)).
             if st.walk_off {
+                forced_one_base(st, &lp, ev);
                 break;
             }
             if !target.skip_same_base || target.to != target.from_start {
@@ -1371,6 +1379,27 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
         }
     }
     end_pa(st, award.kind.pa_result(), ev);
+}
+
+/// A walk-off award with the bases loaded: the batter and the runners he forces must still take
+/// the next base before the game is over (rules-spec §7.2; OBR 5.08(b)).
+fn forced_one_base(st: &mut RulesState, lp: &LivePlay, ev: &mut Vec<Event>) {
+    let started = |b: Base| lp.runners.iter().find(|r| r.start_base == b);
+    if (0..=3).any(|b| started(b).is_none()) {
+        return;
+    }
+    for from in (0..3).rev() {
+        let Some(r) = started(from).filter(|r| !r.out) else {
+            continue;
+        };
+        ev.push(Event::RunnerAdvanced {
+            runner: r.runner,
+            from,
+            to: from + 1,
+            cause: AdvanceCause::Award,
+        });
+        st.bases[from as usize] = Some(r.runner);
+    }
 }
 
 fn home_run(st: &mut RulesState, ev: &mut Vec<Event>) {
@@ -1639,7 +1668,14 @@ fn base_touched(st: &mut RulesState, t: f64, agent: AgentId, base: Base, holding
         {
             let id = r.runner;
             record_out(st, t, id, base, OutKind::Appeal, ev);
+            return;
         }
+        // Too late for the force there: a try for an out all the same.
+        lp.tried |= !lp.caught
+            && lp
+                .runners
+                .iter()
+                .any(|r| !r.out && r.forced_to == Some(base));
         return;
     }
     let first_touch = lp.first_touch;
