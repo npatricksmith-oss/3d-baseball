@@ -85,6 +85,9 @@ pub enum Purpose {
     Chronicle = 267,
     /// A club's field manager's style, drawn once at league creation (§7.3).
     ManagerStyle = 268,
+    /// Whether a regular hitter has the day off (league-spec §3.3 item 6): from the season's seed,
+    /// subject = the player, facet = the league day.
+    DayOff = 269,
 }
 
 /// The tag in the counter of [`derive`]: "DERI".

@@ -1751,7 +1751,7 @@ export function gait(
       const passing = ease(lift, 0, 0.56) * ease(step, 0, 0.35) * (1 - edge * ease(u, 0.55, 0.86))
       ankle.addScaledVector(wide, side * room * passing)
       // A shoe carried high behind him passes over the planted one.
-      const over = 1 - ease(ankle.z, 0.58, 0.7)
+      const over = 1 - ease(ankle.z, 0.55, 0.68)
       ankle.addScaledVector(wide, side * besideShoe(ankle, toe, support, wide, side) * ease(lift, 0, 0.35) * over)
       // When the shuffle turns into a run the trailing heel can cross
       // the planted toe. Bow the swing away without moving either print.

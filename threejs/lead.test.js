@@ -130,7 +130,9 @@ test('every runner stays on his base until the pitcher has come set', (ctx) => {
     // He is out at his lead before the pitcher goes home, and then goes farther.
     assert.ok(lead.set < lead.play.deliveryCommit, 'he is still walking out' + lead.where(lead.set))
     // `goes` is found to 0.07 s.
-    assert.ok(lead.goes > lead.play.deliveryCommit - 0.08, 'he goes before the pitcher does' + lead.where(lead.goes))
+    // Nobody holds the man on second, so one who steals third creeps off at a walk first.
+    const creeps = lead.from === 2 && lead.speed(lead.play.deliveryCommit) < 1.15
+    assert.ok(creeps || lead.goes > lead.play.deliveryCommit - 0.08, 'he goes before the pitcher does' + lead.where(lead.goes))
     least = Math.min(least, off - set)
   }
   ctx.diagnostic(leads.length + ' leads, the first shoe moves at least ' + least.toFixed(2) + ' s after the set')

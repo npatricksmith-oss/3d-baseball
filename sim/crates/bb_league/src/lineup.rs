@@ -807,8 +807,10 @@ mod tests {
             let ids: Vec<PlayerId> = club.iter().map(|p| p.player).collect();
             let l = auto_lineup_of(&s.people, &ids, &model).expect("a full club has a lineup");
             assert_eq!(l.rotation.len(), ROTATION);
-            for (i, id) in l.field.iter().enumerate() {
-                assert_eq!(s.people[id].player.role.position() as usize, i + 2, "club {t}: a fielder out of position");
+            for (id, role) in l.field.iter().zip(FIELD) {
+                let there = s.people[id].player.role == role;
+                let nobody = ids.iter().all(|id| s.people[id].player.role != role);
+                assert!(there || nobody, "club {t}: a fielder out of position");
             }
             assert!(!s.people[&l.dh].player.role.is_pitcher());
             for hand in [Hand::Right, Hand::Left] {
