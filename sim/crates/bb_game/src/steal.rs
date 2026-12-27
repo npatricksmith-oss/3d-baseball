@@ -188,7 +188,9 @@ pub(crate) fn slide_track(c: &crate::running::Contest, primary: f64, sh: &bb_age
     let along = (base_pos(c.base) - base_pos(from)).normalized();
     if c.head_first && c.t_touch <= c.t_tag && past > 0.0 {
         // He slides on past the base, and comes back to it as he gets up.
-        path.extend((1..=22).map(|i| 0.1 * i as f64).map(|s| (stop + s, at + along * (past * crate::live::past_base::slid_on(s, 0.0)))));
+        use crate::live::past_base::{slid_on_m, still_past};
+        let v = (at - path[path.len() - 2].1).norm() / 0.45;
+        path.extend((1..=22).map(|i| 0.1 * i as f64).map(|s| (stop + s, at + along * (slid_on_m(s, v, past) * still_past(s)))));
     } else {
         path.push((stop + 0.6, at));
     }

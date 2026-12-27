@@ -59,7 +59,7 @@ mod rundown_behind;
 mod step_to_cut;
 mod sun_glare;
 mod tag_throw;
-use come_in::{ComeIn, SLIDE_LEAD_S, SLIDE_MIN_MPS, SlideIn};
+use come_in::{ComeIn, SLIDE_MIN_MPS, SlideIn, slide_cost_s, slide_lead_m};
 use round_path::{RoundPath, easy_radius, run_time_rounding};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
@@ -12424,7 +12424,7 @@ impl<'a> Sim<'a> {
             // From his own speed now, by the law his legs run (a runner arriving at a base
             // at speed carries it on; standing, it is a start from rest).
             None => runner_time_from(d_run, r.direction * r.v, r.vmax, r.tau),
-        };
+        } + slide_cost_s(r.vmax);
         let tag_s = self.race_tag_s(k, at_base);
         let t_ball = match contact {
             Some(pred) => self.pickup_time_to(k, next, self.t + t_run, pred),
@@ -12729,7 +12729,7 @@ impl<'a> Sim<'a> {
             )
         } else {
             runner_time_from(d_on, v_fwd, r.vmax, r.tau)
-        };
+        } + slide_cost_s(r.vmax);
         let t_back = self
             .open_time_to(k, from)
             .unwrap_or_else(|| self.time_back(k, from));
@@ -13311,13 +13311,13 @@ impl<'a> Sim<'a> {
                 || dir < 0.0
                 || standing_in;
             // Running in, he has looked and stays (or the play at home is close): he leaves his
-            // feet `SLIDE_LEAD_S` short of the bag. One who gets up to that speed only on his last
+            // feet `slide_lead_m` short of the bag. One who gets up to that speed only on his last
             // step is on the bag before he could go down.
             if !stopping
                 && (r.slide_look.is_some_and(|l| l.0 == r.goal) || coming_in == Some(ComeIn::Slide))
                 && r.direction > 0.0
                 && r.v >= SLIDE_MIN_MPS
-                && Self::run_to_goal_m(r) <= SLIDE_LEAD_S * r.v
+                && Self::run_to_goal_m(r) <= slide_lead_m(r.v)
                 && Self::run_to_goal_m(r) > r.v * DT
             {
                 self.start_slide(k);

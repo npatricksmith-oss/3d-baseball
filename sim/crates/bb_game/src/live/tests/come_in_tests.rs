@@ -155,10 +155,11 @@ fn about_to_slide() -> Sim<'static> {
     sim
 }
 
-// The slide itself: he leaves his feet `SLIDE_LEAD_S` of running short of the bag, loses speed
+// The slide itself: he leaves his feet `slide_lead_m` short of the bag, loses speed
 // at `SLIDE_DECEL`, touches with his foot `SLIDE_REACH_M` ahead of his body (a little later
-// than a run through the bag would, and the rules hear of it then), stops with his body on the
-// bag and is up `SLIDE_UP_S` later. He never goes past the bag.
+// than a run through the bag would, by the time that runners and coaches count, and the rules
+// hear of it then), stops with his body on the bag and is up `SLIDE_UP_S` later. For the rules
+// he never goes past the bag.
 #[test]
 fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
     let mut sim = about_to_slide();
@@ -175,8 +176,8 @@ fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
             // The tick he left his feet: when a run at his speed would have touched.
             let short = bag - before.s;
             assert!(
-                short <= come_in::SLIDE_LEAD_S * before.v + 1e-9
-                    && short > (come_in::SLIDE_LEAD_S - 2.0 * DT) * before.v,
+                short <= slide_lead_m(before.v) + 1e-9
+                    && short > slide_lead_m(before.v) - 2.0 * DT * before.v,
                 "left his feet {short} m short at {} m/s",
                 before.v
             );
@@ -202,12 +203,10 @@ fn a_slide_touches_just_after_a_run_through_would_and_ends_on_the_bag() {
     };
     let run_through = run_through.expect("he slid");
     assert!((sl.agent, sl.base) == (R, 2) && sl.t_leave < sl.t_touch && sl.t_touch < sl.t_end);
-    // Feet first costs a few hundredths against running through the bag.
-    assert!(
-        sl.t_touch > run_through && sl.t_touch - run_through < 0.06,
-        "touch {:.3} s after a run-through",
-        sl.t_touch - run_through
-    );
+    // Feet first costs about a tenth of a second against running through the bag (#805).
+    let cost = sl.t_touch - run_through;
+    assert!((0.08..0.13).contains(&cost), "touch {cost:.3} s after a run-through");
+    assert!((cost - slide_cost_s(8.0)).abs() < 2.0 * DT, "he counts on {:.3} s", slide_cost_s(8.0));
     assert!(sim.out.facts.iter().any(|f| matches!(f, Input::BaseTouched { t, agent: R, base: 2, .. } if (*t - sl.t_touch).abs() < 1e-9)));
     assert!((sl.t_up - sl.t_end - SLIDE_UP_S).abs() < 1e-9 && (sim.t - sl.t_up).abs() <= 2.0 * DT);
     assert!((sl.at_end - base_pos(2)).norm() < 1e-6);
