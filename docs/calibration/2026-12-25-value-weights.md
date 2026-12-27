@@ -6,9 +6,11 @@ the weights had not seen, Value explains about half of what hitters truly do for
 now say more, results say less: a full season moves a club's number for a regular hitter about 49% of
 the way from the grades to the results (before: 67%).
 
+**The weights in use are from [the fourth measurement](#the-fourth-measurement-2026-12-27) (#976).**
+
 **Measured again on 2026-12-26 (#801).** Fast fielders no longer gain too much
-([note](2026-12-26-fielders-speed.md)). The weights in use are in
-[the last section](#the-second-measurement-2026-12-26). The numbers before it are those of the first measurement.
+([note](2026-12-26-fielders-speed.md)). See
+[the second measurement](#the-second-measurement-2026-12-26). The numbers before it are those of the first measurement.
 
 ## The question
 
@@ -163,3 +165,25 @@ A hard swing now costs contact, and a step in a contact skill does less ([#909](
 - `model_sd` for hitters stays 4.0. It needs several copies of one league, and was not measured again.
 - **The greedy trader still gains nothing** (league-spec §7.6 item 2; `greedy_seasons`, eight 12-club leagues, eight seasons each, made-up results, with scouting and draft picks): he gained true worth in 26 of 64 seasons, lost $0.6M a season on average and won .480. Before: 28 of 64, $0.4M and .496.
 - With scouting off, a trader who knows the next draft class can gain when he pays with his first-round pick. This is not new: over 12 leagues and three weeks he gained $23M with the weights before and $37M with these. With players alone he stays within a tenth of what he gets.
+
+## The fourth measurement (2026-12-27)
+
+Good hands and a good aim counted too much ([#976](https://github.com/npatricksmith-oss/3d-baseball/issues/976)). Their weights were measured while good and bad fielders still differed far too much in both ([#908](2026-12-26-club-errors.md)). The same leagues, copies and days were played on the code of the fifth shared run (`9b701ab7`: 3,124 games, 3.95 to 4.25 runs a team-game, 1,365 hitters).
+
+| Part | Weights in use, runs a season for ten grade points |
+|:---|:---|
+| Bat | BatSpeed 9.8, Adjustability 7.6, Vision 6.7, Speed 5.2, Timing 3.9, QuickHands 2.5, BatControl 1.6, SpinRecognition 0.9 |
+| Legs | Speed 1.6, Acceleration 0.3, JumpRead 0.3 |
+| Glove, C | ArmStrength 7.9, Transfer 6.1, Agility 0.8, Reaction 0.7, Hands 0.6 |
+| Glove, 1B | Speed 7.8, Acceleration 5.3, Reaction 2.4, Agility 2.3, ArmAccuracy 2.3, Hands 2.1, ArmStrength 1.4, ReadSkill 1.3, Anticipation 1.1, Transfer 0.3 |
+| Glove, 2B 3B SS | Speed 13.0, ArmStrength 4.0, Acceleration 3.4, Reaction 2.5, ReadSkill 2.0, Agility 1.7, Hands 1.7, Transfer 1.5, ArmAccuracy 1.4 |
+| Glove, LF CF RF | Speed 12.9, ReadSkill 4.2, Acceleration 3.7, Agility 1.4, Anticipation 1.3, Reaction 0.6, Hands 0.3, ArmAccuracy 0.2 |
+
+- **Infielders:** `Hands` 1.7 (before 5.9) and `ArmAccuracy` 1.4 (before 7.6). All glove skills together 31 (before 51). Standard errors 1.0 to 1.4. **Outfielders:** together 25 (before 32).
+- **First base** has only 86 players (standard errors near 3), so its weights are the mean of the second measurement and this one. `Hands` and `ArmAccuracy` there are from this one alone, because #908 changed them.
+- `Discipline` came out at -0.1 ± 0.7, so it is left out (before 1.7).
+- **In a league not seen,** the measured weights explain 0.24, 0.21 and 0.19 of what hitters do (leagues 11, 12, 7). The weights before explain 0.21, 0.18 and 0.16. For infielders alone: 0.26, 0.29, 0.26 against 0.17, 0.23, 0.20.
+- **Hitters' scale 0.44** (before 0.40). In 32 new leagues pitchers then get 30.9% of all asking prices, before 29.3%.
+- **`model_sd` for hitters 3.0** (before 4.0): the variance is 11.0 ± 8.4, so 3.3, rounded down. Leagues 11 and 7, two copies each, 759 hitters.
+- **Pitchers' weights stay.** Measured again (starters: ArmSpeed 7.8, Command 7.6, SpinCapacity 2.4, Extension 1.0), they again predict no better: 0.04, 0.07 and 0.05 against 0.04, 0.06 and 0.06.
+- **The greedy trader still gains nothing** (`greedy_seasons`, as above): he gained true worth in 28 of 64 seasons, $0.15M ± 0.75M a season on average, and won .489. With the weights before, on the same code: 23 of 64, -$1.06M ± 0.65M and .462.
