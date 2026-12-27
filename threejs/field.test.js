@@ -40,14 +40,16 @@ test('each chalk strip ends at its own foul pole in an asymmetric park', () => {
     [-67, 67],
     [78, 78],
   ]
-  const vertices = markings(poles).getAttribute('position')
+  const base = 27.432
+  const vertices = markings(poles, base).getAttribute('position')
   for (const [x, y] of poles) {
     const side = Math.sign(x)
     const end = []
     for (let i = 0; i < vertices.count; i++) {
       const u = vertices.getX(i),
         v = vertices.getY(i)
-      if (side * u < 2) continue
+      // Only the foul lines extend beyond the bags and coaches' boxes.
+      if ((side * u + v) / Math.SQRT2 < base + 1) continue
       assert.ok(side * u + v <= side * x + y + 1e-5)
       end.push([u, v])
     }
@@ -390,6 +392,30 @@ function segmentDistance([x, y], [ax, ay], [bx, by]) {
 function foulPoint(side, u, v) {
   return [side * (u + v) / Math.SQRT2, (u - v) / Math.SQRT2]
 }
+
+test('both coach boxes open toward the dugouts and only first has a running-lane stripe', () => {
+  const foot = 0.3048
+  const chalk = new T.Mesh(markings([[-67, 67], [78, 78]], 90 * foot))
+  for (const side of [-1, 1]) {
+    // Probe the rendered faces, including their winding on the mirrored side.
+    function painted(along, foul) {
+      const [x, y] = foulPoint(side, along * foot, foul * foot)
+      const ray = new T.Raycaster(new T.Vector3(x, y, 1), new T.Vector3(0, 0, -1))
+      return ray.intersectObject(chalk).length > 0
+    }
+    for (const u of [70, 80, 90]) {
+      assert.ok(painted(u, 15))
+      assert.equal(painted(u, 18), u !== 80)
+    }
+    assert.ok(!painted(80, 20))
+    assert.ok(!painted(69, 15) && !painted(91, 15))
+    assert.equal(painted(45, 1.5), side === 1)
+    for (const u of [44, 46, 67, 89, 91]) {
+      assert.equal(painted(u, 3), side === 1 && u > 45 && u < 90)
+      assert.ok(!painted(u, -3))
+    }
+  }
+})
 
 test('the skin runs 3 ft into foul ground past first and third base out to the 95 ft arc', () => {
   const foot = 0.3048
