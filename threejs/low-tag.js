@@ -23,8 +23,8 @@ const KNEE = { side: 0.13, back: -0.23, ankle: 0.16, heel: 1.42 }
 // The other foot is flat, out to the side, with the knee up over it.
 const FOOT = { side: 0.47, ahead: 0, open: 1 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
-// and how far he goes. His other knee comes down too.
-const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.1, back: 0.1 }
+// and how far he goes. He is carried up and over him, chest first. His other knee comes down too.
+const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.3, back: 0.04, up: 0.13, chestUp: 0.42 }
 const ARM = 1.06 // from his hips to the glove at the tag, along the ground
 const BESIDE = 0.88 // from the runner's way
 const NEARER = 0.62
@@ -114,11 +114,11 @@ function kneeling(pose, plan, t, style, room) {
   const out = ease(t, Math.max(at + 0.04, tag - 0.42), tag)
   const after = ease(t, tag + 0.03, tag + 0.42)
   const hips = plan.facing + plan.open * (1 - turned) + plan.after * FOLLOWS.hips * after
-  const pelvis = point(from, plan.facing, 0, -0.16 + plan.go * out, (HIPS - 0.03 * out + 0.04 * after) * scale)
+  const pelvis = point(from, plan.facing, 0, -0.16 + plan.go * out, (HIPS - 0.03 * out + FOLLOWS.up * after) * scale)
     .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -(FOLLOWS.back + room) * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
-  const lean = lerp(lerp(lerp(0.4, 0.98, low), 0.9, turned), 1.12, out) - 0.3 * shown
+  const lean = lerp(lerp(lerp(0.4, 0.98, low), 0.9, turned), 1.12, out) - Math.max(0.3 * shown, FOLLOWS.chestUp * after)
   const chest = hips - 0.12 * glove * out + plan.after * FOLLOWS.chest * after * (1 - shown)
   const neck = point(pelvis, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
 
