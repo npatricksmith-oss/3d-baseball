@@ -230,8 +230,9 @@ export function stadiumIntroductions() {
       source.start(0, part.offset + (elapsed - part.at) / rate, (part.end - elapsed) / rate)
       active = { part, context, source, gain: level.gain }
     }
-    // Ease the song back up through the echo.
-    return .45 + .55 * Math.min(1, Math.max(0, (call.at - elapsed) / (.24 * rate), (elapsed - call.end) / (.45 * rate)))
+    // Keep music about 10 dB below its usual level under either lineup,
+    // then ease it back up through the PA echo.
+    return .32 + .68 * Math.min(1, Math.max(0, (call.at - elapsed) / (.24 * rate), (elapsed - call.end) / (.45 * rate)))
   }
   return { ready, select, update, stop }
 }

@@ -1691,10 +1691,12 @@ as the hitter starts in and cheers when the PA announcer finishes his name.
 The first time through each lineup you’ll hear “Batting first”, “Batting
 second” and so on. Listen for “Now batting” on later trips. A pinch hitter
 gets a fresh introduction, even if the previous hitter was already announced.
-The organist can play the Can-Can after a second out and leads “Take Me Out
-to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
-rap beats and reggaetón with the ballpark band.
-Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
+The organist can play the Can-Can after a second out. Every change of sides
+gets music, including extra innings. After the top of the seventh the organist
+leads “Take Me Out to the Ball Game”. Other inning breaks mix rock, pop,
+rap beats, reggaetón and country with the ballpark band. After the top of
+the first and bottom of the fourth, the stadium announcement goes first.
+**Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
 for the original recordings, name coverage and listening checks.
