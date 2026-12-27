@@ -306,9 +306,9 @@ const strolls = (plan, at) =>
 // he brakes and returns, and turns only when the recording has him run or
 // set off again for the next base. `breakAt` is Infinity when he never
 // does, as on a pitch that is not hit.
-function leadPlan(track, base, leadUntil) {
+function leadPlan(track, base, leadUntil, turnsBack = null) {
   const cached = plans.get(track)
-  if (cached?.leadUntil === leadUntil && cached.base === base) return cached
+  if (cached?.leadUntil === leadUntil && cached.base === base && cached.turnsBack === turnsBack) return cached
   const d = base / Math.SQRT2
   const bags = [
     [d, d],
@@ -358,6 +358,8 @@ function leadPlan(track, base, leadUntil) {
     // Only a real retreat from the secondary lead, never a break up
     // the line, a stop on an award or a few cm of noise at the brake.
     if (Number.isFinite(breakAt) || peak - progress(end) < 0.5) backAt = null
+    // Nobody has hit it: he turns and walks to his base (back-to-base.js).
+    if (turnsBack != null) breakAt = turnsBack
   }
   // The course's heading is unwrapped and can be a whole turn away from
   // the line. Take the lead's facing on the same turn as the heading he
@@ -375,7 +377,7 @@ function leadPlan(track, base, leadUntil) {
   while (setAt > track[0][0] && speedAt(track, setAt) > 0.25) setAt -= 0.02
   while (setAt > track[0][0] && speedAt(track, setAt) <= 0.25) setAt -= 0.02
   const plan = {
-    leadUntil, base, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
+    leadUntil, base, turnsBack, from: from + 1, breakAt, stealing, face, along: face + Math.PI / 2,
     goAt, setAt, backAt, style: LEADS[from],
     // A dive back on a throw over starts as fast as a steal, but the other way.
     jumps: stealing && progress(breakAt + 0.4) > progress(goAt),
@@ -557,7 +559,7 @@ function jump(track, steps, plan, rightFirst, stature) {
   return next
 }
 
-function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false, stature = 1) {
+function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false, box = false, easy = false, stature = 1, turnsBack = null) {
   const cached = schedules.get(track)
   if (
     cached?.first === first &&
@@ -565,6 +567,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     cached.easy === easy &&
     cached.base === base &&
     cached.leadUntil === leadUntil &&
+    cached.turnsBack === turnsBack &&
     cached.mirror === mirror &&
     cached.rightFirst === rightFirst
   )
@@ -622,7 +625,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
     }
     return steps
   }
-  const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  const plan = leadUntil != null && base && mirror === 1 ? leadPlan(track, base, leadUntil, turnsBack) : null
   let steps
   if (!plan) steps = timed(-Infinity)
   else {
@@ -647,7 +650,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       if (k + 2 < steps.length) steps[k + 1] += late
     })
   if (base) timeBagSteps(track, steps, base, mirror, rightFirst)
-  schedules.set(track, { first, steps, base, leadUntil, mirror, rightFirst, box, easy })
+  schedules.set(track, { first, steps, base, leadUntil, turnsBack, mirror, rightFirst, box, easy })
   return steps
 }
 
@@ -728,6 +731,10 @@ function halfWidth(speed, gain) {
 const bankFor = (speed, omega) =>
   clamp(0.44 * Math.sin(Math.atan2(speed * omega, 9.81) * ease(speed, 1.4, 3.8)), -0.24, 0.24)
 
+// How much a man who has turned for his base after a pitch still watches the catcher.
+export const watchful = ({ turnsBack }, t) =>
+  turnsBack == null ? 0 : ease(t, turnsBack - 0.1, turnsBack + 0.3) * (1 - ease(t, turnsBack + 1.2, turnsBack + 1.9))
+
 export function gait(
   actor,
   t,
@@ -760,7 +767,7 @@ export function gait(
   // A runner taking a secondary lead shuffles sideways, then turns
   // up the line on contact. A runner stealing breaks smoothly as soon as
   // his sprint acceleration begins instead of shuffling sideways.
-  const plan = leadUntil != null && base && !cover && mirror === 1 ? leadPlan(track, base, leadUntil) : null
+  const plan = leadUntil != null && base && !cover && mirror === 1 ? leadPlan(track, base, leadUntil, actor.turnsBack ?? null) : null
   const breakAt = plan ? plan.breakAt : null
   const stealing = plan?.stealing
   const sideways = (at, speed) =>
@@ -779,10 +786,14 @@ export function gait(
   const seed = retreat ? (actor.playerId ?? actor.id) * 2.4 + playIndex * 1.73 : null
   const easeBack = (at) => retreat
     ? ease(at - plan.backAt, 0, 0.46 + 0.12 * Math.sin(seed)) *
-      ease(track.at(-1)[0] - at, 0, 0.5 + 0.12 * Math.cos(seed))
+      ease(track.at(-1)[0] - at, 0, 0.5 + 0.12 * Math.cos(seed)) *
+      // Once he has turned for his base he walks like any other man.
+      (plan.turnsBack == null ? 1 : 1 - ease(at, plan.turnsBack - 0.1, plan.turnsBack + 0.35))
     : 0
   const back = easeBack(t)
-  const rise = back ? back * (0.74 + 0.26 * Math.cos(seed * 1.7)) : 0
+  // Until he turns for his base he can still have to dive back, so he comes up slowly.
+  const wary = plan?.turnsBack == null ? 1 : ease(t, plan.backAt + 0.1, plan.turnsBack + 0.25)
+  const rise = back ? back * wary * (0.74 + 0.26 * Math.cos(seed * 1.7)) : 0
   // Once he has left his lead, on the pitch or after it, a runner who stops
   // between the bags to see whether a ball is caught or gets through waits
   // ready to go either way: feet apart, knees bent, chest toward the ball.
@@ -815,6 +826,9 @@ export function gait(
     // The man who walks off third goes straight down the line, whatever he does next.
     const walks = plan ? strolls(plan, at) / STROLL : 0
     if (walks) return turn(plan.along, a, 1 - walks)
+    // Back on his base after a pitch he turns to the infield again.
+    if (plan && actor.backOn != null)
+      return lerp(a, turn(a, plan.face + plan.style.open, 1), ease(at, actor.backOn - 0.2, actor.backOn + 0.5))
     return mirror === 1 ? a : Math.PI - a
   }
   const heading = direction(t)
@@ -835,7 +849,7 @@ export function gait(
     leadUntil == null &&
     !actor.fielding &&
     speedAt(track, Math.min(first + 0.25, track.at(-1)[0] - 0.102)) > 0.8
-  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit, stature)
+  const steps = schedule(track, first, base, leadUntil, mirror, rightFirst, box, !hit, stature, actor.turnsBack ?? null)
   const jumpAt = steps.jump ?? null
   let index = steps.findLastIndex((at) => at <= t)
   index = Math.max(0, Math.min(index, steps.length - 3))
@@ -1897,10 +1911,13 @@ export function gait(
     root,
     heading,
     // Where the body faces: to the infield in a lead, up the line once he runs.
-    face: plan ? stance + (heading - stance) * (1 - shuffle) * lerp(1, STROLL_OPEN, strolling) : heading,
+    // Walking back after a pitch he keeps his chest a little open to the catcher at first.
+    face: plan ? stance + (heading - stance) * (1 - shuffle) * lerp(1, STROLL_OPEN, strolling) * (1 - 0.3 * watchful(actor, t)) : heading,
     lead,
     // Low out of a steal, for as long as he drives hard.
     fling,
+    // Nothing is going on: his arms hang.
+    calm: plan?.turnsBack == null ? 0 : ease(t, plan.turnsBack - 0.1, plan.turnsBack + 0.4),
     // Until then the right arm hangs.
     hang: jumpAt == null ? 0 : 1 - ease(t, steps[jumpAt] - 0.18, steps[jumpAt] - 0.01),
     low: jumpAt == null ? strolling : lerp(0.95, 0.65, ease(t, breakAt, breakAt + 0.5)) * (1 - ease(t, breakAt + 0.25, breakAt + JUMP_LOW)),
@@ -1968,7 +1985,7 @@ const LEAD_ELBOW_MOVING = 0.42
 export function strideArm(shoulder, heading, side, run, style) {
   const { arm, out, elbow, fore } = side < 0 ? run.body : run.right
   // Standing, both arms hang.
-  const going = ease(run.armSpeed, 0.15, 1.3)
+  const going = ease(run.armSpeed, 0.15, 1.3) * (1 - 0.6 * (run.calm ?? 0))
   const braking = (run.braking ?? Math.max(0, -run.drive) * ease(run.speed, 1.5, 4)) * (1 - 0.7 * run.runOut)
   // As he slows down he swings them less, with the elbows still bent.
   const size = going * (1 - 0.5 * braking)
