@@ -83,11 +83,50 @@ MLB's plate appearances are from the [MLB Stats API](https://statsapi.mlb.com/ap
 
 - **The clubs' results are not farther apart.** On paper they are, and their run differences spread a little more. Their winning percentages do not. One season with 30 clubs gives the spread only to about ± .007, so a small gain can hide in it, but MLB's spread is still well above ours.
 - **The estimate of .068 made before this season was too high.** It took each run of strength on paper as 1.2 runs on the field, as in the season before. In this season it gave 0.78 ± 0.18.
-- **A likely cause is the glove.** One run of `Value` in the glove and legs saved 1.02 ± 0.25 runs in the season before and 0.70 ± 0.27 now. That difference alone can be chance. But a direct test points the same way. The same 3,034 batted balls were played with infielders ten grade points worse, then ten better (`fielder_skill_replay`). Good `Hands` gave 7.8 ± 1.4 more outs a season on the old build and -0.4 ± 0.8 now, good `ArmAccuracy` 4.3 ± 1.0 and 2.0 ± 0.7. PR #915 made fielders' errors more alike on purpose, as in MLB. `Value` still counts these skills at the old worth, so clubs pay for strength that they do not get. #976 measures the worth again.
-- **If the worth is corrected,** and each run on paper gives 1.2 runs again, this spread of strength would give .065 to .07, the low end of MLB's. That is an estimate. Only a new season after #976 can show it.
+- **We first thought that the glove was the cause.** (Section 7 shows that it is not the main one.) One run of `Value` in the glove and legs saved 1.02 ± 0.25 runs in the season before and 0.70 ± 0.27 now. That difference alone can be chance. But a direct test points the same way. The same 3,034 batted balls were played with infielders ten grade points worse, then ten better (`fielder_skill_replay`). Good `Hands` gave 7.8 ± 1.4 more outs a season on the old build and -0.4 ± 0.8 now, good `ArmAccuracy` 4.3 ± 1.0 and 2.0 ± 0.7. PR #915 made fielders' errors more alike on purpose, as in MLB. `Value` still counts these skills at the old worth, so clubs pay for strength that they do not get. #976 measures the worth again.
+- **If the worth is corrected,** and each run on paper gives 1.2 runs again, this spread of strength would give .065 to .07, the low end of MLB's. That is an estimate. Only a new season after #976 can show it. Section 7 makes it less likely.
 - **The days off work.** The men who play most now play as much as MLB's. Too many men still qualify, because our league has no injuries (league-spec D18).
 
-## 7. How to repeat
+## 7. Do better clubs win as much as the paper says?
+
+**Yes.** So the clubs are still too near each other on paper, and the games are not the cause.
+
+The example `paper_strength` played 3,500 games on main `9e0bd266` (league seed 2026, no park, every pitcher rested), 500 of each kind. First between the three strongest, three middle and three weakest clubs:
+
+| Clubs | Runs a game on paper | Real | Won | Promised |
+| --- | ---: | ---: | ---: | ---: |
+| Strong against weak | 1.50 | 1.26 ± 0.18 | .632 ± .022 | .657 |
+| Strong against middle | 0.69 | 0.99 ± 0.18 | .610 ± .022 | .573 |
+| Middle against weak | 0.80 | 0.50 ± 0.16 | .562 ± .022 | .584 |
+| **All three** | **1.00** | **0.92 ± 0.10** | **.601 ± .013** | **.605** |
+
+The share of 0.78 ± 0.18 in the season above was thus partly chance.
+
+Then between two copies of one club, where one has the best regulars of the league at one task and the other the worst (the pitchers also in the leagues of seeds 2027 and 2028, 1,340 games each):
+
+| Task | Runs a game on paper | Real | Share |
+| --- | ---: | ---: | ---: |
+| At the plate | 2.39 | 2.62 ± 0.17 | 1.09 ± 0.07 |
+| **In the field** | 2.64 | 1.59 ± 0.17 | **0.60 ± 0.06** |
+| Starters | 0.63 | 0.31 ± 0.10 | 0.50 ± 0.17 |
+| True relievers | 0.13 | 0.11 ± 0.11 | 0.86 ± 0.83 |
+
+- **The glove counts too much** in `Value`. #976 measures it again.
+- **Pitchers are not clear.** In the full season of section 6 one run on paper gave 1.01 ± 0.14 runs for the 292 men with the role starter, and 0.79 ± 0.23 for the 100 relievers (60 outs or more). The best 20 starters against the worst 20 give less here.
+- **True relievers change little,** because they pitch only about 4.7 outs of a club's game. Men with the role starter pitch the other 5.9 outs of a bullpen.
+
+**What is different in MLB.** The standings of 2021 to 2025 ([MLB Stats API](https://statsapi.mlb.com/api/v1/standings?leagueId=103,104&season=2025)) against our season of section 6, in runs a game between the 30 clubs:
+
+| Spread between clubs | Ours | MLB |
+| --- | ---: | ---: |
+| Runs scored | 0.39 | 0.45 |
+| Runs allowed | 0.39 | 0.52 |
+| Link between the two (correlation) | +.14 | -.44 |
+| Difference | 0.51 | 0.82 |
+
+In MLB a club that scores much also allows little: one club is good at everything and another at nothing. In our league the two have nearly no link. With no link MLB's difference would spread by 0.69. A likely reason is money: our clubs have an equal cap (ruling L6), and MLB's payrolls are far apart. This is not tested.
+
+## 8. How to repeat
 
 The test `bootstrap::tests::the_winters_set_the_clubs_apart` compares six leagues with and without the winters.
 
@@ -95,4 +134,6 @@ The test `bootstrap::tests::the_winters_set_the_clubs_apart` compares six league
 cd sim
 cargo run --release -p bb_cli --bin sim-cli -- league new --seed 2026 --file season.bbl
 cargo run --release -p bb_cli --bin sim-cli -- league advance --seasons 1 --file season.bbl
+cargo run --release -p bb_league --example paper_strength -- 2026 3500 games.csv
+python3 ../analysis/league/paper_strength.py games.csv
 ```

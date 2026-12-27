@@ -12,9 +12,9 @@
 //! - **O3 re-sign** (§6.5). Contracts that paid their last season end. Each club says yes or
 //!   no to each of its own players, at his ask of his own club; a "no" sends him to the market.
 //! - **O4 draft** (§5.1). A class of nine players a club is made; five rounds, the same order
-//!   every round, worst record first and the champion last. A club takes the player with the
-//!   most worth above his role's level in the class. A drafted player signs a rookie deal
-//!   (§6.3). Undrafted players are discarded.
+//!   every round, worst record first and the champion last. A club takes the player who is
+//!   worth the most over his rookie deal, at the prices of the season's end
+//!   ([`prospect_worth`]). A drafted player signs a rookie deal (§6.3). Undrafted players are discarded.
 //! - **O5 free agency** (§6.6). Five rounds of offers; players are resolved in order of
 //!   public Value rank and take the most total money. An unsigned player's ask falls 10%.
 //! - **O6 cut-down.** Every club cuts its lowest players (by its general manager's worth) to
@@ -39,12 +39,12 @@
 //!   public view is the truth.
 
 use crate::attr::ATTR_COUNT;
-use crate::bootstrap::{Person, role_quota, typical_farm_rank};
+use crate::bootstrap::{Person, typical_farm_rank};
 use crate::codec::{Dec, DecodeError};
 use crate::develop::{DevConfig, Growth, develop, public_projection, scheduled};
 use crate::farm::{Farm, farm_lineups_seen};
 use crate::generate::{GenConfig, generate};
-use crate::gm::{Desk, Gm, GmConfig, need, pick_modes};
+use crate::gm::{Desk, Gm, GmConfig, need, pick_modes, score_of};
 use crate::ledger::{Entry, Kind};
 use crate::scout::{Exposure, FogConfig, Lens, PUBLIC, View};
 use crate::lineup::{auto_active_seen, auto_lineup_seen};
@@ -211,6 +211,8 @@ pub struct Front<'a> {
     pub offices: &'a BTreeMap<TeamId, Office>,
     /// The picks of this draft that a trade moved, and who makes them.
     pub picks: &'a BTreeMap<Pick, TeamId>,
+    /// The prices of the season's end, by which the clubs rank the prospects.
+    pub draft_market: &'a Market,
     pub books: &'a mut Books,
     pub gms: &'a mut [Gm],
     /// Each club's share of games won in the season just played (none: no games).
@@ -378,36 +380,67 @@ fn draft_class(people: &BTreeMap<PlayerId, Person>, next_player_id: &mut PlayerI
     class
 }
 
+/// What a prospect with these grades is worth above the least salary over his rookie deal, in
+/// `market`: in his first season, and in the later ones together. The third number is his
+/// Value above his role's level in all those seasons together, which also ranks the men who are
+/// worth no more than the least salary. A trade prices a pick by this worth, and the draft
+/// boards follow it.
+pub(crate) fn prospect_worth(
+    player: &crate::player::Player,
+    grades: &[f64; ATTR_COUNT],
+    market: &Market,
+    money: &MoneyConfig,
+    generator: &GenConfig,
+    model: &ValueModel,
+) -> (f64, f64, f64) {
+    let seasons = money.rookie_guard_season - 1 + i32::from(money.rookie_years);
+    let mut worth = (0.0, 0.0, 0.0);
+    for k in 0..seasons {
+        let score = score_of(
+            player,
+            grades,
+            player.class_season,
+            k,
+            market,
+            generator,
+            model,
+        );
+        let above = (market.dollars(score, money) as f64 - money.min_salary as f64).max(0.0);
+        if k == 0 {
+            worth.0 = above;
+        } else {
+            worth.1 += above;
+        }
+        worth.2 += score;
+    }
+    worth
+}
+
 /// Each club's own draft board, best first: its scouts' reading of each prospect in `lens`
-/// (§7.3 item 3, §8), for a league of `teams` clubs. A role's level in the class is public:
-/// the worth of the last player of that role who would be taken if the picks followed the
-/// club shape.
+/// (§7.3 item 3, §8), at what he is worth in `market` over his rookie deal
+/// ([`prospect_worth`]). So a club drafts the men whom it would pay the most for in a trade.
 fn draft_boards(
     lens: &Lens,
     clubs: &[TeamId],
-    cfg: &OffConfig,
+    market: &Market,
+    money: &MoneyConfig,
     generator: &GenConfig,
     model: &ValueModel,
-    teams: usize,
 ) -> Vec<Vec<PlayerId>> {
-    let seen = |t: TeamId, id: PlayerId| {
-        worth_of(&lens.view(t, id), lens.season(), cfg, generator, model)
-    };
-    let quota = role_quota(cfg.draft_rounds * teams as u32);
-    let mut level = [0.0; ROLE_COUNT];
-    for r in 0..ROLE_COUNT {
-        let role = lens.players().filter(|p| p.role.index() == r);
-        let mut v: Vec<f64> = role.map(|p| seen(PUBLIC, p.id)).collect();
-        v.sort_by(|a, b| b.total_cmp(a));
-        let last = v.get((quota[r] as usize).saturating_sub(1)).or(v.last());
-        level[r] = last.copied().unwrap_or(0.0);
-    }
     let board = |t: &TeamId| {
-        let mut board: Vec<(PlayerId, f64)> = lens
+        let mut board: Vec<(PlayerId, f64, f64)> = lens
             .players()
-            .map(|p| (p.id, seen(*t, p.id) - level[p.role.index()]))
+            .map(|p| {
+                let grades = lens.view(*t, p.id).grades;
+                let (first, rest, score) =
+                    prospect_worth(p, &grades, market, money, generator, model);
+                (p.id, first + rest, score)
+            })
             .collect();
-        board.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        board.sort_by(|a, b| {
+            let worth = b.1.total_cmp(&a.1).then(b.2.total_cmp(&a.2));
+            worth.then(a.0.cmp(&b.0))
+        });
         board.into_iter().map(|x| x.0).collect()
     };
     clubs.iter().map(board).collect()
@@ -657,7 +690,14 @@ pub fn turn_over(
     let picks: Vec<(TeamId, PlayerId)> = {
         let class_lens = Lens::new(&class, &[], BTreeMap::new(), seeds.stream(), front.fog, next);
         let everyone: Vec<TeamId> = (0..teams as TeamId).collect();
-        let mut boards = draft_boards(&class_lens, &everyone, cfg, generator, model, teams);
+        let mut boards = draft_boards(
+            &class_lens,
+            &everyone,
+            front.draft_market,
+            money,
+            generator,
+            model,
+        );
         for (t, board) in boards.iter_mut().enumerate() {
             // Stable sort keeps the scout order for every unranked prospect.
             let office = front.offices.get(&(t as TeamId));
@@ -1141,12 +1181,19 @@ impl League {
         Lens::new(class, &[], BTreeMap::new(), seed, self.fog, next)
     }
 
+    /// The market that the draft boards read: the league's public prices now. The winter keeps
+    /// those of the season's end, so the board that a club was shown is the board it drafts from.
+    pub(crate) fn draft_market(&self) -> Market {
+        let clubs = self.teams.len() as u16;
+        Market::new(&self.lens(), clubs, &ValueModel::first(), &self.money)
+    }
+
     /// The order in which a club's scouts would draft the class, before its own priorities.
     /// It is the order O4 uses: a prospect has no results for the winter's model to read.
     pub fn draft_board(&self, class: &Lens, club: TeamId) -> Vec<PlayerId> {
-        let (cfg, generator) = (OffConfig::default(), GenConfig::default());
-        let (model, teams) = (ValueModel::first(), self.teams.len());
-        draft_boards(class, &[club], &cfg, &generator, &model, teams).remove(0)
+        let (market, generator) = (self.draft_market(), GenConfig::default());
+        let model = ValueModel::first();
+        draft_boards(class, &[club], &market, &self.money, &generator, &model).remove(0)
     }
 
     /// The winter after a finished season, as far as club `club`'s [`WinterPlan`] goes: the
@@ -1285,6 +1332,7 @@ impl League {
         cfg: &OffConfig,
         pause: Option<TeamId>,
     ) -> Result<OffseasonReport, OffError> {
+        let draft_market = self.draft_market();
         // The winter's Value model reads the season's statistics (stats-engine-spec §8.2).
         let model = self.stat_model();
         let summary = self.summary();
@@ -1320,6 +1368,7 @@ impl League {
         let mut front = Front {
             offices: &self.offices,
             picks: &moved_picks,
+            draft_market: &draft_market,
             books: &mut self.books,
             gms: &mut self.gms,
             win_pct: &win_pct,
@@ -1532,9 +1581,19 @@ mod tests {
             for id in active.iter().flatten() {
                 books.contracts.get_mut(id).expect("a rostered player has a contract").start_clock(season, &money);
             }
+            let lens = Lens::new(
+                &people,
+                &clubs,
+                exposure.clone(),
+                seeds.stream(),
+                fog,
+                season,
+            );
+            let draft_market = Market::new(&lens, teams, &model, &money);
             let mut front = Front {
                 offices: &BTreeMap::new(),
                 picks: &BTreeMap::new(),
+                draft_market: &draft_market,
                 books,
                 gms: &mut gms,
                 win_pct: &win_pct,
@@ -1691,6 +1750,9 @@ mod tests {
             assert!(!idle.is_empty(), "every pitcher worked on the first day");
             assert!(idle.iter().all(|id| shares[*id] == 0.0));
         }
+        // (A call-up later can give a man of the bench a place in the order.)
+        let orders = l.lineups.iter().chain(&l.farm.lineups).map(|x| x.order);
+        let first_regulars: BTreeSet<PlayerId> = orders.flatten().collect();
         l.play_out(4).unwrap();
         assert!(l.season_over());
         // An offseason that cannot leave whole clubs is refused, and the league is as it was
@@ -1744,6 +1806,7 @@ mod tests {
                 .iter()
                 .chain(&l.farm.lineups[c].order)
                 .filter(|id| !l.people[*id].player.role.is_pitcher())
+                .filter(|id| first_regulars.contains(id))
             {
                 assert!(
                     shares[id] > 0.9 || moved.contains(id) || days_off.contains(id),
@@ -1818,10 +1881,13 @@ mod tests {
         // The board a club is shown is the one its scouts draft from.
         let class = l.prospects();
         let boards = [0, 1, 2, 3].map(|t| l.draft_board(&l.class_lens(&class), t));
+        let moved = l.moved_picks();
         let mut gone = BTreeSet::new();
         let expected: Vec<_> = (0..OffConfig::default().draft_rounds)
-            .flat_map(|_| order.clone())
-            .map(|t| {
+            .flat_map(|round| order.iter().map(move |club| (round as u8, *club)))
+            .map(|(round, club)| {
+                // (A trade can have moved the pick.)
+                let t = *moved.get(&crate::picks::Pick { round, club }).unwrap_or(&club);
                 let mut board = boards[t as usize].iter();
                 (t, *board.find(|id| gone.insert(**id)).unwrap())
             })
@@ -1956,9 +2022,12 @@ mod tests {
         let win_pct = vec![None; teams as usize];
         let mut undrafted = 0;
         for season in 1..=seasons {
+            let lens = Lens::truth(&people, season);
+            let draft_market = Market::new(&lens, teams, &model, &money);
             let mut front = Front {
                 offices: &BTreeMap::new(),
                 picks: &BTreeMap::new(),
+                draft_market: &draft_market,
                 books: &mut books,
                 gms: &mut gms,
                 win_pct: &win_pct,
@@ -2050,9 +2119,12 @@ mod tests {
             let leagues: Vec<u8> = (0..teams).map(|t| (t % 2) as u8).collect();
             let win_pct: Vec<Option<f64>> =
                 (0..teams).map(|t| Some(0.35 + 0.06 * t as f64)).collect();
+            let lens = Lens::truth(&people, 1);
+            let draft_market = Market::new(&lens, teams, &model, &money);
             let mut front = Front {
                 offices: &BTreeMap::new(),
                 picks: &BTreeMap::new(),
+                draft_market: &draft_market,
                 books: &mut books,
                 gms: &mut gms,
                 win_pct: &win_pct,

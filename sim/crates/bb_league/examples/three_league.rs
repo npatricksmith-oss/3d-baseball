@@ -2184,7 +2184,24 @@ fn the_league_view_round_trips_the_selected_club_and_scheduled_day() {
     let dir = env::temp_dir().join(format!("three-league-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let file = dir.join("test league.bbl");
-    let league = League::new(42, 4, 6).unwrap();
+    // A league whose first club plays a game in which a man has the day off.
+    let league = (42..142)
+        .map(|seed| League::new(seed, 4, 6).unwrap())
+        .find(|league| {
+            let mut league = league.clone();
+            let id = league.teams.iter().map(|t| t.id).min().unwrap();
+            league.my_club = Some(id);
+            let next = league.next_game_of(id).unwrap();
+            next.is_some_and(|next| {
+                [next.away, next.home].iter().any(|club| {
+                    let today = next.league.orders_today(*club, next.day);
+                    let standing = &next.league.lineups[*club as usize];
+                    let usual = [standing.order, standing.vs_left];
+                    !usual.contains(&today.order) && !usual.contains(&today.vs_left)
+                })
+            })
+        })
+        .expect("a league with a man who has the day off");
     Save::create(&file, &league).unwrap().close().unwrap();
     let initial = run("open", &file, None).unwrap();
     assert!(initial["myClub"].is_null() && initial["lineup"].is_null());
