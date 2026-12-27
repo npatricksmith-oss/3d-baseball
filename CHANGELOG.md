@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1018 · The other club's relievers now have to warm up before they come in, and you can see who throws.
 - 2026-12-27 · #852 · In the 3D viewer, a fielder waiting at a base now stays clear of a runner who has dived back to it.
 - 2026-12-27 · #1017 · The undershirt ends neatly at the collar piping, leaving the front of the jersey clean.
 - 2026-12-27 · #897 · Players wear their last names above their numbers on the backs of their jerseys.
