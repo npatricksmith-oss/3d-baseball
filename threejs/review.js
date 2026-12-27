@@ -1,15 +1,27 @@
 import { leaves } from './bat-drop.js'
+import { buntTiming } from './bunt.js'
 import { chaseAt } from './camera.js'
 import { fieldingEvents } from './events.js'
 import { playStart, swingTiming } from './swing.js'
+
+// A bat at rest this soon after the moment it was timed to meet the ball was stopped, s.
+const STOPPED_S = 0.12
 
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {
   const pitch = play.pitch
   const pickoff = pitch?.call === 'Pickoff'
   // A foul tip goes on into the mitt. To everyone but the umpire it is a missed swing.
-  const timing = pitch && (pitch.contact == null || pitch.call === 'FoulTip') ? null : swingTiming(play)
-  if (timing) timing.chaseAt = chaseAt(play, timing)
+  const timing = pitch && (pitch.contact == null || pitch.call === 'FoulTip') ? null : buntTiming(play) ?? swingTiming(play)
+  if (timing) {
+    timing.chaseAt = chaseAt(play, timing)
+    // He tried to stop and met the ball all the same. After a foul his bat goes
+    // back to his shoulder, as after any swing that he held up. With the ball
+    // in play he lets it go there and runs (bat-drop.js).
+    timing.stopped ??= timing.finish < timing.contact + STOPPED_S
+    timing.checked ??= timing.stopped && pitch?.call === 'Foul'
+    if (timing.checked) timing.goes = leaves(play.actors.find((a) => a.id === play.batter)?.track)
+  }
   const events = timing || pitch || play.catches ? fieldingEvents(play, timing?.contact) : []
   const cues = [
     { t: playStart(play), name: 'Setup' },
@@ -31,8 +43,8 @@ export function review(play) {
     ballEnd = first?.at ?? play.ball.at(-1)[0]
   }
   if (pitch && !pickoff && !timing) {
-    const t = pitch.swing?.[0] ?? pitch.decision
-    cues.push({ t, name: pitch.swing ? 'Swing' : 'Take' })
+    const t = pitch.swing?.[0] ?? pitch.bunt?.turns ?? pitch.decision
+    cues.push({ t: Math.max(0, t), name: pitch.swing ? 'Swing' : pitch.bunt ? 'Bunt' : 'Take' })
   }
   if (timing) {
     cues.push({ t: timing.contact, name: 'Contact' })
@@ -47,6 +59,10 @@ export function review(play) {
         sign.runnerGo === prev.runnerGo && sign.at - prev.at <= 1.1) continue
     const until = signs[i + 1]?.at ?? play.duration
     cues.push({ t: sign.at + Math.min(0.2, (until - sign.at) / 2), name: 'Coach' })
+  }
+  if (play.firstSign) {
+    const { at } = play.firstSign
+    cues.push({ t: at + Math.min(0.3, (play.duration - at) / 2), name: 'Coach at first' })
   }
   // Receive or Touch already marks the force. Slide shows the heel arriving.
   if (play.pivotSlide) cues.push({ t: play.pivotSlide.end, name: 'Slide' })
@@ -70,12 +86,15 @@ export function review(play) {
 }
 
 function pitchTiming(play) {
+  const bunt = buntTiming(play)
+  if (bunt) return { ...bunt, goes: leaves(play.actors.find((a) => a.id === play.batter)?.track) }
   const finish = play.bat.at(-1)[0]
   const [launch, contact] = play.pitch.swing ?? [finish + 0.15, finish + 0.2]
   // A pitch he never offered at has no swing to finish. Nor has one he
-  // started at and held up on: the game stops his bat before the moment
-  // the swing was timed to meet the ball, and its track ends there.
+  // started at and stopped: the game slows his bat to rest, at the latest
+  // as it comes round to where it would have met the ball, and its track ends
+  // there. A whole swing goes on for a third of a second.
   const take = !play.pitch.swing
   const hitter = play.actors.find((a) => a.id === play.batter)
-  return { launch, contact, finish, take, checked: !take && finish < contact, goes: leaves(hitter?.track) }
+  return { launch, contact, finish, take, checked: !take && finish < contact + STOPPED_S, goes: leaves(hitter?.track) }
 }

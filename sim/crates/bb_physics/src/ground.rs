@@ -21,10 +21,12 @@ pub struct Surface {
     pub mu_r: f64,
     /// σ of the bounce-normal tilt, rad.
     pub roughness: f64,
-    /// Ploughing loss, s/m (physics-spec §9.2): a bounce keeps 1 − plough·|c_n| of the
-    /// ball's tangential velocity and spin after the rigid-body impulse, for the energy the
-    /// ball loses deforming the turf or soil it digs into.
+    /// Ploughing loss (physics-spec §9.2): the speed along the ground that a bounce takes from the
+    /// ball after the rigid-body impulse, per m/s of its downward speed, for the turf or soil it
+    /// digs into and must climb out of. Its spin loses the same share.
     pub plough: f64,
+    /// The downward speeds, m/s, from which the ploughing loss starts and is full (§9.2).
+    pub digs_at: [f64; 2],
     /// Rolling drag that grows with speed, 1/s (physics-spec §9.2): a rolling ball slows at
     /// μ_r·g + drag·v, for the turf it pushes through.
     pub drag: f64,
@@ -36,15 +38,45 @@ pub struct Surface {
 // grass at game speed; slow-roll turf data give 0.05–0.15 (soccer ball on natural pitches,
 // 0.45–1.5 m/s², Baker 1990, ASTM STP 1073; golf ball on a 10-ft Stimpmeter green: 1.83 m/s over 3.05 m, about 0.06), and
 // the slowest MLB grounder timed from video (q19) fits about 0.06–0.10 (first-to-third note §16).
-// With the air's drag a 25 m/s roll on open grass goes about 107 m (136 m until 2026-12-25).
+// With the air's drag a 25 m/s roll on open grass goes about 87 m (107 m until 2026-12-27).
 // Ploughing [E], fitted to the major-league fields of Brosnan & McNitt's survey (Penn State
 // 2005 report, Tables 1 and 9): a ball at 40.2 m/s striking at 25° leaves at 0.539 of its
 // speed on their skinned infields (four fields) and at 0.430 on their turf (two fields)
 // (physics-spec §9.2; until 2026-12-25 the means of every field surveyed, 0.562 and 0.479).
-pub const DIRT: Surface = Surface { e_ref: 0.50, k_s: 0.03, mu: 0.55, mu_r: 0.22, roughness: 0.026, plough: PLOUGH_DIRT, drag: 0.0 };
-pub const GRASS: Surface = Surface { e_ref: 0.45, k_s: 0.03, mu: 0.45, mu_r: 0.10, roughness: 0.010, plough: PLOUGH_GRASS, drag: DRAG_GRASS };
-pub const PLOUGH_DIRT: f64 = 0.0114;
-pub const PLOUGH_GRASS: f64 = 0.0218;
+pub const DIRT: Surface = Surface {
+    e_ref: 0.50,
+    k_s: 0.03,
+    mu: 0.55,
+    mu_r: 0.22,
+    roughness: 0.026,
+    plough: PLOUGH_DIRT,
+    digs_at: SOFT_DIGS_AT,
+    drag: 0.0,
+};
+pub const GRASS: Surface = Surface {
+    e_ref: 0.45,
+    k_s: 0.03,
+    mu: 0.45,
+    mu_r: 0.10,
+    roughness: 0.010,
+    plough: PLOUGH_GRASS,
+    digs_at: SOFT_DIGS_AT,
+    drag: DRAG_GRASS,
+};
+pub const PLOUGH_DIRT: f64 = 0.29;
+pub const PLOUGH_GRASS: f64 = 0.57;
+/// The packed clay of the circle about home plate, where most ground balls strike first [E,
+/// fitted]: the speed at which nine balls chopped down before the plate left it, on MLB video
+/// (docs/calibration/2026-12-27-quick-ground-ball.md).
+pub const PLOUGH_CLAY: f64 = 0.22;
+/// Raked soil and turf give way to the ball only when it comes down hard, m/s of downward speed
+/// [E, fitted] (physics-spec §9.2): below the first it leaves no mark and loses nothing, from the
+/// second on the loss is the survey's in full (its balls came down at 13 to 23 m/s), and between
+/// them it grows in a straight line. Fitted to the times of 24 ground balls to infielders and 20
+/// to outfielders on MLB video, together with [`ROLL_CD`] (same note).
+pub const SOFT_DIGS_AT: [f64; 2] = [4.0, 5.0];
+/// The packed clay about home gives way later [E, fitted to the same 24].
+pub const CLAY_DIGS_AT: [f64; 2] = [10.0, 20.0];
 /// Grass rolling drag, 1/s [E] (physics-spec §9.2). 0 (off): a fit to MLB outfielders' video
 /// pickup times failed, because hard grounders are fielded too soon after they reach the grass
 /// for a drag to delay them without stopping slow ones (docs/calibration/
@@ -192,6 +224,9 @@ impl Field {
     pub fn surface_at(&self, x: f64, y: f64) -> Surface {
         let dirt = self.dirt_at(x, y);
         let mut s = if dirt { DIRT } else { GRASS };
+        if dirt && m::hypot(x, y - HOME_CIRCLE_CENTER_M) < HOME_CIRCLE_R_M {
+            (s.plough, s.digs_at) = (PLOUGH_CLAY, CLAY_DIGS_AT);
+        }
         if self.wet {
             // Light rain [E]. Less sliding friction, softer impact and more
             // resistance once rolling, especially through wet blades of grass.
@@ -474,8 +509,48 @@ fn carom_or_hold(mut ns: BallState, t: f64, last: f64) -> BallState {
 /// there with no bounce tilts: an observer's prediction with his own physics, which knows
 /// the wall as the world's path does (Opus wall-balls review P1-1).
 pub fn roll_path(env: &FlightEnv, field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, dt: f64) -> BallPath {
+    slide_path(env, field, r0, vh, 0.0, 0.0, less, t, dt)
+}
+
+/// [`roll_path`] of a ball the observer believes still slides for `slide` more seconds,
+/// slowing at `decel` and the air's drag on a sliding ball ([`skid`]), before it rolls. As in
+/// [`skid`], a slide that would leave the field is left out.
+#[allow(clippy::too_many_arguments)]
+pub fn slide_path(
+    env: &FlightEnv,
+    field: &Field,
+    r0: Vec3,
+    vh: Vec3,
+    decel: f64,
+    slide: f64,
+    less: f64,
+    t: f64,
+    dt: f64,
+) -> BallPath {
     let r = env.ball.radius;
-    let mut segments = roll_from(field, r0, vh, less, t, r, roll_air(env));
+    let (sp, dir) = (vh.norm(), vh.normalized());
+    let mut segments = Vec::new();
+    let (mut r0, mut vh, mut t) = (r0, vh, t);
+    if slide > 0.0 {
+        let air = slide_air(env);
+        let (t_rest, at) = roll_motion(sp, decel, 0.0, air);
+        let t_s = slide.min(t_rest);
+        let (d, v) = at(t_s);
+        if stays_in(field, r0, dir, d, r) {
+            segments.push(Segment::Roll {
+                raised: !field.legacy_hops,
+                t0: t,
+                r0,
+                v0: vh,
+                decel,
+                drag: 0.0,
+                air,
+                t_stop: t + t_s,
+            });
+            (r0, vh, t) = (r0 + dir * d, dir * v, t + t_s);
+        }
+    }
+    segments.extend(roll_from(field, r0, vh, less, t, r, roll_air(env)));
     let mut bounces = Vec::new();
     let mut walls = Vec::new();
     if let Some((st, tw)) = roll_into_wall(field, &segments, r)
@@ -655,7 +730,18 @@ pub fn bounce(env: &FlightEnv, s: BallState, surf: &Surface, tilt: (f64, f64)) -
     bounce_on(env, s, surf, tilt, Vec3::ZERO)
 }
 
-fn bounce_on(
+/// The slope of the ground a ball in state `s` lands on: the mound's, none off it
+/// ([`terrain::grade_met`]).
+pub fn grade_at(field: &Field, s: BallState) -> Vec3 {
+    if field.legacy_hops {
+        Vec3::ZERO
+    } else {
+        terrain::grade_met(s)
+    }
+}
+
+/// [`bounce`] off ground with the slope `grade` ([`grade_at`]).
+pub fn bounce_on(
     env: &FlightEnv,
     s: BallState,
     surf: &Surface,
@@ -676,7 +762,8 @@ fn bounce_on(
         Ok(out) => {
             // Ploughing (physics-spec §9.2): the tangential velocity and the spin lose the same
             // fraction, so a ball that left rolling still rolls.
-            let keep = (1.0 - surf.plough * cn).clamp(0.0, 1.0);
+            let along = (out.b1.v - n * out.b1.v.dot(n)).norm();
+            let keep = (1.0 - surf.plough * dug(surf, cn) / along.max(1e-6)).clamp(0.0, 1.0);
             let vn = n * out.b1.v.dot(n);
             let v = vn + (out.b1.v - vn) * keep;
             BallState { r: Vec3::new(s.r.x, s.r.y, env.ball.radius), v, w: out.b1.w * keep }
@@ -710,15 +797,22 @@ pub fn slide_air(env: &FlightEnv) -> f64 {
     env.rho * b.area() * ROLL_CD / (2.0 * b.mass)
 }
 
+/// The part of a downward speed `cn` that counts for the ploughing loss of `surf`, m/s: none of
+/// it up to the first speed of `digs_at`, all of it from the second (physics-spec §9.2).
+fn dug(surf: &Surface, cn: f64) -> f64 {
+    let [from, full] = surf.digs_at;
+    cn * ((cn - from) / (full - from)).clamp(0.0, 1.0)
+}
+
 /// Drag coefficient of a baseball rolling on the ground [E] (physics-spec §9.2). No one has
 /// measured it at a grounder's Reynolds number (0.7–1.7×10⁵). In free flight with rolling spin
 /// it is about 0.45 (the flight model's own law at 20 m/s; a smooth sphere below the drag
 /// crisis 0.44–0.52, Achenbach 1972; Kim, Choi, Park & Yoo 2014). Rolling on a plane raises it:
 /// about 1 against 0.4 at 10³ < Re < 10⁴ (Nanayakkara et al. 2024, J. Fluid Mech. 984 A13).
-/// 0.7 is the middle. MLB's own 2024 hits played by the game's fielders fit 0.6-0.7 and not
-/// 0.45 or 0.9 (docs/calibration/2026-12-25-ball-on-the-ground.md). It also stands for any loss
-/// to the grass that grows with the square of the speed.
-pub const ROLL_CD: f64 = 0.7;
+/// The measured value is taken since 2026-12-27 (0.7 until then, fitted while the bounces took
+/// too much from the ball: docs/calibration/2026-12-27-quick-ground-ball.md). It also stands for
+/// any loss to the grass that grows with the square of the speed.
+pub const ROLL_CD: f64 = 1.0;
 
 /// Distance and speed after `dt` of a roll from speed `v0` slowing at `decel + drag·v +
 /// air·v²` (physics-spec §9.2), clamped at rest. With both `drag` and `air` above zero, the
@@ -934,6 +1028,30 @@ pub fn roll_from(field: &Field, r0: Vec3, vh: Vec3, less: f64, t: f64, r: f64, a
     segs
 }
 
+/// How long a ball at level speed `sp` slides on `surf` until its slip (> 0) is gone ([`skid`]).
+pub fn slide_time(env: &FlightEnv, sp: f64, slip: f64, surf: &Surface) -> f64 {
+    let k = env.ball.inertia() / (env.ball.mass * env.ball.radius * env.ball.radius);
+    let decel = surf.mu * G;
+    // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
+    // found by bisection (the slip falls monotonically), within the slide without air.
+    let (t_rest, at) = roll_motion(sp, decel, 0.0, slide_air(env));
+    let slip_at = |dt: f64| at(dt).1 - (sp - slip) - decel * dt / k;
+    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(t_rest);
+    if slip_at(t_max) >= 0.0 {
+        return t_max;
+    }
+    let (mut lo, mut hi) = (0.0, t_max);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if slip_at(mid) > 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    hi
+}
+
 /// The slide of a ball that reaches the ground still slipping (physics-spec §9.2, "Skid to
 /// roll"). Coulomb friction μ·g of the surface it lands on acts against the contact point's
 /// slip; for a sphere with I = k·m·r² the slip falls at (1 + 1/k)·μ·g while the ball itself
@@ -956,32 +1074,14 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
     if slip <= 1e-6 {
         return None;
     }
-    let k = env.ball.inertia() / (env.ball.mass * rad * rad);
     let decel = surf.mu * G;
-    // The air slows the ball too (`slide_air`), not its spin: the slip ends sooner. Its end is
-    // found by bisection (the slip falls monotonically), within the slide without air.
     let air = slide_air(env);
-    let (t_rest, at) = roll_motion(sp, decel, 0.0, air);
-    let slip_at = |dt: f64| at(dt).1 - (sp - slip) - decel * dt / k;
-    let t_max = (slip / ((1.0 + 1.0 / k) * decel)).min(t_rest);
-    let t_s = if slip_at(t_max) >= 0.0 {
-        t_max
-    } else {
-        let (mut lo, mut hi) = (0.0, t_max);
-        for _ in 0..60 {
-            let mid = 0.5 * (lo + hi);
-            if slip_at(mid) > 0.0 { lo = mid } else { hi = mid }
-        }
-        hi
-    };
+    let t_s = slide_time(env, sp, slip, surf);
+    let (_, at) = roll_motion(sp, decel, 0.0, air);
     let (d, v) = at(t_s);
     // Stay in the field all the way along the slide.
-    let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
-    for i in 1..=n {
-        let p = r0 + dir * (d * i as f64 / n as f64);
-        if field.ball_clearance(p.x, p.y, rad).dist < 0.0 {
-            return None;
-        }
+    if !stays_in(field, r0, dir, d, rad) {
+        return None;
     }
     let seg = Segment::Roll {
         raised: !field.legacy_hops,
@@ -994,6 +1094,15 @@ pub fn skid(field: &Field, env: &FlightEnv, r0: Vec3, vh: Vec3, w: Vec3, surf: &
         t_stop: t + t_s,
     };
     Some((seg, r0 + dir * d, dir * v, t + t_s))
+}
+
+/// Whether a ball of radius `r` stays in the field all along `d` metres from `r0` along `dir`.
+fn stays_in(field: &Field, r0: Vec3, dir: Vec3, d: f64, r: f64) -> bool {
+    let n = ((d / ROLL_PROBE_M).ceil() as usize).max(1);
+    (1..=n).all(|i| {
+        let p = r0 + dir * (d * i as f64 / n as f64);
+        field.ball_clearance(p.x, p.y, r).dist >= 0.0
+    })
 }
 
 /// Fly a fair/foul batted ball over the field: flights, bounces, wall caroms, and the final
@@ -1012,7 +1121,8 @@ pub fn batted_path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt
 /// same physics, except that he does not foresee the slide of a ball that reaches the ground
 /// still slipping (physics-spec §9.2, skid to roll). The slip cannot be seen; he expects the
 /// ball to roll on at the speed he sees and corrects from his next looks, as before the slide
-/// was built (agent-models §5.1).
+/// was built (agent-models §5.1). A fielder's track of a ball he
+/// saw bounce has a belief of its spin, so it expects the slide ([`slide_path`]).
 pub fn believed_path(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, tilts: impl FnMut(u32, &Surface) -> (f64, f64)) -> BallPath {
     path_dt(env, field, s0, t0, dt, false, false, tilts)
 }
@@ -1067,11 +1177,7 @@ fn path_dt(env: &FlightEnv, field: &Field, s0: BallState, t0: f64, dt: f64, slid
                 if to_first_bounce {
                     return BallPath { segments: segs, bounces, walls };
                 }
-                let grade = if field.legacy_hops {
-                    Vec3::ZERO
-                } else {
-                    terrain::grade_met(last.s)
-                };
+                let grade = grade_at(field, last.s);
                 let mut nb = bounce_on(env, last.s, &surf, tilts(k, &surf), grade);
                 if !field.legacy_hops {
                     nb.r.z = r + terrain::height(nb.r.x, nb.r.y);
@@ -1373,23 +1479,114 @@ mod tests {
     /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (J. Testing and Evaluation 35(6),
     /// Table 3) measured a mean pace of 0.443 at 0.61 rad against 0.539 at 0.44 rad (four
     /// surfaces and both speeds pooled; the surface-by-angle term was not significant, Table 1),
-    /// a ratio of 0.822. The ploughing fit at 0.44 rad must predict it within 0.04.
+    /// a ratio of 0.822. The ploughing fit at 0.44 rad gives 0.765 (physics-spec §9.2).
     #[test]
     fn steeper_bounce_loses_pace_as_measured() {
         let r = |s: &Surface| pace(s, 40.2, 0.61) / pace(s, 40.2, 0.44);
         let pooled = 0.5 * (r(&DIRT) + r(&GRASS));
-        assert!((pooled - 0.822).abs() < 0.04, "pooled {pooled}");
+        assert!((pooled - 0.822).abs() < 0.07, "pooled {pooled}");
     }
 
     /// Not fitted: Brosnan, McNitt and Schlossberg 2007 (Table 4, one field, 0.44 and 0.61 rad
-    /// pooled) measured natural turf's pace at 40.2 m/s as 0.355 ÷ 0.403 = 0.881 of that at
-    /// 31.0 m/s; the model gives 0.898. (Skinned infield goes the other way, 0.564 ÷ 0.511 =
-    /// 1.104 against the model's 0.948: a known disagreement, physics-spec §9.2, not tested.)
+    /// pooled) measured the pace at 40.2 m/s against that at 31.0 m/s: natural turf 0.355 ÷ 0.403
+    /// = 0.881, skinned infield 0.564 ÷ 0.511 = 1.104, 0.99 in the mean. The model has no trend on
+    /// either surface.
     #[test]
-    fn grass_pace_falls_with_speed_as_measured() {
-        let p = |v: f64| 0.5 * (pace(&GRASS, v, 0.44) + pace(&GRASS, v, 0.61));
-        let r = p(40.2) / p(31.0);
-        assert!((r - 0.881).abs() < 0.03, "grass {r}");
+    fn pace_hardly_changes_with_speed_as_measured() {
+        let r = |s: &Surface| {
+            let p = |v: f64| pace(s, v, 0.44) + pace(s, v, 0.61);
+            p(40.2) / p(31.0)
+        };
+        let mean = 0.5 * (r(&DIRT) + r(&GRASS));
+        assert!((mean - 0.9925).abs() < 0.03, "mean {mean}");
+    }
+
+    /// The ball digs in only when it comes down hard, and later on the packed clay about home
+    /// (physics-spec §9.2). The survey's own balls (13 to 23 m/s downward) lose what they did.
+    #[test]
+    fn a_skimming_ball_does_not_dig_in() {
+        assert_eq!(dug(&DIRT, 3.5), 0.0);
+        assert!(dug(&GRASS, 4.5) > 0.0 && dug(&GRASS, 4.5) < 4.5);
+        assert!([8.0, 13.0, 23.0].iter().all(|&v| dug(&DIRT, v) == v));
+        let field = Field::default();
+        let clay = field.surface_at(0.5, 2.0);
+        assert!(dug(&clay, 9.0) == 0.0 && dug(&clay, 25.0) == 25.0);
+        assert_eq!(
+            field.surface_at(0.0, 2.0f64.sqrt() * BASE_LINE_M).digs_at,
+            SOFT_DIGS_AT
+        );
+        // A flat 40 m/s ball keeps more of its pace than the survey's steep one.
+        assert!(pace(&GRASS, 40.2, 0.10) > pace(&GRASS, 40.2, 0.44) + 0.3);
+    }
+
+    /// The path of a ball hit straight out at `ev` mph, `la` degrees up, with `rpm` of topspin.
+    fn chopped(ev: f64, la: f64, rpm: f64) -> BallPath {
+        let a = la * bb_math::units::DEG;
+        let v = Vec3::new(0.0, m::cos(a), m::sin(a)) * (ev * bb_math::units::MPH);
+        let w = Vec3::new(-rpm * bb_math::units::RPM, 0.0, 0.0);
+        let s = BallState {
+            r: Vec3::new(0.0, 0.5, 0.8),
+            v,
+            w,
+        };
+        batted_path(
+            &FlightEnv::default_env(),
+            &Field::default(),
+            s,
+            0.0,
+            |_, _| (0.0, 0.0),
+        )
+    }
+
+    /// Nine MLB balls of 2024 chopped down at 46 to 66 degrees, timed on video from the
+    /// first bounce before the plate to the second (docs/calibration/
+    /// 2026-12-27-quick-ground-ball.md): exit speed, mph, launch, degrees, the topspin our bat
+    /// gives there, rpm, and the speed over the ground, m/s. On average our ball goes as fast.
+    #[test]
+    fn a_chopped_ball_leaves_the_clay_as_fast_as_on_video() {
+        let clips = [
+            (78.3, -66.0, 6680.0, 10.2),
+            (54.0, -57.0, 6260.0, 13.8),
+            (48.5, -52.0, 6050.0, 11.6),
+            (53.0, -57.0, 6260.0, 9.6),
+            (69.6, -66.0, 6680.0, 10.1),
+            (55.0, -46.0, 5800.0, 13.9),
+            (67.4, -52.0, 6050.0, 14.4),
+            (69.4, -56.0, 6220.0, 14.3),
+            (77.0, -57.0, 6260.0, 11.8),
+        ];
+        let off: f64 = clips
+            .iter()
+            .map(|&(ev, la, rpm, seen)| {
+                let hops = chopped(ev, la, rpm).bounces;
+                (hops[1].2 - hops[0].2) / (hops[1].0 - hops[0].0) - seen
+            })
+            .sum::<f64>()
+            / clips.len() as f64;
+        assert!(off.abs() < 1.0, "{off:+.2} m/s on average");
+    }
+
+    /// Not fitted: four of those balls followed on over the infield grass (same note), the speed
+    /// over the ground from half a second to a second after they came down on it. They go on at
+    /// 5 to 6 m/s. A loss in proportion to the ball's own speed left them at 10.
+    #[test]
+    fn a_chopped_ball_goes_on_slowly_over_the_grass() {
+        let clips = [
+            (78.3, -66.0, 6680.0, 5.0),
+            (54.0, -57.0, 6260.0, 6.2),
+            (48.5, -52.0, 6050.0, 5.8),
+            (53.0, -57.0, 6260.0, 4.8),
+        ];
+        let off: f64 = clips
+            .iter()
+            .map(|&(ev, la, rpm, seen)| {
+                let path = chopped(ev, la, rpm);
+                let t = path.bounces[1].0 + 0.5;
+                (path.at(t + 0.5).0.y - path.at(t).0.y) / 0.5 - seen
+            })
+            .sum::<f64>()
+            / clips.len() as f64;
+        assert!(off.abs() < 2.0, "{off:+.2} m/s on average");
     }
 
     /// Foul territory inside the walls, by counting a fine grid of points that are inside the

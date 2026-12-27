@@ -1,10 +1,10 @@
 import { Vector3 as V } from 'three'
 import { angle, clamp, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget } from './legs.js'
+import { HIP_HALF, legTarget } from './legs.js'
 import { restMotion } from './locomotion.js'
 import { profile } from './profiles.js'
-import { ballAt, poseAt } from './tracks.js'
-import { gazeAt, partTurn } from './crew-look.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
+import { between, gazeAt, partTurn } from './crew-look.js'
 import { umpireBreakAt } from './umpire-break.js'
 import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 
@@ -229,6 +229,15 @@ function isInfieldFlyRuling(play) {
   )
 }
 
+// When a hit ball first comes down to the ground. Null when it never does.
+function ballDownAt(play, contact) {
+  const last = play.ball.at(-1)[0]
+  for (let t = (contact ?? play.ball[0][0]) + 0.08; t <= last; t += 0.02) {
+    if (ballAt(play.ball, t).z < 0.12) return t
+  }
+  return null
+}
+
 function isExplicitTimeRuling(play) {
   return Boolean(
     play?.pitch?.deadBall ||
@@ -389,7 +398,7 @@ function computeSignals(play, events, base) {
   const firstField = events.find((e) => !e.receive)
 
   if (isStrike) {
-    const receive = foulTipReceive ?? events.find((e) => e.receive)?.at ?? events[0]?.at
+    const receive = foulTipReceive ?? events.find((e) => e.receive)?.at ?? pitchEnd(play, events)
     let callBase = receive
     if (callBase == null && play.ball?.length) {
       const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
@@ -439,15 +448,8 @@ function computeSignals(play, events, base) {
     }
   } else if (isFoul && (contact != null || isFoulTipCall) && play.ball?.length) {
     // 3. Uncaught foul ball (including an uncaught foul tip): called when the ball comes down or leaves the field.
-    let landAt = play.catches?.[0]?.at ?? play.ball.at(-1)[0]
     const lastBall = play.ball.at(-1)[0]
-    const scanStart = (contact ?? play.ball[0][0]) + 0.08
-    for (let tt = scanStart; tt <= lastBall; tt += 0.02) {
-      if (ballAt(play.ball, tt).z < 0.12) {
-        landAt = tt
-        break
-      }
-    }
+    const landAt = ballDownAt(play, contact) ?? play.catches?.[0]?.at ?? lastBall
     const pos = ballAt(play.ball, Math.min(landAt, lastBall)).setZ(0)
     add({
       at: Math.min(landAt + UMPIRE_CALL_LAG, duration),
@@ -480,7 +482,9 @@ function computeSignals(play, events, base) {
         label: SIGNAL_LABELS.homeRun,
       })
     } else if (isInfieldFlyRuling(play)) {
-      // 4b. Infield fly ruling: only when the game actually emits an infield-fly ruling.
+      // 4b. Infield fly ruling: only when the game makes one. The game records
+      // the time of the call. The top of the flight stands in for it on a play
+      // that has the ruling but no time.
       const ballEnd = firstField?.at ?? play.ball?.at(-1)?.[0] ?? duration
       let apexAt = Math.min((contact ?? 0) + 0.45, ballEnd)
       let apexZ = -Infinity
@@ -494,7 +498,10 @@ function computeSignals(play, events, base) {
           }
         }
       }
-      const flyAt = firstField
+      const called = pitch?.infieldFly
+      const flyAt = typeof called === 'number'
+        ? called
+        : firstField
         ? Math.min(Math.max(apexAt, (contact ?? 0) + 0.2), Math.max(0, firstField.at - 0.12))
         : Math.min(Math.max(apexAt, (contact ?? 0) + 0.2), duration)
       const flyPos = firstField
@@ -533,6 +540,20 @@ function computeSignals(play, events, base) {
     const pos = firstField.point.clone().setZ(0)
     add({
       at: Math.min(firstField.at + 0.08, duration),
+      duration: SIGNAL_DURATION,
+      umpire: nearestUmpire(pos, false),
+      kind: 'out',
+      point: pos,
+      label: 'Out',
+    })
+    if (play.batter != null) retiredRunners.add(play.batter)
+    outsRecorded++
+  } else if (isInPlay && isInfieldFlyRuling(play) && fieldingOuts > 0 && play.ball?.length) {
+    // The batter is out on an infield fly that nobody catches (OBR 5.09(a)(5)).
+    const downAt = ballDownAt(play, contact) ?? firstField?.at ?? play.ball.at(-1)[0]
+    const pos = ballAt(play.ball, downAt).setZ(0)
+    add({
+      at: Math.min(downAt + UMPIRE_CALL_LAG, duration),
       duration: SIGNAL_DURATION,
       umpire: nearestUmpire(pos, false),
       kind: 'out',
@@ -617,7 +638,12 @@ function computeSignals(play, events, base) {
   }
   for (const ev of events) {
     if (ev.receive) continue
-    if (ev.base >= 1 && ev.base <= 4) baseTouches.push({ at: ev.at, base: ev.base })
+    // Making room beside a runner clears the bag marker for the pose.
+    // It cannot undo the recorded force used by the umpire and crowd.
+    const recorded = ev.base == null && ev.actor?.beside && fieldingOuts > 0
+      ? play.source?.catches?.find(c => c.id === ev.actor.id && c.at === ev.at) : null
+    const bag = ev.base ?? recorded?.base
+    if (bag >= 1 && bag <= 4) baseTouches.push({ at: ev.at, base: bag })
     for (const touch of ev.touches ?? []) {
       if (touch.base >= 1 && touch.base <= 4) baseTouches.push({ at: touch.at, base: touch.base })
     }
@@ -1005,9 +1031,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   // Pitch set crouch: umpires go down with hands on knees as the pitch is thrown,
   // then rise once the ball is hit, caught, or a signal begins.
   const pickoff = play?.pitch?.call === 'Pickoff'
-  const firstReceive = events.find((e) => e.receive)?.at ?? events[0]?.at
-  const setEnd = contact ?? firstReceive ?? 0.55
-  const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + 0.28))
+  const firstReceive = events.find((e) => e.receive)?.at ?? pitchEnd(play, events)
+  // He stays down a moment longer, and looks, when the pitch gets away from the catcher.
+  const away = !contact && play?.pitch?.loose != null
+  const setEnd = (contact ?? firstReceive ?? 0.55) + (away ? 0.2 : 0)
+  const rawSet = pickoff ? 0 : ease(t, -0.38, -0.06) * (1 - ease(t, setEnd + 0.02, setEnd + (away ? 0.6 : 0.28)))
   const setWeight = calls.reduce((w, c) => w * (1 - c.weight), rawSet) * (1 - moveWeight)
 
   // Determine where the umpire faces:
@@ -1019,7 +1047,10 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const watchWeight = ease(t, live + 0.04, live + 0.32)
   const defaultHeading = angle(defaultLook.clone().sub(spot))
   // A ball hit over his head must not spin him round in one frame.
-  const ballHeading = isPlate || !ballExists ? angle(ballPos.clone().sub(spot)) : gazeAt(play, t, spot, readyLook).heading
+  const headingAt = (at) => isPlate || !ballExists
+    ? angle((at === t || !ballExists ? ballPos : ballAt(play.ball, Math.min(at, play.ball.at(-1)[0]))).clone().sub(spot))
+    : gazeAt(play, at, spot, readyLook).heading
+  const ballHeading = headingAt(t)
   let targetHeading = watched?.settled > 0 ? watched.heading : turn(defaultHeading, ballHeading, watchWeight)
 
   // He comes back to the ball as his arms come down, not in one instant.
@@ -1031,8 +1062,15 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       continue
     }
     const toCall = spotCalled.clone().sub(spot).setZ(0)
-    if (toCall.lengthSq() > 0.01)
-      targetHeading = turn(targetHeading, angle(toCall), ease(elapsed, 0, 0.16) * release)
+    if (toCall.lengthSq() > 0.01) {
+      const called = angle(toCall)
+      // He turns back to where the ball will be once his arms are down. A ball
+      // that passes behind him on the way must not spin him round.
+      const next = elapsed < duration / 2 ? t - elapsed : t - elapsed + duration
+      const way = watched?.settled > 0 ? 0 : between(called, headingAt(next))
+      const off = way + between(called + way, targetHeading)
+      targetHeading = called + off * (1 - ease(elapsed, 0, 0.16) * release)
+    }
   }
 
   // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.
@@ -1082,11 +1120,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const strideLift = 0.065 * moveWeight
 
   const legs = [-1, 1].map((side) => {
-    const hip = point(pelvis, hips, side * 0.104 * build, 0, 0)
+    const hip = point(pelvis, hips, side * HIP_HALF * build, 0, 0)
     const phase = strideCycle + (side > 0 ? Math.PI : 0)
     const stepFwd = Math.sin(phase) * strideLen
     const stepUp = Math.max(0, Math.cos(phase)) * strideLift
-    const footSide = side * lerp(stanceWidth, 0.13, moveWeight)
+    const footSide = side * lerp(stanceWidth, 0.065, moveWeight)
     const toe = hips + side * lerp(0.18, 0.26, setWeight) * (1 - moveWeight)
     const heel = stepUp > 0.005 ? -0.14 * (stepUp / Math.max(strideLift, 0.01)) : 0
     return legTarget(
@@ -1096,7 +1134,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       heel,
       hips,
       0.443 * stature,
-      side * 0.12,
+      side * lerp(0.12, 0.04, moveWeight),
     )
   })
 

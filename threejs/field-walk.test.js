@@ -90,6 +90,8 @@ test('fielders jogging in with the last throw leave the wide catch stance', ctx 
       const start = e.at + 1.75
       const end = start + 2
       if (end > play.duration || root(start).distanceTo(root(end)) < 6) continue
+      // Not a man who stops: he sets his feet apart again.
+      if (root(end - 0.2).distanceTo(root(end)) < 0.5) continue
       const along = root(end).sub(root(start)).normalize()
       const wide = across(angle(along))
       const hands = []

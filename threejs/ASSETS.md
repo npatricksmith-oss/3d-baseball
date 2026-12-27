@@ -20,8 +20,10 @@ The fictional players share one adapted MakeHuman character. The source data bel
 | 3 | `young_caucasian_male` |
 | 6, 7 | `middleage_caucasian_male` |
 
-The GLB contains geometry, skinning, face shapes and lower-detail geometry derived from the same model. The Field mesh uses 1,726 triangles, a fitted cap and a uniform panel index for wide shots. The viewer loads the WebP maps separately so the roster shares textures. Uniforms, equipment, team marks, poses and camera work are original to this viewer. The gameplay references supplied no assets, textures or animation data.
+The GLB contains geometry, skinning, face shapes and lower-detail geometry derived from the same model. The Field mesh uses 1,726 triangles, a fitted cap and a uniform panel index for wide shots. The viewer loads the WebP maps separately so the roster shares textures. Uniforms, equipment, team marks, poses and camera work are original to this viewer. The gameplay references supplied no assets, textures or animation data. Walking, jogging and throwing use angles averaged from motion capture (see below).
 
-`surfaces.js` generates the original knit in memory. Both clubs share three 256 × 256 tiles for colour, surface normals and combined occlusion and roughness. The viewer drives the skeleton from replay events and authored movement curves. It downloads no additional textures or motion clips for these effects.
+`surfaces.js` generates the original knit in memory. Both clubs share three 256 × 256 tiles for colour, surface normals and combined occlusion and roughness. The viewer drives the skeleton from replay events and movement curves, some of them averaged from motion capture (below). It downloads no additional textures or motion clips for these effects.
 
 The score box is lettered in **Barlow Condensed** Bold (`fonts/barlow-condensed-700.woff2`), Copyright 2017 The Barlow Project Authors, under the SIL Open Font License 1.1 (`fonts/OFL.txt`). It is the Latin file from the `@fontsource/barlow-condensed` 5.3.1 package, unchanged.
+
+The walk, the jog and the throwing arm (`stride.js`, `throw-arm.js`) use joint angles that we measured and averaged from the **CMU Graphics Lab Motion Capture Database**. No capture file is in this repository. The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217. The data may be used in commercial projects ([CGPress](https://cgpress.org/archives/carnegie-mellon-university-motion-capture-database.html)).

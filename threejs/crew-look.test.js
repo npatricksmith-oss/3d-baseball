@@ -67,7 +67,7 @@ test('coaches, base umpires and the bench never jump from one pose to another', 
 test('both coaches watch the ball in play when no sign is up', () => {
   let checked = 0
   for (const { play, events, signals } of plays) {
-    if (play.pitch?.call !== 'InPlay' || play.homeDecisions?.length) continue
+    if (play.pitch?.call !== 'InPlay' || play.homeDecisions?.length || play.firstSign) continue
     const end = play.ball.at(-1)[0]
     const t = Math.min(end, play.pitch.contact + 1)
     for (const c of coaches) {

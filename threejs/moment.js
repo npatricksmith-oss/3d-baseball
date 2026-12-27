@@ -1,43 +1,75 @@
-import { leaveRoom } from './bag-room.js'
+import { atEase } from './at-ease.js'
+import { leaveRoom, roomFound, useRoom } from './bag-room.js'
 import { taggedLast } from './body-tag.js'
 import { dirtBallAt } from './catcher.js'
 import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
+import { moundHeight } from './mound.js'
+import { fromTheMound } from './on-the-mound.js'
 import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
+import { hopThrows } from './crow-hop.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { readFouls } from './foul-read.js'
-import { foulWait, strikeoutWalk } from './hitter-walk.js'
+import { foulWait, stepAside, strikeoutWalk } from './hitter-walk.js'
+import { roundHitter } from './loose-pitch.js'
 import { hitterReset, returnAt, returnThrow } from './return-throw.js'
+import { leaveAfterFly } from './fly-out-walk.js'
 import { finishRunners } from './runner-finish.js'
 import { roundBases } from './bag-turn.js'
 import { finishScorers } from './scorer-finish.js'
 import { finishSteals, tossAt } from './steal-finish.js'
 import { stopOnBases } from './base-stop.js'
-import { chooseSlides } from './slide-choice.js'
+import { chooseSlides, slidesOut } from './slide-choice.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
 import { fieldingAt } from './tags.js'
-import { ballAt } from './tracks.js'
+import { backToBase } from './back-to-base.js'
+import { ballAt, pitchEnd } from './tracks.js'
+import { passBehind } from './pass-behind.js'
 import { offTheWall } from './wall-room.js'
+import { goToThrows } from './wide-throw.js'
 
 // Where the ball and the players are at one moment of a play, without
 // anything of the page or the graphics card. scene.js draws it, and
 // recorded-positions.test.js compares it with the game's own reading (#215).
 
+// Finding room beside a runner who dived back can take a quarter of a second. The
+// viewer has it done beforehand, away from the page (room-ahead.js).
+const rooms = new WeakMap()
+export const knowRoom = (recorded, next, room) => rooms.set(recorded, { next, room })
+export function findRoom(recorded, park, next = null) {
+  const ready = getReady(recorded, park, next)
+  return roomFound(ready, makeRoom(ready, recorded, park))
+}
+
+const posesIn = (park) => (play) => {
+  const info = review(play)
+  return (t) => momentAt(play, t, info, park).poseOf
+}
+// What the fielders do for the ball and for each other from there.
+const meetOthers = (play, park) => passBehind(goToThrows(play, park), park)
+const makeRoom = (ready, recorded, park) => leaveRoom(ready, park, recorded, (play) => {
+  const moved = meetOthers(play, park)
+  return [moved, posesIn(park)(moved)]
+})
+function getReady(recorded, park, next) {
+  const onCurves = roundBases(chooseSlides(readFouls(hopThrows(keepRunning(roundHitter(recorded), park.base)))), park.base)
+  const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
+  return leaveAfterFly(finishScorers(slidesOut(backToBase(easeDown(finished, park, next), park.base)), park, next), park, next)
+}
+
 // The recording as the viewer shows it. After a man's own recording ends he
 // slows down, walks off or gets the ball back. On a clear foul the hitter stays
-// at the plate and the runners go back. He goes round a base on a curve
+// at the plate and the runners go back. An outfielder hops into his throw.
+// A man goes to a throw that is off line. A man in the way of a teammate goes
+// round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
 export function stagedPlay(recorded, park, next = null) {
-  const onCurves = roundBases(chooseSlides(readFouls(keepRunning(recorded, park.base))), park.base)
-  const finished = finishRunners(stopOnBases(onCurves, park.base), park.base)
-  const posesOf = (play) => {
-    const info = review(play)
-    return (t) => momentAt(play, t, info, park).poseOf
-  }
-  const roomy = leaveRoom(finishScorers(easeDown(finished, park, next), park, next), park, recorded, posesOf)
-  const clear = leaveLane(finishSteals(roomy, park, next), posesOf)
+  const ready = getReady(recorded, park, next)
+  const known = rooms.get(recorded)
+  const roomy = meetOthers(known && known.next === next ? useRoom(ready, known.room) : makeRoom(ready, recorded, park), park)
+  const clear = leaveLane(finishSteals(roomy, park, next), posesIn(park))
   const staged = returnThrow(clear, next)
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
@@ -49,12 +81,29 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
   const fieldTime = Math.min(playTime, fieldEnd)
-  const contact = timing?.contact ?? events[0]?.at ?? Math.min(ballEnd, play.ball.at(-1)[0])
+  const contact = timing?.contact ?? pitchEnd(play, events) ?? Math.min(ballEnd, play.ball.at(-1)[0])
   const received = events[0]?.receive
   // So does the man with the last tag, until he has shown the glove.
   const tagged = taggedLast(events)
-  const fielding = changing ? null
-    : fieldingAt(play, events, received || tagged.size ? mittTime : playTime, contact, park.base, park)
+  const holds = received || tagged.size ? mittTime : playTime
+  let fielding = changing ? null : fieldingAt(play, events, holds, contact, park.base, park)
+  const mound = changing ? null : fromTheMound(play, events, contact, park)
+  if (mound && fielding?.actor === mound.actor) {
+    fielding = fieldingAt(mound.play, mound.events, holds, contact, park.base, park)
+    // He holds the ball as high as the mound holds him.
+    if (fielding?.ball) {
+      const { x, y } = fielding.pose.pelvis
+      const ball = fielding.ball.clone()
+      ball.z += moundHeight(x, y, park)
+      fielding = { ...fielding, ball }
+    }
+  }
+  // With the play over he stands up, and the ball goes down with his glove.
+  if (fielding) {
+    const pose = atEase(play, fielding.actor, fielding.pose, t, events)
+    if (pose !== fielding.pose) fielding = { ...fielding, pose, ball: fielding.ball && pose.arms[pose.gloveArm].hand.clone().setZ(
+      pose.arms[pose.gloveArm].hand.z + fielding.ball.z - fielding.pose.arms[fielding.pose.gloveArm].hand.z) }
+  }
   const dirtBall = changing || events.length ? null : dirtBallAt(play, null, contact, mittTime)
   const hitter = play.actors.find((a) => a.id === play.batter)
   const hbpBall = !changing && hbpBallPlan(play, hitter, ballEnd)
@@ -78,20 +127,20 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // The body of one of the play's own actors.
   const mask = maskPlan(play, events, contact)
   function poseOf(actor) {
-    if (actor !== mask?.catcher) return bodyOf(actor)
-    return withoutMask(bodyOf(actor))
+    const body = actor === fielding?.actor ? bodyOf(actor) : atEase(play, actor, bodyOf(actor), t, events)
+    return actor === mask?.catcher ? withoutMask(body) : body
   }
   // He takes his mask off under a pop-up, and it stays where it falls.
   const withoutMask = (pose) =>
     takeMaskOff(pose, mask, t, (at) => playerPose(play, mask.catcher, at, contact, events, park.base))
   // A man who struck out walks off with his bat, for as long as the picture runs.
   // One who has hit a clear foul waits at the plate with it.
-  const struck = changing ? null : strikeoutWalk(play, park) ?? foulWait(play, park.base)
+  const struck = changing ? null : strikeoutWalk(play, park) ?? foulWait(play, park.base) ?? stepAside(play, park.base)
   function bodyOf(actor) {
     if (struck && actor.id === struck.actor.id && t > struck.from) return struck.pose(t)
     if (back?.poses.has(actor.id) && actor.fielding) return back.poses.get(actor.id)
     // A man who has scored walks on while the others wait for the next pitch.
-    const goesOn = actor.scoredAt != null || tagged.has(actor.id) && t > play.duration
+    const goesOn = actor.scoredAt != null || actor.leavesAt != null || tagged.has(actor.id) && t > play.duration
     if (batting && actor === hitter) {
       const at = goesOn ? t : hitterTime
       const running = (when) => swingPose(play, actor, when, batting, park.base, resets && !goesOn)
@@ -100,7 +149,8 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === fielding?.actor) return fielding.pose
     const role = actor.fielding ? actor.id & 127 : 0
     const clock = goesOn ? t : role === 1 ? playTime : role === 2 && dirtBall ? mittTime : fieldTime
-    return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events)
+    if (actor === mound?.actor) return playerPose(mound.play, actor, clock, contact, mound.events, park.base)
+    return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
   return { ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

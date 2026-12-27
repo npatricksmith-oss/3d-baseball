@@ -1,6 +1,9 @@
+import { standSounds } from './stands-sound.js'
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
-import { flyCallAt } from './events.js'
+import { readPitch } from './catcher.js'
+import { homeThrow } from './cut-call.js'
+import { bases, poppedCatches } from './events.js'
 import { ballAt, batAt, poseAt } from './tracks.js'
 import { divesBack, stealSlide } from './field-slide.js'
 import { moundHeight } from './mound.js'
@@ -32,7 +35,9 @@ export function surface([x, y], p) {
 }
 
 function batHit(play, at) {
-  if (play.pitch?.call === 'FoulTip') return 'bat_tip'
+  const { pitch } = play
+  if (pitch?.call === 'FoulTip' ||
+      (pitch?.call === 'SwingingStrike' && pitch.contact != null && !pitch.hitBatter)) return 'bat_tip'
   const bat = batAt(play.bat, at)
   if (!bat) return 'bat_off'
   const axis = new Vector3(1,0,0).applyQuaternion(bat.rotation)
@@ -42,9 +47,9 @@ function batHit(play, at) {
 
 export function impacts(play, info, park, nextPlay) {
   const cues = []
-  function add(kind, at, speed) {
+  function add(kind, at, speed, spot) {
     if (!Number.isFinite(at)) return
-    cues.push({ kind, at, speed: Math.max(0, Math.min(60, speed)) })
+    cues.push({ kind, at, speed: Math.max(0, Math.min(60, speed)), spot })
   }
   const { ball, pitch } = play
   const contact = pitch?.contact ?? info.timing?.contact
@@ -57,7 +62,8 @@ export function impacts(play, info, park, nextPlay) {
   } else if (pitch?.swing && !info.batting?.checked) {
     add('whoosh', pitch.swing[1] - .11, 22)
   }
-  for (const e of info.events) {
+  const touches = [...poppedCatches(play), ...info.events]
+  for (const e of touches) {
     if (e.reachOnly) continue
     add(e.receive || (e.actor?.id & 127) === 2 ? 'mitt' : 'glove', e.at, atSpeed(e.at))
     // A routine return fits in the gap between pitches. Never play it
@@ -70,24 +76,37 @@ export function impacts(play, info, park, nextPlay) {
     add('return', play.returnAt, 16)
   }
   const slides = [...(play.slides ?? []), play.pivotSlide, ...(play.actors ?? []).map(a => stealSlide(play, a))]
-  for (const slide of slides)
-    if (slide) add('slide', slide.start ?? slide.end - .42, slide.speed ?? 8)
-  for (const dive of divesBack(play)) add('slide', (dive.touch ?? dive.end) - .25, 7)
+  for (const slide of slides) {
+    if (!slide) continue
+    const at = slide.start ?? slide.end - .42
+    const runner = play.actors?.find(a => !a.fielding && a.id === slide.runner)
+    const spot = slide.spot ?? slide.to ?? (runner?.track?.length
+      ? poseAt(runner.track, at).position : bases[slide.base])
+    add('slide', at, slide.speed ?? 8, spot)
+  }
+  for (const dive of divesBack(play)) add('slide', (dive.touch ?? dive.end) - .25, 7, dive.to)
 
   // Recorded arrays are authoritative independently, including an empty array.
   for (const e of play.groundContacts ?? []) {
     const point = e.point ?? ballAt(ball, e.at).toArray()
-    add('bounce_' + (['track','grass','dirt'].includes(e.surface) ? e.surface : surface(point, park)), e.at, e.speed ?? atSpeed(e.at))
+    add('bounce_' + (['track','grass','dirt'].includes(e.surface) ? e.surface : surface(point, park)), e.at, e.speed ?? atSpeed(e.at), e.point)
   }
   for (const e of play.wallContacts ?? [])
-    add(e.backstop ? 'backstop' : 'wall', e.at, e.speed ?? atSpeed(e.at))
+    add(e.backstop ? 'backstop' : 'wall', e.at, e.speed ?? atSpeed(e.at), e.point)
+
+  // The pitch track stops at the dirt. Use the viewer's hop into the
+  // catcher's block instead of looking for a reversal on that pitch.
+  const hop = !play.groundContacts && pitch && !info.events.length
+    ? readPitch(play, null, contact ?? 0).bounce : null
+  if (hop) add('bounce_dirt', hop.at, atSpeed(hop.at), hop.from.toArray())
+
   let lastBounce = -Infinity, lastWall = -Infinity
   for (let i = 1; i < ball.length; i++) {
     const [at, point, outgoing] = ball[i], [prev, , incoming] = ball[i-1]
     if (at > info.ballEnd || at <= prev || Math.abs(at - contact) < .035 ||
-        info.events.some(e => Math.abs(e.at - at) < .05)) continue
+        touches.some(e => Math.abs(e.at - at) < .05)) continue
     const [x,y,z] = point
-    if (!play.groundContacts && at - lastBounce > .085 && incoming[2] < -.65 &&
+    if (!play.groundContacts && !hop && at - lastBounce > .085 && incoming[2] < -.65 &&
         outgoing[2] >= 0 && z < .135 + moundHeight(x,y,park)) {
       add('bounce_' + surface(point, park), at, -incoming[2] + .23 * Math.hypot(...incoming))
       lastBounce = at
@@ -110,10 +129,10 @@ const voices = {
   bat_sweet: [.19, 1080, 2470, .64, .83], bat_off: [.24, 162, 460, .51, .66],
   bat_tip: [.055, 1930, 3300, .53, .32], break: [.3, 580, 1520, 1, .72],
   mitt: [.16, 243, 740, .72, .79], glove: [.14, 184, 390, .53, .67],
-  bounce_grass: [.1, 110, 189, .51, .37], bounce_dirt: [.095, 249, 412, .65, .56],
-  bounce_track: [.14, 352, 605, .94, .55], wall: [.31, 87, 138, .21, .77],
-  backstop: [.36, 216, 963, .64, .74], slide: [.48, 108, 171, 1, .42],
-  whoosh: [.16, 141, 190, 1, .31], return: [.16, 190, 310, .64, .45],
+  bounce_grass: [.1, 110, 189, .51, .14], bounce_dirt: [.095, 249, 412, .65, .24],
+  bounce_track: [.14, 352, 605, .94, .21], wall: [.31, 87, 138, .21, .77],
+  backstop: [.36, 216, 963, .64, .74], slide: [.48, 108, 171, 1, .265],
+  whoosh: [.16, 141, 190, 1, .31], return: [.16, 190, 310, .64, .27],
 }
 
 export function effect(context, kind) {
@@ -129,6 +148,7 @@ export function effect(context, kind) {
     const phase = t * 2*Math.PI
     const body = .46*Math.sin(low*phase) + .25*Math.sin(high*phase)
     let value = body*Math.exp(-6*u) + grit*filtered*Math.exp(-10*u)
+    if (kind.startsWith('bounce_')) value = body*.44*Math.exp(-12*u) + filtered*grit*Math.exp(-6*u)
     if (kind === 'whoosh') value = filtered*Math.sin(Math.PI*u)**2
     if (kind === 'slide') value = filtered*.57*Math.sin(Math.PI*u) + body*Math.exp(-30*u)
     if (kind === 'break' && t > .037) value += filtered*Math.exp(-23*(t-.037))
@@ -149,9 +169,9 @@ const voiceFallbacks = {
   'umpire/hit_by_pitch': null,
   'umpire/out': null,
   'umpire/safe': null,
-  'umpire/foul': null,
   'fielder/i_got_it': null,
   'fielder/take_it': null,
+  'fielder/cut': null,
 }
 const VOICE_GAIN = 0.9
 const FLY_ANSWER_DELAY = 0.45
@@ -200,13 +220,52 @@ function ballLocationCall(play, plate) {
   return inside ? 'umpire/ball_inside' : 'umpire/ball_outside'
 }
 
+// Estimate where a high ball will reach glove height from the flight so
+// far. The catch, whether it happens and who makes it are still unknown.
+function callForFly(play, contact, events, effects, add) {
+  const impact = effects?.find(c => c.kind.startsWith('bounce_') ||
+    ['wall', 'backstop', 'glove', 'mitt'].includes(c.kind))
+  const stop = Math.min(impact?.at ?? Infinity, events.find(e => !e.reachOnly)?.at ?? Infinity,
+    play.groundContacts?.[0]?.at ?? Infinity, play.wallContacts?.[0]?.at ?? Infinity)
+  for (const [at, [x, y, z], velocity] of play.ball ?? []) {
+    if (at <= contact) continue
+    if (at >= stop || (!play.groundContacts && z < .16)) break
+    if (at < contact + 1.2 || z < 1.5 || !velocity?.length) continue
+    const [vx, vy, vz] = velocity
+    const left = (vz + Math.sqrt(vz * vz + 2 * 9.81 * (z - 1.5))) / 9.81
+    if (left < .8 || left > 2.2 || at + left < contact + 2.5) continue
+
+    // Allow for some loss of horizontal speed over the last two seconds.
+    const carry = left / (1 + .04 * left)
+    const targetX = x + vx * carry, targetY = y + vy * carry
+    const nearby = []
+    for (const actor of play.actors ?? []) {
+      if (!actor.fielding) continue
+      const spot = actor.track?.findLast(([t]) => t <= at)?.[1]
+      if (!spot) continue
+      const distance = Math.hypot(spot[0] - targetX, spot[1] - targetY)
+      if (distance < FLY_ANSWER_RANGE) nearby.push({ actor, spot, distance })
+    }
+    const [caller, helper] = nearby.sort((a, b) => a.distance - b.distance)
+    // He can cover six metres a second and reach another metre with the glove.
+    if (!caller || caller.distance > 6 * left + 1) continue
+    add('fielder/i_got_it', at, caller.spot)
+    const reply = at + FLY_ANSWER_DELAY
+    if (reply < stop && reply <= (play.duration ?? Infinity) && helper && helper.distance < 2 * caller.distance + 5) {
+      const spot = helper.actor.track.findLast(([t]) => t <= reply)[1]
+      add('fielder/take_it', reply, spot)
+    }
+    return
+  }
+}
+
 export function voiceCues(play, info, park, sfxCues = null) {
   const cues = []
   const duration = play?.duration
   const clampAt = (at) => (Number.isFinite(duration) ? Math.min(at, duration) : at)
-  const add = (kind, at) => {
+  const add = (kind, at, spot) => {
     if (!Number.isFinite(at)) return
-    cues.push({ kind, at: clampAt(at), speed: 0 })
+    cues.push({ kind, at: clampAt(at), speed: 0, spot })
   }
   const pitch = play?.pitch
   const summary = play?.summary ?? ''
@@ -230,13 +289,12 @@ export function voiceCues(play, info, park, sfxCues = null) {
       add('umpire/out', sig.at)
     } else if (sig.kind === 'safe') {
       add('umpire/safe', sig.at)
-    } else if (sig.kind === 'foul') {
-      add('umpire/foul', sig.at)
     }
   }
 
   const contact = pitch?.contact ?? info?.timing?.contact
-  if (pitch?.call === 'FoulTip' && !hasStrike) {
+  // An uncaught tip gets the umpire’s foul gesture and no voice.
+  if (pitch?.call === 'FoulTip' && !hasStrike && !signals.some(sig => sig.kind === 'foul')) {
     const receive = events.find((e) => e.receive)?.at ?? events[0]?.at
     let callBase = receive
     if (callBase == null && play.ball?.length) {
@@ -250,7 +308,7 @@ export function voiceCues(play, info, park, sfxCues = null) {
     add(isStrikeout(pitch, summary) ? 'umpire/strike_three' : 'umpire/strike', at)
   } else if (pitch?.call === 'Ball' && contact == null) {
     const plate = pitchLocation(play)
-    let callBase = events.find((e) => e.receive)?.at
+    let callBase = events.find((e) => e.receive)?.at ?? pitch.loose?.at
     if (callBase == null && play.ball?.length) {
       const crossing = play.ball.find(([, p]) => p[1] <= -0.35)
       callBase = crossing ? crossing[0] : (plate?.at ?? play.ball.at(-1)[0])
@@ -263,37 +321,19 @@ export function voiceCues(play, info, park, sfxCues = null) {
     add(isWalk ? 'umpire/ball_four' : ballLocationCall(play, plate), at)
   }
 
-  // Fielders calling each other off on a long fly or pop-up caught in the air (docs/sound.md §2).
-  if (contact != null && pitch?.call !== 'Foul' && pitch?.call !== 'FoulTip') {
-    const first = events.find((e) => !e.receive && !e.reachOnly)
-    const callAt = flyCallAt(first, contact)
-    if (callAt != null) {
-      const sfx = sfxCues ?? impacts(play, info, park)
-      const bounced = sfx.some((c) => c.kind.startsWith('bounce_') && c.at < first.at)
-      if (!bounced) {
-        add('fielder/i_got_it', callAt)
-        const catchPt = first.point
-        const caller = first.actor
-        if (caller?.track?.length && catchPt) {
-          const callerPos = poseAt(caller.track, callAt).position
-          const callerDist = Math.hypot(callerPos.x - catchPt.x, callerPos.y - catchPt.y)
-          let bestDist = Infinity
-          for (const actor of play.actors ?? []) {
-            if (!actor.fielding || actor.id === caller.id || !actor.track?.length) continue
-            const pos = poseAt(actor.track, callAt).position
-            const d = Math.hypot(pos.x - catchPt.x, pos.y - catchPt.y)
-            if (d < FLY_ANSWER_RANGE && d < 2 * callerDist + 5 && d < bestDist) {
-              bestDist = d
-            }
-          }
-          if (Number.isFinite(bestDist)) add('fielder/take_it', callAt + FLY_ANSWER_DELAY)
-        }
-      }
-    }
-  }
+  if (contact != null && pitch?.call !== 'FoulTip' && pitch?.call !== 'SwingingStrike')
+    callForFly(play, contact, events, sfxCues, add)
 
   // The first baseman tells the pitcher he will take the ball to first himself.
-  if (play.firstBaseCall) add('fielder/i_got_it', play.firstBaseCall.at)
+  if (play.firstBaseCall) {
+    const { id, at } = play.firstBaseCall
+    const caller = play.actors?.find(a => a.id === id)
+    add('fielder/i_got_it', at, caller?.track?.findLast(([t]) => t <= at)?.[1])
+  }
+
+  // The catcher calls for the cut on a throw home.
+  const cutAt = homeThrow(play, events)?.callAt
+  if (cutAt != null) add('fielder/cut', cutAt)
 
   return cues.sort((a, b) => a.at - b.at)
 }
@@ -309,7 +349,9 @@ export function playEffect(context, master, kit, fallback, cue, seed) {
     gain.gain.value = VOICE_GAIN
     source.playbackRate.value = 1
     source.connect(gain).connect(master)
-    source.start()
+    // Let the leather pop come through before the plate umpire speaks.
+    const plate = kind.startsWith('umpire/ball') || kind.startsWith('umpire/strike')
+    source.start(plate ? context.currentTime + .105 : 0)
     return source
   }
   const choices = kit.get(kind)
@@ -331,7 +373,7 @@ function kitKey(file) {
   const parts = (file.webkitRelativePath || file.name).replace(/\\/g, '/').split('/').filter(Boolean)
   if (parts.length < 2 || !/\.wav$/i.test(parts.at(-1))) return null
   const parent = parts.at(-2)
-  if (Object.hasOwn(voices, parent)) return parent
+  if (Object.hasOwn(voices, parent) || standSounds.includes(parent)) return parent
   const grand = parts.at(-3)?.toLowerCase()
   if (grand === 'umpire' || grand === 'fielder') {
     const voice = `${grand}/${parent.toLowerCase()}`

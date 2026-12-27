@@ -312,6 +312,11 @@ pub struct League {
     /// Each club's field manager (league-spec §7.3 item 5). Empty when a day from before there
     /// were any is built again: both sides then use the common calls.
     pub managers: Vec<bb_game::style::Style>,
+    /// Do the computer clubs give regulars days off ([`crate::rest`])? `false` only while a day
+    /// from before they did is built again ([`crate::save::Save::restore_played`]).
+    pub days_off: bool,
+    /// Who they are, and the managers with no club. A club's manager has its style of `managers`.
+    pub skippers: crate::skipper::Skippers,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
     /// part of the league's state.
     pub debuts: Vec<PlayerId>,
@@ -426,7 +431,7 @@ pub const MIN_STARTER_GAP: u16 = 4;
 pub type Lines = (Vec<(PlayerId, BatStat)>, Vec<(PlayerId, PitchStat)>, Vec<(PlayerId, u8, FieldStat)>);
 
 /// Version byte for a stored `cache_game_derived` row.
-const DERIVED_ROW_VERSION: u8 = 1;
+const DERIVED_ROW_VERSION: u8 = 2;
 
 /// Per-game derived facts not held in `cache_stat_*`: weather, pitcher outings for arm-load
 /// tracking, and award-style fielding lines (`honors::fielding_from_log`).
@@ -495,6 +500,9 @@ impl DerivedGame {
                 e.u16(w.elevation_ft as u16);
                 e.u8(w.rain as u8);
                 e.u32(w.density_mg_m3);
+                e.u16(w.first_pitch_min);
+                e.u16(w.league_day);
+                e.u8(w.sunny as u8);
             }
         }
         e.u32(self.outings.len() as u32);
@@ -516,7 +524,9 @@ impl DerivedGame {
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
         let mut d = Dec::new(bytes);
-        if d.u8()? != DERIVED_ROW_VERSION {
+        // Version 1 had no first pitch, day or sun.
+        let version = d.u8()?;
+        if !(1..=DERIVED_ROW_VERSION).contains(&version) {
             return Err(DecodeError("a derived game row has an unknown version"));
         }
         let weather = match d.u8()? {
@@ -538,6 +548,18 @@ impl DerivedGame {
                     _ => return Err(DecodeError("invalid rain flag")),
                 };
                 let density_mg_m3 = d.u32()?;
+                let (first_pitch_min, league_day, sunny) = match version {
+                    1 => (0, 0, false),
+                    _ => (
+                        d.u16()?,
+                        d.u16()?,
+                        match d.u8()? {
+                            0 => false,
+                            1 => true,
+                            _ => return Err(DecodeError("invalid sun flag")),
+                        },
+                    ),
+                };
                 Some(bb_stats::GameWeather {
                     park_index,
                     wind_mph,
@@ -546,6 +568,9 @@ impl DerivedGame {
                     humidity_pct,
                     elevation_ft,
                     rain,
+                    first_pitch_min,
+                    league_day,
+                    sunny,
                     density_mg_m3,
                 })
             }
@@ -861,15 +886,18 @@ impl League {
                 .expect("a startup club has a farm side"),
         )?;
         let money = crate::money::MoneyConfig::default();
-        let books = crate::money::startup_books(
-            &seeds,
-            &opening_lens,
-            &club_ids,
-            &active,
-            season,
-            model,
-            &money,
-        );
+        let books = match s.books {
+            Some(books) => books,
+            None => crate::money::startup_books(
+                &seeds,
+                &opening_lens,
+                &club_ids,
+                &active,
+                season,
+                model,
+                &money,
+            ),
+        };
         let gms = crate::gm::personalities(seeds.stream(), clubs)
             .into_iter()
             .map(|personality| crate::gm::Gm {
@@ -877,6 +905,7 @@ impl League {
                 mode: crate::gm::Mode::Balanced,
             })
             .collect();
+        let managers = crate::gm::managers(seeds.stream(), clubs);
         Ok(League {
             offices: BTreeMap::new(),
             fog,
@@ -884,7 +913,9 @@ impl League {
             books,
             money,
             gms,
-            managers: crate::gm::managers(seeds.stream(), clubs),
+            skippers: crate::skipper::Skippers::new(seeds.stream(), &managers, season),
+            managers,
+            days_off: true,
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -986,7 +1017,14 @@ impl League {
             if farm {
                 self.farm.lineups[club as usize].team_spec_full(&format!("{name} farm"), &self.people, starter, facing, &players, &load)
             } else {
-                let line = &self.lineups[club as usize];
+                // Days off are for the games of the schedule: not for a practice game or the playoffs.
+                let practice = crate::schedule::game_n(j.game_id) == crate::schedule::PRACTICE_N;
+                let scheduled = !j.playoff && !practice;
+                let line = if scheduled {
+                    self.orders_today(club, j.day)
+                } else {
+                    self.lineups[club as usize].clone()
+                };
                 bb_game::spec::TeamSpec {
                     manager: self.managers.get(club as usize).copied(),
                     ..line.team_spec_full(&name, &self.people, starter, facing, &players, &load)
@@ -1002,10 +1040,20 @@ impl League {
     pub fn replay_today(&self, club: TeamId) -> Option<bb_game::game::Game> {
         let g = self.games.iter().find(|g| g.day == self.day && (g.home == club || g.away == club))?;
         let job = Job { game_id: g.game_id, day: g.day, home: g.home, away: g.away, starters: g.starters, playoff: g.playoff };
-        let weather = g.weather.map(|w| Conditions {
-            wind_mph: w.wind_mph, toward_deg: w.toward_deg, temp_f: w.temp_f,
-            elevation_ft: w.elevation_ft, humidity_pct: w.humidity_pct, rain: w.rain,
-        }).unwrap_or_default();
+        let weather = g
+            .weather
+            .map(|w| Conditions {
+                wind_mph: w.wind_mph,
+                toward_deg: w.toward_deg,
+                temp_f: w.temp_f,
+                elevation_ft: w.elevation_ft,
+                humidity_pct: w.humidity_pct,
+                rain: w.rain,
+                first_pitch_min: w.first_pitch_min,
+                league_day: w.league_day,
+                sunny: w.sunny,
+            })
+            .unwrap_or_default();
         // A saved game without a named park used the original reference field
         // and hop detection, even if its local weather was at altitude.
         let seed = self.seeds.game(self.season as u32, g.game_id);
@@ -1397,7 +1445,8 @@ impl League {
     /// Everything of a regular-season day that comes before its games.
     pub(crate) fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
-        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) {
+        let new_week = self.day.is_multiple_of(self.trade_cfg.week_days.max(1));
+        if new_week {
             // A month before the deadline each club looks at where it stands.
             if self.plan_day() == Some(self.day) {
                 self.pick_plans();
@@ -1406,11 +1455,15 @@ impl League {
             // and all season they look at the free agents (§6.6 item 4).
             if self.trade_window_open() {
                 self.cpu_trades();
-                self.week_offer();
             }
             self.cpu_signings();
         }
         self.cpu_moves();
+        // The offer to the owner comes after every other move of the morning, so that it is still
+        // as good when he reads it.
+        if new_week && self.trade_window_open() {
+            self.week_offer();
+        }
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         self.start_debut_clocks(&games);
@@ -1788,6 +1841,7 @@ impl League {
             e.u8(g.mode as u8);
         }
         self.managers.iter().for_each(|m| e.u8(*m as u8));
+        self.skippers.encode(&mut e);
         self.encode_honors(&mut e);
         e.u8(self.fog.on as u8);
         for (_, x) in self.fog.numbers() {
@@ -1810,6 +1864,8 @@ mod tests {
     fn the_opposing_starter_sets_each_order() {
         use bb_observe::Hand::{Left, Right};
         let mut l = League::new(11, 4, 6).unwrap();
+        // The standing orders, with nobody resting (`crate::rest` has its own tests).
+        l.days_off = false;
         let jobs = l.jobs(1, &[(100_001, 1, 0), (150_000, 1, 0)], false);
         for line in l.lineups.iter_mut().chain(&mut l.farm.lineups) {
             line.vs_left = line.order;
@@ -2262,5 +2318,40 @@ mod tests {
                 assert!(l.books.payroll(t, &l.clubs[t as usize], 1) <= l.money.cap);
             }
         }
+    }
+
+    /// A save from before games had a start time still reads, and its games have no sun.
+    #[test]
+    fn a_first_version_derived_row_reads_with_no_start_time() {
+        let weather = bb_stats::GameWeather {
+            park_index: Some(4),
+            temp_f: 71,
+            first_pitch_min: 790,
+            league_day: 12,
+            sunny: true,
+            ..Default::default()
+        };
+        let row = DerivedGame {
+            weather: Some(weather),
+            outings: vec![],
+            fielding: vec![],
+        };
+        let new = row.encode();
+        assert_eq!(DerivedGame::decode(&new).unwrap().weather, Some(weather));
+        // The three new facts take five bytes, ahead of the two empty lists.
+        let end = new.len() - 8;
+        let mut old = [&new[..end - 5], &new[end..]].concat();
+        old[0] = 1;
+        let old_weather = bb_stats::GameWeather {
+            first_pitch_min: 0,
+            league_day: 0,
+            sunny: false,
+            ..weather
+        };
+        assert_eq!(
+            DerivedGame::decode(&old).unwrap().weather,
+            Some(old_weather)
+        );
+        assert!(DerivedGame::decode(&[DERIVED_ROW_VERSION + 1]).is_err());
     }
 }

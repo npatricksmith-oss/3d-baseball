@@ -117,10 +117,13 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     const runner = { id: 3, fielding: false, track }
     const play = { ball: [[0, [0, 0, 0], [0, 0, 0]]], duration: end + 3, actors: [runner] }
     const pose = (t) => playerPose(play, runner, t, 0.3, [], base)
-    const [running, standing] = [pose(start - 0.5), pose(up + 0.4)]
+    // One who runs in on his feet sinks on his knees as he stops, and has come up again
+    // after 0.9 s. The one who slid is up at once.
+    const [running, standing] = [pose(start - 0.5), pose(up + 0.9)]
     play.slides = [{ runner: runner.id, base: baseNo, start, at, end, up }]
     assert.deepEqual(pose(start - 0.5), running, 'on his feet until he leaves them')
-    assert.deepEqual(pose(up + 0.4), standing, 'up when the simulation has him up')
+    assert.deepEqual(pose(up + 0.9), standing, 'he stands like any other runner')
+    assert.ok(Math.abs(pose(up + 0.4).pelvis.z - standing.pelvis.z) < 0.02, 'up when the simulation has him up')
     // The last running stride gives way to a raised leading heel.
     // Check the whole descent, including the part before he sits down.
     let extended = 0
@@ -134,8 +137,11 @@ test('a runner sliding into second or third goes down feet first, facing the bag
     assert.ok(extended, 'the leading foot comes forward before the runner sits down')
     const touch = pose(at)
     const [left, right] = touch.arms
+    // The arm over the leading leg is thrown up in front, the other hand goes
+    // down behind him (MOTION-REFERENCES.md, "Runners beside real players").
     for (const joint of ['hand', 'elbow'])
-      assert.ok(left[joint].clone().sub(right[joint]).dot(dir) > 0.05, 'left arm balances the right leg')
+      assert.ok(right[joint].clone().sub(left[joint]).dot(dir) > 0.05, 'right arm out over the right leg')
+    assert.ok(right.hand.z > touch.neck.z && left.hand.z < 0.15, 'one arm up and one hand on the dirt')
     assert.ok(touch.pelvis.z < 0.3, `seat ${touch.pelvis.z.toFixed(2)} m up at the touch`)
     // His seat trails on the side he came from, and his leading foot is at the bag.
     assert.ok(touch.pelvis.clone().sub(bag).dot(dir) < -0.6)
@@ -180,7 +186,12 @@ test('every exported slide is drawn low at its touch and names a runner on his w
         // unless the play ended (the third out elsewhere) with his foot on the bag.
         if (runner.track.at(-1)[0] <= slide.end + 1e-3) continue
         stopped++
-        assert.ok(poseAt(runner.track, slide.end + 0.1).position.distanceTo(rest) < 0.05)
+        const off = (t) => poseAt(runner.track, t).position.distanceTo(rest)
+        // Head first he slides on past second or third, no farther than the men on film, and
+        // comes back to it (docs/calibration/2026-12-27-past-the-base.md).
+        const past = slide.headFirst && slide.base < 4
+        assert.ok(off(slide.end + 0.1) < (past ? 1.65 : 0.05), `seed ${seed} play ${play.index}: ${off(slide.end + 0.1)} m from it`)
+        if (past && runner.track.at(-1)[0] > slide.end + 1.5) assert.ok(off(slide.end + 1.5) < 0.05, `seed ${seed} play ${play.index}: not back on it`)
       }
     }
   }
@@ -200,7 +211,8 @@ test('every exported sign identifies the runner and keeps his choice separate', 
         assert.equal(typeof sign.runnerGo, 'boolean')
         assert.equal(typeof sign.go, 'boolean')
         assert.ok(sign.at >= 0 && sign.at <= play.duration)
-        assert.equal(signAt(play, sign.at), sign)
+        // A runner can look twice at one instant. The sign shown is the last one.
+        assert.equal(signAt(play, sign.at), play.homeDecisions.findLast((s) => s.at === sign.at))
         signs.add(sign.go)
         if (sign.go !== sign.runnerGo) overrides++
       }

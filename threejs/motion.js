@@ -127,14 +127,43 @@ function travel(track) {
     // Follow the recorded positions, but choose the running direction
     // from the first stride. The tiny reversal can add an entire spin.
     if (!steps.length && Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) < 0.043) continue
-    steps.push({ start, end, speed, heading: Math.atan2(dy, -dx) })
+    steps.push({ start, end, from: a, to: b, speed, heading: Math.atan2(dy, -dx), off: Math.hypot(b[0] - track[0][1][0], b[1] - track[0][1][1]) })
   }
-  return steps
+  return withoutRocking(steps.slice(creeps(steps)))
+}
+
+// A man who stands and only shifts his weight a few centimetres out and back does not
+// turn round for it. So a move that ends within this many metres of where he stood, and
+// never goes farther, gives no new direction.
+const ROCKS_M = 0.25
+function withoutRocking(steps) {
+  const kept = []
+  for (let i = 0; i < steps.length;) {
+    let j = i + 1
+    while (j < steps.length && steps[j].start - steps[j - 1].end < 0.01) j++
+    const move = steps.slice(i, j)
+    const [x, y] = move[0].from
+    if (!i || move.some(({ to }) => Math.hypot(to[0] - x, to[1] - y) > ROCKS_M)) kept.push(...move)
+    i = j
+  }
+  return kept
+}
+
+// How many of his first steps are a creep of a few centimetres another way before he
+// runs. He does not turn with them: he would go round the long way to the run.
+const CREEP = { speed: 0.7, ground: 0.2, turned: 1 }
+function creeps(steps) {
+  const run = steps.findIndex(({ off }) => off > CREEP.ground)
+  const other = steps.findLastIndex(({ heading }, i) => i < run && Math.abs(turn(0, heading - steps[run].heading, 1)) > CREEP.turned)
+  return steps.slice(0, other + 1).some(({ speed }) => speed > CREEP.speed) ? 0 : other + 1
 }
 
 // Slower than this (m/s) for at least this long (s), a fielder is
 // shuffling or stepping back under the ball, not running somewhere.
 const DRIFT = { speed: 1.5, time: 0.6 }
+
+// What it costs him to break the long way round from his ready stance, as a square of radians.
+const LONG_WAY = 25
 
 // Turn a fielder no farther round than the play needs. Taking the nearest
 // way at every bend adds up: out for a pop fly, a step back and a step in
@@ -146,7 +175,8 @@ const DRIFT = { speed: 1.5, time: 0.6 }
 // until the ball has been hit: that would give the play away (#164).
 // `relay` is for a man who goes out for an outfielder's throw: from `relay.from`
 // to `relay.stop`, over his last steps, he turns to the thrower. After that he
-// keeps facing the ball through small steps, until he has to run for it.
+// keeps facing the ball through small steps, until he has to run for it. A man who
+// lets the throw go by (`relay.lets`) turns after it from where he stands.
 // `idle.until` is how long a man standing still has something to watch.
 // `throws` are his own throws: the way each one leaves him facing, and when.
 export function watchBall(track, facing, sight, until, taking, contact = -Infinity, relay = null, idle = { until }, throws = []) {
@@ -187,7 +217,8 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   // Choose all the turns together, weighing how far round he goes in the
   // whole play against how long each turn is. A few of the best sets of
   // turns so far are enough to carry from one step to the next.
-  let plans = [{ heading: facing, turned: 0, lo: facing, hi: facing, cost: 0 }]
+  const ready = { heading: facing, turned: 0, lo: facing, hi: facing, long: 0, cost: 0 }
+  let plans = [ready]
   for (const { heading, start, thrown } of choices) {
     const next = []
     for (const from of plans) {
@@ -201,7 +232,9 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
         const turned = from.turned + (way - from.heading) ** 2
         const lo = Math.min(from.lo, way)
         const hi = Math.max(from.hi, way)
-        next.push({ heading: way, turned, lo, hi, cost: turned + (hi - lo) ** 2, from })
+        // Out of his ready stance he breaks the short way, even when his route comes round later.
+        const long = from.long + (from === ready && Math.abs(way - facing) > Math.PI ? LONG_WAY : 0)
+        next.push({ heading: way, turned, lo, hi, long, cost: turned + (hi - lo) ** 2 + long, from })
       }
     }
     plans = next.sort((a, b) => a.cost - b.cost).slice(0, 16)
@@ -213,16 +246,27 @@ export function watchBall(track, facing, sight, until, taking, contact = -Infini
   // He does not turn for a run before he can know of it: from the hit, and
   // out for an outfielder's throw, from the moment the ball leaves the hand.
   const known = (start) => start < contact ? -Infinity : relay && start >= relay.throwAt ? relay.throwAt : contact
+  // His last steps to the ball can end a whole turn from the way he is to take it.
+  // From them he turns the short way, so that he does not spin round as he sets off.
+  let whole = 0
   for (const step of steps) {
     const prev = keys.at(-1)?.heading ?? facing
-    const heading = chosen.get(step) ?? turn(prev, step.heading, 1)
-    keys.push({ start: step.start, heading, change: heading - prev, from: known(step.start) })
+    if (keys.length && step.start >= until && settling(keys.at(-1).step))
+      whole = turn(prev, chosen.get(step), 1) - chosen.get(step)
+    const heading = chosen.has(step) ? chosen.get(step) + whole : turn(prev, step.heading, 1)
+    keys.push({ step, start: step.start, heading, change: heading - prev, from: known(step.start) })
   }
   watched.set(track, {
     ...withFirst(keys.filter((key, i) => !i || Math.abs(key.change) > 0.0001)),
     // The way he faces to take the ball, on the same turn as the route.
     receive: (at, incoming) => (taking && at === until ? turn(chosen.get(taking), incoming, 1) : null),
   })
+}
+
+// A few steps to the side for a throw (wide-throw.js) do not turn him: he faces
+// the way he does on the path without them.
+export function faceAsOn(path, track) {
+  watched.set(track, watched.get(path))
 }
 
 // A man who stops while the play goes on turns to face it, and turns again
@@ -244,7 +288,7 @@ function standing(steps, facing, sight, contact, taking, relay, { pitcher, until
     heading: i ? steps[i - 1].heading : facing,
   }))
   for (const { from, to, heading } of stops) {
-    if (!(to - from >= STAND) || (pitcher && from < contact + 1) || (relay && to > relay.from)) continue
+    if (!(to - from >= STAND) || (pitcher && from < contact + 1) || (relay && !relay.lets && to > relay.from)) continue
     let at = heading
     for (let t = from; t < to - 0.8; t += 0.1) {
       const toward = sight(t)
@@ -311,13 +355,22 @@ export function fitToBase(leg, base) {
     if (rise > 1e-7) {
       // Bending the knee can roll the shoe. Correct the remaining gap
       // at that angle, or keep the original pitch if it rolled off.
+      const { bank } = leg
       solveLeg(leg, rise)
+      // The first millimetres off the edge do not tip the shoe at once.
+      leg.bank = lerp(bank, leg.bank, ease(rise, 0, 0.02))
       const residual = cleatRise(leg, bagOffset(ankle, base))
       if (Math.abs(residual) > 1e-7) {
         if (rise + residual > 0) liftLeg(leg, residual)
         else {
           solveLeg(leg)
           liftLeg(leg, rise)
+        }
+        // A shoe on its toes can roll again as the leg folds to that height.
+        for (let i = 0; i < 4; i++) {
+          const more = cleatRise(leg, bagOffset(ankle, base))
+          if (Math.abs(more) <= 1e-7 || Math.abs(more) > 0.01) break
+          liftLeg(leg, more)
         }
       }
     }

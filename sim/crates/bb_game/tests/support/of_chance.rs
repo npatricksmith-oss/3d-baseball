@@ -25,10 +25,14 @@ pub struct Ball {
     pub run: (f64, f64),
     pub hang_s: f64,
     pub carry: f64,
+    /// The way to the sun, when it shone.
+    pub sun: Option<Vec3>,
 }
 
 impl Ball {
-    /// `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft`, more columns ignored.
+    /// `id,ev_mph,la_deg,dir_deg,stand,pos,run_x_ft,run_y_ft,hang_s,carry_ft`. For a ball hit in
+    /// the sun then the word `sun`, how high it stands and its bearing clockwise from centre
+    /// field, degrees; any other columns are ignored.
     pub fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split(',').collect();
         let num = |i: usize| f.get(i).and_then(|x| x.parse::<f64>().ok());
@@ -42,6 +46,14 @@ impl Ball {
             run: (num(6)? * FT, num(7)? * FT),
             hang_s: num(8)?,
             carry: num(9)? * FT,
+            sun: f
+                .get(10)
+                .filter(|x| **x == "sun")
+                .and(num(11).zip(num(12)))
+                .map(|(up, to)| {
+                    let (up, to) = (up * DEG, to * DEG);
+                    Vec3::new(m::sin(to) * m::cos(up), m::cos(to) * m::cos(up), m::sin(up))
+                }),
         })
     }
 }
@@ -58,10 +70,24 @@ pub struct Played {
     pub catch_s: f64,
     pub catch_z: f64,
     pub dove: bool,
+    /// Whether an outfielder left his feet for it before it came down.
+    pub of_dive: bool,
 }
 
-/// Every ball that has a launch in the game, played on `threads` threads.
+/// Every ball that has a launch in the game, played on `threads` threads by average fielders.
+#[allow(dead_code)] // the example plays them by other men
 pub fn play_all(balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
+    let men = core::array::from_fn(FielderAttrs::average);
+    play_all_by(&men, balls, plays, threads)
+}
+
+/// [`play_all`] by these fielders.
+pub fn play_all_by(
+    men: &[FielderAttrs; 9],
+    balls: &[Ball],
+    plays: u32,
+    threads: usize,
+) -> Vec<Played> {
     let env = FlightEnv::default_env();
     let field = Field::default();
     std::thread::scope(|s| {
@@ -73,7 +99,7 @@ pub fn play_all(balls: &[Ball], plays: u32, threads: usize) -> Vec<Played> {
                         .iter()
                         .skip(k)
                         .step_by(threads)
-                        .filter_map(|b| replay(b, env, field, plays))
+                        .filter_map(|b| replay(men, b, env, field, plays))
                         .collect::<Vec<_>>()
                 })
             })
@@ -128,7 +154,13 @@ fn launch_for(b: &Ball, env: &FlightEnv, field: &Field) -> Option<BallState> {
     None
 }
 
-fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played> {
+fn replay(
+    men: &[FielderAttrs; 9],
+    b: &Ball,
+    env: &FlightEnv,
+    field: &Field,
+    plays: u32,
+) -> Option<Played> {
     let ball = launch_for(b, env, field)?;
     let path = batted_path(env, field, ball, 0.0, |_, _| (0.0, 0.0));
     let (land_s, lx, ly) = path.first_bounce()?;
@@ -160,7 +192,7 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
                 tau_s: bb_agents::running::LEAGUE_TAU_S,
             }],
             fielders: core::array::from_fn(|i| 0x0180 | (i as u16 + 1)),
-            fattrs: core::array::from_fn(FielderAttrs::average),
+            fattrs: *men,
             batter_box: Vec3::new(-0.95 * side, 0.30, 0.0),
             bats,
             pitch_x: None,
@@ -173,6 +205,7 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
             tag_up: Default::default(),
             advance: Default::default(),
             of_home: Some(of),
+            sun: b.sun,
         },
         &mut st,
     );
@@ -202,5 +235,9 @@ fn replay(b: &Ball, env: &FlightEnv, field: &Field, plays: u32) -> Option<Played
         catch_s: ts,
         catch_z: z,
         dove,
+        of_dive: r
+            .dives
+            .iter()
+            .any(|d| (7..=9).contains(&(d.1 & 0x7F)) && d.0 <= CONTACT_S + land_s + 0.02),
     })
 }

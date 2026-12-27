@@ -64,6 +64,8 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::PitchCrossed { t, .. }
         | Input::SwingMeasured { t, .. }
         | Input::BatContact { t }
+        | Input::BuntOffered { t }
+        | Input::InfieldFlyJudged { t }
         | Input::BallTouched { t, .. }
         | Input::BallPassedBase { t, .. }
         | Input::BallSettled { t, .. }
@@ -73,6 +75,7 @@ fn fact_t(f: &Input) -> Option<f64> {
         | Input::BaseTouched { t, .. }
         | Input::BaseLeft { t, .. }
         | Input::TagContact { t, .. }
+        | Input::PitchGotAway { t, .. }
         | Input::PlayEndCheck { t } => Some(t),
         Input::StartGame => None,
     }

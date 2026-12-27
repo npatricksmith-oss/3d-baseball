@@ -1,6 +1,11 @@
 # Sound
 
-**Status (2026-12-10):** recorded kit added (§1.1). **First status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
+**Three.js (2026-12-26).** See [§4](#4-threejs-sound) for the current viewer.
+Nathan clarified that Q123 keeps separately licensed placeholder sounds
+outside the public repository. The original game sounds can ship with it.
+Sections 1–3 describe the paused Unreal client.
+
+**Unreal status (2026-12-10):** recorded kit added (§1.1). **First status (2026-12-09):** first build on branch `claude/project-thread-7q0vp6`, written in a cloud session with no Unreal Engine: not yet compiled or heard in the game. Owner ruling Q123 (2026-12-09): physical sounds are made in code from the play's speeds; voice clips stay outside the public repository. Background and sources: [research/sound-effects.md](research/sound-effects.md).
 
 ## 1. Physical sounds (made in code)
 
@@ -56,28 +61,87 @@ The client reads every WAV file under the client's `Sounds` folder (client/Sound
 | `umpire/foul.wav` | "Foul ball!" | a foul ball, as it is called |
 | `fielder/i_got_it.wav` | "I got it! I got it!" / "Mine!" | the fielder taking a long fly or pop-up; in the Three.js viewer also the first baseman who waves the pitcher off and takes a grounder to the bag himself |
 | `fielder/take_it.wav` | "Take it!" / "You!" | the man he calls off |
+| `fielder/cut.wav` | "Cut!" / "Cut two!" | the Three.js viewer only: the catcher, just before the cutoff man takes an outfielder's throw home |
 
 A phone recording works: speak each line two or three times, cut each take into its own file, and convert, e.g. `ffmpeg -i strike.m4a -ac 1 -ar 48000 umpire/strike.wav`.
 
 ## 4. Three.js sound
 
-Press Play to start the stereo crowd. Its background level follows attendance.
-The same play events that move the fans raise the volume. The viewer makes
-the murmur in the browser with filtered noise and changing resonances.
-Mute and the volume slider control the mix. Pauses, inning cards and speeds
-above 2× silence it. No recordings or downloads are needed.
+Press Play to listen from a seat behind home plate. The viewer includes
+[original sound effects, crowd layers and voices](../threejs/audio/README.md).
+No kit or internet connection is required. You hear nearby conversations,
+the far stands and occasional movement in the aisle. A vendor calls out
+during quieter stretches in a well-attended game. If you let the teams
+change sides, listen for a public address announcement after the top of
+the first or the end of the fourth. The wind follows the
+park's reported speed. Raindrops are audible only in games with rain.
+
+The home fans follow the count, the runners, the outs and the score. A
+full count with the tying run in scoring position can bring the crowd to
+its feet. Listen for claps from nearby seats as the pitcher gets set, then
+a hush as the ball comes in. The same count in a lopsided game draws much
+less attention. Close games build toward the later innings. The number of
+fans in the seats affects both the hum and the reactions.
+
+At normal speed, listen between pitches for a section of home fans to
+start a chant. With runners on second or third, they might call “Bring
+him home!” With two strikes on a visiting hitter you can hear “Strike him
+out!” or, late in the game with two away, “One more!” The section can
+answer a nearby fan, clap twice after each call, or start a round of
+claps that get faster as the pitcher gets set. They leave the first
+pitch to the new hitter and finish before the ball leaves the hand.
+
+The seats and the sound follow the same events. A deep drive draws
+attention as it carries. Fans wait for the catch or the ball clearing
+the fence. Fans wait until a grounder clears the infield before treating it as a
+hit. They follow the recorded out even when a defender steps aside
+to give a runner room. A hit through the infield and a runner scoring on it can
+draw two distinct responses. The second out of a double play, a diving
+catch and a big strikeout with runners aboard get extra cheers. A
+visiting homer draws groans and a stray whoop from the visitors' fans.
+The home fans applaud their hitter for fouling off a two-strike pitch.
+A routine safe call lets a scoring cheer continue. An out on the next
+runner can turn the mood. A home loss leaves the stands subdued.
+On a big lead the fans save their coordinated chants. A walk-off roar
+lasts through the celebration. Short endings skip the extra calls that
+would have come after the final fade.
+
+The listening position stays fixed through camera cuts. Field sounds pan
+from third on the left to first on the right. Distant catches are softer
+and less bright. Short echoes off the stands and a diffuse tail follow
+the direct sound. A soft limit keeps loud sounds from clipping the mix.
+
+A slow frame keeps the band and announcer playing. Recent field sounds
+still play, but old effects do not pile up after a long interruption.
+Mute and the volume slider control the full mix. Pauses, inning cards
+and speeds above 2× silence it. A whole game leaves at least 3.4 seconds
+after the final out call to hear the response. The mix fades over the
+last 0.65 seconds before the final card. You can still skip or replay.
+If the browser cannot decode a sound bank, the other bank and the built-in
+synthesized effects remain available.
 
 ### Field effects
 
 Choose **Sound kit** and pick the local `sfx` folder from §1.1 (or a parent
 folder that also holds optional `umpire/` and `fielder/` voice folders). The
 browser decodes WAV takes in those subfolders, plus optional `whoosh`, `break`,
-`backstop`, `bounce_track` and `return` folders. It never uploads them.
+`backstop`, `bounce_track` and `return` folders. To replace a background
+layer use a seamless WAV in `crowd`, `stands`, `breeze`, `rain`, `applause`,
+`cheer` or `roar`. The viewer loops the first readable take in each. The groups
+`groan`, `eruption`, `clapping`, `whoop`, `whistle`, `surge`, `aisle`, `vendor`
+and `pa` take one or more individual effects. For the coordinated claps,
+put single beats up to 560 ms long in `rallyClap`. For `chant`, use pairs
+of calls up to 1.66 seconds each. Name the eight files in order from
+`01.wav` to `08.wav`, two each for “Let's go!”, “Bring him home!”,
+“One more!” and “Strike him out!”
+Files stay on the device.
 The button counts usable groups. Reopen the folder after reloading.
 A missing or unreadable take leaves the built-in sound available.
 
 The contact point along the barrel selects a sweet or off-center hit.
-Pitch and outgoing speed control level. A foul tip has its own tick.
+Pitch and outgoing speed control level. On a foul ball you hear contact
+and see the umpire signal without a spoken call. A foul tip has its own
+tick, followed by a strike call if the catcher holds on.
 Receives and fielding catches use different sounds. A missed swing,
 a slide and a wall hit have separate envelopes. Replay time controls
 each cue. A pause or mute stops active effects. Skips over half a second
@@ -85,7 +149,9 @@ produce no burst of missed effects.
 
 The current exporter gives ball paths and catch times. The viewer looks
 for reversals near the ground or stadium walls and distinguishes dirt,
-grass and the warning track. It estimates a routine return during the
+grass and the warning track. When a pitch skips into the catcher's block,
+the thud follows the landing shown on screen, even if the recording ends
+before the ball rises. The viewer estimates a routine return during the
 pause between pitches to the same batter. It does not assume an
 off-center hit broke a bat. The break sound needs a broken-bat description
 or a `brokenBat` flag on the pitch or play.
@@ -98,27 +164,30 @@ for that type. A recorded `returnAt` overrides the estimated catcher return.
 
 ### Umpire and fielder voices
 
-Voice clips stay outside the repository. Picking a folder that holds `umpire/`
-and `fielder/` (for example the parent `Sounds` folder alongside `sfx/`, or
-either voice folder directly) loads optional WAV takes locally in the browser
-and counts them on the **Sound kit** button alongside the `sfx` groups. Both
+To replace built-in voices, choose the folder holding `umpire/` and
+`fielder/` alongside `sfx/`, or either voice folder directly. The **Sound kit**
+button counts the loaded voices alongside the `sfx` groups. Both
 `umpire/<name>.wav` (plus numbered takes like `strike_1.wav`, `strike_2.wav`
 as in §3) and `umpire/<name>/<take>.wav` subfolders work, and the same applies
 to `fielder/`. Supported names are `umpire/strike`, `umpire/strike_three`
 (falls back to `umpire/strike`), `umpire/ball` (fallback for `ball_low`,
 `ball_high`, `ball_inside`, `ball_outside` and `ball_four`),
-`umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`, `umpire/foul`,
-`fielder/i_got_it` and `fielder/take_it`. Missing or unreadable voice clips
-stay silent with no synthesized fallback.
+`umpire/hit_by_pitch`, `umpire/out`, `umpire/safe`,
+`fielder/i_got_it`, `fielder/take_it` and `fielder/cut`. A local catch-all
+takes priority over built-in variations. If both the local kit and the
+built-in bank lack a call, that call is silent.
 
 Pitch-location misses compare the ball's crossing against the fixed Three.js
 strike zone (`threejs/strike-zone.js`) and the batter's box side (`+x`
 first-base side for left-handed hitters, `-x` third-base side for
-right-handed hitters) to pick low, high, inside or outside. On a ball caught
-in the air at least 2.5 s after contact (with no prior bounce), the fielder
-making the catch calls `fielder/i_got_it` at `max(contact + 1.2, catch - 2.2)`
-seconds, and the nearest other fielder within 20 m of the catch (and not much
-further from it than the caller) answers `fielder/take_it` 0.45 s later.
+right-handed hitters) to pick low, high, inside or outside. The built-in umpire usually says
+“Ball” and occasionally adds the location. Plate calls leave a little
+time after the mitt pop. On a high fly, the nearest fielder calls
+`fielder/i_got_it` if the flight so far puts the ball within reach.
+He waits at least 1.2 s after contact and expects at least 2.5 s of
+total flight, with 0.8 to 2.2 s left. A teammate close to the same spot
+can answer `fielder/take_it` 0.45 s later while the ball is still in the air.
+Neither voice gives away whether anyone will catch it.
 Take selection is deterministic per play seed and cue so replays pick the same
 take. Pause, mute, speeds above 2× and skips over half a second silence voices
 and avoid any burst of missed calls.

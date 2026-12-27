@@ -21,8 +21,8 @@ export function elapsedGameTime(plays, i) {
   return seconds
 }
 
-// First pitch in minutes after midnight [E]. No game has a scheduled start yet:
-// these two stand in until one does, chosen by the light the game is shown in.
+// First pitch in minutes after midnight [E], for a game that has no start time of its own
+// (weather.js), chosen by the light the game is shown in.
 export const FIRST_PITCH_MIN = { day: 13 * 60 + 5, night: 19 * 60 + 5 }
 
 // The time of day `seconds` into the game: 7:32 PM.

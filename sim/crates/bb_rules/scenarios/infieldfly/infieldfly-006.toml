@@ -1,0 +1,62 @@
+id = "infieldfly-006"
+title = "Dropped infield fly: a runner may go at his own risk, and must be tagged"
+rules = ["OBR Definitions, Infield Fly", "OBR 5.09(a)(5)", "rules-spec 5.9"]
+milestone = "M5"
+tags = ["infieldfly"]
+[initial]
+outs = 0
+bases = { first = "A.2", second = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "InfieldFlyJudged"
+t = 2.5
+expect_events = [{ event = "InfieldFly" }]
+[[step]]
+fact = "BallTouched"
+t = 5.0
+what = "Fielder"
+pos = [-5.0, 35.0]
+[[step]]
+fact = "BallTouched"
+t = 5.3
+what = "Ground"
+pos = [-6.0, 35.5]
+expect_events = [{ event = "FairFoulDecided", fair = true }, { event = "RunnerOut", runner = "A.4", base = 0, kind = "InfieldFly" }]
+[[step]]
+fact = "BaseLeft"
+t = 5.4
+agent = "A.3"
+base = 2
+[[step]]
+fact = "GloveSecured"
+t = 6.4
+fielder = "H.SS"
+pos = [-6.0, 36.0]
+[[step]]
+fact = "BaseTouched"
+t = 7.0
+agent = "H.3B"
+base = 3
+holding_ball = true
+expect_no_events = [{ event = "RunnerOut" }]
+[[step]]
+fact = "TagContact"
+t = 7.2
+fielder = "H.3B"
+runner = "A.3"
+holding_ball = true
+expect_events = [{ event = "RunnerOut", runner = "A.3", base = 3, kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 9.0
+expect_no_events = [{ event = "RulesWarning" }]
+[expect]
+outs = 2
+bases = { first = "A.2" }

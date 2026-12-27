@@ -157,7 +157,11 @@ fn refusal(r: SubReject) -> &'static str {
 impl Game {
     /// A person manages this side from now on.
     pub fn person_manages(&mut self, side: usize) {
-        self.person[side] = true;
+        if !std::mem::replace(&mut self.person[side], true) {
+            // The computer's signs were for one pitch.
+            self.signs[side] = StealSign::Free;
+            self.board.sides[side] = Default::default();
+        }
     }
 
     /// The computer manages this side from now on. A person can take over again. Whoever is
@@ -580,8 +584,8 @@ impl Game {
             Some("The game is over.")
         } else if self.st.half.batting() != side {
             Some("Your club is in the field.")
-        } else if third {
-            Some("Your runners cannot steal while a runner is on third.")
+        } else if third && (second || !first) {
+            Some("Your runner on third would have to steal home, and your runners do not try that.")
         } else if !first && !second {
             Some("No runner is on base.")
         } else {
@@ -606,7 +610,8 @@ impl Game {
         match self.signs[st.half.batting()] {
             StealSign::Free => {}
             // Every runner on first or second goes. With both on it is a double steal.
-            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 => {
+            // With a man on third the runner on first goes alone.
+            StealSign::Steal | StealSign::HitAndRun if mask & 4 == 0 || mask == 5 => {
                 *delay = false;
                 for (k, go) in going.iter_mut().enumerate().take(3).skip(1) {
                     if mask & (1 << (k - 1)) != 0 {
@@ -774,8 +779,9 @@ mod tests {
                 && g.pen_view(0).len() > 1
         };
         let (mut mound, mut other) = (0, 0);
+        // (One place in nine is the pitcher's: enough games that some of them are.)
         at_every_in(
-            12,
+            30,
             0,
             |g| open(g) || hits(g),
             |g| {
@@ -901,6 +907,7 @@ mod tests {
             for (go, runner) in going[1..].iter().zip(&g.st.bases[..2]) {
                 assert_eq!(*go == OnThePitch::Go, runner.is_some());
             }
+            assert_eq!(going[3], OnThePitch::Shuffle, "nobody steals home");
             g.order_sign(0, StealSign::Hold).unwrap();
             assert!(g.plan().going.iter().all(|m| *m != OnThePitch::Go));
             assert!(g.order_sign(1, StealSign::Steal).is_err(), "in the field");

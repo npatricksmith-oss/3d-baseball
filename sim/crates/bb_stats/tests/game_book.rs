@@ -2,6 +2,7 @@
 //! logs (stats-engine-spec §10): the counting statistics must be the same numbers.
 
 use bb_game::game::{Game, simulate_game};
+use bb_schema::ev::AdvanceCause;
 use bb_stats::game::{GameBook, PA_SPLITS, PaSplit, game_book};
 use bb_stats::line::{BatLine, PitLine};
 use bb_stats::{BoxScore, box_score};
@@ -13,7 +14,21 @@ fn games(first: u64, count: u64) -> Vec<Vec<u8>> {
     })
 }
 
-fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
+/// Whether a pitch the catcher should have stopped moved a runner while `side` batted. A run
+/// can then be unearned with no error in the game (OBR 9.16(a)).
+fn passed_ball(log: &[u8], side: usize) -> bool {
+    bb_schema::log::read(log).unwrap().plays.iter().any(|play| {
+        play.events().into_iter().flatten().any(|e| {
+            let moved = e.body_as_runner_advanced();
+            moved.is_some_and(|a| {
+                a.cause() == AdvanceCause::PassedBall && (a.runner() >> 8) as usize & 1 == side
+            })
+        })
+    })
+}
+
+/// `fresh`: a log this build wrote, which names who made every out.
+fn check_against_box(g: &GameBook, b: &BoxScore, log: &[u8], what: &str, fresh: bool) {
     for side in 0..2 {
         let (book, lines) = (&g.sides[side], &b.batting[side]);
         assert_eq!(book.batters.len(), lines.len(), "{what}");
@@ -55,9 +70,21 @@ fn check_against_box(g: &GameBook, b: &BoxScore, what: &str) {
         assert_eq!([p.bf, p.ab, p.h, p.d2, p.d3, p.hr, p.r, p.bb, p.k, p.hbp, p.sf, p.pitches], [t.pa, t.ab, t.h, t.d2, t.d3, t.hr, t.r, t.bb, t.k, t.hbp, t.sf, t.pitches], "{what}: side {side} against its pitchers");
         assert_eq!(p.outs, b.outs_by_half.iter().skip(side).step_by(2).sum::<u32>(), "{what}: outs");
         assert!(p.er <= p.r, "{what}: earned runs cannot exceed runs");
-        if b.teams[1 - side].errors == 0 {
+        if b.teams[1 - side].errors == 0 && !passed_ball(log, side) {
             assert_eq!(p.er, p.r, "{what}: no errors");
         }
+        // Every out has one putout (OBR 9.09), and no assist without one; both readers charge
+        // the same errors.
+        let field = g.sides[1 - side].fielders.iter().map(|f| &f.line);
+        let sum = |of: fn(&bb_stats::line::FldLine) -> u32| field.clone().map(of).sum::<u32>();
+        if fresh {
+            assert_eq!(sum(|l| l.putouts), p.outs, "{what}: putouts");
+        }
+        assert_eq!(
+            sum(|l| l.errors),
+            b.teams[1 - side].errors,
+            "{what}: errors"
+        );
         // A pitcher's splits have their outs and their runs, so a split has an ERA and a WHIP:
         // bases empty and men on add up to the total, and so do the two sides of the plate.
         for x in &g.sides[1 - side].pitchers {
@@ -160,7 +187,7 @@ fn fixture_logs_match_the_box_score() {
     for name in ["game_3", "game_7", "game_1001"] {
         let bytes = std::fs::read(format!("{}/tests/fixtures/{name}.bblog", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let (g, b) = (game_book(&bytes).unwrap(), box_score(&bytes).unwrap());
-        check_against_box(&g, &b, name);
+        check_against_box(&g, &b, &bytes, name, false);
     }
 }
 
@@ -171,7 +198,7 @@ fn counting_statistics_match_the_official_scorer() {
     let mut steals = 0;
     for (i, log) in logs.iter().enumerate() {
         let (g, b) = (game_book(log).unwrap(), box_score(log).unwrap());
-        check_against_box(&g, &b, &format!("game {i}"));
+        check_against_box(&g, &b, log, &format!("game {i}"), true);
         steals += g.sides.iter().map(|s| s.batting_total().sb + s.batting_total().cs).sum::<u32>();
         // The same log gives the same book.
         assert_eq!(g, game_book(log).unwrap());
@@ -312,6 +339,9 @@ fn check_force_charges(two_forces: bool) {
         carries: vec![],
         touches: vec![],
         batter_eta: None,
+        bunt: None,
+        credits: vec![],
+        misplays: vec![],
     };
     let force = |runner, base| RunnerOut {
         runner,

@@ -143,7 +143,7 @@ Client only; nothing in the sim changed. The measures are named constants above 
 
 ## 30 parks
 
-Each club plays at its own park. The permanent league ID selects a field in `sim/crates/bb_game/src/park.rs`. The [city notes](research/city-skylines/) supplied the starting names, colours and local details. Kansas City’s fountains inspired Fountain Bluff Park, leaving Stockyards Field to the Chicago Smokestacks. Chicago’s Gales play at Gale Harbor and Toronto keeps Lakeshore Yard. Cleveland and Dallas also have distinct names. Dimensions are estimates [E]. All parks remain open to the existing seeded weather. Surface speed is unchanged. See the [park factors](calibration/2026-12-20-club-parks.md) for scoring comparisons.
+Each club plays at its own park. The permanent league ID selects a field in `sim/crates/bb_game/src/park.rs`. The [city notes](research/city-skylines/) supplied the starting names, colours and local details. Kansas City’s fountains inspired Fountain Bluff Park, leaving Stockyards Field to the Chicago Smokestacks. Chicago’s Gales play at Gale Harbor and Toronto keeps Lakeshore Yard. Cleveland and Dallas also have distinct names. Dimensions are estimates [E]. All parks remain open to the existing seeded weather. Surface speed is unchanged. See the [park factors](calibration/2026-12-20-club-parks.md) for scoring comparisons. Denver has had [normal walls](calibration/2026-12-26-denver-walls.md) since 2026-12-26.
 
 [Draft #84](https://github.com/npatricksmith-oss/3d-baseball/pull/84) brought the earlier park catalogue to the current league and Three.js. The Three.js export uses the same field as the game. From `threejs/`, run `npm run export -- 1 --park 0 --inning 1`, then `npx vite`. Pick another ID from the table or omit `--park` for Cedar Hollow (255). The command selects the park for an exhibition with the usual generated players. Launcher exhibitions use Cedar Hollow. Scheduled games in the League Hub use the home field, including when you watch from the visiting club. The exporter is shared with exhibitions. The C ABI stays at version 2.
 
@@ -151,7 +151,7 @@ For a bearing of `a` degrees from centre, the fence distance and height each fol
 
 The simulator also accepts `sim-cli game --park 27` for a calm day at Denver's elevation. Add `--weather-seed` with a seed for local weather. A weather seed alone still uses Boston weather at Cedar Hollow.
 
-All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. Denver keeps its full width for 270 ft down the line before closing in toward each pole. The other parks start that turn at 100 ft.
+All measurements below are in feet. Distances and wall tops run from the left pole through centre to the right pole. The last pair gives the depth behind home and the distance from a foul line to its side wall. The side walls start to close in toward the poles 100 ft down each line.
 
 | ID | Home club | Park | Distance L/C/R | Wall L/C/R | Back/side | Elevation |
 |---:|:---|:---|:---:|:---:|:---:|---:|
@@ -182,7 +182,7 @@ All measurements below are in feet. Distances and wall tops run from the left po
 | 24 | Milwaukee Dairymen | Kinnickinnic Yard Park | 330/403/335 | 10/9/11 | 62/50 | 620 |
 | 25 | Los Angeles Sunsets | Bunker Rim Park | 338/410/337 | 9/10/9 | 75/60 | 275 |
 | 26 | Arizona Scorpions | Saguaro Yard | 340/418/341 | 11/10/12 | 69/55 | 1,100 |
-| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 29.5/29.5/29.5 | 80/65 | 5,280 |
+| 27 | Denver Summit | Platte Terrace Field | 341/425/341 | 13/12/14 | 78/64 | 5,280 |
 | 28 | San Diego Sailors | Embarcadero Yard | 336/408/339 | 8/8/8 | 74/61 | 60 |
 | 29 | San Francisco Fogcutters | China Basin Yard | 336/413/330 | 9/10/23 | 69/54 | 20 |
 
@@ -212,7 +212,7 @@ The Three.js viewer (`threejs/field.js`, `threejs/dirt.js`) renders the playing 
 - **Infield skin in foul ground.** `skinOutline(p)` gives the skin's outer edge. A 3-ft strip of dirt runs outside each foul line from behind home, past first and third base, out to the 95-ft arc, and the arc crosses the foul line to meet it, as in a major league park (owner note, 2026-12-21). Before, the foul side of the line past each bag was grass and the arc stopped at the chalk. The 3 ft is the base-path half width and the runner's-lane width of the Official Baseball Rules diagram (Appendix 1); OBR 2.01 lets each club choose its grass lines. The simulation still counts that strip past the bags as grass. Only a ball that passes the bag fair and then rolls foul touches it, and grass and dirt bounce almost the same (see "The shape of the infield dirt" above).
 - **Infield skin, warning track, and wear patches.** The broad infield skin adds concentric drag-rake arcs, damp/dry clay roughness variation, worn basepaths, and infielder ready-position wear. The warning track uses crushed-cinder texture and curved roller lanes. `dirtMaps(kind, radius, rubber)` generates pixel-aligned albedo, bump, and roughness maps for the home, mound, and base cutouts, fading smoothly back to the shared `clay` colour and `clayRoughness` (0.87) at the rim.
 - **Chalk, home plate, bases, and rubber.** Chalk markings keep geometry-based widths independent of texture resolution (`markings(poles)` unchanged), shaded with a matte powdery `chalkTextures()` map bundle (roughness 0.89–1.0). A thin beveled rubber home plate cap (`homePlateGeometry`) sits flush over the plate footprint. Base bags keep `baseGeometry()` intact and add a pebbled, stitched `baseTextures()` bundle; the pitcher's rubber shares the molded `rubberGrainTexture()` bump.
-- **Outfield wall and backstop.** `fenceGeometry` keeps its exact vertex count, ordering, normals, ruling yellow top band height, and club `wallColor`, adding arc-length UVs and two contiguous material groups (padded vinyl wall and rubberized yellow top rail cap). `wallPadTextures()` adds cushioned vertical/horizontal panel seams, bevel normals, subtle vinyl grain, and matte-vs-satin roughness. The fence casts and receives shadows. Backstop brick and dark padded panels add matching bump and roughness maps while leaving the translucent netting screen unlit.
+- **Outfield wall and backstop.** `fenceGeometry` keeps its exact vertex count, ordering, normals, ruling yellow top band height, and club `wallColor`, adding arc-length UVs and two contiguous material groups (padded vinyl wall and rubberized yellow top rail cap). `wallPadTextures()` adds cushioned vertical/horizontal panel seams, bevel normals, subtle vinyl grain, and matte-vs-satin roughness. The fence casts and receives shadows. Backstop brick and dark padded panels add matching bump and roughness maps, with no emblem on the pads, because it would show behind the bat, while leaving the translucent netting screen unlit.
 - **Still open on #206.** Player cloth, skin, and leather shading are tracked separately from this park/field pass.
 
 

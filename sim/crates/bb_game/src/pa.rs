@@ -7,9 +7,14 @@
 
 use crate::tactics::{PitchCall, Pitching, SwingCall};
 use bb_agents::batter::{self, Bank, Decision, Discipline, OwnExecution, Perception, PitcherMemory, Scouting, eye_point, type_model};
-use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_release, execute_swing};
+use bb_agents::bunt::{self, Bunt};
+use bb_agents::count_swing::CountSwing;
+use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_bunt, execute_release, execute_swing};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release, plan_release_seeded};
-use bb_agents::swing::{BatterAttrs, SwingTemplate, apply_placement, plan_swing};
+use bb_agents::runners_swing::RunnersSwing;
+use bb_agents::swing::{
+    BatterAttrs, STOP_REACTION_S, SwingTemplate, apply_placement, plan_swing, stop_reaction,
+};
 use bb_math::{KeyedRng, Purpose, RngKey, Vec3, m};
 use bb_observe::{BallObs, Count, PitchType, ReleaseObs, spin_signature};
 use bb_physics::flight::{Crossing, DT_PITCH, fly};
@@ -51,11 +56,20 @@ pub struct Knobs {
     /// The swing's effort scale (agent-models §3.6 `K_effort`): σ of the bat speed about
     /// `BatSpeed` alone. Held at 1 in calibration (the 4.5% is sourced).
     pub swing_effort: f64,
+    /// Scale of the curve still to come that he leaves out (`batter::LATE_CURVE_MISSED`). Held at
+    /// 1 in games; at 0 what he decides on is his honest estimate (tests, probes).
+    pub late_curve: f64,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { perception: 1.0, command: 1.0, swing_miss: 1.0, swing_effort: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 1.0,
+            swing_miss: 1.0,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -66,7 +80,13 @@ impl Knobs {
     /// who decided and corrected his bat on what he saw too late in the pitch; with the sourced
     /// 0.15 s delay (agent-models §3.4) it is not needed (plate-discipline note §29).
     pub fn calibrated_m3() -> Self {
-        Self { perception: 1.0, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 0.8,
+            swing_miss: 1.4,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -417,6 +437,9 @@ pub struct PitchRecord {
     pub t_plate: Option<f64>,
     /// The swing as executed, if the batter started one (for the timeline's bat track).
     pub swing: Option<bb_agents::swing::Swing>,
+    /// The bunt he showed, also one he pulled back. `swung` tells whether he offered at the
+    /// pitch.
+    pub bunt: Option<Bunt>,
     /// When the batter made his swing-or-take decision (his commit tick), s after release.
     /// Presentation keeps his stance unchanged until then.
     pub t_decide: f64,
@@ -678,6 +701,10 @@ pub fn simulate_pitch_called(
     tired: bb_agents::fatigue::Tired,
     call: PitchCall,
 ) -> PitchRecord {
+    // His swing for this count, the runners and the outs (agent-models §3.6).
+    let (hitter, template) = CountSwing::at(count).apply(&mu.batter, &mu.template);
+    let (hitter, template) =
+        RunnersSwing::at(hitter.bats, call.situation).apply(&hitter, &template);
     let intent = choose_pitch_told(mu, count, seed, play, call.pitching);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let worn;
@@ -703,7 +730,10 @@ pub fn simulate_pitch_called(
     // Weber fraction: that one stays at its sourced size (trained observers 0.05–0.13, Landwehr et
     // al. 2013 Table 1; owner Q95, plate-discipline note §9).
     let kp = mu.knobs.perception;
-    let eye = eye_point(mu.batter.bats, mu.batter.height);
+    let eye = match call.swing {
+        SwingCall::Bunt(_) => bunt::eye_point(mu.batter.bats, mu.batter.height),
+        _ => eye_point(mu.batter.bats, mu.batter.height),
+    };
     let mut pr = rng(seed, play, BATTER, Purpose::BatterPerception, 0);
     let rel_sigma = batter::RELEASE_SIGMA * kp;
     let rel_obs = ReleaseObs {
@@ -769,11 +799,21 @@ pub fn simulate_pitch_called(
         Some(t)
     };
 
-    // ---- Observe until commit.
+    let bunts = match call.swing {
+        SwingCall::Bunt(kind) => Some(kind),
+        _ => None,
+    };
+    // ---- Observe until commit: the start of a swing, or for a bunt the last moment at which he
+    // can still pull the bat back.
+    let before_arrival = if bunts.is_some() {
+        STOP_REACTION_S
+    } else {
+        mu.batter.t_swing + pc.latency
+    };
     let mut i = 0u32;
     let mut t_now = 0.0;
     loop {
-        let t_commit = bank.arrival() - mu.batter.t_swing - pc.latency;
+        let t_commit = bank.arrival() - before_arrival;
         if t_now >= t_commit {
             break;
         }
@@ -794,7 +834,10 @@ pub fn simulate_pitch_called(
         .collect();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
-    let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
+    let depth = |x: f64| match bunts {
+        Some(_) => bunt::CONTACT_Y_M,
+        None => template.contact_y(&hitter, x),
+    };
     // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
     // unavailable, its plate-plane mean (Codex M3 review #8).
     let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
@@ -813,18 +856,29 @@ pub fn simulate_pitch_called(
         batter::with_bat_limit(&post, &mut d, [lim_xz, lim_xz, lim_t]);
         d
     };
+    // Whether to swing he judges with the curve still to come partly left out (agent-models §3.3,
+    // *The curve still to come*). His bat goes to where his later looks put the ball.
+    let accel = {
+        let dv = free.at(t_cross_true).1 - release.v;
+        (dv.x / t_cross_true, dv.z / t_cross_true)
+    };
+    let judged = |of: &[batter::Component], t: f64| -> Vec<batter::Component> {
+        let miss =
+            batter::late_curve_miss(accel, t_cross_true - t).map(|m| m * mu.knobs.late_curve);
+        of.iter().map(|c| c.moved(miss)).collect()
+    };
     let edge = call.swing.threshold();
     let t_aim_plan = aim_of(&bank, &aim).1;
     let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
     let dec = batter::decide(
-        &post,
-        &doubt,
-        aim,
+        &judged(&post, t_now),
+        &judged(&doubt, t_now),
+        judged(&[aim], t_now)[0],
         count,
         zone,
         &mu.discipline,
         own,
-        edge,
+        edge - batter::STOP_OPTION_RUNS,
         mu.env.ball.radius,
     );
 
@@ -850,16 +904,59 @@ pub fn simulate_pitch_called(
     match call.swing {
         SwingCall::Never => swung = false,
         SwingCall::Always => swung = true,
+        SwingCall::Bunt(_) => swung = false,
         _ => {}
     }
+    let mut bunt_done = None;
+    if let Some(kind) = bunts {
+        let offers = dec.p_strike >= bunt::OFFERS_AT;
+        let spray = bunt::wanted_spray(
+            kind,
+            hitter.bats,
+            call.situation.on,
+            rng(seed, play, BATTER, Purpose::AgentPolicy, 1).uniform(),
+        );
+        let off = execute_bunt(
+            &hitter,
+            mu.knobs.swing_miss,
+            &mut rng(seed, play, BATTER, Purpose::SwingExecution, 0),
+        );
+        let reach = bunt::Reach {
+            barrel: mu.bat.profile.length() - mu.bat.contact.ss_from_tip,
+            cm: mu.bat.mass.u_cm,
+        };
+        let hold =
+            |at: Vec3, t: f64| Bunt::plan(&hitter, &template, kind, reach, at, t, spray).held(off);
+        let (mut at, mut t_at) = aim_of(&bank, &aim);
+        commit_error = truth_err(at, t_at);
+        // He follows the ball with the barrel for as long as his hands can answer his eyes.
+        while offers && t_now + 0.010 <= t_at - bunt::FOLLOWS_UNTIL_S {
+            match observe(&mut bank, i) {
+                Some(t) => t_now = t,
+                None => break,
+            }
+            i += 1;
+            (at, t_at) = aim_of(&bank, &bank.dominant());
+        }
+        let mut b = hold(at, t_at);
+        if offers {
+            aim_error = truth_err(at, t_at);
+            let res = resolve_flight(&mu.env, free.clone(), Some(&b), &mu.bat);
+            swing_res = res.swing;
+            swung = true;
+        } else {
+            b.t_back = Some(t_decide + STOP_REACTION_S - bunt::PULL_BACK_S);
+        }
+        bunt_done = Some(b);
+    }
     let mut check = false;
-    if swung {
+    if swung && bunts.is_none() {
         let (mut cur, mut t_aim) = aim_of(&bank, &aim);
         commit_error = truth_err(cur, t_aim);
         let off = Vec3::new(0.0, 0.0, mu.template.aim_offset_z);
         let planner = |p: Vec3, t: f64| {
             let a = p + off;
-            plan_swing(&mu.batter, &mu.template, &mu.bat.profile, &mu.bat.mass, mu.bat.contact.ss_from_tip, a, t, mu.template.attack_angle_at(&mu.batter, a))
+            plan_swing(&hitter, &template, &mu.bat.profile, &mu.bat.mass, mu.bat.contact.ss_from_tip, a, t, template.attack_angle_at(&hitter, a))
         };
         let sn = SwingNoise::new(&mu.batter, mu.knobs.swing_miss, mu.knobs.swing_effort);
         let ex = execute_swing(&planner(cur, t_aim), &sn, &mut rng(seed, play, BATTER, Purpose::SwingExecution, 0), &mut rng(seed, play, BATTER, Purpose::SwingEffort, 0));
@@ -869,7 +966,7 @@ pub fn simulate_pitch_called(
         // Phase rate may change ±10% over the swing still to come after motor latency.
         let dt_lim = mu.template.adj_phase_frac * (t_aim - (t_commit + pc.latency)).max(0.0);
         let t_aim0 = t_aim;
-        let t_abort = swing.t_start() + mu.template.abort_time_frac * (swing.t_c - swing.t_start());
+        let stop_s = stop_reaction(&mut rng(seed, play, BATTER, Purpose::SwingStop, 0));
         let v_adj = mu.batter.adjustability;
         let mut t_last = t_commit;
         loop {
@@ -885,14 +982,14 @@ pub fn simulate_pitch_called(
             let post2 = bank.posterior();
             let dom = bank.dominant();
             // He can stop the swing only until his commit point (agent-models §3.6; owner Q107).
-            if t_now < t_abort && t_now <= t_aim - batter::CHECK_COMMIT_S {
+            if t_now + stop_s < swing.t_c {
                 // His bat has already moved toward his new estimate, so the limit counts from
                 // where it is now (approximately: the remaining budget from his commit plan).
                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
                 let d2 = batter::decide(
-                    &post2,
-                    &doubt2,
-                    dom,
+                    &judged(&post2, t_now),
+                    &judged(&doubt2, t_now),
+                    judged(&[dom], t_now)[0],
                     count,
                     zone,
                     &mu.discipline,
@@ -906,7 +1003,7 @@ pub fn simulate_pitch_called(
                     && call.swing != SwingCall::Always
                 {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
-                    swing.t_brake = Some(t_now + pc.latency);
+                    swing.brake(t_now + stop_s);
                     check = true;
                     break;
                 }
@@ -926,6 +1023,7 @@ pub fn simulate_pitch_called(
             let mut s2 = apply_placement(&planner(cur, t_aim), &ex.placement);
             s2.start_no_earlier_than(t_commit);
             s2.t_brake = swing.t_brake;
+            s2.brake_s = swing.brake_s;
             swing = s2;
         }
         aim_error = truth_err(cur, t_aim);
@@ -1002,6 +1100,7 @@ pub fn simulate_pitch_called(
         perceived_speed: bank.perceived_speed(sc),
         t_plate,
         swing: swing_done,
+        bunt: bunt_done,
         t_decide,
         zone: mu.zone,
     }

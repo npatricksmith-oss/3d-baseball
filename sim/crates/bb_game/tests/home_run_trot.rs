@@ -272,6 +272,7 @@ fn turned_out_beside_a_pole(s: &PitchStep, seed: u64, field: &Field, r: f64) -> 
                 tag_up: Default::default(),
                 advance: Default::default(),
                 of_home: None,
+                sun: None,
             };
             let out = simulate_live(&input, &mut st);
             let left_at = out.facts.iter().find_map(|f| match f {

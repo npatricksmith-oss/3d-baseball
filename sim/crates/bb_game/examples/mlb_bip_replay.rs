@@ -3,7 +3,8 @@
 //! field, + = right field; Savant's fielded direction), or with nine more columns, the ball's
 //! position, velocity and spin off the bat (SI) from `hit_pickup_probe`, to replay the game's own; out: `id,bases,out,pick_s,pick_x,pick_y,who,wall_s,dead,land_s,land_m,r1_end,r1_out`
 //! (bases the batter ended on, 0 with out = 1 when he was put out; the same for a runner from
-//! first). `-- [1 = a runner on first, 0 = bases empty] [outs]` [runners' speed spread, m/s] [first ball's
+//! first; then the bases of the outs in order, and when the first baseman touched first with the
+//! ball, s). `-- [1 = a runner on first, 0 = bases empty] [outs]` [runners' speed spread, m/s] [first ball's
 //! play number] (default 0 0 0 0). Average fielders and runners (with a spread, each ball's two
 //! runners draw their top speeds about the average), the game's typical spin for the launch, no pitch or swing seen. Four threads.
 use bb_game::game::runner_speed_mps;
@@ -110,6 +111,7 @@ fn main() {
                                 tag_up: Default::default(),
                                 advance: Default::default(),
                                 of_home: None,
+                                sun: None,
                             },
                             &mut st,
                         );
@@ -132,7 +134,9 @@ fn main() {
                         let path = batted_path(env, field, ball, 0.0, |_, _| (0.0, 0.0));
                         let (tl, lx, ly) = path.bounces.first().copied().unwrap_or((nan, nan, nan));
                         let dead = r.facts.iter().any(|f| matches!(f, Input::BallTouched { what: Touch::OutOfPlay { .. }, .. }));
-                        out.push(format!("{id},{base},{is_out},{ts:.2},{x:.1},{y:.1},{who},{wall:.2},{},{tl:.2},{:.1},{r1_end},{r1_out}", dead as u8, lx.hypot(ly)));
+                        let order: String = r.events.iter().filter_map(|e| match *e { Event::RunnerOut { base, .. } => Some(base.to_string()), _ => None }).collect();
+                        let bag = r.facts.iter().find_map(|f| match *f { Input::BaseTouched { t, agent, base: 1, holding_ball: true } if agent == fielders[2] => Some(t - 0.45), _ => None }).unwrap_or(nan);
+                        out.push(format!("{id},{base},{is_out},{ts:.2},{x:.1},{y:.1},{who},{wall:.2},{},{tl:.2},{:.1},{r1_end},{r1_out},{order},{bag:.2}", dead as u8, lx.hypot(ly)));
                     }
                     out
                 })
@@ -140,7 +144,9 @@ fn main() {
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
-    println!("id,bases,out,pick_s,pick_x,pick_y,who,wall_s,dead,land_s,land_m,r1_end,r1_out");
+    println!(
+        "id,bases,out,pick_s,pick_x,pick_y,who,wall_s,dead,land_s,land_m,r1_end,r1_out,out_bases,first_s"
+    );
     for r in rows {
         println!("{r}");
     }

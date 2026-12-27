@@ -61,7 +61,7 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 | :--- | :--- |
 | Playing time | games, games started, plate appearances, at-bats |
 | Results | runs, hits, doubles, triples, home runs, runs batted in, walks, intentional walks, strikeouts, hit by pitch, sacrifice flies, sacrifice hits, grounded into a double play, reached on a fielder's choice |
-| Baserunning | stolen bases, caught stealing, picked off |
+| Baserunning | stolen bases, caught stealing, picked off; chances for an extra base on a hit, extra bases taken, outs on the bases |
 | Plate discipline | pitches seen, swings, swings that missed, pitches in the zone, swings in the zone, swings out of the zone (chases), called strikes |
 | Batted balls | balls put in play; ground balls, line drives, fly balls, pop-ups; hard-hit balls; the sum of exit speeds |
 
@@ -69,6 +69,8 @@ A line is a list of counters. **A new counter goes at the end** and a reader giv
 - A ball put in play is a fair ball or a foul that was caught. Types by launch angle [S: MLB Statcast glossary]: ground ball under 10°, line drive 10° to 25°, fly ball 25° to 50°, pop-up over 50°. Hard-hit: exit speed 95 mph or more [S: Statcast].
 - Grounded into a double play: **the official scorer's ruling**, the same one that takes the batter's RBI away [S: OBR 9.04(b)(1)]: at least two outs on a ball that was not caught in flight, at least one a force, and every out either a force or a tag on a previously forced runner going one base or returning to the starting base (a reverse-force double play). A tag on an extra-base attempt leaves the RBI intact. A charged muff at first that costs the second out takes away the RBI without adding a double play (9.04(b)(2)). The engine reads `PlayRuling.ground_double_play`; it has no test of its own.
 - A tag on a runner trying to steal counts as caught stealing. A tag on a throw behind a returning runner counts as a pickoff.
+- **Extra bases** *(built 2026-12-26, #874)*, as Baseball-Reference counts them [S: [Baserunning/Misc](https://www.baseball-reference.com/leagues/majors/2024-baserunning-batting.shtml)]. A chance: a runner on first or second when a single is hit, or on first when a double is hit. Taken: he gets further than the hit carries him (to third, home, and home). When the winning run scores, the men behind it have no chance.
+- **Outs on the bases** [S: the same table]: a runner put out on a ball in play, by neither a force nor the out that the batter makes himself. He was thrown out on a hit or after a caught fly, doubled off, or tagged on a ground ball that did not force him. The batter counts when he is out after he was safe at first, by a hit, an error or a fielder's choice. A tag that finishes a ground-ball double play does not count, and steals and pickoffs have their own counters. We counted Retrosheet's 2024 plays by this rule: 1,280 outs, and 58 more on balls in the dirt, which the game does not have. Baseball-Reference shows 1,302.
 
 #### When the batter reaches on a fielder's choice
 
@@ -102,7 +104,7 @@ When the batter reaches first after a force and gets tagged trying for second, t
 | Fastball | four-seam fastballs and sinkers thrown, and the sum of their release speeds |
 
 - **Pitchers keep responsibility in order** [S: OBR 9.16(g)]. On a choice, the remaining runners move up past all the retired runners and the batter takes the last place. Suppose the starter walks one batter and a reliever walks two more. After forces at home and third, the starter is responsible for the runner now on second and the reliever for the batter on first. A runner thrown out taking an extra base on a hit does not transfer that responsibility. A run charged to a pitcher who has left the game (an inherited runner) goes in his total, home or away and month only, never in a split by batter's side or situation: those belong to the next pitcher's plate appearance. A relief pitcher's identity comes from the log's `Substitution` events (built with M6, 2026-12-15).
-- **Earned runs equal runs** until the scorer rules errors (rules-spec §10.2, backlog A17). The counter is separate so the stored format does not change then.
+- **Earned runs** leave out the runs that would not have scored without errors (OBR 9.16, rules-spec §10.6). Games from before 2026-12-25 name no errors on balls in play, so there earned runs are nearly all the runs.
   - The scorer now rules throwing errors on pickoffs and steal attempts. Runs awarded directly on these errors are unearned in both totals and splits. Full inning reconstruction remains open (rules-spec §10.6).
 - **Win and loss** [S: OBR 9.17]: the pitchers of record when the lead was taken for good. The five-inning rule for a starter, saves and holds follow the scorer's one shared rule (`bb_stats::awards`), built with M6 on 2026-12-15. Quality start: 6 innings or more and 3 earned runs or fewer.
 
@@ -110,21 +112,21 @@ When the batter reaches first after a force and gets tagged trying for second, t
 
 | Counters |
 | :--- |
-| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; putouts, assists and errors on running plays, stolen bases against and runners caught for a catcher, balls in play and plays made in each of 20 batted-ball buckets |
+| games, starts, outs in the field (innings), balls in play while in the field, plays made, catches in flight; putouts, assists and errors, stolen bases against and runners caught for a catcher, balls in play and plays made in each of 20 batted-ball buckets |
 
-- For steals and pickoffs the log identifies the tagger for the putout and the thrower for the assist. The scorer can charge a throwing error (rules-spec §10.4). On batted balls the log names the first fielder to handle the ball. General putout, assist and error scoring on those plays remains open.
+- **Putouts, assists and errors** *(every play since 2026-12-25)*: the log names who made each out and who helped, and the scorer rules errors from its misplays (rules-spec §10.2–10.3). Games from before that have them on steals and pickoffs alone. A season with one such game shows no figure for these columns: `Constants::credited` is true only when the season's putouts equal its outs.
 - **A play** is a ball in play, home runs over the fence left out, that the fielder was the first to handle and on which a runner was put out. The side in the field is the side of the pitcher who threw the pitch, so a play that ends a half-inning is counted for the right side, and a line is by the position actually played (the two fielding faults of GitHub issue 23, items 2 and 8, do not exist here).
 - **Buckets** for range: 4 types by launch angle times 5 bands of spray angle across fair territory. A caught foul counts in the band next to its line.
 
 ### 2.4 What the game does not produce yet
 
-Wild pitches, passed balls, balks, sacrifice bunts and general fielding errors remain open. The scorer handles throwing errors on steals and pickoffs (§2.2).
+Wild pitches, passed balls, balks and sacrifice bunts remain open.
 
 ---
 
 ## 3. Rates and advanced statistics
 
-Computed from a line and the league's constants (section 4). The formulas accept a park factor (`PF`). It stays at 1 for now. The [club parks](park-visuals.md#30-parks) affect play, but a controlled sample at one park does not measure a player's mix of home and road games.
+Computed from a line and the league's constants (section 4). `PF` is the player's park factor from section 4.1.
 
 ### 3.1 Batting
 
@@ -142,6 +144,8 @@ Computed from a line and the league's constants (section 4). The formulas accept
 | wRAA | (wOBA - lgwOBA) / wOBA scale x PA | [S: FanGraphs] |
 | wRC | wRAA + lgR/PA x PA | [S: FanGraphs] |
 | wRC+ | 100 x (wRAA / PA + lgR/PA + (lgR/PA - PF x lgR/PA)) / (lgR/PA) | [S: FanGraphs] |
+| Extra-base runs | (taken x runXB + outs on the bases x runOOB) - league rate x chances. The league rate makes the league's sum zero | [D], in the form of wSB |
+| Extra bases taken, % | taken / chances | [S: Baseball-Reference, XBT%] |
 | Stolen-base runs | SB x runSB + CS x runCS - league rate x (1B + BB - IBB + HBP) | [S: FanGraphs, wSB] |
 | Exit speed, hard-hit %, chase %, whiff % | from the batted-ball and pitch counters | [S: Statcast definitions] |
 
@@ -177,14 +181,14 @@ A club's **defensive efficiency** is the share of balls in play, home runs aside
 
 | Part | Value |
 | :--- | :--- |
-| Batting | wRAA |
-| Baserunning | stolen-base runs (taking extra bases on hits is section 11) |
+| Batting | wRAA + (lgR/PA - PF x lgR/PA) x PA [S: [FanGraphs](https://library.fangraphs.com/war/war-position-players/)] |
+| Baserunning | stolen-base runs + extra-base runs |
 | Fielding | range runs at each position he played |
 | Positional | runs for 1,458 innings at a position [S: FanGraphs library, "Positional Adjustment"]: C +12.5, 1B -12.5, 2B +2.5, 3B +2.5, SS +7.5, LF -7.5, CF +2.5, RF -7.5, DH -17.5; in proportion to his innings there. A game he batted in without fielding is a game at designated hitter |
 | League | the same runs for each plate appearance for everybody, so that the league's hitters sum to zero before the replacement part [S: FanGraphs] |
 | Replacement | replacement runs per plate appearance (section 4) x PA |
 
-**A pitcher** [S: the Baseball-Reference frame, without its defense and park terms]: `WAR = ((league runs per out + replacement runs per out) x outs - runs allowed) / runs per win`. The same from FIP in place of runs is also given (`fwar`) [S: the FanGraphs frame].
+**A pitcher** [S: the Baseball-Reference frame, without its defense term]: `WAR = ((PF x league runs per out + replacement runs per out) x outs - runs allowed) / runs per win`. The same from FIP in place of runs is also given (`fwar`) [S: the FanGraphs frame].
 
 In a season the hitters' wins sum to their replacement level and so do the pitchers' (tested).
 
@@ -213,7 +217,7 @@ The scoreless streak counts appearances, not innings.
 For each season and level the constants are computed from that league's totals and its **run environment**, which is counted from the logs:
 
 - for each of the 24 base-out states: the plate appearances that began in it and the runs that scored from then to the end of the half-inning;
-- for each event (out at the plate, walk, hit batter, single, double, triple, home run, stolen base, caught stealing): how many, the runs that scored on them, and the base-out state before and after.
+- for each event (out at the plate, walk, hit batter, single, double, triple, home run, stolen base, caught stealing, extra base taken, out on the bases): how many, the runs that scored on them, and the base-out state before and after.
 
 A half-inning that ended on a walk-off is left out **whole, from both tables** (it was cut short): the events are counted when their half ends, so the run expectancy and the run values are made from the same plate appearances (tested: events equal visits in every game). A steal on the pitch that ends a plate appearance is counted with that plate appearance [C]. A double steal is two stolen bases on one change of state, so each is worth half of it.
 
@@ -225,10 +229,31 @@ A half-inning that ended on a walk-off is left out **whole, from both tables** (
 | wOBA scale | league OBP / unscaled league wOBA, so that league wOBA equals league OBP | [S: FanGraphs] |
 | FIP constant | league ERA - (13 HR + 3 (BB - IBB + HBP) - 2 K) / IP | [S: FanGraphs] |
 | Runs per win | 9 x (league runs / league innings) x 1.5 + 3 | [S: Tango's rule, as FanGraphs uses it] |
+| Run value of an extra base, and of an out on the bases | the state he made, against the state if he had stopped at the last base that was his without a risk. No value when another man held that base, or for an extra base on a play that ended the inning | [D] |
 | Runs a fielding play is worth | the mean run value of a hit that stays in the park less the run value of an out | [D] |
 | Replacement level | 1,000 wins above replacement for 2,430 games, 57% to position players; a game has 76 plate appearances and 54 outs. So 0.00309 wins a plate appearance and 0.00328 wins an out, times runs per win | [S: FanGraphs library, "Replacement Level"]; 76 is [E] |
 
 **Small leagues.** A test league has few triples and few visits to some states. Each state's run expectancy counts the league's visits against 50 visits [E] of the MLB table for 2010 to 2015 [S: Tango], scaled to the league's own scoring; each event's run value counts the league's events against 100 events [E] of the MLB value [S: "The Book"], scaled the same way. A full season outweighs both. A league that has played but not scored a run yet has no level of its own, so the MLB table is used unscaled (not scaled to zero).
+
+---
+
+### 4.1 Park factors *(built 2026-12-26, #874)*
+
+Each [club's park](park-visuals.md#30-parks) changes the scoring. A park factor is the size of that change, measured from the league's own games: the runs of both sides in a club's home games against its road games. The same hitters and pitchers are in both, so the difference is the park and luck. The method is [FanGraphs'](https://library.fangraphs.com/park-factors-5-year-regressed) [S]:
+
+| Step | Formula |
+| :--- | :--- |
+| As played | H x T / ((T - 1) x R + H). H and R: scoring at home and on the road. T: the clubs |
+| Best estimate | pulled toward 1 by n / (n + 2/3) for n seasons of 162 games, up to five. This is .60, .75, .82, .86 and .88 [E]. FanGraphs uses .6, .7, .8, .9 and .9 |
+| `PF` of a club's men | half of it, because half of their games are at home: (estimate + 1) / 2 |
+
+- Scoring is counted for each **out**, not for each game: the home side does not bat in the ninth when it leads [D].
+- `PF` is set so that the league's mean, by innings, is exactly 1. The league's sums stay as they were (tested).
+- A player with two clubs has their factors by his plate appearances or batters faced for each. In his home split he has the whole park, and in his road split none.
+- The playoffs use the regular season's factors. The farm league has its own: its games are in the same parks, but it has its own runs.
+- A factor for home runs is made the same way. It is shown for each club and used in no formula.
+- The scoring at home and on the road is counted with the season (`Book.grounds`). An old save gets it from its logs.
+- **What reads it:** OPS+, wRC+, ERA+, WAR, the awards, and the results that a club holds against its scouts (section 8.2). A batting order and a manager's game decisions do not.
 
 ---
 
@@ -273,13 +298,13 @@ Statistics and current-season per-game derived facts follow from the logs, so by
 | Table | Row | Content |
 | :--- | :--- | :--- |
 | `cache_stat_line` | season, level, player, club | his batting and pitching totals and splits and his fielding lines: a version byte, then sections (a tag, a split or a position, the counters as variable-length whole numbers) |
-| `cache_stat_env` | season, level | games counted, the run environment, each club's games |
+| `cache_stat_env` | season, level | games counted, the run environment, each club's games, and each club's scoring at home and on the road |
 | `cache_stat_sum` | season, level | a checksum (BLAKE3) of the scorer version and that season's rows in the two tables above |
 | `cache_game_derived` | season, game | current season only (cleared on offseason): weather, pitcher arm-load outings and award fielding lines |
 | `cache_season_sum` | season | current season only: game count and a checksum (BLAKE3) over the season's day-0 player digest, every `game_result.digest` and every `cache_game_derived` row |
 
-The writer omits trailing pickoff and fielding counters when all the added
-counters in that section are zero. Missing counters read as zero. This keeps
+The writer omits trailing pickoff, baserunning and fielding counters when all the
+added counters in that section are zero. Missing counters read as zero. This keeps
 older rows byte-for-byte identical when verifying a save against its logs.
 
 1. **Written with each league day**, in the day's transaction: the rows of the players who played that day, the day's derived game rows and the checksums (league-spec §9.5).
@@ -301,6 +326,8 @@ older rows byte-for-byte identical when verifying a save against its logs.
 Layout 2 saves written by scorer version 2 used a different checksum. When that checksum matches the stored rows, verification replays the original batting rules with version 2 pitcher charges and checks every row and the run environment against the logs. An intact cache passes verification. A spectator sees current statistics in memory, and the next writable open refreshes the cache without changing the save layout.
 
 Scorer version 10 gives the current chase rule its own cache version. A swing with no recorded plate crossing counts as a chase for the batter and pitcher. Earlier books required a recorded crossing outside the zone. Verification uses the earlier rule for the original layout 1 and 2 books and scorer 7 and 8 caches. Scorer 9 wrote saves under both rules, so each season and level must match one complete set of totals, splits, run environment and checksum. Opening an older save rebuilds its statistics under the current rule.
+
+Scorer version 12 counts extra bases, outs on the bases and the scoring by park (#874). Verification makes a scorer 11 cache again without them.
 
 **If logs are ever dropped** (league-spec §13 item 2, option B), these rows become the only record of those seasons. They must then be sealed like `career_line`.
 
@@ -326,7 +353,7 @@ Text and CLI first (league-spec L18). Each viewer prints what one query returns.
 | How results move valuations (section 8.2) | `League::stat_evidence`, `stat_model` | `sim-cli stats value --file F` |
 | A manager's platoon card (section 8.3) | `League::stat_platoon(id)` | shown on the player page |
 
-- `sim-cli stats leaders --stat list` prints every statistic's key (56 today).
+- `sim-cli stats leaders --stat list` prints every statistic's key (63 today).
 - A rate leader needs a qualifying season [S: OBR 9.22]: 3.1 plate appearances or one inning pitched for each game of his club.
 - A retired player keeps his page. His age comes from his alumnus birth year (`class_season - draft_age`), loaded from the existing `player` table without changing any sealed format; if an alumnus record lacks a birth year, the age column shows `-`.
 
@@ -336,7 +363,7 @@ The launcher keeps one `three_league browse` process open on the save, so only t
 
 - **Tables:** batting, advanced batting, pitching, advanced pitching, fielding, clubs, pitch movement, streaks, measurements, the league beside recent MLB, and the leaders. Each sorts by any column, filters by season, level, club and position, and exports to CSV as sorted.
 - **Measurements** are the ones league-spec §8 shows exactly: sprint speed, arm strength, bat speed, fastball speed, extension, height and weight. They are the player's own, not an average of his plays. No hidden skill leaves the simulator (tested).
-- **Fielding** leaves out putouts, assists and errors until the log has them all (section 11 item 1), and says so.
+- **Fielding** has putouts, assists, errors and fielding percentage. A season with games from before the log had them shows a dash, and the screen says why (section 2.3).
 
 ---
 
@@ -354,7 +381,7 @@ At the start of each offseason the league makes the winter's Value model from th
 
 **Step 1: what the results say.** For each player with big-league play in the last three seasons:
 
-1. *Played:* a hitter's batting, stolen-base and range runs above average for each plate appearance; a pitcher's runs kept off the board for each out, half by runs allowed and half by FIP. For a catcher, the steals against him count too (2026-12-25). The season just played counts 5, the one before 4, the one before that 3 for a hitter; 3, 2, 1 for a pitcher [S: Tango's Marcel weights]. Each is taken against the average of the player's role. Turned into Value runs a season, this is what his results stand for. It comes from the box scores alone; no club's scouts are in it.
+1. *Played:* a hitter's batting, baserunning and range runs above average, in his own parks, for each plate appearance; a pitcher's runs kept off the board for each out, half by runs allowed and half by FIP. For a catcher, the steals against him count too (2026-12-25). The season just played counts 5, the one before 4, the one before that 3 for a hitter; 3, 2, 1 for a pitcher [S: Tango's Marcel weights]. Each is taken against the average of the player's role. Turned into Value runs a season, this is what his results stand for. It comes from the box scores alone; no club's scouts are in it.
 2. *Two league-wide numbers* that every club shares: the average Value of each role (on the public view, by playing time), and the runs a Value run was worth on the field in this league (a fitted slope: one for hitters, one for starters, one for relievers; held between 0.5 and 4 times the expected `1 / 650 PA` or `1 / 600 outs` [E]; a full season measured 3.0, 1.1 and 3.7).
 3. *Noise* = the variance of the played number from the size of the sample alone: the variance of one plate appearance's run value in this league (0.09 runs squared in the test league, about 0.18 at MLB's run values) over the sample. For a hitter, the luck in his range runs is added (`rates::range_luck`; 2026-12-24, #329).
 
@@ -377,9 +404,9 @@ The table `sim-cli stats value` shows the difference against the public view, wh
 | The public view (half-width 4) | sets the asking price. A full season gets a weight of about 49% for a regular hitter, 25% for a starter and 18% for a reliever (middle values) |
 | Another club's scouts | their own half-width: wider for a rookie, narrower for a veteran |
 | His own club | ranges 40% narrower, so the reading's part of `unknown` is about a third; the `model_sd` part is the same |
-| **Fog off** | every reading is the truth, and only `model_sd` is left: about 45%, 23% and 16% |
+| **Fog off** | every reading is the truth, and only `model_sd` is left: about 44%, 23% and 16% |
 
-**`model_sd`, measured (2026-12-24, #329; hitters again 2026-12-25, #317).** How far a player's results truly differ from what exact grades promise: 4.5 Value runs a season for a hitter, 6.5 for a starter and 2.5 for a reliever. The hitter's number was 8.5 until the Value weights counted fielding by position ([the note](calibration/2026-12-25-value-weights.md)). Before, it was 0, so results only helped a club to see through its scouts' errors, and a full season got 2% to 11%. The numbers come from seasons played again with the same players and other luck. After a season, results move a regular hitter's asking price by about $1M on average (it was $1.7M). Method, errors and limits: [the results-and-pay note](calibration/2026-12-24-results-and-pay.md). Measure it again when the Value weights are measured again (section 8.4).
+**`model_sd`, measured (2026-12-24, #329; hitters again 2026-12-25, #317, 2026-12-26, #801, and 2026-12-27, #976).** How far a player's results truly differ from what exact grades promise: 3.0 Value runs a season for a hitter, 6.5 for a starter and 2.5 for a reliever. The hitter's number was 8.5 until the Value weights counted fielding by position, 4.5 until a fast fielder stopped gaining too much, and 4.0 until good hands and a good aim did ([the note](calibration/2026-12-25-value-weights.md)). Before, it was 0, so results only helped a club to see through its scouts' errors, and a full season got 2% to 11%. The numbers come from seasons played again with the same players and other luck. After a season, results move a regular hitter's asking price by about $1M on average (it was $1.7M). Method, errors and limits: [the results-and-pay note](calibration/2026-12-24-results-and-pay.md). Measure it again when the Value weights are measured again (section 8.4).
 
 **What does not read statistics yet:** trade and roster decisions (they use the grades alone), the draft board (a prospect has no results), the order in which free places are filled from the pool after the cut-down (grades alone), retirement, and the choice of starters and DH. The asking-price scale itself does not move: prices are by rank, so the sum of all asks is the same (tested).
 
@@ -408,7 +435,24 @@ The proposal for these other decisions follows the fog rule of 8.2: the manager 
 
 ---
 
-## 9. Sanity check against MLB [measured 2026-12-15]
+## 9. Sanity check against MLB [measured 2026-12-15 and 2026-12-26]
+
+**A full season (2026-12-26, #874).** Thirty clubs, 2,430 games, seed 2026, scorer 12. The method, the sources, the leaders and the parks are in [the full-season note](calibration/2026-12-26-full-season.md).
+
+| | The league | MLB 2023–2025 |
+| :--- | ---: | ---: |
+| Runs a team a game | 4.98 | 4.39–4.62 |
+| AVG / SLG | .249 / .434 | .243–.248 / .399–.414 |
+| K% / BB% | 21.8 / 8.4 | 22.2–22.7 / 8.2–8.6 |
+| Home runs a team a game | 1.41 | 1.12–1.21 |
+| ERA / WHIP | 4.38 / 1.34 | 4.07–4.33 / 1.27–1.31 |
+| Extra bases taken | 44.8% | 42.2% (2024–2025) |
+| Outs on the bases a team a game | 0.18 | 0.27 (2024–2025) |
+| Errors a club, 162 games | 169 | 84 |
+
+The constants: runs per win 10.5, FIP constant 3.11, wOBA scale 1.18. The gaps have issues: errors (#908), hitters too far apart (#909), outs on the bases (#910).
+
+**The first, small check (2026-12-15), kept as history.** The game has changed since.
 
 `sim-cli stats league` prints the league beside recent MLB (calibration-targets B1 to B3, [R] reference values, an orientation and never a target; ERA 4.05 is 92% of 4.4 runs [E]).
 
@@ -432,8 +476,6 @@ An 8-club league, 24 games each, seed 3, season 1 (96 regular-season games, 7,19
 - The constants follow the league: runs per win 8.1 (MLB about 9.7), FIP constant 2.51 (MLB about 3.1), wOBA scale 1.56 (MLB about 1.2; it is higher because league OBP is low against the run values).
 - Leaders in 24 games: batting average .340, 9 home runs, ERA 0.80 in 45 innings, best WAR 1.6 for a hitter and 2.0 for a pitcher. Over 162 games those rates of WAR would be 10 or more, which is small-sample spread, not a scale error: the league's hitters sum to exactly their replacement level (tested).
 - The run expectancy table is not yet smooth in 96 games (bases loaded with nobody out reads 1.65, second and third 1.67). A full season has 25 times the visits.
-
-Not measured: a 162-game season of 30 clubs (about 20 minutes here).
 
 ---
 
@@ -472,6 +514,10 @@ The information used here was obtained free of charge from and is copyrighted by
 | :--- | :--- | :--- |
 | Counting statistics equal the official scorer | `bb_stats/tests/game_book.rs` | 3 fixture logs and 60 fresh games: every batter's PA, AB, R, H, 2B, 3B, HR, RBI, BB, K, HBP, SF; team totals; pitch counts; outs; pitchers face exactly the other side's batters; the runners the reader tracks equal the scorer's evidence on every ball in play; the splits of one kind add up, a pitcher's outs and runs too; events equal visits (a walk-off half is out of both) |
 | A game in progress | same file | the log after every 25 pitches reads; lines only grow; no decision before the end |
+| Who made each out | same file; `bb_game/tests/scorer_evidence.rs` | a side's putouts equal its outs; an assist once for each man; the catcher has the strikeouts; the box score and the engine charge the same errors |
+| Errors and earned runs by rule | `bb_stats/tests/errors.rs`, `bb_stats::earned` tests | hand-made misplays under OBR 9.12 and 9.05; hand-made innings under 9.16 |
+| Extra bases and outs on the bases | `bb_stats/tests/running.rs` | hand-made plays: each kind of chance, a man who is held up by the runner ahead, the winning run, outs on hits and after flies, forces, and the run value of each |
+| Park factors | `bb_league::parks` tests | the published formula by hand; the same line is worth less in a hitters' park; the league's sums do not move; every game counts once at home and once on the road; the counts store and read back |
 | Rates by hand | `bb_stats::rates` tests | AVG, OBP, SLG, OPS, ISO, BABIP, wOBA, wRAA, wRC+, OPS+ (in a neutral park and with a park factor, to the number), stolen-base runs, ERA, WHIP, K/9, FIP (with intentional walks), ERA+, both pitcher WAR, range runs and a hitter's WAR against numbers worked in the comments |
 | Edges | same | a scoreless pitcher's ERA+ is above every other; a pitcher with no innings has infinite rates that sort last, ERA+ 0 and a finite WAR; a league with no run yet keeps the MLB start values |
 | GIDP is the scorer's | `bb_stats/tests/scorer_rules.rs` | force and reverse-force double plays are GIDP; a second out on an unforced runner is not |
@@ -522,12 +568,12 @@ Not a bug, in part: Neon's note that FIP "does not subtract intentional walks" i
 
 **Left, in a sensible order:**
 
-1. **Putouts, assists, errors** and so fielding percentage and unearned runs: the game must write `RunnerOut.putout` and `assists`, and the scorer must rule errors (A17). Changes every game digest.
+1. **Putouts, assists, errors**, fielding percentage and unearned runs *(built 2026-12-25, issue #331; [note](calibration/2026-12-25-putouts-assists-errors.md))*.
 2. **Relief pitching** (built with M6, 2026-12-15): a relief pitcher now has his own line from the log's `Substitution` events; saves, holds, inherited runners and the five-inning rule are counted. Since 2026-12-17 the season book follows the box score on fielder's choices (OBR 9.16(g)). Older cached lines are rebuilt from the logs.
-3. **Statistics in trades and in-season moves** (one call each in `trade.rs` once issue 23 is merged).
+3. **Statistics in trades and in-season moves** *(built: both use `League::stat_model`)*.
 4. **Manager use** (8.3), with M6.
-5. **Park factors** when clubs have parks (league-spec §2.1 item 3): one number for each club and season from home and road scoring; the formulas take it already.
-6. **More baserunning:** extra bases taken on hits and outs made on the bases, from `RunnerAdvanced` and the scorer's touches.
+5. **Park factors** *(built 2026-12-26, issue #874, section 4.1)*.
+6. **More baserunning** *(built 2026-12-26, issue #874)*: extra bases taken on hits and outs on the bases (sections 2.1 and 3.1). Not counted: advances on fly balls and on ground balls.
 7. **Catcher defense:** stolen-base runs from the counters that exist; framing does not apply (the umpire is exact, D11).
 8. **Physical leaderboards** (league-spec B1 left): exit speed and fastball speed are in; pitch movement is in *(2026-12-24, section 3.5)*. Sprint speed and arm strength are shown as the player's own measurements (section 7.1); the speeds he reached in games need more of the log read.
 9. **A player's game log** and streaks *(built 2026-12-24)*: read from the logs on demand, never stored.

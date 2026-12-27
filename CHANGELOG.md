@@ -2,6 +2,104 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #897 · Players wear their last names above their numbers on the backs of their jerseys.
+- 2026-12-27 · #892 · The baseball looks more in proportion to the fielders on a phone, even on a wide shot.
+- 2026-12-27 · #822 · We measured again how much hitters gain against a pitcher of the other hand: in the major leagues it is a clear advantage, and in our game it is almost missing, so fixing that comes before managers play the matchups.
+- 2026-12-27 · #1009 · Runners stealing second or third slide through the tag to the bag whether they are out or safe.
+- 2026-12-27 · #1014 · Fielders taking a force out themselves now run through the base and slow down beyond it when they have no throw to make.
+- 2026-12-27 · #1016 · None. Records only.
+- 2026-12-27 · #1013 · Hitters bunt and chase some bad pitches, ground balls slow down as on MLB video, fielders choose between a soft toss and a full throw, and batters, runners and fielders behave better after fly balls, home runs and wild throws.
+- 2026-12-27 · #1015 · The metrics ledger now has the numbers for the cutoff jobs and the other game changes of PR #1012.
+- 2026-12-27 · #998 · A hitter who walks now tosses his bat underhand toward his own dugout for the bat boy, instead of dropping it at the plate.
+- 2026-12-27 · #1012 · Cutoff men trade jobs less in the middle of a play, two fielders no longer stand on one base, and the infield lines up for the throw that is really coming when a runner on third scores on a single. In the viewer, hitters who walk toss the bat to the bat boy, catchers throw back to the pitcher from their knees, the first baseman holds his arm out level to say "I got it", and soft tosses and hard throws look different.
+- 2026-12-27 · #1010 · Clubs no longer pay too much for a fielder's good hands and good aim in trades, line-ups and contracts.
+- 2026-12-27 · #993 · Pitchers step straight to a ball hit back at them, fielders reach lower and longer for a backhand, the catcher tags with his body over the runner, hitters leave the box with the short front step of real ones, every fielder hops into his stance before each pitch, a first baseman runs on over the base after he takes the ball there himself, and a runner walks back to his base after a pitch that nobody hits.
+- 2026-12-27 · #1011 · The metrics ledger now has the numbers for wild pitches, the lead off third and the other game changes of PR #991.
+- 2026-12-27 · #992 · Players wear numbers like real major leaguers of their position, so there are far fewer high numbers.
+- 2026-12-27 · #1007 · Second basemen and shortstops keep running for a close grounder when an early look makes it seem just out of reach.
+- 2026-12-27 · #1006 · The checks on a proposed change share the work across more computers and reuse matching viewer games within a run.
+- 2026-12-27 · #991 · Pitches can now get past the catcher and runners move up on them, the runner on third walks off his base with the pitch, infielders let ground balls come to them, errors fall to the fielders who make them in the majors, pitchers field from where they land, and hitters can stop a swing late.
+- 2026-12-27 · #1002 · Computer clubs now draft the players they would pay the most for, so you can no longer gain by trading away a first-round pick when scouting is off.
+- 2026-12-27 · #1000 · The score box clears the previous batter, and a card shows the next hitter’s name, number, statistics and a fact as he walks up.
+- 2026-12-27 · #982 · Music plays at every change of sides, with “Take Me Out to the Ball Game” in the middle of the seventh, a new country song between innings and a country-pop walk-up for a home hitter.
+- 2026-12-26 · #995 · A play report that cannot be sent is now kept and sent by itself the next time a game is open, and the message says what to do.
+- 2026-12-26 · #994 · The wall behind home plate is now plain, so no emblem shows behind the bat.
+- 2026-12-26 · #990 · The notes on the clubs and on days off now have the numbers of a full season.
+- 2026-12-26 · #989 · The metrics ledger now has the numbers for the arm slots, the jump throw and the other game changes of PR #985.
+- 2026-12-26 · #988 · The metrics ledger now has the numbers for Denver's deeper outfielders and damp baseballs.
+- 2026-12-26 · #985 · Infielders throw from low, high or a jump as the play asks, their throws curve as real ones do, and long throws to first come in low or on one hop. New leagues start with strong and weak clubs, and computer clubs give their regulars days off.
+- 2026-12-26 · #986 · The metrics ledger now has the numbers for the new fielding techniques, the backups on hits and the steals of third.
+- 2026-12-26 · #980 · Fielders take ground balls in front of them, use the bare hand or throw on the run on slow ones, and back up hits; runners steal third and are thrown out at home more; hitters shorten up with two strikes; and outfielders stand deeper in Denver.
+- 2026-12-26 · #978 · Outfielders in Denver now stand about 10 feet deeper, as they do at Coors Field, so there are half as many triples there.
+- 2026-12-26 · #941 · Outfielders, the pitcher and the first baseman now back up hits and the throws that follow, as coaches teach.
+- 2026-12-26 · #983 · Players run, slide and throw more like real ones in the 3D viewer, with throws on the run and jump throws; fielders take ground balls in front of them, use the bare hand on slow ones and back up hits; and runners steal third and are thrown out at home more.
+- 2026-12-26 · #979 · The metrics ledger now has the numbers for the low tag throws, the lower errors and the wider turns.
+- 2026-12-26 · #974 · Players in the 3D viewer field, throw, tag, catch, pitch, swing and walk more like real ones: ground balls beside the throwing-side foot, backhands, a long outfield arm, a straight back leg at first base, tags on one knee, and a real grip on the bat.
+- 2026-12-26 · #977 · The metrics ledger now has the numbers for the harder outfield throws and Denver's normal walls.
+- 2026-12-26 · #975 · The notes now show a full league season with the star-hitter fix: 11 men with 40 home runs, down from 36.
+- 2026-12-26 · #916 · The best hitters in a league now stand above the others by about as much as in the major leagues.
+- 2026-12-26 · #915 · Fielders now make about as many errors as major leaguers do.
+- 2026-12-26 · #972 · Fielders throw low for a tag and bring long throws in on one hop, clubs make about as many errors as major league clubs, star hitters come down to real numbers, and runners swing out wide round the bases.
+- 2026-12-26 · #973 · The metrics ledger now has the numbers for the change that backs up ground balls, holds runners and speeds up throws to third.
+- 2026-12-26 · #919 · Outfielders now throw hard when a batter runs for third, so there are fewer triples, and Denver's park has normal outfield walls instead of 29.5 ft ones.
+- 2026-12-26 · #912 · First basemen now go back to first for the return throw on a double play, and the turn at second takes as long as in the major leagues.
+- 2026-12-26 · #926 · The second baseman and the shortstop no longer stand still while a hit is loose: on a ground ball to first, the second baseman now runs behind the first baseman to back him up. Runners now watch the pitcher and wait for a good pitch before they steal, and pitchers throw to first to hold a fast runner.
+- 2026-12-26 · #942 · Check how field sounds, music and the home crowd work together in a Three.js game replay.
+- 2026-12-26 · #962 · Home fans follow actual force plays and groundouts, save chants for tighter games and finish celebrating before the final card.
+- 2026-12-26 · #963 · Caught tips tick, bobbles sound twice, slides follow the runner and fielders call for a fly without giving away the catch.
+- 2026-12-26 · #968 · The announcer skips hitters left out of condensed playback, and switching back to Every pitch restores the next walk-up.
+- 2026-12-26 · #955 · Walk-up songs and batter introductions carry on through speed changes, home entrances get priority over rallies, and pinch hitters get complete calls.
+- 2026-12-26 · #956 · Game sounds, music and introductions continue through slow frames without piling up after a long interruption.
+- 2026-12-26 · #946 · The plate umpire finishes the call as the next pitch sets up during continuous playback.
+- 2026-12-26 · #944 · A pitch that skips into the catcher’s block makes a thud as it hits the dirt.
+- 2026-12-26 · #970 · The stadium announcer now says the full names of generated home and visiting hitters after their batting spots in the first inning.
+- 2026-12-26 · #920 · Players in the 3D viewer lean into turns with their hips, run with their legs closer together, pick up ground balls with high hips and their face up, and show their glove as a target while they wait for a throw. Pitchers stay on their feet to field a ball on the mound.
+- 2026-12-26 · #924 · Hear each home batter’s walk-up music, PA introductions by batting order, classic organ tunes and longer rock, pop, rap beats and reggaetón between innings.
+- 2026-12-26 · #935 · The broadcast stays on the retiring hitter after strike three and picks up the next batter as he walks to the plate.
+- 2026-12-26 · #923 · Home fans start chants, clap together in tight games and react to the count, big plays and the final score.
+- 2026-12-26 · #938 · The metrics ledger now has the numbers for thin tips that slide off the bat.
+- 2026-12-26 · #884 · Balls that only tip the bat now slide off it, so they leave faster and more of them go foul.
+- 2026-12-26 · #887 · Fast fielders no longer save far more runs than real ones, and slow fielders no longer cost far more.
+- 2026-12-26 · #927 · The metrics ledger now has the numbers for the cutoff man who steps to a throw.
+- 2026-12-26 · #905 · Cutoff men now step to an outfielder's throw that comes past them, so fewer throws go on to a base where there is nobody to put out.
+- 2026-12-26 · #925 · The metrics ledger now has the numbers for the pitcher who runs toward first with a ball hit back to him.
+- 2026-12-26 · #888 · With time in hand on a ball hit back to him, the pitcher now runs toward first and tosses the ball to the first baseman.
+- 2026-12-26 · #913 · The viewer shows who is due up, the batter's and pitcher's numbers, the batter's position, the type of each pitch, and a Replay tag.
+- 2026-12-26 · #921 · The record of game numbers now has the results of the change to who goes out as relay man.
+- 2026-12-26 · #891 · Hear the game from the stands, with nearby fans, the crack of a wooden bat, calls across the field and a crowd that rises with a long drive.
+- 2026-12-26 · #901 · Infielders now line up for an outfielder's throw home by how strong his arm is, and the cutoff man is at his spot when the throw comes.
+- 2026-12-26 · #898 · Clubs can now let their managers go in the winter, most often after a bad season; every manager has a name, an age and a record, and you can hire one who has no club.
+- 2026-12-26 · #896 · Players in the 3D viewer now run, walk, field ground balls, catch and throw with motion modelled on real people.
+- 2026-12-26 · #914 · The league spec no longer limits how much a park may help or hurt scoring, or how much the test trader may win.
+- 2026-12-26 · #900 · The league's adjusted statistics now allow for each club's ballpark, and the Stats screen counts extra bases taken and outs made on the bases.
+- 2026-12-26 · #903 · The line that tells the last play now names the men in it: who made an error, who was out on the bases, who threw to whom, and whom a runner passed.
+- 2026-12-26 · #911 · The record of game numbers now has the results of the change to how fielders slow down.
+- 2026-12-26 · #894 · Fielders who cover a base or back up under a fly ball no longer sprint there and stop dead: with time to spare they slow down over a few steps.
+- 2026-12-26 · #902 · The first-base coach now shows the batter with his arms whether to round first or go for second, and the viewer shows what the batter chose.
+- 2026-12-26 · #904 · The record of game numbers now has the results of the first baseman and outfielder change.
+- 2026-12-26 · #880 · The first baseman now leaves a ground ball to the second baseman when that man can make the play, and two outfielders no longer run into each other under a fly that nobody called.
+- 2026-12-26 · #889 · Umpires now call the infield fly rule on easy pop-ups with runners on first and second and fewer than two outs: the batter is out even if the ball drops.
+- 2026-12-25 · #867 · Fielders judge short ground balls and low liners better, because they now trust the speed they see at their first look.
+- 2026-12-25 · #871 · Outfielders go to an easy fly ball in one steady move, and no longer wander or turn back on themselves under it.
+- 2026-12-25 · #885 · Middle infielders turn a double play at second with real steps instead of feet that jump, and men no longer jerk just before a catch at a base or as they leave it.
+- 2026-12-25 · #883 · Computer managers now give signs of their own: they hold their runners when a run changes little, pitch around dangerous hitters with first base open, and some call the hit and run.
+- 2026-12-25 · #881 · Reports of flagged practice games now say how to watch them again, Save lineups stays in view, and the play list has room for the batter's name.
+- 2026-12-25 · #876 · An infielder who runs to a base with the ball now finishes the play, and no longer stops short of the base to throw somewhere else.
+- 2026-12-25 · #882 · Infielders who toss the ball underhand now stay low, step at the target, keep the glove out of the way and leave the hand up after the toss.
+- 2026-12-25 · #877 · Computer clubs now work out their weekly trades about 20 times faster, and they make the same trades as before.
+- 2026-12-25 · #878 · Fielders no longer run through each other: the man without the ball slows down and goes round his teammate, and a man who catches a fly on the run takes a few steps to stop.
+- 2026-12-25 · #875 · Fielders in the viewer now reach for a high ball with a straight arm and go up on their toes, and jump only when the ball is out of reach.
+- 2026-12-25 · #869 · The game now counts every fielder's putouts, assists and errors, and runs that score because of an error no longer count against the pitcher's ERA.
+- 2026-12-25 · #868 · Fielders can lose a fly ball in the sun, as real ones do, and league games now start by day or at night.
+- 2026-12-25 · #872 · Fielders near a wall now lean back as they slow down, feel for the padding with a free hand, and go into it if they come too fast.
+- 2026-12-25 · #870 · In the 3D viewer, a fielder now goes after a wild throw with his glove out, and steps over to a wide throw that he catches.
+- 2026-12-25 · #861 · Fielders' dives that miss, and runners' dives back to a base, also show in the viewer's short set of plays.
+- 2026-12-25 · #862 · In the 3D viewer, an outfielder hops into his throw, the catcher holds up his hands and calls the cut on a throw home, and an infielder who lets the ball go by acts as if he cuts it.
+- 2026-12-25 · #859 · In the League Hub you can now hand your off-season contracts, free agents and last cuts to your assistant, each with its own switch.
+- 2026-12-25 · #858 · Outfielders on the run now dive for low flies and for flies they might just miss, about as often as in MLB.
+- 2026-12-25 · #850 · When a low fly or liner goes between two outfielders and each leaves it to the other, one of them now runs for it right away instead of all three standing still.
+- 2026-12-25 · #845 · Fielders judge a hard ground ball better as it skids, rolls or bounces on the mound.
+- 2026-12-25 · #860 · Infielders in the 3D viewer who have time now stride at the target and plant the front foot as they throw, while hurried throws keep a short, quick step.
 - 2026-12-25 · #853 · Fielders dive flat out, slide, go after a ball they knocked down on their hands and knees, and get up from the ground before they throw.
 - 2026-12-25 · #840 · Farm-league players now win awards, new league news is marked until you have seen it, and clubs can trade their picks in the next draft.
 - 2026-12-25 · #855 · On a phone, the score box shows the batter and the pitcher again while you watch.

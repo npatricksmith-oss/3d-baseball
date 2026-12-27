@@ -79,6 +79,17 @@ fn offer(league: &League, club: TeamId) -> Option<Value> {
     Some(out)
 }
 
+/// A manager: who he is, his record, and since when he has his club (or the last season before
+/// he left one).
+fn skipper(league: &League, id: u32) -> Value {
+    let man = &league.skippers.men[id as usize];
+    let [w, l] = league.manager_record(id);
+    json!({
+        "id": id, "name": man.name(), "age": man.age(league.season), "style": man.style.name(),
+        "since": man.since, "w": w, "l": l
+    })
+}
+
 /// Every contract and free agent, every club's cap and its general manager's style.
 pub fn market(league: &League, club: TeamId) -> Value {
     let lens = scouting::scouts(league);
@@ -93,6 +104,9 @@ pub fn market(league: &League, club: TeamId) -> Value {
             row["style"] = json!(gm.personality.name());
             row["mode"] = json!(gm.mode.name());
             row["manager"] = json!(league.managers[team.id as usize].name());
+            if let Some(id) = league.skippers.of(team.id) {
+                row["skipper"] = skipper(league, id);
+            }
             row
         })
         .collect();
@@ -127,12 +141,17 @@ pub fn market(league: &League, club: TeamId) -> Value {
             "turn": floor.turn(pick), "known": league.season_over()
         })
     });
+    let men = league.skippers.men.iter().enumerate();
+    let skippers = men
+        .filter(|(_, m)| m.is_free())
+        .map(|(id, _)| skipper(league, id as u32));
     json!({
         "season": first_season(league), "cap": league.money.cap,
         "picks": picks.collect::<Vec<_>>(),
         "offer": offer(league, club), "tradeOpen": league.trade_window_open(),
         "deadline": league.trade_cfg.deadline(league.schedule.days),
-        "clubs": clubs, "players": players, "free": free
+        "clubs": clubs, "players": players, "free": free,
+        "skippers": skippers.collect::<Vec<_>>()
     })
 }
 
@@ -304,7 +323,8 @@ pub fn sign(save: &mut Save, league: &mut League, club: TeamId, card: &str) -> R
 
 /// The step to choose (0 the contracts that ended, then the rounds of free agency, then the last
 /// cuts), the players with a salary and a number of seasons (which a cut does not use), and if
-/// the rounds after this one stay empty.
+/// the rounds after this one stay empty. When the contracts that ended are his assistant's job
+/// ([`Office::auto_contracts`]), step 0 has no players: it lets the winter go on.
 pub type Choice = (usize, Vec<(PlayerId, Money, u8)>, bool);
 
 /// My club's plan with this choice added.
@@ -315,12 +335,22 @@ fn chosen(league: &League, club: TeamId, choice: Choice) -> Result<WinterPlan, S
         .get(&club)
         .map(|o| o.winter.clone())
         .unwrap_or_default();
-    let now = plan.keep.as_ref().map_or(0, |_| 1 + plan.offers.len());
+    let jobs = league.offices.get(&club).cloned().unwrap_or_default();
     let rounds = league.money.fa_rounds as usize;
-    if step != now || plan.cuts.is_some() {
+    let now = match plan.begun() {
+        false => 0,
+        true if jobs.auto_signings => rounds + 1,
+        true => 1 + plan.offers.len(),
+    };
+    if step != now || plan.cuts.is_some() || step > rounds && jobs.auto_cuts {
         return Err("This step of the off-season is over.".into());
     }
-    if step > rounds {
+    if step == 0 && jobs.auto_contracts {
+        if !players.is_empty() {
+            return Err("Your assistant chooses who stays.".into());
+        }
+        plan.assistant_kept = true;
+    } else if step > rounds {
         plan.cuts = Some(players.into_iter().map(|(id, ..)| id).collect());
     } else if step == 0 {
         plan.keep = Some(players.into_iter().map(|(id, _, y)| (id, y)).collect());
@@ -395,8 +425,18 @@ pub fn winter(league: &League, club: TeamId) -> Result<Value, String> {
         },
         None => rounds + 2,
     };
-    // Whom the front office would cut.
-    let advice: BTreeSet<PlayerId> = if step == rounds + 1 {
+    let jobs = league.offices.get(&club).cloned().unwrap_or_default();
+    // Whom the front office would cut, or whom the assistant keeps.
+    let advice: BTreeSet<PlayerId> = if step == 0 && jobs.auto_contracts {
+        let mut trial = league.clone();
+        let plan = &mut trial.offices.entry(club).or_default().winter;
+        plan.assistant_kept = true;
+        let (_, rep) = trial
+            .winter(club, &cfg)
+            .map_err(|_| "The league cannot fill every club.")?;
+        let mine = rep.resigned.iter().filter(|(t, _)| *t == club);
+        mine.map(|(_, id)| *id).collect()
+    } else if step == rounds + 1 {
         let mut trial = league.clone();
         trial.offices.entry(club).or_default().winter.cuts = Some(BTreeSet::new());
         let (_, rep) = trial
@@ -420,6 +460,7 @@ pub fn winter(league: &League, club: TeamId) -> Result<Value, String> {
             row["from"] = json!(home(*id).map(|t| abbr(league, t as TeamId)));
             row["season"] = season_line(league, *id, Level::Big);
             row["new"] = json!(!league.people.contains_key(id));
+            row["advice"] = json!(advice.contains(id));
             row
         })
         .collect();
@@ -466,6 +507,9 @@ pub fn winter(league: &League, club: TeamId) -> Result<Value, String> {
     let retired: Vec<_> = retired.map(|(_, id)| *id).collect();
     Ok(json!({
         "season": next, "step": step, "rounds": rounds,
+        "assistant": {
+            "contracts": jobs.auto_contracts, "signings": jobs.auto_signings, "cuts": jobs.auto_cuts
+        },
         "room": rep.awaiting.as_ref().map(|a| a.room),
         "least": league.money.min_salary, "most": league.money.max_salary,
         "cap": league.money.cap, "charges": charges(&after, club, next),
@@ -622,18 +666,24 @@ mod tests {
     #[test]
     fn the_winter_goes_one_step_at_a_time() {
         let dir = folder("winter");
-        let mut league = League::new(11, 2, 1).unwrap();
-        let mut save = Save::create(&dir.join("league.bbl"), &league).unwrap();
-        while save.advance_day(&mut league, 4).unwrap() {}
-        // Two more picks, so that the club can hold 53 players until the last cuts.
-        let picks = [0, 1].map(|round| Pick { round, club: 1 }).to_vec();
+        // Two more picks, so that the club can hold 53 players until the last cuts. It needs the
+        // cap room for them, so this looks for a league where it has that.
         let gift = Offer {
             a: 1,
             b: 0,
-            a_picks: picks,
+            a_picks: [0, 1].map(|round| Pick { round, club: 1 }).to_vec(),
             ..Offer::default()
         };
-        save.trade(&mut league, &gift).unwrap().unwrap();
+        let (mut save, mut league) = (11..=40)
+            .find_map(|seed| {
+                let mut league = League::new(seed, 2, 1).unwrap();
+                let file = dir.join(format!("league{seed}.bbl"));
+                let mut save = Save::create(&file, &league).unwrap();
+                while save.advance_day(&mut league, 4).unwrap() {}
+                let made = save.trade(&mut league, &gift).unwrap();
+                made.is_ok().then_some((save, league))
+            })
+            .expect("a league whose first club has cap room");
         let rounds = league.money.fa_rounds as usize;
         let cheapest = |view: &Value| {
             let asks = list(view, "asks").iter();
@@ -739,6 +789,44 @@ mod tests {
         assert_eq!(shown, league.clubs[0].iter().copied().collect());
         let paid = market(&league, 0)["clubs"][0]["payroll"].clone();
         assert_eq!(paid, view["charges"]["payroll"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The jobs that he gave to his assistant: the screen shows whom the assistant keeps, and
+    /// goes on to the step that is still his own.
+    #[test]
+    fn the_assistant_does_his_steps_of_the_winter() {
+        let dir = folder("assistant");
+        let mut league = League::new(11, 2, 1).unwrap();
+        let mut save = Save::create(&dir.join("league.bbl"), &league).unwrap();
+        while save.advance_day(&mut league, 4).unwrap() {}
+        let order = json!([[], [true, true, false, true, true, true, false], null]);
+        scouting::order(&mut save, &mut league, 0, &order.to_string()).unwrap();
+        let rounds = league.money.fa_rounds as usize;
+        let view = winter(&league, 0).unwrap();
+        assert_eq!(
+            (&view["step"], &view["assistant"]),
+            (
+                &json!(0),
+                &json!({ "contracts": true, "signings": true, "cuts": false })
+            )
+        );
+        let stay: BTreeSet<_> = list(&view, "asks")
+            .iter()
+            .filter(|p| p["advice"] == true)
+            .map(id)
+            .collect();
+        let one = (id(&list(&view, "asks")[0]), 100, 1);
+        assert!(check(&league, 0, (0, vec![one], false)).is_err());
+        let go = json!((0, Vec::<PlayerId>::new(), false)).to_string();
+        choose(&mut save, &mut league, 0, &go).unwrap();
+        let view = winter(&league, 0).unwrap();
+        assert_eq!(view["step"], rounds + 1);
+        assert_eq!(stay, list(&view, "kept").iter().map(id).collect());
+        assert!(check(&league, 0, (1, vec![], false)).is_err());
+        let last = json!((rounds + 1, Vec::<PlayerId>::new(), false)).to_string();
+        choose(&mut save, &mut league, 0, &last).unwrap();
+        assert_eq!(winter(&league, 0).unwrap()["step"], rounds + 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

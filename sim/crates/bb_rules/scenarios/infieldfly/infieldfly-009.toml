@@ -1,0 +1,49 @@
+id = "infieldfly-009"
+title = "Caught infield fly: the batter passed the runner on first after the call, still a fly out"
+rules = ["OBR Definitions, Infield Fly", "OBR 5.09(a)(5)", "rules-spec 5.9"]
+milestone = "M5"
+tags = ["infieldfly"]
+[initial]
+outs = 0
+bases = { first = "A.2", second = "A.3" }
+batter = "A.4"
+
+[[step]]
+fact = "PitchDelivered"
+t = 0.0
+[[step]]
+fact = "BatContact"
+t = 0.42
+[[step]]
+fact = "InfieldFlyJudged"
+t = 2.5
+expect_events = [{ event = "InfieldFly" }]
+[[step]]
+fact = "BaseTouched"
+t = 5.0
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseLeft"
+t = 5.1
+agent = "A.4"
+base = 1
+[[step]]
+fact = "BaseTouched"
+t = 5.25
+agent = "A.4"
+base = 2
+[[step]]
+fact = "GloveSecured"
+t = 5.3
+fielder = "H.SS"
+pos = [-6.0, 35.5]
+expect_events = [{ event = "Catch" }, { event = "RunnerOut", runner = "A.4", kind = "FlyOut" }]
+expect_no_events = [{ event = "RunnerPassed" }, { event = "RunnerOut", kind = "Tag" }]
+[[step]]
+fact = "PlayEndCheck"
+t = 9.0
+expect_no_events = [{ event = "RulesWarning" }]
+[expect]
+outs = 1
+bases = { first = "A.2", second = "A.3" }

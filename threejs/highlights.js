@@ -1,5 +1,6 @@
 // Post-game highlights (#207): which plays to show again, and the window that lists them.
 // The replay itself stays in main.js. The launcher keeps the recordings (bin/threejs_highlights.py).
+import { post } from './launcher-link.js'
 import { startsGame } from './scoreboard.js'
 
 export const MAX_HIGHLIGHTS = 8
@@ -126,9 +127,7 @@ export function finalText(picks, names) {
 }
 
 async function ask(body) {
-  const response = await fetch('/highlights', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
+  const response = await post('/highlights', body)
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Close the launcher and open it again to keep highlights.')
   const result = await response.json()

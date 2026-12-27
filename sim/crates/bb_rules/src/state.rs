@@ -130,6 +130,33 @@ pub struct StealPlay {
     /// Runners who touched home while an uncaught third strike was pending at first
     /// (OBR 5.08(a): no run counts if the batter-runner is retired for the third out at first).
     pub runs_pending: [Option<AgentId>; 3],
+    /// The pitch got away from the catcher.
+    pub loose: Option<Loose>,
+    /// The runner from each base went only when it did: he advances on a wild pitch or a passed
+    /// ball, not on a stolen base (OBR 9.07(a), 9.13).
+    pub on_loose: [bool; 3],
+}
+
+impl StealPlay {
+    /// The cause to write for an advance of the runner from base `i + 1`.
+    pub fn cause(&self, i: usize) -> AdvanceCause {
+        match self.loose {
+            Some(Loose::WildPitch) if self.on_loose[i] => AdvanceCause::WildPitch,
+            Some(Loose::PassedBall) if self.on_loose[i] => AdvanceCause::PassedBall,
+            _ if self.fielders_choice => AdvanceCause::FieldersChoice,
+            _ => AdvanceCause::Steal,
+        }
+    }
+
+    /// The cause to write when the batter is safe at first on an uncaught third strike, and
+    /// for the runners he forces: the pitch that got away put him there (OBR 9.13).
+    pub fn batter_cause(&self) -> AdvanceCause {
+        match self.loose {
+            Some(Loose::WildPitch) => AdvanceCause::WildPitch,
+            Some(Loose::PassedBall) => AdvanceCause::PassedBall,
+            None => AdvanceCause::OnPlay,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -138,15 +165,30 @@ pub struct PitchState {
     pub bounced: bool,
     pub swung: Option<bool>,
     pub contact: bool,
+    /// He offered to bunt it (`BuntOffered`).
+    pub bunt: bool,
     /// The pitch touched the batter; judged once the swing measurement is in (§4.4).
     pub hit_body: bool,
     /// The runner on each base (index = base − 1) left it for the next one with the pitch
     /// (`BaseLeft` while the pitch is being judged; rules-spec §8).
     pub left: [bool; 3],
+    /// The pitch got away from the catcher (`PitchGotAway`), and by whose fault.
+    pub loose: Option<Loose>,
+    /// The runner on each base left it only after that.
+    pub on_loose: [bool; 3],
+}
+
+/// Who is charged with a pitch that got away and let a runner advance (OBR 9.13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loose {
+    WildPitch,
+    PassedBall,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LivePlay {
+    /// The ball was bunted.
+    pub bunt: bool,
     pub fair: FairFoul,
     /// The ball has touched the ground or an object (so no catch is possible).
     pub grounded: bool,
@@ -160,6 +202,9 @@ pub struct LivePlay {
     /// deflected out of the field in fair territory is two bases, not a home run).
     pub touched_short: bool,
     pub caught: bool,
+    /// When an umpire called an infield fly on this ball (rules-spec §5.9): the batter is out
+    /// as soon as it is fair, caught or not.
+    pub infield_fly: Option<f64>,
     pub runners: Vec<RunnerState>,
     /// Outs recorded on this play: (time, runner, kind).
     pub outs: Vec<(f64, AgentId, OutKind)>,
@@ -175,6 +220,10 @@ pub struct LivePlay {
     pub sampled: bool,
     /// Throws made so far in this play.
     pub throws: u8,
+    /// A fielder with the ball tried for an out and the runner was safe: a tag that found him on
+    /// his base, or a touch of the base he was forced to after he got there. A play too, so the
+    /// throw after it is not the first play (rules-spec §7.2).
+    pub tried: bool,
     /// The ball is a thrown ball: released by a throw and not secured since (rules-spec §7.2).
     pub throw: Option<ThrowAward>,
     /// Active dead-ball award awaiting runner trot completion (`PlayEndCheck`) when
@@ -246,6 +295,9 @@ pub struct PendingPass {
 pub enum OutKind {
     Strikeout,
     FlyOut,
+    /// The batter, on an infield fly nobody caught (rules-spec §5.9; OBR 5.09(a)(5)). One that is
+    /// caught is an ordinary `FlyOut`.
+    InfieldFly,
     Force,
     Tag,
     Appeal,
@@ -257,6 +309,10 @@ pub enum PitchCall {
     CalledStrike,
     SwingingStrike,
     Foul,
+    /// A bunt that went foul: a strike at any count (OBR 5.09(a)(4)).
+    FoulBunt,
+    /// A bunt offer that missed the ball.
+    MissedBunt,
     InPlay,
     HitByPitch,
 }
@@ -283,6 +339,9 @@ pub enum AdvanceCause {
     Steal,
     FieldersChoice,
     Error,
+    /// He went on a pitch that got away from the catcher (OBR 9.13).
+    WildPitch,
+    PassedBall,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -294,6 +353,11 @@ pub enum Event {
     PlateAppearanceStarted { batter: AgentId },
     PitchResult { call: PitchCall, balls: u8, strikes: u8 },
     FairFoulDecided { fair: bool },
+    /// An umpire called an infield fly at `t` (rules-spec §5.9). It counts only if the ball is
+    /// fair.
+    InfieldFly {
+        t: f64,
+    },
     Catch { fielder: AgentId },
     RunnerAdvanced { runner: AgentId, from: Base, to: Base, cause: AdvanceCause },
     RunnerOut { runner: AgentId, base: Base, kind: OutKind },
@@ -360,7 +424,19 @@ pub enum Input {
     PitchCrossed { t: f64, in_zone: bool, bounced: bool },
     /// End of swing: whether it counts as a swing (rules-spec §4.5 yaw judgment, or contact).
     SwingMeasured { t: f64, swung: bool },
-    BatContact { t: f64 },
+    /// The batter holds the bat in the way of the pitch to bunt it (rules-spec §4.4). It comes
+    /// before `BatContact` or `SwingMeasured`; a bat pulled back in time is no bunt.
+    BuntOffered {
+        t: f64,
+    },
+    BatContact {
+        t: f64,
+    },
+    /// An umpire judges that an infielder can catch this fly with ordinary effort (rules-spec
+    /// §5.9). Ignored unless the bases and the outs make it an infield fly.
+    InfieldFlyJudged {
+        t: f64,
+    },
     BallTouched { t: f64, what: Touch },
     /// The ball passed 1B or 3B on or near the ground, on the fair or foul side.
     BallPassedBase { t: f64, fair: bool },
@@ -374,7 +450,18 @@ pub enum Input {
     BallReleasedFromGlove { t: f64, fielder: AgentId, kind: ReleaseKind, infielder: bool },
     BaseTouched { t: f64, agent: AgentId, base: Base, holding_ball: bool },
     BaseLeft { t: f64, agent: AgentId, base: Base },
-    TagContact { t: f64, fielder: AgentId, runner: AgentId, holding_ball: bool },
+    /// The pitch got away from the catcher. It comes before `SwingMeasured`, and before the
+    /// `BaseLeft` of each runner who goes on it.
+    PitchGotAway {
+        t: f64,
+        kind: Loose,
+    },
+    TagContact {
+        t: f64,
+        fielder: AgentId,
+        runner: AgentId,
+        holding_ball: bool,
+    },
     /// Harness/orchestrator pseudo-fact: the play has settled (rules-spec §5.8 item 3).
     PlayEndCheck { t: f64 },
 }

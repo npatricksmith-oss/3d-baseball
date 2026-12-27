@@ -4,15 +4,12 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
+import { post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
 export async function request(action, fields = {}) {
-  const response = await fetch('/league', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...fields }),
-  })
+  const response = await post('/league', { action, ...fields })
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
   if (action === 'list' && response.status === 501) return { relaunch: true }
@@ -480,6 +477,7 @@ export function newsKindLabel(kind) {
   if (kind === 'trade') return 'Trade'
   if (kind === 'champion') return 'Champion'
   if (kind === 'award') return 'Award'
+  if (kind === 'manager') return 'Manager'
   if (kind === 'hall') return 'Hall of Fame'
   return kind || 'Update'
 }
@@ -1838,6 +1836,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return section
   }
 
+  // The orders to the front office as they are saved.
+  function orders() {
+    const { board, autoDraft, autoTrades, autoMoves, offers, autoContracts, autoSignings, autoCuts } = view.office
+    return { board, autoDraft, autoTrades, autoMoves, offers, autoContracts, autoSignings, autoCuts, scouting: null }
+  }
+
   // What the clubs do on their own, and how well all scouts see.
   function assistant() {
     const { office } = view
@@ -1855,11 +1859,18 @@ export function leagueMenu(pause, watch, backToExhibition) {
       office.autoTrades ? 'yes' : office.offers ? 'offers' : 'no', 'If you choose offers, at most one comes each week. You answer it in Front office, Trades.')
     const moves = pick('Call-ups', [['I call up and send down players', 'no'], ['My assistant does it each day', 'yes']],
       office.autoMoves ? 'yes' : 'no', 'He calls up a farm player who is clearly better, and he fills a hole after a trade.')
+    // The three jobs of the off-season, in the order of its steps.
+    form.append(node('h2', 'Your off-season'))
+    const winter = [['Contracts that end', 'autoContracts', 'He keeps the players who are worth what they ask, and lets the others go.'],
+      ['Free agents', 'autoSignings', 'He makes the offers in the five rounds of free agency. During the season you sign free agents yourself.'],
+      ['Last cuts', 'autoCuts', 'He gets the club down to 46 players and fills the open places.']]
+      .map(([label, job, note]) => [job, pick(label, [['I choose in Front office, Off-season', 'no'], ['My assistant does it', 'yes']], office[job] ? 'yes' : 'no', note)])
+    form.append(node('h2', 'Difficulty'))
     const levels = [['Easy: ranges half as wide', 'Easy'], ['Normal', 'Normal'], ['Hard: ranges half as wide again', 'Hard']]
     const level = pick('Scouting difficulty', office.scouting ? levels : [['As this league was made', ''], ...levels], office.scouting ?? '',
       'This changes what the scouts of every club see, not how good the players are.')
     submit(form, 'Save', () => load('office', {
-      ...saved(), board: office.board, autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
+      ...saved(), ...orders(), ...Object.fromEntries(winter.map(([job, select]) => [job, select.value === 'yes'])), autoDraft: draft.value === 'yes', autoTrades: trades.value === 'yes',
       autoMoves: moves.value === 'yes', offers: trades.value === 'offers' || trades.value === 'yes' && office.offers, scouting: level.value || null,
     }, 'Scouting', { done: 'Saved.' }))
     const rest = node('section')
@@ -1871,7 +1882,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(automatic())
       rest.append(actions)
     }
-    rest.append(caption('Your front office handles contracts, free agents and cuts in the off-season, unless you choose yourself in Front office.'))
+    rest.append(caption('If you start the next season from the Hub without going through your off-season, your assistant does all of these winter jobs.'))
     content.append(form, rest)
   }
 
@@ -1909,7 +1920,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const actions = node('div')
       actions.className = 'hub-actions'
       const save = button('Save draft board', () => load('office', {
-        ...saved(), board, autoDraft: office.autoDraft, autoTrades: office.autoTrades, autoMoves: office.autoMoves, offers: office.offers, scouting: null,
+        ...saved(), ...orders(), board,
       }, 'Scouting', { done: 'Saved your draft board.' }))
       save.className = 'primary'
       actions.append(save, button('Undo changes', () => { draft = null; redraw() }))
@@ -2102,9 +2113,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
     const notes = {
       Leaders: 'A rate needs 3.1 plate appearances or one inning pitched for each game of the player’s club.',
-      Fielding: 'A play is a ball in play that he was the first to field and that became an out. The game does not record most putouts, assists and errors yet.',
+      Fielding: 'A play is a ball in play that he was the first to field and that became an out. A season with games from before the game recorded putouts, assists and errors shows no figure for them.',
       'Pitch movement': 'Movement is what the spin adds: inches from where the same pitch would arrive with no spin.',
       Measurements: 'What a stopwatch, a radar gun and a scale show today, for every player in the league.',
+      Clubs: 'Park is the scoring in the club’s own park, where an average park is 100. Luck is large in one season, so the number stays near 100 until there are more games.',
       League: 'Recent MLB seasons are there to compare with, where there is a figure.',
     }
     const note = ranked ? 'Qualified: 3.1 plate appearances or one inning pitched for each game of his club.' : notes[table]
@@ -2150,7 +2162,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editLineups() {
     const players = new Map([...view.lineup.vsRight, ...view.lineup.bench].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save lineups', () => {
       if (unsaved()) return load('lineup', { ...saved(), ...draft }, 'Lineups')
       draft = null
@@ -2258,7 +2270,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function editPitching() {
     const players = new Map([...view.pitching.rotation, ...view.pitching.bullpen].map((p) => [p.id, p]))
     const actions = node('div')
-    actions.className = 'hub-actions'
+    actions.className = 'hub-actions hub-save'
     const save = button('Save pitching staff', () => {
       if (unsaved()) return load('pitching', { ...saved(), ...draft }, 'Pitching')
       draft = null
@@ -2538,7 +2550,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (champRows.length) {
       content.append(sortableTable({
         key: 'history:champions',
-        headers: ['Season', 'Champion', 'Record', 'Games'],
+        headers: ['Season', 'Champion', 'Record', 'League games'],
         rows: champRows,
         leftCols: [0, 1],
         defaultDirs: ['desc', 'asc', 'desc', 'desc'],

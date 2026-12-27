@@ -366,6 +366,11 @@ mod tests {
             || g.pitcher_must_stay(1).is_some()
         {
             step(&mut g);
+            // His own side can bat so long that he goes cold again.
+            let now = g.warmth(1, pen[1]);
+            if now.wait > 0 && !now.throwing {
+                g.order_warm_up(1, pen[1], true).unwrap();
+            }
         }
         let mut ready = g.clone();
         ready.order_pitcher(1, pen[1]).unwrap();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { segmentDistance } from './arms.js'
 import { bodyCapsules } from './body-tag.js'
 import { divesBack, slideIn } from './field-slide.js'
-import { momentAt, stagedPlay } from './moment.js'
+import { findRoom, knowRoom, momentAt, stagedPlay } from './moment.js'
 import { gamesUntil } from './movement-fixtures.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -30,7 +30,7 @@ const few = async (seeds) => {
 const games = await gamesUntil(Array.from({ length: 60 }, (_, i) => i + 1), [-1, 1].map(hitterDives), 100, few)
 const plays = games.flatMap(({ kept }) => kept).map(({ recorded, park, next }) => {
   const play = stagedPlay(recorded, park, next)
-  return { recorded, play, park, info: review(play) }
+  return { recorded, play, park, next, info: review(play) }
 })
 const dives = plays.flatMap((p) => divesBack(p.play).map((dive) => ({ ...p, dive, label: `${p.play.index} (${p.play.summary}) runner ${dive.runner}` })))
 const some = (list, what) => (assert.ok(list.length, 'no example of ' + what), list)
@@ -100,7 +100,7 @@ test('the man at the bag keeps clear of a runner who gets up from a dive', () =>
     const [x, y] = dive.to
     for (const man of play.actors.filter((a) => a.fielding && flat(poseAt(a.track, dive.end).position, { x, y }) < 1.6)) {
       dive === play.dive ? pickoffs++ : inPlay++
-      for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.05) {
+      for (let t = from; t <= Math.min(dive.up + 1, play.duration); t += 0.02) {
         const gap = between(bodyAt(example, man.id, t), bodyAt(example, dive.runner, t))
         // The capsules are a little wider than the drawn bodies.
         assert.ok(gap > -0.08, `${label}: man ${man.id} is ${(-gap).toFixed(2)} m inside him ${(t - dive.end).toFixed(2)} s after the touch`)
@@ -125,15 +125,33 @@ test('a runner stays down until the man over him has the ball', () => {
   }
 })
 
+test('a play whose room was found beforehand is drawn the same', () => {
+  let found = 0
+  for (const { recorded, play, park, next } of new Set(dives.map((example) => plays.find(({ play }) => play === example.play)))) {
+    // The worker gets a copy and sends its answer as a copy (room-ahead.js).
+    const room = structuredClone(findRoom(structuredClone(recorded), park, structuredClone(next ?? null)))
+    const copy = structuredClone(recorded)
+    const after = next ?? null
+    knowRoom(copy, after, room)
+    const again = stagedPlay(copy, park, after)
+    for (const key of ['actors', 'catches', 'divesBack']) assert.deepEqual(again[key], play[key], `${play.index} (${play.summary}): ${key}`)
+    if (room.tracks.length) found++
+  }
+  assert.ok(found >= 5, `${found} plays with a man who makes room`)
+})
+
 test('he is where the recording has him when he tags a man or makes an out', () => {
   let moved = 0
   for (const { play, recorded } of plays) for (const man of play.actors.filter((a) => a.beside)) {
     moved++
     const own = recorded.actors.find((a) => a.id === man.id).track
     const off = (t) => flat(poseAt(man.track, t).position, poseAt(own, t).position)
-    // He steps up to 1.4 m off the bag, and the recording can have him 0.45 m to its other
-    // side. After it ends the viewer lets him run out his last steps.
-    for (let t = 0; t < Math.min(play.duration, own.at(-1)[0]); t += 0.05) assert.ok(off(t) < 1.86, `${off(t)} m from his place`)
+    // After the recording ends the viewer lets him run out his last steps.
+    const end = Math.min(play.duration, own.at(-1)[0])
+    // While he goes round a teammate he can be farther off (pass-behind.js).
+    const passes = (t) => man.passes?.some(({ from, home }) => t > from && t < home)
+    for (const t of [...Array.from({ length: Math.ceil(end / 0.02) }, (_, k) => k * 0.02), end])
+      assert.ok(off(t) < 1.5 || passes(t), `${play.index} (${play.summary}): ${man.id} is ${off(t).toFixed(2)} m from his place at ${t.toFixed(2)}`)
     for (const c of play.catches.filter((e) => e.id === man.id)) {
       if (c.base == null && !c.tags?.length && !c.caughtInAir) continue
       // For a tag he can step out of the runner's lane (tag-room.js).

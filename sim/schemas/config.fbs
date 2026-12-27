@@ -39,6 +39,9 @@ table ParkConfig {
   temperature_f: short (id: 6);
   humidity_pct: ubyte (id: 7);
   rain: bool (id: 8);
+  first_pitch_min: ushort (id: 9);  // minutes after midnight by the park's clock; 0 = not known
+  league_day: ushort (id: 10);      // 1 = April 1; 0 = not known
+  sunny: bool (id: 11);             // no cloud before the sun
 }
 
 table RulesOptions {

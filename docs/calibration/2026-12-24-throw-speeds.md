@@ -1,5 +1,7 @@
 # How hard fielders throw, against every tracked MLB throw (2026-12-24)
 
+> **2026-12-26:** an outfielder no longer lobs the ball in when a runner would beat his best throw by only a little ([note](2026-12-26-hard-throw-on-triples.md)).
+
 Issues [#125](https://github.com/npatricksmith-oss/3d-baseball/issues/125) (infielders' arms) and [#126](https://github.com/npatricksmith-oss/3d-baseball/issues/126) (outfielders throw at full effort too often). Before: main with PR #728 and PR #744.
 
 ## Result

@@ -22,7 +22,7 @@ function untilContact(play, contact) {
   return {
     ...play,
     pitch: { ...pitch, after: pitch.before },
-    catches: [], slides: [], homeDecisions: [], pivotSlide: null, dive: null, missedDives: undefined,
+    catches: [], slides: [], homeDecisions: [], firstSign: null, pivotSlide: null, dive: null, missedDives: undefined,
     duration: contact + 3,
     ball: held(play.ball, (t) => [t, play.ball.findLast(([at]) => at <= contact + 1e-6)[1], [0, 0, 0]]),
     actors: play.actors.map((a) => {
@@ -68,24 +68,32 @@ test('fielders do not turn or lift a hand toward the play before contact', (ctx)
   ctx.diagnostic(`${men} fielders, ${holding} of them off the bag from holding a runner, most a hand moved ${worst.toFixed(3)} m`)
 })
 
-test('no fielder lifts a set foot before contact', () => {
-  let men = 0
+test('no fielder moves a foot toward the play before contact', () => {
+  let men = 0, hops = 0
   for (const { play, park, contact } of hit) {
     const { events } = review(play)
-    for (const actor of play.actors) {
+    const blind = untilContact(play, contact)
+    for (const [i, actor] of play.actors.entries()) {
       const role = actor.id & 127
-      // From a stance he has held all through the pitch.
+      // From the place he has kept all through the pitch.
       if (!actor.fielding || role < 3 || actor.track.some(([t, [x, y]]) => t <= contact &&
         Math.hypot(x - actor.track[0][1][0], y - actor.track[0][1][1]) > 0.01)) continue
       men++
-      const [set, now] = [contact - 0.25, contact].map((t) => playerPose(play, actor, t, contact, events, park.base))
-      for (const side of [0, 1]) {
-        const moved = now.legs[side].ankle.distanceTo(set.legs[side].ankle)
-        assert.ok(moved < 0.05, `${play.summary}: fielder ${role} has moved a foot ${moved} m at contact`)
-      }
+      const [first, last] = [contact - 0.25, contact].map((t) => {
+        const now = playerPose(play, actor, t, contact, events, park.base)
+        const still = playerPose(blind, blind.actors[i], t, contact, [], park.base)
+        for (const side of [0, 1]) {
+          const moved = now.legs[side].ankle.distanceTo(still.legs[side].ankle)
+          assert.ok(moved < 0.05, `${play.summary}: fielder ${role} has moved a foot ${moved} m at contact`)
+        }
+        return now
+      })
+      // The hop into his stance is the same for every ball, and is over by then.
+      if ([0, 1].some((side) => first.legs[side].ankle.distanceTo(last.legs[side].ankle) > 0.05)) hops++
+      for (const { ankle } of last.legs) assert.ok(ankle.z < 0.13, `${play.summary}: fielder ${role} has a foot in the air at contact`)
     }
   }
-  assert.ok(men > 1000)
+  assert.ok(men > 1000 && hops > 0.9 * men)
 })
 
 test('the umpires and every camera wait for contact too', () => {

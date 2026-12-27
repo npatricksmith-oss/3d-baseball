@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { chaseAt, framing, shotAt } from './camera.js'
+import { firstWith } from './movement-fixtures.js'
 import { playerPose } from './defense.js'
 import { inning, reel } from './pool-games.js'
 import { fieldingAt } from './tags.js'
@@ -196,14 +197,14 @@ test('Action cam keeps high flies and pop-ups in frame at 60 Hz', () => {
 })
 
 test('Broadcast keeps High Home on an uncontested throw into second and returns when a receiver departs', () => {
-  let departures = 0
   const second = new Vector3(0, park.base * Math.SQRT2, 0)
-  for (const play of sample) {
+  for (const play of firstWith('a receiver who leaves second with the ball', (p) => {
+    const last = p.catches?.at(-1)
+    if (last?.base !== 2 || p.catches.at(-2)?.throwAt == null) return false
+    const actor = p.actors.find((a) => a.id === last.id)
+    return poseAt(actor.track, p.duration).position.distanceTo(second) > 2.2
+  })) {
     const last = play.catches.at(-1)
-    if (last?.base !== 2 || play.catches.at(-2)?.throwAt == null) continue
-    const actor = play.actors.find((a) => a.id === last.id)
-    if (poseAt(actor.track, play.duration).position.distanceTo(second) <= 2.2) continue
-    departures++
     const { timing, events } = review(play)
     assert.equal(events.at(-1).base, 2)
     const contested = (last.tags?.length ?? 0) > 0 ||
@@ -222,7 +223,6 @@ test('Broadcast keeps High Home on an uncontested throw into second and returns 
     assert.equal(shot(play.duration), 'broadcast-high')
     assert.equal(shot(last.at), contested ? 'broadcast-base' : 'broadcast-high')
   }
-  assert.ok(departures, 'need a receiver who leaves second with the ball')
 })
 
 test('Corrected doubles reach second cleanly with both feet in Broadcast High Home', () => {

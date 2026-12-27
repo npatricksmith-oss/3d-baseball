@@ -94,13 +94,27 @@ pub fn replay(
     }
     let mut actors = vec![];
     for actor in play.actors().unwrap() {
-        let track: Vec<_> = actor
+        let mut track: Vec<_> = actor
             .root()
             .unwrap()
             .iter()
             .map(|k| (k.t(), xyz(k.p()), k.yaw()))
             .collect();
         let id = actor.agent();
+        // The live play has the pitcher where his delivery leaves him. The pitch before it has
+        // him on the rubber, so he would jump there as the ball is hit. The viewer draws the
+        // delivery from the rubber to this place itself.
+        let jump = |w: &[(f32, [f32; 3], f32)]| {
+            let far = (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]);
+            f64::from(far) > 0.9 * bb_game::play::PITCHER_LANDS_M && w[1].0 - w[0].0 < 0.05
+        };
+        if id & 128 != 0
+            && id & 127 == 1
+            && let Some(i) = track.windows(2).position(jump)
+        {
+            let lands = track[i + 1].1;
+            track[..=i].iter_mut().for_each(|k| k.1 = lands);
+        }
         let player = rosters.player(id);
         let side = player.map(|p| {
             if p.throws == bb_observe::Hand::Left {
@@ -116,6 +130,7 @@ pub fn replay(
         if let Some(p) = player {
             actor["playerId"] = json!(p.player_id);
             actor["number"] = json!(p.number);
+            actor["family"] = json!(p.family);
         }
         actors.push(actor);
     }
@@ -137,6 +152,18 @@ pub fn replay(
                 "runnerGo": r.option() == 2})
         })
         .collect();
+    // The first-base coach's sign, and the batter's own choice when he reaches the bag.
+    let rows = play.beliefs().and_then(|b| b.runners());
+    let first_sign = rows
+        .and_then(|rows| rows.iter().find(|r| matches!(r.coach_signal(), 3 | 4)))
+        .map(|s| {
+            let choice = rows
+                .into_iter()
+                .flatten()
+                .find(|r| r.coach_signal() == 0 && r.option() > 0 && r.agent() == s.agent());
+            json!({"at": s.t(), "runner": s.agent(), "go": s.coach_signal() == 4,
+                "choice": choice.map(|c| json!({"at": c.t(), "go": c.option() == 2}))})
+        });
     let setup = play.markers().and_then(|markers| {
         markers
             .iter()
@@ -154,6 +181,7 @@ pub fn replay(
     let setup = setup.map(|(_, start)| start);
     json!({
         "deliveryStart": setup, "deliveryCommit": commit, "homeDecisions": home_decisions,
+        "firstSign": first_sign,
         "pivotSlide": slide.map(|s| json!({"at": s.at as f32, "end": s.end as f32,
             "runner": s.runner, "fielder": s.fielder})),
         "index": play.play_index(), "summary": play.summary(), "duration": play.duration_s(),
@@ -174,9 +202,11 @@ pub fn slides(step: &PitchStep) -> Value {
         .map(|s| {
             let mut slide = json!({"runner": s.agent, "base": s.base, "start": s.t_leave as f32,
                 "at": s.t_touch.is_finite().then_some(s.t_touch as f32),
-                "end": s.t_end as f32, "up": s.t_up as f32});
+                "end": s.t_end as f32, "up": s.t_up as f32, "headFirst": s.head_first});
             if s.base == 4 && s.t_touch.is_finite() {
                 slide["to"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
+            } else if s.t_touch.is_finite() {
+                slide["spot"] = json!([s.at_end.x, s.at_end.y, s.at_end.z]);
             }
             slide
         })
@@ -196,7 +226,7 @@ pub fn head_first(step: &PitchStep) -> Vec<u16> {
 /// Runners' dives back to their base on a live play: when each left his feet, when his hand
 /// stopped and when he was up again, and where his hand left from and ended. A dive cut
 /// short by an out or the end of the play has no touch.
-pub fn dives_back(step: &PitchStep) -> Vec<Value> {
+fn dives_back(step: &PitchStep) -> Vec<Value> {
     step.viz
         .runner_dives
         .iter()
@@ -230,18 +260,24 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .viz
             .released
             .iter()
-            .find(|&&(t, by)| by == id && t >= at && t < next);
+            .enumerate()
+            .find(|&(_, &(t, by))| by == id && t >= at && t < next);
         // Keep the original catch-time base for older viewers. A carry can
         // touch a bag later, without another catch or a throw.
         let mut base = None;
         let mut touches = vec![];
         let mut tags = vec![];
-        let end = release.map_or(next, |r| r.0);
+        let end = release.map_or(next, |(_, r)| r.0);
+        // How hurried the throw is: 0 when he is set, 1 as early as he can let it go. The throw
+        // on a steal attempt has none.
+        let hurry = release
+            .and_then(|(k, _)| step.viz.hurry.get(k))
+            .map(|h| h.0 as f32);
         // Steal rules stop at the winning touch or tag. Replay the full
         // physical contest, including a glove arriving after the touch.
         let owns = |fielder, t| fielder == id && t >= at && t < next && t <= end;
         for c in &step.viz.contests {
-            if c.t_tag.is_finite() && owns(c.cover, c.t_tag) {
+            if c.tagged() && owns(c.cover, c.t_tag) {
                 tags.push(json!({"at": c.t_tag as f32, "runner": c.runner}));
             }
         }
@@ -278,12 +314,25 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .dives
             .iter()
             .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
-        let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
-        catches.push(
-            json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
+        let pitch = step.record.contact_state.is_none()
+            && !step.record.bounced
+            && step.viz.loose.is_none()
+            && id & 127 == 2;
+        let mut catch = json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
             "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
-            "throwAt": release.map(|r| r.0 as f32)}),
-        );
+            "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry});
+        if step.viz.bare_hands.contains(&(at, id)) {
+            catch["bare"] = json!(true);
+        }
+        if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
+            catch["jump"] = json!(true);
+        }
+        let kinds = &step.viz.throw_kinds;
+        if let Some(k) = release.and_then(|(_, r)| kinds.iter().find(|k| (k.0, k.1) == (r.0, id))) {
+            catch["throw"] = json!(k.2.name());
+            catch["effort"] = json!((k.3 * 100.0).round() / 100.0);
+        }
+        catches.push(catch);
     }
     catches
 }
@@ -292,7 +341,7 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
 /// where his glove reached (his own spot if his body did not move: then it is at the ball). A dive
 /// with the ball in his glove at once is in the catches. One who gets the ball from the ground,
 /// before he is up, has both: this dive, and the catch later.
-pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
+fn missed_dives(step: &PitchStep) -> Vec<Value> {
     use bb_game::live::{DIVE_GETUP_S, REACH_M};
     let v = &step.viz;
     v.dives
@@ -311,6 +360,18 @@ pub fn missed_dives(step: &PitchStep) -> Vec<Value> {
             json!({"id": by, "at": t as f32, "up": (t + DIVE_GETUP_S) as f32, "glove": glove})
         })
         .collect()
+}
+
+/// Write the dives of runners and fielders into a play, if it has any.
+pub fn add_dives(p: &mut Value, step: &PitchStep) {
+    for (name, dives) in [
+        ("divesBack", dives_back(step)),
+        ("missedDives", missed_dives(step)),
+    ] {
+        if !dives.is_empty() {
+            p[name] = json!(dives);
+        }
+    }
 }
 
 // Continue clockwise from the right pole to the left, splitting at every
@@ -371,7 +432,9 @@ pub fn park(game: &Game) -> Value {
         "foulWalls": foul_walls(field), "elevationFt": weather.elevation_ft,
         "weather": {
             "tempF": weather.temp_f, "rain": weather.rain,
-            "windMph": weather.wind_mph, "towardDeg": weather.toward_deg
+            "windMph": weather.wind_mph, "towardDeg": weather.toward_deg,
+            // Minutes after midnight by the park's clock; 0 when not known.
+            "firstPitchMin": weather.first_pitch_min, "sunny": weather.sunny
         },
         "fence": fence, "heights": heights, "height": field.tallest_fence(), "dirt": field.dirt_radius,
         "base": BASE_LINE_M, "rubber": PLATE_CENTER_M, "mound": MOUND_CENTER_M,

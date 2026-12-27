@@ -104,8 +104,16 @@ has loaded.
     `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
-- Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**, and use
-  **Skip to…** for the next half-inning, an inning or the end (`pacing.js`). See the
+- As each hitter walks up, a card shows his name, uniform number, position and a fact from the
+  roster or the game so far. The previous hitter leaves the score box when his turn ends.
+  The new hitter takes his place when the next pitch comes up.
+  League hitters get season average, home runs and runs batted in
+  when those figures are available. Otherwise look for today's hits and at-bats, home runs,
+  runs batted in and walks. The card works with sound off and clears before the pitch.
+- Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**.
+  If you skip a hitter’s whole turn, the announcer skips his name and the DJ skips his walk-up song.
+  Switch back to **Every pitch** during a play to get the next hitter’s entrance.
+  Use **Skip to…** for the next half-inning, an inning or the end (`pacing.js`). See the
   [launcher guide](../docs/threejs-launcher.md#watch-less-or-skip-ahead).
 - **Highlights** (or the **H** key) shows the key plays of a whole game (`highlights.js`). At the end of
   the game the box score offers them too, with **Watch the highlights**. **Play all** shows them one after
@@ -132,7 +140,8 @@ has loaded.
     When a new pitcher comes in during an inning, **Broadcast** shows the old one start his walk, the
     bullpen gate as the new one comes through it, and the old one again as he reaches his dugout.
     When a new hitter comes up, **Broadcast** follows him from the on-deck circle to the box. After a
-    strikeout it first shows the man who walks off.
+    strikeout it stays with the retiring hitter for his first steps, then cuts to the other
+    side of the field to catch the new hitter walking in. On the third out it shows the change of sides.
     On a hit to the outfield with men on base, **Broadcast** and **Action cam** turn to the lead
     runner as soon as the ball is down (`runner-watch.js`). The view opens just enough for him, the
     ball and the man who has it. It stays with him until he stops or has crossed the plate, then goes
@@ -196,11 +205,14 @@ fixed background landmarks. Spectators are a static, locally drawn
 texture on staggered rows. Soft shadows under the cleats fade as each
 foot rises. Park and base dimensions still come from the replay.
 
-The ball is drawn at its true size, 7.4 cm across (OBR 3.01). When it is
-smaller than 2 pixels on screen, a soft glint keeps it at about 2.5 pixels
-(3 in the Birds-eye views) so it does not disappear. The glint fades out as the ball
-grows and is never wider than a ball of 2 pixels or more. In flight the
-ball leaves a short white trail: ball-wide at the ball, narrowing and
+The ball is drawn at its true size, 7.4 cm across (OBR 3.01). A soft glint
+keeps a distant ball visible. On a large screen its bright centre is about
+2.5 pixels across (3 in the Birds-eye views). It fades as the ball comes
+closer. A high fly keeps a dark edge longer so it stands out against clouds.
+On a phone the glint, trail and shadow shrink with the field, down to a
+minimum that depends on how many pixels the browser is drawing.
+
+In flight the ball leaves a short white trail, ball-wide at the ball, narrowing and
 fading over the last 0.08 s of the flight (`ball-trail.js`). Every camera
 shows it after contact and on throws. Stands and Birds-eye also show it on
 the pitch. Action cam and Broadcast do not. A ball in a hand has no trail.
@@ -239,21 +251,31 @@ smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
 
 Two lines under the box name the men at work, each on his club's color:
 
-- **The batter:** last name, batting average and his day so far, such as “1-3, HR, 2 RBI”. His day
-  changes when the play ends. The average is his regular season before this game, the same figure as on the
+- **The batter:** last name, number and position, batting average and his day so far, such as
+  “1-3, HR, 2 RBI”. His day changes when the play ends. The average is his regular season before this game, the same figure as on the
   change-of-sides banner. It shows only in league games and once he has an at-bat this season.
   Exhibition players have no season.
-- **The pitcher:** last name, pitches thrown and the speed of his last pitch. The speed changes when
-  the ball reaches the plate or the bat, and stays until his next pitch gets there.
+- **The pitcher:** last name, number, pitches thrown and the speed and type of his last pitch, such as
+  “81 mph Slider”. They change when the ball reaches the plate or the bat, and stay until his next pitch
+  gets there. A long name or pitch type cuts off the count, which the box above also has.
+
+A pinch hitter's position is PH until he takes the field. A gold **Replay** tag at the top left of the
+box marks a moment that has been on before: a close play shown again, a highlight, or an earlier moment of
+a live game. Stepping back through a recording shows no tag.
 
 A recording that starts partway through a game leaves out the batter's day and the pitch count.
 
-The matchup, the last
-play and the weather are in the line under the picture. Over-the-fence home runs
-show the hitter's full name, distance and exit speed once the ball lands (during
+The matchup, the next three hitters of the club at bat, the last
+play and the weather are in the line under the picture. On a phone that line is under **More**. The
+simulator names the hitters with every play (`onDeck`), so a live game has them too.
+Over-the-fence home runs show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
-call (within 0.15 s). The pitch speed is beside the named moments, or in that
-line on a narrow screen.
+call (within 0.15 s). The line names the men: who made an error, what kind and which
+bases it gave; who was out on a fielder's choice or on the bases, and who threw to
+whom; and whom a runner passed. The game writes it from the scorer's rulings
+(`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
+gets his first initial. The pitch's speed and type, and the ball's
+speed and angle off the bat, are beside the named moments, or in that line on a narrow screen.
 
 ## Weather
 
@@ -344,7 +366,16 @@ to the six-play reel.
 **Coach** pauses on the third-base coach’s signal. In Broadcast the shot includes
 the approaching runner. Two hands up means stop. A circling arm sends him home.
 The caption gives the runner’s choice on that look. He may disagree or get
-another look later. **Receive** or **Touch** marks the play at second, while
+another look later.
+
+**Coach at first** pauses on the first-base coach's sign. He gives one as the batter comes to the
+45-foot mark, on a ball that goes through on the third-base side of the shortstop. Two arms
+up mean round first and find the ball. One arm in circles, with the other hand pointing to
+second, means go for second. He keeps his arms down when the batter should run through the
+bag. The caption adds what the batter does once he is at first. He decides that by his own look, so
+he may go on when he was only told to round the bag (`firstSign` in the replay JSON).
+
+**Receive** or **Touch** marks the play at second, while
 **Slide** shows the heel arriving after the force. Step between them to see
 the fielder clear the line. A throw to first depends on the time left.
 
@@ -363,12 +394,14 @@ The replay JSON carries separate `go` and `runnerGo` choices in `homeDecisions`.
 An optional `pivotSlide` identifies the runner, fielder, touch and finish.
 A play's `slides` list holds each slide into second, third or home that the simulation
 made (runner, base, start, touch, end, and when he is up). At home he slides on over
-the plate to the point `to`, gets up there and walks to his dugout. The recording does
-not say how he slides, so the viewer gives each man a way of his own
-(`slidingForm` in `profiles.js`, `slide-choice.js`):
+the plate to the point `to`, gets up there and walks to his dugout. The recording says
+if he goes in head first (`headFirst`), and his track has how far he slides or steps past
+second or third (`spot`) before he comes back. The viewer gives each man a leading leg and
+a way to lie back of his own (`slidingForm` in `profiles.js`, `slide-choice.js`):
 
 - feet first on his own leading leg, left or right. As he drops, he lifts that
   heel clear of the dirt and reaches forward with the opposite arm for balance.
+  Out on the way in, he slides on until his recorded path stops (`slidesOut`).
 - head first, for about 30% of the men at second, 48% at third and 38% at home.
   His hand is on the base at the recorded touch. Then he gets to his hands and
   knees and stands up, about 1.75 s after he stops.
@@ -497,13 +530,16 @@ takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many re
 taken pitch end before that, so the viewer lets the catcher finish while
 everyone else waits.
 
-**Throw back.** After a taken pitch or a swing and a miss he stands up and
-throws the ball back to the pitcher, then goes down into his stance for the
-next pitch (`return-throw.js`, #191, #234). The pitcher steps back, takes the
+**Throw back.** After a taken pitch or a swing and a miss he comes up on his knees
+and throws the ball back to the pitcher with a short, easy arm, then goes down into his
+stance for the next pitch (`return-throw.js`, `knee-throw.js`, #191, #234). About half
+of the catchers go down on both knees. The others keep the knee on the throwing side
+up. Each man always does it his own way. The pitcher steps back, takes the
 ball and gets into his own setup. The hitter brings the bat back and steps back into his stance.
-It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
-about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
-at the top of the file. With nobody on, the next pitch waits for the throw,
+It leaves the catcher's hand about 1.6 s after the catch at 21 m/s (47 mph) and arrives
+about 0.9 s later. He stays on his knees until the pitcher has it. His motion and its
+times come from [film](./MOTION-REFERENCES.md#the-throw-back-to-the-pitcher). The speed of
+the ball and the pitcher's and hitter's times are estimates, in `RETURN` at the top of the file. With nobody on, the next pitch waits for the throw,
 about 1.5 s longer than before. With men on, it fits in the time the runners
 take to go back. He throws it back too when he lets a man steal without a
 throw. There is no throw back after a third out, a ball in the dirt or a hit
@@ -526,6 +562,16 @@ uncaught third strike he blocks the ball, picks it up and throws to first.
 the bare hand behind it, the shoulders round and the chin tucks. The sim
 stops a pitch where it lands. The viewer adds the hop into the catcher and
 the ball dying in front of him. It changes nothing in the game.
+
+**Pitches that get away (#491).** The game plays these itself: `pitch.loose`
+holds the time `at` which the ball leaves him, `byHim` if it went by, and the
+time to `go` after it. For a ball in the dirt he slides over behind it onto one
+knee, with the leg that pushed him stretched out (`CATCHER.slideTime`). He
+looks for the ball, stays down until `go`, starts bent low (`chaseLow`) and
+runs round the hitter (`loose-pitch.js`). The hitter backs out of the box with
+his bat (`stepAside` in `hitter-walk.js`), after the catcher if he runs past.
+**Broadcast** goes from the center-field view to the high view one second after
+the ball is loose. Made after MLB's game clips of 2024.
 
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
 base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
@@ -551,8 +597,10 @@ times after the tag are estimates, in `TOSS` at the top of the file.
 
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The game decides if he goes in head first (`headFirst` in
-the export), because that takes a different time. His heel or hand stops on the
-recorded touch or earlier out. The man who covers the bag (`steal-cover.js`):
+the export), because that takes a different time. Even when the tag beats him,
+his hand or heel slides on to the bag before he gets up. The viewer finishes
+the glide at the same speed and keeps the recorded tag time and call.
+The man who covers the bag (`steal-cover.js`):
 
 - moves toward it square to the hitter with both hands in front of him, and
   sprints once the pitch has gone by. He slows down over his last steps, so
@@ -617,6 +665,9 @@ He and the runner keep moving for this after a short recording ends, except
 at the end of a half inning, when the change of sides starts at once.
 The hold and the lift are the viewer's; the recording has only the time of the
 tag.
+If the runner slides and the throw is low, or there is time, the fielder goes down on his
+glove-side knee for it (`low-tag.js`). The glove rides up the leg that slides in under it, and the
+runner takes him along, up on both knees with an arm round him. On a steal he goes down on the other one.
 
 The game lets the two men run through each other, because it only knows how near
 they are. In the viewer's copy the fielder steps out of the runner's lane as he
@@ -628,6 +679,7 @@ Steals keep the straddle of the bag, and dives back their own step (`bag-room.js
 
 A fielder who runs after a runner caught between two bases, and then throws, holds
 the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
+The hand stays clear above the shoulder when he runs bent over.
 
 An uncaught foul ends the play. A caught foul fly stays live for runners
 to tag up. **First step** follows the final fair or foul ruling, even when
@@ -679,6 +731,41 @@ folds up behind the runner, the knee drives forward, then the shin
 unfolds and the toes come up. The extra lift fades on short steps,
 side shuffles and steps over the bag.
 
+The body motion of a man who runs or fields a ball comes from three tables,
+not from separate corrections:
+
+- [stride.js](./stride.js): the angles of the legs, trunk and arms through one
+  step, for a walk, a jog and a sprint. The walk and the jog are averages of
+  motion capture (credit in [ASSETS.md](./ASSETS.md)). `gait.js` plans the
+  footprints and the time of each step, and these tables fill in the rest.
+- [fielding-body.js](./fielding-body.js): his hips and trunk through one play,
+  down to the ball, up over the back leg and through the throw. He
+  bends from the waist over long legs, and his face stays up. In a hurry he
+  throws while he is still bent.
+- `gait.js` also leans a man into a curve from the shoe up: his legs, belt and
+  chest tip together. His hip joints are as far apart as a real man's
+  (`HIP_HALF` in `legs.js`) and his shoes land near one line. See
+  [the lean](./MOTION-REFERENCES.md#leaning-into-a-turn) and
+  [the legs](./MOTION-REFERENCES.md#how-close-the-legs-pass).
+- [throw-arm.js](./throw-arm.js): the angles of the throwing arm from the glove
+  to the follow-through. The hand is on the recorded ball at the release. An
+  outfielder takes his arm long and straight back first, an infielder keeps it
+  short, and a catcher takes the ball straight to his ear. For a release from
+  lower down the arm drops, and `fielding-body.js` bends him at the hips.
+- `footwork.js` plans the feet of a man at a base. On a long stretch the front
+  foot is down early, the back leg is straight at the catch and the glove goes
+  out last (`arm-slot.test.js` checks this and the low throws).
+
+Poses are worked out on level ground. A pitcher who fields a ball on the mound
+sees it lower by the height of the mound under him (`on-the-mound.js`), so that
+his glove is on the ball once the picture lifts him. A man who throws with his
+back to the outfield wall uses a short arm (`wall-room.js`).
+
+`steady-motion.test.js` counts the jerks in every ball in play of two games: a
+joint that changes its speed too much from one picture to the next. Run it after
+each change to these files. A frame-by-frame row of pictures shows what the count
+does not. Sources are in [MOTION-REFERENCES.md](./MOTION-REFERENCES.md).
+
 ## Swing and first steps
 
 Every hitter picks up his front foot before the pitcher lets go and has it
@@ -692,8 +779,11 @@ hand off once the bat has come round. The others keep both hands on it. A
 hitter who runs then lets go with his top hand, if it is still there. His bottom hand brings
 the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
 estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
-both hands keep the bat until he leaves the box, and he tosses it gently
-toward the batting team's dugout. On a hit-by-pitch the batter flinches,
+both hands bring the bat down in front of his belt. The top hand lets go, and
+the bottom hand swings the bat low and tosses it underhand toward his own
+dugout for the bat boy (`bat-toss.js`). It turns end over end, lands 3 to 5 m
+from him and slides to a stop. His hand stops low or floats up beside his face,
+drawn from his player ID. On a hit-by-pitch the batter flinches,
 pulls away from the plate, turns his back toward the incoming ball and
 reacts to the height of the hit (ducking on a high pitch, turning on a
 mid-body hit, glancing down on a low hit) while keeping his hands on the bat
@@ -761,10 +851,15 @@ In the viewer's copy the fielder leaves the bag to a runner who dives back
 he can, and faces the ball. He takes a throw there if it is in reach, and
 `bag-room.js` counts the steps he takes to get behind that ball when it picks
 his spot. If he takes it right over the runner, the runner keeps his hand on the
-bag until the fielder has straightened up, and then gets up. The fielder is never
-more than 1.45 m from where the recording has him: if he has to leave, he is off
-sooner. `bag-room.js` then checks the two bodies as they are drawn and tries the
-next best spots if they come too near each other. He is on
+bag until the fielder has straightened up, and then gets up. `bag-room.js` keeps
+the fielder within about 1.45 m of where the recording has him: if he has to
+leave, he is off sooner. It then checks the two bodies as they are drawn. If they
+touch, he gives way by a little at that moment. If that is not enough it tries
+other spots and lets the runner get up later. Drawing takes long, so it guesses
+from the first drawing which of them are worth it, and draws only five. That can
+still take a quarter of a second, so `room-ahead.js` has a worker do it for the
+whole game as it loads. The page does it itself if the answer isn't there yet.
+He is on
 his recorded spot for a tag, a force or a throw he cannot reach from beside the
 bag. After a tag on a man who dived back he stands up and steps off
 (`afterTag`). How far and how fast he steps are our choices.
@@ -779,6 +874,20 @@ and runners turn and walk back, or jog if they are more than four metres away. T
 route is unchanged, but for one sample. A recording that ends between two samples
 repeats the last place of everyone, so men on the run seemed to stop for a moment.
 `keepRunning` leaves that sample out (#247).
+A fielder who takes the ball to a base himself, as a first baseman does on a ground
+ball, steps on it with one foot and runs on over it for a few steps (`stepsOn`).
+A pitcher who covers first steps on the base with the ball, walks on, lets his arms come
+down and comes round to the infield (`past`, `ROUND`, `WALKS_ON`). He runs with his hips along his
+way while he takes the toss, bent over the ball with both hands at his chest, and looks
+down for the base (`tossOnTheWay`, `ON_THE_WAY`, `TOSS_BEHIND`).
+
+When the play is over each fielder brings his feet under him, stands up and lets his arms
+hang (`at-ease.js`). If the next play is known he turns to his place, or to his dugout after
+the third out, with a step or two and walks there from the body the play left him in, also
+while the last runner still slows down. A man with the ball waits for the end of the play.
+Before the next pitch he takes up the pose in which that pitch begins, so that no fielder
+jumps from one play to the next. The times are estimates. `at-ease.test.js` checks the pose,
+the speed of his joints as he sets off, and both ends of the break.
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
@@ -787,6 +896,14 @@ long arc behind the plate umpire toward third. The route keeps clear of the
 umpire, the catcher and the other runners, and goes on through the pause before
 the next batter. A tag at the plate comes first. The cameras, the calls and the
 score box still use the recorded route.
+
+A caught fly ends the recorded route of its batter wherever he is. He stood there
+until the next pitch, and a runner who went back to first ran through him.
+`fly-out-walk.js` carries him on: he keeps his run for a moment, jogs, then
+walks to his own dugout. In MLB clips the batter meets that runner on the
+outfield side, so he goes on past first before he turns, but no more than 4.5 m
+into the outfield if there is another way. A batter who had stopped may let the
+runner go by first. After the third out both clubs leave together instead.
 If only the bevel of a cleat would catch the wall, the runner plants it
 farther onto the rounded shoulder. A shoe swinging back across the bag
 from outside still lifts to clear it, even when the toe points down.
@@ -862,6 +979,19 @@ swing and shifts his weight with each step, keeping his chest toward the
 infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
+
+After a pitch that nobody hits, a runner comes back a step or two sideways, turns,
+walks to his base and stands on it (`back-to-base.js`). The next pitch waits for
+him, about 2.4 seconds with a runner on.
+
+Before each pitch the fielders wait, each in his own way: hands on his knees, at ease,
+or with the bare hand in the glove (`prep-step.js`). As the pitcher starts home they bend at
+the hips, and some infielders sit right down first. As his arm comes forward they take a short
+step with the foot of the throwing arm and hop into a wide stance, which they land in just
+before the ball gets to the bat. When nobody hits it they come up and step back to where they
+wait for the next one. Some infielders stay tall with their hands at the belt. A
+man's habits stay with him. Nothing in it depends on where the ball goes. The first baseman
+who holds a runner, and a man on his way to a base, have their own moves.
 
 When a runner on first can steal second, the first baseman holds him at the bag
 (`hold-runner.js`). His right shoe is against the bag and he faces the pitcher.
@@ -940,11 +1070,33 @@ stays bent over the glove as both hands come up, separates the hands
 and carries the chest over the lead leg through release. A quick feed
 shortens the gather. Tags and pivots on the bag keep their own timing.
 
-On a quick double-play turn (0.3 s or more from catch to release) the man at
+On a quick double-play turn (0.26 s or more from catch to release) the man at
 second still takes his steps: glove foot, foot on the bag, glove foot, then the
 back foot after the throw. If he has less than half a second, he starts the
-first step before the ball arrives. On an underhand feed he stays far enough
-behind the ball that the hand swings forward from an elbow at the ribs.
+first step before the ball arrives. He finishes the throw where he stands and then
+steps clear of the runner. A man who comes across the bag on the run touches it with
+his glove-side foot, plants the other one and strides (`bag-pivot.test.js`).
+
+A man who takes a force and then walks off the base starts his step as his hips go.
+Each knee stays over its own shoe while he turns (`hand-over.test.js`).
+
+On an underhand toss he stays low. His hips stay behind the ball and his chest
+goes out over his front foot. The glove drops to his waist, so that the other
+man sees the ball. The hand swings past the thigh, not behind it, and stays up
+at the target for 0.4 s. Unless he runs at full speed, across the toss or away
+from it, he steps at the target with the glove-side foot just before the toss.
+With room his arm swings back past his thigh first. How big the swing, the turn
+and the step are comes from the share of his full throw that the recording gives
+(`effort`), and an overhand throw grows in the same way from an easy one to a full one.
+For the sources see the [motion notes](./MOTION-REFERENCES.md#underhand-tosses-256).
+
+A man with time in hand who runs at his target with the ball before he lets it go,
+such as a pitcher with a ball hit back to him, turns and runs that way
+(`runsAtTarget` in `defense.js`, `comebacker.test.js`). For what MLB pitchers do see
+[the note](../docs/calibration/2026-12-26-pitcher-comebacker.md).
+
+A pitcher with a ball right back at him takes it out of his finish: the back leg stays up behind him
+and comes down in one long step to the ball (`freeLeg` in `delivery.js`).
 
 A fielder who stands and watches turns to the ball, feet and all, and turns
 again when it has gone well round him (`standing` in `motion.js`). His head
@@ -980,6 +1132,8 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -996,6 +1150,12 @@ when the recorded play moves him off it. The recorded play also decides
 where he stands and how fast he arrives, so a fielder who runs through a
 grounder in the replay still runs through it here.
 
+For a ball over his head he does only what the height needs. He gets under it and
+straightens his arm (up to about 2.25 m for a man of 1.81 m), then goes up on his toes
+(about 2.4 m), and jumps only for the rest. That is mostly at a wall, where the game lets
+him reach 3 m. An easy fly he waits for is taken at chest to eye height, because the
+game plans it there (`overHead` and `tallFor` in `defense.js`, #254).
+
 On a high diving catch, his whole body is off the ground as the glove gets to
 the ball, and then he drops.
 On 7, the fly comes in at chest level in the replay. The outfielder
@@ -1010,6 +1170,37 @@ down in front of his chest and waits for the ball (`relay-ready.js`). If he is
 still running at the throw he gives no sign. If the ball makes him run, his arms
 go back to the run. The times are estimates. For an example, look at seed 1,
 whole game, play 55 with the Fielder close-up on the second baseman.
+With the ball he turns to his glove side, comes side-on and throws, all in one
+direction. His body goes back from the target and not round the ball.
+
+Every man who waits for a throw, at a base or not, holds the open glove and the
+bare hand up in front of his chest until the ball comes (`throw-target.js`,
+`throw-target.test.js`).
+
+A man who tags a runner leans out in time for the tag and comes back after it
+(`lungeAt` in `tags.js`). A wall stops a man whose recording ends as he runs at it
+(`ease-down.js`). `no-jumps.test.js` looks for any fielder with the ball whose
+body jumps from one picture to the next.
+
+An outfielder with time to throw takes a crow hop (`crow-hop.js`). On his throw
+toward home the catcher holds both hands up, calls for the cut and points to the
+next base. An infielder who lets the ball go by acts as if he cuts it, then turns
+to watch it (`cut-call.js`).
+
+A fielder who waits for a throw goes to the ball when it is off line
+(`wide-throw.js`). He steps over to have it in front of him. If it gets by him,
+he goes after it with his glove out and turns to see where it went. The ball
+flies as the game has it. See [MOTION-REFERENCES.md](MOTION-REFERENCES.md).
+
+Fielders do not run through each other (`pass-behind.js`). The game has no bodies,
+so two men can cross the same spot. The man with the ball keeps his line. The
+other one slows down and goes round him, on the far side from home when he can.
+At a base the man who does not need it stands beside it. A man who catches a fly
+on the run takes a few steps to stop (`ease-down.js`).
+
+A fielder who comes to a wall leans back as he slows down (`wall-play.js`). Under
+a ball in the air he feels for the wall with his free hand. One who gets there too
+fast puts his hand out, goes into the padding and comes back off it.
 
 A throw is driven from the ground. A fielder who has time to set his feet
 sits back over the rear leg as the stride starts, with his hips a little
@@ -1188,7 +1379,8 @@ them. Each man reacts a little sooner or later than the next.
 Both base coaches stand in their boxes on the batting side, square to the mound.
 They put their hands on their knees for the pitch, then watch the ball. They clap
 when their club gets a hit or a run and a runner has reached their base, and on a
-walk, a hit batter or a home run. A new sign by the third-base coach rises straight
+walk, a hit batter or a home run. The first-base coach's sign to the batter stays up until
+the batter reaches the bag. A new sign by the third-base coach rises straight
 out of the last one. `crew-look.js` turns the heads of the coaches, the bench and the
 base umpires: their eyes trail the ball by up to 0.35 s, so a ball hit past them
 does not spin them around. That time, the bench's reaction spread and the
@@ -1237,8 +1429,9 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   he starts for first on a walk or hit-by-pitch. The fingers open during
   release, and the bat arcs down onto the dirt, bounces once and slides to
   rest until the play ends. After a swing it falls behind the runner on his
-  way to first; walks and hit-by-pitches toss it toward the batting team's
-  dugout (third-base side in the top half, first-base side in the bottom).
+  way to first. A bat that he tried to stop, with the ball in play all the
+  same, he lets go where it stopped, clear of his legs. Walks and
+  hit-by-pitches toss it toward the batting team's dugout (third-base side in the top half, first-base side in the bottom).
   Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
@@ -1247,10 +1440,12 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   the pickup at 1.683 s and the touch at first at 3.783 s.
 - When the first baseman keeps a grounder and waves the pitcher off, the
   exporter records who called and when (`firstBaseCall`). `wave-off.js`
-  keeps the ball in his glove and raises his free hand, open palm to the
-  pitcher, then brings it down before he steps on the bag. The game already
-  has the pitcher pull up 0.3 s after the call. Expect about two a game: try
-  whole game 1, pitch 32. The times of the raise are estimates by eye.
+  keeps the ball in his glove at his belt and holds his free arm out level,
+  open palm to the pitcher ("stay there, I got it"), then brings it down
+  before he steps on the bag. Each man holds it a little differently. The game
+  already has the pitcher pull up 0.3 s after the call. Expect about two a
+  game: try whole game 1, pitch 32. The times come from four MLB films
+  (`MOTION-REFERENCES.md`).
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
@@ -1326,6 +1521,7 @@ A new `*.test.js` file is included without a change to the workflow.
 - `umpire-paths.test.js` checks a whole game and three reels: base umpires stay
   clear of players, coaches and throws, stand still near the bag for their calls,
   and never move faster than 6 m/s.
+- `first-coach.test.js` checks the first-base coach's two signs and the caption beside them.
 - `crew-look.test.js` plays a whole game and checks that coaches, base umpires and
   the bench never jump between poses, that the coaches watch the ball, and that
   they clap only after a good play has reached their base.
@@ -1423,6 +1619,19 @@ A new `*.test.js` file is included without a change to the workflow.
   catch. He has one foot on the base and the other down toward the next one, he
   is low and looks at the ball, and the foot on the base goes first. A man who stays
   comes up a little and keeps both shoes down. Nobody gets set for a ball on the ground.
+- `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
+  his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
+  game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
+  side, the ball stays in that hand, and nothing jumps.
+- `jump-throw.test.js` follows two saved throws in the air from deep in the hole
+  (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
+  He goes up from the foot on his glove side, the other leg kicks out behind him, both feet
+  are off the ground as the ball leaves his hand, and nothing jumps. It checks a left-hander too.
+- `low-tag.test.js` follows three saved tags on runners who slide after a throw
+  (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
+  way, the glove stays low from the catch to the tag with both hands at it, it stays on the
+  runner as he slides on, and nobody jumps. Few games have such a play, so these are kept:
+  play 92 of whole game 14, play 50 of game 113 and play 162 of game 9.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball
@@ -1553,11 +1762,32 @@ full dirt circle. These visual changes leave the simulator’s surface calculati
 
 ### Stadium sound
 
-Press Play to hear the crowd. Use Mute or the volume slider to adjust
-sound. The stands and crowd volume respond together to play on the field.
+Press Play to listen from a seat behind home plate. You can hear the fans
+near you, the crowd across the diamond, the fielders and umpires, and an
+occasional vendor in the aisle. Wind and rain follow the weather in the
+replay. On a foul ball you hear the bat and see the umpire signal.
+A caught foul tip still gets a strike call. At 2× you may hear the umpire
+finish a call as the next pitch sets up. Pausing, jumping ahead or muting
+stops the call immediately. Use the volume slider to adjust sound.
 
-Bat, mitt, glove, bounce, wall and slide sounds work without downloads.
-For recordings, choose **Sound kit**, then select the local `sfx` folder
+Choose **Every pitch** to hear the organ after a home out or during a
+rally. Each home lineup spot has its own walk-up song. Listen for applause
+as the hitter starts in and cheers when the PA announcer finishes his name.
+The first time through each lineup you’ll hear “Batting first”, “Batting
+second” and so on. Listen for “Now batting” on later trips. A pinch hitter
+gets a fresh introduction, even if the previous hitter was already announced.
+The organist can play the Can-Can after a second out. Every change of sides
+gets music, including extra innings. After the top of the seventh the organist
+leads “Take Me Out to the Ball Game”. Other inning breaks mix rock, pop,
+rap beats, reggaetón and country with the ballpark band. After the top of
+the first and bottom of the fourth, the stadium announcement goes first.
+**Music** adjusts just the music, down to silence at the left.
+On a phone, tap **More** to reach the sliders. **Play** resumes the game.
+See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
+for the original recordings, name coverage and listening checks.
+
+The [original sounds](audio/README.md) ship with the viewer. To replace
+field effects, choose **Sound kit**, then select the local `sfx` folder
 with WAV takes in subfolders such as `bat_sweet`, `bat_off`, `mitt` and
 `glove`. The number on the button counts loaded groups. Files stay in
 the browser for this session. See [Sound](../docs/sound.md#4-threejs-sound).

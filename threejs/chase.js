@@ -59,6 +59,8 @@ export function carryHigh(pose, play, event, t, base) {
   const side = pose.gloveArm ? -1 : 1
   const { stature } = profile(event.actor)
   const high = point(pose.neck, pose.chest, side * 0.22 * stature, 0.01, 0.13 * stature)
+  // Bent over as he runs, his shoulder can be as high as his neck.
+  high.z = Math.max(high.z, arm.shoulder.z + 0.18 * stature)
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   pole.lerp(point(new V(), pose.chest, side * 0.75, -0.25, -0.6).normalize(), up)
   arm.hand.lerp(high, up)

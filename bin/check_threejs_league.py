@@ -74,7 +74,7 @@ def read_history(page, capture, click, screenshot, league):
 def read_news(page, capture, click, screenshot, result):
     """The day that was played has a front page. A player's name in it opens his card."""
     content = page.locator("#hub-content")
-    page.locator("#hub-tabs").get_by_text("News", exact=True).click()
+    page.locator("#hub-tabs button", has_text="News").click()  # It can count the new items too.
     with capture("past") as opened:
         click("Read the newspapers")
     month = opened.value.json()
@@ -188,6 +188,7 @@ def scouting(page, capture, click, screenshot, before):
     click("Assistant and difficulty")
     content.get_by_label("Trades").select_option(label="I trade, and I want no offers")
     content.get_by_label("Call-ups").select_option(label="My assistant does it each day")
+    content.get_by_label("Last cuts").select_option(label="My assistant does it")
     content.get_by_label("Scouting difficulty").select_option("Hard")
     screenshot("assistant")
     with capture("office") as ordered:
@@ -196,6 +197,7 @@ def scouting(page, capture, click, screenshot, before):
     office = view["office"]
     assert (office["board"], office["autoTrades"], office["scouting"]) == ([ids[9], ids[4]], False, "Hard")
     assert office["autoMoves"] is True and office["offers"] is False
+    assert (office["autoContracts"], office["autoSignings"], office["autoCuts"]) == (False, False, True)
     # The scouts of a harder league are less sure: the prospect's card closes, and their reports are read again.
     page.locator("#hub-tabs").get_by_text("Roster", exact=True).click()
     expect(content).to_contain_text("Active hitters")
@@ -205,8 +207,9 @@ def scouting(page, capture, click, screenshot, before):
         click("Hitters")
     width = lambda rows: sum(p["overall"][2] - p["overall"][1] for p in rows["players"])
     assert width(answer.value.json()) > 1.3 * width(reports)
-    kept = {"revision", "office", "roster"}
-    assert {k: v for k, v in view.items() if k not in kept} == {k: v for k, v in before.items() if k not in kept}
+    changed = {key for key in view.keys() | before.keys() if view.get(key) != before.get(key)}
+    # An assistant who makes the call-ups tells of this week's.
+    assert changed <= {"revision", "office", "roster", "alerts"}, changed
     print("Read the scouts' reports, ordered the draft board and changed the scouting difficulty.")
     return view
 
@@ -219,7 +222,8 @@ def front_office(page, capture, click, screenshot, before):
         page.locator("#hub-tabs").get_by_text("Front office", exact=True).click()
     market = answer.value.json()
     club = next(c for c in market["clubs"] if c["id"] == mine)
-    room = f"${(market['cap'] - club['payroll'][0]) / 100:.1f}M"
+    left = market["cap"] - club["payroll"][0]
+    room = f"${left / 100:.{2 if left % 10 else 1}f}M"
     expect(content.locator(".scout-sum")).to_contain_text(room)
     expect(content.locator(".stat-table tbody tr")).to_have_count(sum(p["club"] == mine for p in market["players"]))
     screenshot("front-contracts")
@@ -236,6 +240,12 @@ def front_office(page, capture, click, screenshot, before):
     assert changed != club["manager"]
     expect(status).to_contain_text("Your club has a new manager: " + changed)
     expect(content.locator("[data-control=manager]")).to_have_value(changed)
+    screenshot("front-free-managers")
+    with capture("market") as answer:  # The man who had to go is free, and comes back.
+        content.locator("[data-control^=hire]").first.click()
+    back = next(c for c in answer.value.json()["clubs"] if c["id"] == mine)
+    assert back["skipper"]["name"] == club["skipper"]["name"]
+    expect(status).to_contain_text("Your club has a new manager: " + back["skipper"]["name"])
 
     click("Trades")
     own = sorted((p for p in market["players"] if p["club"] == mine), key=lambda p: p["salary"])
@@ -711,6 +721,11 @@ def walkthrough(page, session, saves):
     for column in ("vsRight", "vsLeft"):
         page.locator(f"[data-control^={column}][data-control$=down]").first.click()
     screenshot("edit-lineups")
+    # The Save button stays in view at the end of the list (#738).
+    content = page.locator("#hub-content")
+    content.evaluate("(e) => e.scrollTo(0, e.scrollHeight)")
+    assert content.evaluate("(e) => e.scrollTop") > 0
+    expect(page.get_by_role("button", name="Save lineups")).to_be_in_viewport(ratio=1)
     with capture("lineup") as edited:
         click("Save lineups")
     old, before = before["lineup"], edited.value.json()
@@ -845,7 +860,9 @@ def walkthrough(page, session, saves):
     flag_a_play(page, "From a practice game.")
     practice = app.list_saved_plays()
     assert len(practice) == saves_before + 1 and practice[0]["has_play_archive"]
-    assert "practice" in practice[0]["league"]["teams"]
+    assert practice[0]["league"] == {"day": None, "teams": practice[0]["matchup"], "practice": True}
+    opened = app.open_flagged_play(practice[0]["name"])["recording"]
+    assert opened["practice"] and "day" not in opened and opened["thrown"][0] >= 0
     skip_through(page, screenshot)
     copied = play_ahead(page, capture, click, screenshot, after, result, saves)
     manage_league_game(page, capture, click, screenshot, copied)

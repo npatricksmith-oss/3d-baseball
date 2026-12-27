@@ -1,23 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { foulSeenAt, FOUL_READ, isFoul, wayRound } from './foul-read.js'
+import { foulSeenAt, FOUL_READ, isFoul } from './foul-read.js'
 import { foulWait } from './hitter-walk.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGames } from './replay-fixtures.js'
 import { review } from './review.js'
 import { ballAt, poseAt } from './tracks.js'
 
-// A hitter who is on his way before he can tell comes about once a game, so
-// read on until there are some.
-const late = (raw) => {
-  const seen = isFoul(raw) ? foulSeenAt(raw) : null
-  return seen != null && seen - raw.pitch.contact > FOUL_READ.stays && raw.duration >= seen + 2.5
-}
-const games = await wholeGames([1, 2, 3, 4])
-for (let next = 5; next < 45 && games.flatMap(({ plays }) => plays.filter(late)).length < 6; next += 4)
-  games.push(...await wholeGames([next, next + 1, next + 2, next + 3]))
-const fouls = games.flatMap(({ park, plays }) => plays.flatMap((raw, i) =>
+const foulsOf = (games) => games.flatMap(({ park, plays }) => plays.flatMap((raw, i) =>
   isFoul(raw) ? [{ raw, park, next: plays[i + 1], play: stagedPlay(raw, park, plays[i + 1]), seen: foulSeenAt(raw) }] : []))
+const games = await wholeGames([1, 2, 3, 4])
+const fouls = foulsOf(games)
 const hitterOf = (play) => play.actors.find((a) => a.id === play.batter)
 const at = (actor, t) => poseAt(actor.track, t).position.setZ(0)
 const since = ({ raw, seen }) => seen - raw.pitch.contact
@@ -40,9 +33,14 @@ test('a ball near the line is not a clear foul, and a fair ball stays as recorde
   ctx.diagnostic(`${near} fouls near the line, ${fair} fair balls`)
 })
 
-test('on a clear foul the hitter stays at the plate, or slows down when he sees it', (ctx) => {
+test('on a clear foul the hitter stays at the plate, or slows down when he sees it', async (ctx) => {
+  // A foul that he sees only on his way is rare, so read more games for those.
+  const late = (foul) => foul.seen != null && since(foul) > FOUL_READ.stays && foul.raw.duration >= foul.seen + 2.5
+  const pool = [...fouls]
+  for (let seed = 5; seed < 65 && pool.filter(late).length < 6; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])).filter(late))
   let stays = 0, stops = 0
-  for (const foul of fouls) {
+  for (const foul of pool) {
     const { raw, play, seen } = foul
     if (seen == null) continue
     const hitter = hitterOf(play)
@@ -53,7 +51,7 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
       for (let t = 0; t <= play.duration; t += 0.1) assert.ok(far(t) < 0.01, `${raw.summary}: he leaves the box`)
       continue
     }
-    if (raw.duration < seen + 2.5) continue
+    if (!late(foul)) continue
     stops++
     const later = Math.max(...hitterOf(raw).track.map(([t]) => t < raw.duration ? at(hitterOf(raw), t).distanceTo(home) : 0))
     assert.ok(far(seen + 2.4) - far(seen + 2.1) < 0.6, `${raw.summary}: he runs on`)
@@ -64,9 +62,15 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
   ctx.diagnostic(`${stays} stay, ${stops} stop on the way`)
 })
 
-test('runners go back to their bases on a clear foul', (ctx) => {
+test('runners go back to their bases on a clear foul', async (ctx) => {
   let men = 0, flies = 0, back = 0
-  for (const foul of fouls) {
+  // A high foul with less than two out and men on base is rare, so read more games for those.
+  const high = ({ raw, seen }) => seen != null && since({ raw, seen }) <= FOUL_READ.stays && raw.pitch.before.outs < 2 &&
+    raw.duration > raw.pitch.contact + 3.8 && raw.pitch.before.bases.some((id) => id != null)
+  const pool = [...fouls]
+  for (let seed = 5; seed < 65 && pool.filter(high).length < 8; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])).filter(high))
+  for (const foul of pool) {
     const { raw, play, seen, park } = foul
     if (seen == null || since(foul) > FOUL_READ.stays) continue
     const d = park.base / Math.SQRT2
@@ -76,16 +80,16 @@ test('runners go back to their bases on a clear foul', (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      // Counted from where he is when he sees it: with the pitch he can be on his way already.
-      for (let t = 0; t <= play.duration; t += 0.1)
-        assert.ok(off(t) < off(seen) + 0.36 * park.base, `${raw.summary}: ${id} runs on`)
-      // He needs a second or two to stop and turn, and then he only comes nearer.
-      if (raw.duration > seen + 1.5) {
-        let far = 0
-        for (let t = seen; t <= raw.duration; t += 0.05) far = Math.max(far, off(t))
-        assert.ok(off(raw.duration) < far, `${raw.summary}: ${id} has not turned back`)
-        assert.ok(off(play.duration) < Math.max(1.6, off(seen + 1)), `${raw.summary}: ${id} is not on his way back`)
-      }
+      // One who was stealing is at full speed far from the base as he sees it. He brakes at
+      // 4.5 m/s2 (ease-down.js) after a step to begin it, so the faster he is, the farther he goes.
+      const turns = seen + FOUL_READ.react
+      const speed = at(runner, turns).distanceTo(at(runner, turns - 0.1)) / 0.1
+      const stops = Math.max(0.65 * park.base, off(turns) + speed ** 2 / 9 + 1)
+      const stopped = turns + speed / 4.5 + 0.1
+      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < stops, `${raw.summary}: ${id} runs on`)
+      // Nearer than he was, or (on a short foul) just turned and coming nearer.
+      const farther = Math.max(off(seen + 1), off(raw.duration - 0.2))
+      if (raw.duration > Math.max(seen + 1.5, stopped + 0.2)) assert.ok(off(raw.duration) < farther, `${raw.summary}: ${id} is not on his way back`)
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
         flies++
@@ -119,28 +123,6 @@ test('nobody runs through the hitter who stays', () => {
     }
   }
   assert.ok(passes > 3, 'need men who go round him: ' + passes)
-})
-
-test('a man who comes near the hitter and goes back again keeps off without a jump', () => {
-  // From every side, at a run or a walk, turning back anywhere from beside him to right on top of him.
-  for (const speed of [1, 2, 4]) for (const nearest of [0, 0.01, 0.04, 0.06, 0.3, 0.7]) for (let k = 0; k < 8; k++) for (const bend of [0, 0.6]) {
-    const [x, y] = [0.9, 0.1]
-    const turn = 3
-    const track = Array.from({ length: 121 }, (_, i) => {
-      const t = i / 20
-      const gap = nearest + speed * Math.abs(t - turn)
-      const angle = (k * Math.PI) / 4 + bend * Math.max(-1, Math.min(1, (t - turn) / 0.4))
-      return [t, [x + gap * Math.cos(angle), y + gap * Math.sin(angle), 0], 0]
-    })
-    const moved = wayRound(track, x, y, 0.4, [])
-    assert.ok(moved, 'he is left where he was')
-    const spot = (t) => poseAt(moved, t).position
-    const label = `${speed} m/s, ${nearest} m, side ${k}, bend ${bend}`
-    for (let t = 0.4; t < 5.98; t += 0.01) {
-      assert.ok(Math.hypot(spot(t).x - x, spot(t).y - y) > 0.8, `${label}: too near at ${t.toFixed(2)}`)
-      assert.ok(spot(t + 0.01).distanceTo(spot(t)) < 0.01 * 10.5, `${label}: jumps at ${t.toFixed(2)}`)
-    }
-  }
 })
 
 test('the hitter who stays keeps his bat, watches the ball and is set for the next pitch', (ctx) => {

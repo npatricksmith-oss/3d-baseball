@@ -557,13 +557,13 @@ def request(saves, root, env, data, jobs):
                 args.append(source)
             elif action == "office":
                 board, scouting = data.get("board"), data.get("scouting")
-                switches = [data.get("autoDraft"), data.get("autoTrades"), data.get("autoMoves"),
-                            data.get("offers")]
+                switches = [data.get(job) for job in ("autoDraft", "autoTrades", "autoMoves", "offers",
+                                                      "autoContracts", "autoSignings", "autoCuts")]
                 if (type(board) is not list or len(board) > 15 or not player_ids(board, len(board))
                         or any(type(job) is not bool for job in switches)
                         or scouting not in (None, "Easy", "Normal", "Hard")):
                     raise LeagueError("Choose up to 15 prospects, and what your assistant does.")
-                args.append(json.dumps([board, *switches, scouting], separators=(",", ":")))
+                args.append(json.dumps([board, switches, scouting], separators=(",", ":")))
             elif action in DEEDS:
                 card, = front_card(data, DEEDS[action]).values()
                 args.append(json.dumps(card, separators=(",", ":")))
@@ -572,9 +572,13 @@ def request(saves, root, env, data, jobs):
                     raise LeagueError("Take the trade or refuse it.")
                 args.append(json.dumps(data["yes"]))
             elif action == "manager":
-                if data.get("style") not in MANAGERS:
+                man = data.get("man")  # One who has no club; else the best of a style.
+                if type(man) is int and 0 <= man < 2**31:
+                    args.append(str(man))
+                elif man is None and data.get("style") in MANAGERS:
+                    args.append(data["style"])
+                else:
                     raise LeagueError("Choose a manager from the list.")
-                args.append(data["style"])
             elif action == "automatic":
                 pass  # It needs nothing but the league.
             elif action == "practice":

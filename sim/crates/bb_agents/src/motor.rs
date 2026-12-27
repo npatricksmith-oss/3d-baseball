@@ -7,6 +7,7 @@ use bb_math::KeyedRng;
 use bb_physics::BallState;
 use bb_physics::pitch::{PitchShape, launch};
 
+use crate::bunt;
 use crate::pitcher::IntendedRelease;
 
 /// Truncation of all execution and perception noise, in σ (agent-models §1.3).
@@ -28,6 +29,17 @@ pub struct ReleaseNoise {
     pub point: f64,
 }
 
+/// How often a pitch gets away from him, how much larger his miss then is, and how much
+/// smaller his other misses are [S]. A real pitcher's misses have longer tails than one normal
+/// spread: of 276,050 pitches of 2024 (MLB Stats API) 1.9% crossed more than 2 ft to the side of
+/// the middle of the plate, 1.1% above 4.5 ft, and 1.0% would have crossed below the ground. With
+/// one spread ours were 0.3, 0.3 and 0.1% (`dirt_pitches`,
+/// `analysis/statcast/pitches_that_get_away.py`). The three keep the spread of all his pitches
+/// together as `Command` gives it: 0.9 * 0.81^2 + 0.1 * (0.81 * 2.5)^2 = 1.
+pub const MISFIRE_SHARE: f64 = 0.1;
+pub const MISFIRE_SIZE: f64 = 2.5;
+pub const USUAL_MISS: f64 = 0.81;
+
 impl ReleaseNoise {
     /// Noise for a pitcher with base command σ (rad) on a pitch, with the combined
     /// global/fatigue/composure factor `k` (1 = none).
@@ -46,11 +58,10 @@ pub struct ExecutedRelease {
 }
 
 /// Apply release noise. Draw order is fixed (yaw, elev, speed, spin rate, spin axis,
-/// point x, point z) and must never change: it is part of the replay contract.
+/// point x, point z, misfire) and must never change: it is part of the replay contract.
 pub fn execute_release(intended: &IntendedRelease, noise: &ReleaseNoise, rng: &mut KeyedRng) -> ExecutedRelease {
     let mut z = || rng.truncated_normal(TRUNC_SIGMA);
-    let yaw = intended.yaw + noise.angle * z();
-    let elev = intended.elev + noise.angle * z();
+    let (across, up) = (z(), z());
     let mut shape = intended.shape;
     shape.speed += noise.speed * z();
     shape.spin_rate *= 1.0 + noise.spin_rate_rel * z();
@@ -58,6 +69,13 @@ pub fn execute_release(intended: &IntendedRelease, noise: &ReleaseNoise, rng: &m
     let mut r = intended.r;
     r.x += noise.point * z();
     r.z += noise.point * z();
+    let size = if rng.uniform() < MISFIRE_SHARE {
+        MISFIRE_SIZE
+    } else {
+        1.0
+    };
+    let miss = noise.angle * USUAL_MISS * size;
+    let (yaw, elev) = (intended.yaw + miss * across, intended.elev + miss * up);
     ExecutedRelease { state: launch(r, &shape, yaw, elev), shape, yaw, elev }
 }
 
@@ -120,6 +138,16 @@ pub fn execute_swing(intended: &IntendedSwing, noise: &SwingNoise, rng: &mut Key
     ExecutedSwing { swing: apply_placement(intended, &placement), placement }
 }
 
+/// How far off a batter holds the bat on one bunt (agent-models §3.9). It grows with his `BatControl`, and
+/// `k_miss` scales it as in [`SwingNoise`].
+pub fn execute_bunt(b: &BatterAttrs, k_miss: f64, rng: &mut KeyedRng) -> bunt::Hold {
+    let hands = b.bat_control * k_miss / BatterAttrs::average_rhb().bat_control;
+    bunt::Hold {
+        height: bunt::HOLD_SIGMA_M * hands * rng.truncated_normal(TRUNC_SIGMA),
+        turn: bunt::TURN_SIGMA_RAD * hands * rng.truncated_normal(TRUNC_SIGMA),
+    }
+}
+
 /// Execution noise of a throw (agent-models §5.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThrowNoise {
@@ -127,6 +155,9 @@ pub struct ThrowNoise {
     pub direction: f64,
     /// Relative release-speed σ [E].
     pub speed_rel: f64,
+    /// Chance that the throw slips: a bad grip or a bad step sends it off [`Self::SLIP_SPREAD`]
+    /// times as far.
+    pub slip: f64,
 }
 
 impl ThrowNoise {
@@ -137,8 +168,17 @@ impl ThrowNoise {
     /// docs/calibration/2026-12-24-throw-speeds.md): with `SPEED_REL` on top this makes 6%. He
     /// aims for the speed he means, so a softer throw goes higher and not short.
     pub const FIELDER_PACE_REL: f64 = 0.052;
+    /// How much farther a throw that slips is off, in every direction [E].
+    pub const SLIP_SPREAD: f64 = 4.0;
     pub fn new(direction: f64) -> Self {
-        Self { direction, speed_rel: Self::SPEED_REL }
+        Self {
+            direction,
+            speed_rel: Self::SPEED_REL,
+            slip: 0.0,
+        }
+    }
+    pub fn with_slip(self, slip: f64) -> Self {
+        Self { slip, ..self }
     }
 }
 
@@ -147,12 +187,32 @@ impl ThrowNoise {
 pub struct ExecutedThrow {
     pub speed: f64,
     pub yaw_err: f64,
+    /// Up (positive) or down from the angle he meant, rad.
+    pub pitch_err: f64,
 }
+
+/// How far a throw is off up or down for how far it is off to the side. Statcast 2024 (20,386
+/// throws of infielders to first): the heights at the bag spread by 0.6 m on a 35 m throw, of
+/// which the 3% of speed gives about 0.3 m; the rest is 0.7 of the spread to the side.
+pub const PITCH_PER_YAW: f64 = 0.7;
 
 /// Apply throw noise to an intended release speed. Draw order (speed, direction) is part of
 /// the replay contract.
 pub fn execute_throw(speed: f64, noise: &ThrowNoise, rng: &mut KeyedRng) -> ExecutedThrow {
     let speed = speed * (1.0 + noise.speed_rel * rng.truncated_normal(TRUNC_SIGMA));
     let yaw_err = noise.direction * rng.truncated_normal(TRUNC_SIGMA);
-    ExecutedThrow { speed, yaw_err }
+    let pitch_err = PITCH_PER_YAW * noise.direction * rng.truncated_normal(TRUNC_SIGMA);
+    // A man whose throws never slip draws nothing here.
+    let slipped = noise.slip > 0.0 && rng.uniform() < noise.slip;
+    let off = if slipped {
+        ThrowNoise::SLIP_SPREAD
+    } else {
+        1.0
+    };
+    let (yaw_err, pitch_err) = (off * yaw_err, off * pitch_err);
+    ExecutedThrow {
+        speed,
+        yaw_err,
+        pitch_err,
+    }
 }

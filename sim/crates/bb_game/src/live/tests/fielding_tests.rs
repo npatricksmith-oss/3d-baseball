@@ -71,7 +71,11 @@ fn saved_first_base_plays() {
         inp.bat_yaw = Some(yaw);
         inp.swing_lead = Some(lead);
         job_trace::ON.set(true);
+        // In play 159 the first baseman takes the ball where he did then, with time to call for it
+        // and touch first himself. Letting it come, he feeds the pitcher.
+        let_it_come::NO_WAIT.set(play == 159);
         let out = simulate_live(&inp, &mut st);
+        let_it_come::NO_WAIT.set(false);
         job_trace::ON.set(false);
         let ticks = job_trace::take();
         let first = inp.fielders[2];
@@ -121,7 +125,11 @@ fn saved_first_base_plays() {
 #[test]
 fn pitcher_takes_the_feed_moving_then_touches_first() {
     let mut checked = 0;
-    for seed in 0..12 {
+    // The play is rare: look until a few are found.
+    for seed in 0..60 {
+        if checked == 3 {
+            break;
+        }
         let mut game = crate::game::Game::new(seed, true);
         while let Some(step) = game.step_pitch() {
             let [(pickup, first), (catch, pitcher)] = step.viz.secured[..] else {
@@ -145,8 +153,7 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
             let dist = |p: Vec3| (p - base_pos(1)).norm();
             let pair = track.windows(2).find(|w| w[1].0 >= catch).unwrap();
             let moving = (dist(pair[0].1) - dist(pair[1].1)) / (pair[1].0 - pair[0].0) > 2.0;
-            // One who takes it with his foot in reach of the bag touches it as he catches.
-            if !moving || dist(pair[1].1) < BAG_TOUCH_M {
+            if !moving {
                 continue;
             }
             let before = track.iter().rev().find(|k| k.0 < pickup).unwrap();
@@ -159,9 +166,11 @@ fn pitcher_takes_the_feed_moving_then_touches_first() {
                 "seed {seed} play {}: {toward:.2} m/s toward first at the pickup",
                 step.play
             );
+            // One who takes it with his foot in reach of the bag touches it as he catches.
+            let on_it = dist(pair[1].1) < BAG_TOUCH_M;
             assert!(
-                touch_t > catch,
-                "seed {seed} play {}: touched at {touch_t} <= catch {catch}",
+                touch_t > catch || on_it && touch_t == catch,
+                "seed {seed} play {}: touched at {touch_t}, catch {catch}",
                 step.play
             );
             checked += 1;
@@ -279,13 +288,16 @@ fn first_base_call_survives_timeline_encoding() {
 #[test]
 fn deep_return_uses_the_man_on_the_line_even_beyond_the_distance_to_second() {
     let fx = fixture(&[]);
-    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut inp = input(&fx, vec![d24_batter(&fx)]);
+    // An arm for which 81 m is deep.
+    inp.fattrs[CF].arm = 36.0;
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
     sim.r[0].out = true;
     let from = Vec3::new(0.0, 81.0, 0.0);
     held_at(&mut sim, CF, from);
+    assert!(sim.deep_ball(from));
     let man = sim.deep_relay_man(from, 3);
     let spot = sim.f[man].target;
     assert!(on_segment(spot, from, base_pos(3)));
@@ -304,8 +316,13 @@ fn a_clear_direct_advantage_beats_the_deep_relay() {
     let mut st = fx.st.clone();
     let mut sim = new_sim(&inp, &mut st);
     sim.t = 6.0;
-    let from = Vec3::new(0.0, 82.0, 0.0);
+    let from = Vec3::new(
+        0.0,
+        relay_depth::relay_depth_m(inp.fattrs[CF].arm) + 1.0,
+        0.0,
+    );
     held_at(&mut sim, CF, from);
+    assert!(sim.deep_ball(from));
     let man = sim.deep_relay_man(from, 3);
     let pos = Sim::relay_spot(from, 2, true);
     sim.f[man].pos = pos;

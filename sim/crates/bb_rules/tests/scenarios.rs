@@ -69,9 +69,26 @@ fn parse_input(v: &Value) -> Parsed {
     Parsed::Input(match s(v, "fact") {
         "StartGame" => Input::StartGame,
         "PitchDelivered" => Input::PitchDelivered { t },
-        "PitchCrossed" => Input::PitchCrossed { t, in_zone: b(v, "in_zone"), bounced: v.get("bounced").and_then(|x| x.as_bool()).unwrap_or(false) },
-        "SwingMeasured" => Input::SwingMeasured { t, swung: b(v, "swung") },
+        "PitchCrossed" => Input::PitchCrossed {
+            t,
+            in_zone: b(v, "in_zone"),
+            bounced: v.get("bounced").and_then(|x| x.as_bool()).unwrap_or(false),
+        },
+        "SwingMeasured" => Input::SwingMeasured {
+            t,
+            swung: b(v, "swung"),
+        },
+        "PitchGotAway" => Input::PitchGotAway {
+            t,
+            kind: if b(v, "passed") {
+                Loose::PassedBall
+            } else {
+                Loose::WildPitch
+            },
+        },
+        "BuntOffered" => Input::BuntOffered { t },
         "BatContact" => Input::BatContact { t },
+        "InfieldFlyJudged" => Input::InfieldFlyJudged { t },
         "BallTouched" => {
             let what = match s(v, "what") {
                 "Ground" => {

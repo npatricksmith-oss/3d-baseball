@@ -31,7 +31,7 @@ PR #26 merged B0–B8. See [league-spec §12.1](league-spec.md#121-build-state) 
 - [x] B9 [advanced batting, pitching and club tables, player seasons and splits](media/league-screens/README.md#what-the-stats-screens-show) through `bb_ffi`.
 - [x] B9 [scouting reports, draft board, scouting difficulty and assistant](threejs-launcher.md#scouting-reports-and-the-draft) in the Three.js League Hub (#291).
 - [x] B9 [contracts, cap room, general managers, trades, free agents and your own off-season](threejs-launcher.md#contracts-trades-and-free-agents) in the Three.js League Hub (#292).
-- [ ] [#327](https://github.com/npatricksmith-oss/3d-baseball/issues/327) League: B9 left: remaining assistant GM switches, division news and the §7.6 long tests (manual renewals and signings came with #292) (`league`, `sim`)
+- [x] [#327](https://github.com/npatricksmith-oss/3d-baseball/issues/327) League: B9 left: the assistant's switches for the winter, division news and the §7.6 long tests (`league`, `sim`)
 
 ## Statistics engine (owner's ask, 2026-12-14)
 
@@ -42,4 +42,5 @@ Merged in PR #28. Spec, build state and what is left: [stats-engine-spec](stats-
 - [ ] [#328](https://github.com/npatricksmith-oss/3d-baseball/issues/328) Stats: From those reviews, deferred (spec §11 items 2, 12, 13, 14): a retired player's age… (`league`, `sim`)
 - [x] [#329](https://github.com/npatricksmith-oss/3d-baseball/issues/329) Stats: Owner: how much should results count in what clubs pay? (`league`, `sim`)
 - [x] [#330](https://github.com/npatricksmith-oss/3d-baseball/issues/330) Awards and the Stats screen both use FanGraphs' numbers for position and spare player (owner, 2026-12-24).
-- [ ] [#331](https://github.com/npatricksmith-oss/3d-baseball/issues/331) Stats: Left: putouts, assists and errors (the game must write them; changes every game… (`league`, `sim`)
+- [x] [#331](https://github.com/npatricksmith-oss/3d-baseball/issues/331) Stats: putouts, assists, errors, fielding percentage and unearned runs (2026-12-25).
+- [x] [#874](https://github.com/npatricksmith-oss/3d-baseball/issues/874) Stats: park factors, extra bases taken and outs on the bases, and a full season against MLB (2026-12-26, [note](calibration/2026-12-26-full-season.md)).

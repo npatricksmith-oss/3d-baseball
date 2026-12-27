@@ -1,6 +1,7 @@
 // The Saved plays window (#208): pick one saved play and watch it alone, with its own park, teams,
 // board, note and motion. The launcher lists the plays (bin/threejs_saved_plays.py). Files can be
 // chosen from the disk in any build of the viewer. The replay itself stays in main.js.
+import { post } from './launcher-link.js'
 import { CHECKSUM_KEYS, parseReplayText } from './validate.js'
 import { parseToml, savedPlayRecording } from './saved-play.js'
 
@@ -12,18 +13,21 @@ const failed = (...errors) => ({ ok: false, data: null, errors, warnings: [] })
 function savedAs(recording, saved) {
   const copy = { ...recording, saved }
   for (const key of CHECKSUM_KEYS) delete copy[key]
-  // Only the club codes: a practice game adds other words after them.
   const teams = recording.matchup?.split(' @ ')
-  if (teams?.length === 2) copy.codes = [teams[0], teams[1].split(' ')[0]]
+  if (teams?.length === 2) {
+    // Reports from before #734 have the word practice after the clubs, and the league's next day.
+    copy.codes = [teams[0], teams[1].split(' ')[0]]
+    if (/ practice\b/.test(teams[1])) copy.practice = true
+  }
   return copy
 }
 
 // The launcher keeps a flagged play as a recording of that play and the next one, which is there only
 // for the way the first one ends. A longer recording is a game, and all of its plays are to be watched.
 function asSavedPlay(recording) {
-  const { plays, saved, seed, matchup, day } = recording
+  const { plays, saved, seed, matchup, day, practice } = recording
   if (saved || plays.length > 2) return recording
-  const game = matchup ? [day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
+  const game = matchup ? [practice && 'Practice game', day != null && `Day ${day}`, matchup].filter(Boolean).join(' · ') : seed != null && `Seed ${seed}`
   const about = [game, `Play ${plays[0].index}`].filter(Boolean).join(' · ')
   return savedAs(recording, { about, note: '', when: '', commit: recording.game_commit ?? '' })
 }
@@ -97,9 +101,7 @@ export function openedPlay(play, answer, options) {
 }
 
 async function ask(body) {
-  const response = await fetch('/saved-plays', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
+  const response = await post('/saved-plays', body)
   if (!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Close the launcher and open it again to see the saved plays.')
   const answer = await response.json()

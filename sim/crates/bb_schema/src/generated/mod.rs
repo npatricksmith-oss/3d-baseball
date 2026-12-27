@@ -124,6 +124,8 @@ pub mod bb {
     pub use self::fair_foul_generated::*;
     mod umpire_signal_kind_generated;
     pub use self::umpire_signal_kind_generated::*;
+    mod bunt_generated;
+    pub use self::bunt_generated::*;
     mod event_body_generated;
     pub use self::event_body_generated::*;
     mod base_out_generated;
@@ -174,6 +176,8 @@ pub mod bb {
     pub use self::scorer_ruling_generated::*;
     mod scorer_evidence_generated;
     pub use self::scorer_evidence_generated::*;
+    mod scorer_misplay_generated;
+    pub use self::scorer_misplay_generated::*;
     mod scorer_touch_generated;
     pub use self::scorer_touch_generated::*;
     mod scorer_carry_generated;

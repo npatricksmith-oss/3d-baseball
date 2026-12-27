@@ -107,6 +107,10 @@ fn single_on_a_tag_at_third(seeds: std::ops::Range<u64>) -> bool {
                             continue;
                         }
                         let outcome = step.scorer_ruling.map(|r| r.outcome);
+                        // `count_game` checks these against the log.
+                        if outcome == Some(Outcome::ReachedOnError) {
+                            continue;
+                        }
                         assert_eq!(outcome, Some(Outcome::Hit(1)), "seed {seed}");
                         found.store(true, Relaxed);
                     }
@@ -121,6 +125,7 @@ fn count_game(seed: u64) -> Counts {
     let mut game = Game::new(seed, false);
     let mut c = Counts::default();
     let mut choices = Vec::new();
+    let mut reached_on_errors = Vec::new();
     while let Some(step) = game.step_pitch() {
         let first = step.viz.delivery.runners[0];
         let Some(ruling) = step.scorer_ruling else {
@@ -128,8 +133,13 @@ fn count_game(seed: u64) -> Counts {
         };
         c.pa += 1;
         if tagged_at_third_with_batter_on_second(&step.rules_events, first, step.batter) {
-            assert_eq!(ruling.outcome, Outcome::Hit(1), "{:?}", step.rules_events);
-            c.singles_on_tags_at_third += 1;
+            // No hit when a fielder dropped the ball that would have put the batter out.
+            if ruling.outcome == Outcome::ReachedOnError {
+                reached_on_errors.push((step.log_index, ruling.batter));
+            } else {
+                assert_eq!(ruling.outcome, Outcome::Hit(1), "{:?}", step.rules_events);
+                c.singles_on_tags_at_third += 1;
+            }
         }
         let force = step.rules_events.iter().any(|e| {
             matches!(e,
@@ -180,6 +190,17 @@ fn count_game(seed: u64) -> Counts {
     assert_eq!(c.pa, result.pa);
     // Check the underlying evidence independently of the scorer's label.
     let log = bb_schema::log::read(&result.log).unwrap();
+    for (play, batter) in reached_on_errors {
+        let errors = bb_stats::errors::fielding_errors(log.plays[play]);
+        let kept_from_first = |e: &bb_stats::errors::FieldingError| {
+            e.lost_out
+                .is_some_and(|(id, base)| id == batter && base <= 1)
+        };
+        assert!(
+            errors.iter().any(kept_from_first),
+            "seed {seed}: {errors:?}"
+        );
+    }
     for (play, batter) in choices {
         let events = log.plays[play].events().unwrap();
         let evidence = events

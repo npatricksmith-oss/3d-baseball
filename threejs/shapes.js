@@ -145,6 +145,7 @@ export function part(parent, draw, shiny = false, woven = false) {
 // Fit one continuous piece of cloth to up to four independent frames.
 // The frames start at identity and are set directly from each solved pose.
 // All trim gets the same weights as the underlying fabric.
+// Skin a piece of clothing to `count` bones. At most four of them move a point.
 export function garment(parent, draw, count, weights) {
   const cloth = geometry(draw, true)
   const { position } = cloth.attributes
@@ -152,8 +153,12 @@ export function garment(parent, draw, count, weights) {
   const influence = new Float32Array(position.count * 4)
   const v = new T.Vector3()
   for (let i = 0; i < position.count; i++) {
-    for (let j = 0; j < count; j++) indices[4 * i + j] = j
-    influence.set(weights(v.fromBufferAttribute(position, i)), 4 * i)
+    const all = weights(v.fromBufferAttribute(position, i)).map((w, j) => [w, j])
+    if (count > 4) all.sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    for (const [k, [w, j]] of all.slice(0, 4).entries()) {
+      indices[4 * i + k] = j
+      influence[4 * i + k] = w
+    }
   }
   cloth.setAttribute('skinIndex', new T.BufferAttribute(indices, 4))
   cloth.setAttribute('skinWeight', new T.BufferAttribute(influence, 4))

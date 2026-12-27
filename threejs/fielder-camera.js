@@ -80,6 +80,19 @@ function diveLead(play, actor, events, t) {
   return lead
 }
 
+// Stretched out for a throw he is well off his base too.
+const STRETCH_M = 1.2
+const STRETCH_SHARE = 0.4
+function stretchLead(actor, events, t) {
+  const lead = new V()
+  for (const e of events) {
+    if (e.actor.id !== actor.id || !e.bag || !(e.stretchDistance > STRETCH_M)) continue
+    const out = ease(t, e.at - 0.6, e.at - 0.1) * (1 - ease(t, e.at + 0.2, e.at + 0.8))
+    lead.addScaledVector(e.point.clone().sub(poseAt(actor.track, e.at).position).setZ(0), STRETCH_SHARE * out)
+  }
+  return lead
+}
+
 // Who to show and where he stands. Null when the recording does not have that fielder.
 export function fielderShot(view, play, t, events, sideChange, leaveAt) {
   const actor = chooseFielder(view, play, Math.min(t, play.duration), events, leaveAt)
@@ -96,7 +109,7 @@ export function fielderShot(view, play, t, events, sideChange, leaveAt) {
     const mover = coming && (!leaving || since >= Math.max(leaving.arrive, coming.depart)) ? coming : leaving
     if (mover) at = moverMotion(mover, since).position
   }
-  if (t <= play.duration) at = at.clone().add(diveLead(play, actor, events, t))
+  if (t <= play.duration) at = at.clone().add(diveLead(play, actor, events, t)).add(stretchLead(actor, events, t))
   return { mode: 'fielder', index: 0, actor, start, at: at.setZ(0) }
 }
 

@@ -77,3 +77,14 @@ test('rain and cloth follow seeks and switching between league and exhibition ga
   assert.deepEqual(pose(), before)
   assert.equal(world.children.filter(o => o.isLineSegments).length, 1)
 })
+
+test('a game with a start time is shown in the light it was played in', () => {
+  const at = (firstPitchMin, more) =>
+    gameWeather({ weather: { tempF: 70, windMph: 0, towardDeg: 0, rain: false, firstPitchMin, ...more } })
+  assert.deepEqual([at(13 * 60 + 10).night, at(16 * 60 + 5).night, at(18 * 60 + 40).night], [false, false, true])
+  assert.equal(at(13 * 60 + 10, { sunny: true }).label, '70°F · Calm · Sunny')
+  assert.equal(at(19 * 60 + 5, { sunny: true }).label, '70°F · Calm')
+  assert.equal(at(13 * 60 + 10, { sunny: true, rain: true }).label, '70°F · Calm · Rain')
+  // An older replay, or a game with no start time.
+  for (const none of [undefined, 0]) assert.deepEqual([at(none).firstPitch, at(none).night], [null, null])
+})

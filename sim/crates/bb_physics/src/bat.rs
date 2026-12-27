@@ -190,7 +190,7 @@ pub struct BatBallParams {
     /// contact that makes a 25–30° fly ball. Between the two anchors e_t is linear in |c_n|:
     /// an assumption with no source.
     pub v_t_game: f64,
-    /// Ball–bat friction [S].
+    /// Ball–bat friction at game speed [S, derived]: from Statcast's high fouls (physics-spec §8.2.2).
     pub mu: f64,
 }
 
@@ -216,7 +216,9 @@ impl Default for BatBallParams {
             v_t_lab: 34.0,
             e_t_game: 0.0,
             v_t_game: 65.0,
-            mu: 0.50,
+            // Friction at game speed (physics-spec §8.2.2): a thin tip keeps the exit speed Statcast
+            // measures on high fouls. Lab values of 0.5 are lower bounds or assumptions, at 4 m/s.
+            mu: 0.22,
         }
     }
 }

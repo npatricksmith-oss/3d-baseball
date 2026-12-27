@@ -1,6 +1,6 @@
 //! A computer manager's own style (PLAN §10.4; agent-models §7): how soon he changes his
 //! starter, how readily he uses his bench, when he walks a batter on purpose, when his infield
-//! comes in, and how boldly his runners go.
+//! comes in, how boldly his runners go, and which signs he gives.
 //!
 //! The habits move the numbers of `crate::manager`'s rules. They never change what a manager may
 //! do or can see. How far they move them is set so that clubs differ about as much as the 30
@@ -21,11 +21,22 @@ pub struct Habits {
     /// How much faster the batter's bat must be than the next batter's, m/s, before he walks him
     /// on purpose in a tight spot late in a game. `None`: he never does.
     pub walk_edge_mps: Option<f64>,
-    /// From this inning his infield comes in to keep a runner on third from scoring in a close
-    /// game. `None`: it never does.
-    pub infield_in_from: Option<u8>,
+    /// Times the usual odds that his infield comes in for a runner on third (`crate::infield_in`).
+    pub infield_in_odds: f64,
     /// Added to his runners' caution, in spreads of their doubt about the race.
     pub caution_z: f64,
+    /// He gives signs before each pitch (`crate::signs`).
+    pub signs: bool,
+    /// How much faster the batter's bat must be than the next batter's, m/s, before he is
+    /// pitched around with two out, first base open and a runner in scoring position.
+    pub around_edge_mps: Option<f64>,
+    /// How many times better than average a hitter must control his bat for a hit and run.
+    /// `None`: he never calls one, as most big-league managers today hardly do.
+    pub hit_and_run: Option<f64>,
+    /// Times the usual odds that a hitter of his bunts (`crate::bunt`).
+    pub bunt_odds: f64,
+    /// From this inning his outfield plays deep with a lead of one, against the tying run.
+    pub deep_from: Option<u8>,
 }
 
 impl Habits {
@@ -35,8 +46,13 @@ impl Habits {
         starter_runs: crate::manager::STARTER_RUNS,
         bench: 1.0,
         walk_edge_mps: None,
-        infield_in_from: None,
+        infield_in_odds: 1.0,
         caution_z: 0.0,
+        signs: false,
+        around_edge_mps: None,
+        hit_and_run: None,
+        bunt_odds: 1.0,
+        deep_from: None,
     };
 
     pub(crate) fn advance(&self, p: AdvanceParams) -> AdvanceParams {
@@ -91,7 +107,9 @@ impl Style {
     pub fn habits(self) -> Habits {
         let usual = Habits {
             walk_edge_mps: Some(1.5),
-            infield_in_from: Some(7),
+            signs: true,
+            around_edge_mps: Some(1.8),
+            deep_from: Some(9),
             ..Habits::COMMON
         };
         match self {
@@ -112,21 +130,29 @@ impl Style {
             },
             Style::BoldRunning => Habits {
                 caution_z: -0.25,
+                hit_and_run: Some(1.6),
                 ..usual
             },
             Style::ByNumbers => Habits {
                 starter_pitches: -6,
                 bench: 0.75,
                 walk_edge_mps: None,
-                infield_in_from: Some(9),
+                infield_in_odds: 0.4,
+                bunt_odds: 0.4,
+                around_edge_mps: Some(2.3),
+                deep_from: None,
                 ..usual
             },
             Style::OldSchool => Habits {
                 starter_pitches: 6,
                 bench: 1.25,
                 walk_edge_mps: Some(1.0),
-                infield_in_from: Some(5),
+                infield_in_odds: 2.5,
+                bunt_odds: 2.5,
                 caution_z: 0.1,
+                around_edge_mps: Some(1.3),
+                hit_and_run: Some(1.6),
+                deep_from: Some(8),
                 ..usual
             },
         }
@@ -261,30 +287,29 @@ mod tests {
 
     #[test]
     fn the_infield_comes_in_for_a_runner_on_third() {
-        let stands = |style, inning, outs, on, lead| {
-            let mut g = danger(style, inning, outs, on, lead);
+        // The share of games in which the infield, or its corners, come in for this batter.
+        let share = |style, inning, on, lead| {
+            let mut g = danger(style, inning, 1, on, lead);
             g.habits[1].walk_edge_mps = None;
-            g.managers_call();
-            g.tactics(1).field.infield
+            let came = (0..400).filter(|&seed| {
+                g.seed = seed;
+                crate::manager::manage(&mut g);
+                g.tactics(1).field.infield != Infield::Auto
+            });
+            came.count() as f64 / 400.0
         };
         let third = [false, false, true];
-        assert_eq!(stands(Style::Balanced, 8, 1, third, 1), Infield::In);
-        assert_eq!(
-            stands(Style::Balanced, 8, 1, [true, false, true], 0),
-            Infield::Corners
-        );
-        for (inning, outs, on, lead) in [
-            (8, 2, third, 1),
-            (8, 1, [false, true, false], 1),
-            (8, 1, third, 3),
-            (5, 1, third, 1),
-        ] {
-            assert_eq!(
-                stands(Style::Balanced, inning, outs, on, lead),
-                Infield::Auto
-            );
-        }
-        assert_eq!(stands(Style::OldSchool, 5, 1, third, 1), Infield::In);
+        let usual = share(Style::Balanced, 2, third, 0);
+        assert!((0.7..0.9).contains(&usual), "{usual}");
+        assert!(share(Style::OldSchool, 2, third, 0) > usual);
+        assert!(share(Style::ByNumbers, 2, third, 0) < usual);
+        assert_eq!(share(Style::Balanced, 2, third, 4), 0.0);
+        assert_eq!(share(Style::Balanced, 2, [false, true, false], 0), 0.0);
+        // A person's infield comes in only when he says so.
+        let mut g = danger(Style::Balanced, 8, 1, third, 0);
+        g.person_manages(1);
+        g.managers_call();
+        assert_eq!(g.tactics(1).field.infield, Infield::Auto);
     }
 
     #[test]

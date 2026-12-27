@@ -13,6 +13,9 @@ const BRAKE = 0.32 // s after the recorded arrival that his body comes to rest
 const STANCE = { width: 0.41, feet: -0.12, hips: -0.36 } // from the bag, along the way he faces
 const REACH = { glove: 0.55, bare: 0.3, ahead: 0.3, behind: 0.08 } // taken without a step
 const FRONT_EDGE = 0.24 // from the middle of the bag toward the runner
+// For a low throw, or with time in hand, he goes down on the knee of his throwing
+// side, and stays there until he has shown the ball (see MOTION-REFERENCES.md).
+const KNEEL = { low: 0.9, time: 0.3, hips: 0.5, lean: 0.9, out: 0.27, foot: -0.42, side: 0.3, ankle: 0.207, heel: 1.42, up: 0.3 }
 const READ = 0.22 // s after the catcher lets go that he can move with the throw
 const LAG = 0.2 // how far the back foot stays behind on a step out to a throw
 
@@ -107,8 +110,11 @@ function layOut(play, actor, event, slide, base) {
   const early = Math.max(rest - 0.05, thrown, at - 0.62 - 0.35 * ease(step.length(), 0.6, 1.7))
   const leave = Math.min(early, at - 0.2)
   const lead = step.length() > 0.02 && Math.abs(wide) > reach ? Math.sign(wide) : glove
+  const low = event.height < KNEEL.low
+  const kneels = step.length() < 0.3 && (low || tag - at > KNEEL.time)
+  const kneelAt = low ? at - 0.26 : at
   return {
-    slide, bag, face, out, right, glove, at, tag, rest, brake, plate, brace, facing, center, leave,
+    kneels, kneelAt, slide, bag, face, out, right, glove, at, tag, rest, brake, plate, brace, facing, center, leave,
     point: event.point, start, height: event.height, step, lead,
     near: Math.sign(from.clone().sub(bag).dot(right)) || 1,
     // The runner may be standing on the bag by a late tag. Give him room.
@@ -144,7 +150,9 @@ export function straddle(pose, plan, t, style) {
   const going = clamp((t - leave) / (at - 0.02 - leave), 0, 1)
   const coming = clamp((t - back) / (until - back), 0, 1)
   const down = ease(coming, 0, 1)
-  const clear = ease(t, tag + 0.05, tag + 0.46)
+  const longer = plan.kneels ? KNEEL.up : 0
+  const clear = ease(t, tag + 0.05 + longer, tag + 0.46 + 1.5 * longer)
+  const knee = plan.kneels ? smooth(t, plan.kneelAt, 0.28) * (1 - clear) : 0
   const taking = ease(t, at - 0.34, at - 0.04) * (1 - down)
   const high = ease(plan.height / scale, 0.3, 1.5)
   const over = ease(plan.height / scale, 1.5, 2.1)
@@ -152,13 +160,16 @@ export function straddle(pose, plan, t, style) {
   const hips = bag.clone()
     .addScaledVector(out, STANCE.hips * scale - room * down - 0.3 * clear)
     .addScaledVector(step, ease(going, 0, 1) * (1 - down))
+  // On his knee he slides his weight out toward the runner.
+  hips.addScaledVector(forward(plan.slide.heading), -KNEEL.out * knee * down)
   const low = lerp(0.68, lerp(0.58, 0.72, high) + 0.16 * over, taking)
-  hips.z = scale * lerp(lerp(low, 0.53 + 0.25 * room, down), 0.86, clear)
-  const lean = lerp(lerp(lerp(0.5, lerp(0.92, 0.24, high), taking), 1.02 - 0.5 * room, down), 0.2, clear)
+  hips.z = scale * lerp(lerp(lerp(low, 0.53 + 0.25 * room, down), KNEEL.hips, knee), 0.86, clear)
+  const lean = lerp(lerp(lerp(lerp(0.5, lerp(0.92, 0.24, high), taking), 1.02 - 0.5 * room, down), KNEEL.lean, knee * down), 0.2, clear)
   const toBall = turn(0, angle(plan.point.clone().sub(hips)) - face, 1)
   const toTag = turn(0, plan.slide.heading + Math.PI - face, 1)
-  const chest = face + lerp(clamp(0.6 * toBall, -0.6, 0.6) * taking, 0.4 * toTag, down * (1 - clear))
+  const chest = face + lerp(clamp(0.6 * toBall, -0.6, 0.6) * taking, lerp(0.4, 0.7, knee) * toTag, down * (1 - clear))
   const neck = point(hips, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
+  pose.kneels = knee
   pose.pelvis.lerp(hips, settle)
   pose.neck.lerp(neck, settle)
   pose.hips = turn(pose.hips, face, settle)
@@ -177,7 +188,7 @@ export function straddle(pose, plan, t, style) {
     const away = shuffle(going, distance, leads)
     const again = shuffle(coming, distance, !leads)
     const far = step.clone().multiplyScalar(leads ? 1 : Math.max(0, 1 - LAG / Math.max(distance, 0.01)))
-    const off = first ? ease(t, tag + 0.2, tag + 0.46) : ease(t, tag + 0.05, tag + 0.31)
+    const off = first ? ease(t, tag + 0.2 + longer, tag + 0.46 + 1.5 * longer) : ease(t, tag + 0.05 + longer, tag + 0.31 + 1.5 * longer)
     print.addScaledVector(far, away.done * (1 - again.done)).addScaledVector(out, -room * again.done - 0.32 * off)
     const leg = pose.legs[i]
     const gap = Math.hypot(leg.print.x - print.x, leg.print.y - print.y)
@@ -185,11 +196,17 @@ export function straddle(pose, plan, t, style) {
     const height = (length) => 0.11 * ease(length, 0.02, 0.4)
     ankle.z += (first ? 0.1 : 0.19) * Math.sin(Math.PI * plant) * ease(gap, 0.02, 0.4) + away.lift * height(far.length()) +
       again.lift * height(far.length() + room) + 0.09 * Math.sin(Math.PI * off)
+    const kneel = side === -plan.glove ? knee : 0
+    if (kneel) {
+      const lift = 0.05 * Math.sin(Math.PI * kneel)
+      ankle.lerp(point(hips, face, side * KNEEL.side, KNEEL.foot * scale, 0).setZ(KNEEL.ankle), kneel)
+      ankle.z += lift
+    }
     const hip = leg.hip.clone().lerp(point(hips, face, side * style.build * 0.109, 0, 0), settle)
     // A foot on its way comes along with his hips. One on the ground stays put.
     withinReach(hip, ankle, leg.length, Math.max(1 - settle, airborne(ankle, 0)))
-    pose.legs[i] = legTarget(hip, ankle, turn(leg.toe, face + side * 0.34, plant),
-      leg.pitch * (1 - plant), pose.hips, leg.length, leg.opening)
+    pose.legs[i] = legTarget(hip, ankle, turn(leg.toe, face + side * lerp(0.34, 0.1, kneel), plant),
+      lerp(leg.pitch * (1 - plant), KNEEL.heel, kneel), pose.hips, leg.length, leg.opening)
     // A step across can land on the edge of the bag. Fit the studs to it.
     pose.legs[i].fitStuds = true
 
@@ -214,6 +231,9 @@ export function straddle(pose, plan, t, style) {
     } else {
       hand = point(neck, chest, side * 0.17, 0.33 * scale, -0.28)
         .lerp(point(neck, chest, side * 0.36, 0.12, -0.34), Math.max(taking, down) * (1 - clear))
+      // On his knee he rests that hand on the thigh.
+      const { hip: top, knee: end } = pose.legs[i]
+      if (kneel) hand.lerp(top.clone().lerp(end, 0.55).add(point(new V(), face, side * 0.05, 0.05, 0.1)), kneel)
     }
     arm.hand.lerp(hand, settle)
     const pole = point(new V(), chest, side, -0.4, -0.6)
