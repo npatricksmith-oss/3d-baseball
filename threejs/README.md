@@ -855,8 +855,9 @@ bag until the fielder has straightened up, and then gets up. `bag-room.js` keeps
 the fielder within about 1.45 m of where the recording has him: if he has to
 leave, he is off sooner. It then checks the two bodies as they are drawn. If they
 touch, he gives way by a little at that moment. If that is not enough it tries
-other spots and lets the runner get up later. Drawing takes long, so it guesses
-from the first drawing which of them are worth it, and draws only five. That can
+other spots and lets the runner get up later. It guesses
+from the first drawing which five to try. If the bodies still overlap, it tests
+a few small changes in footing with the best timing it found. That can
 still take a quarter of a second, so `room-ahead.js` has a worker do it for the
 whole game as it loads. The page does it itself if the answer isn't there yet.
 He is on

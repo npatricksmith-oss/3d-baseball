@@ -21,6 +21,7 @@ const NEAR_M = 1.6 // from the bag, for a man who waits beside it
 const STANDING_MPS = 1.5
 export const BAG_ROOM_M = 0.85 // from the middle of a man who stands to the middle of another
 const STEPS_M = [0.8, 0.95, 1.15, 1.4] // how far off the middle of the bag he goes
+const PULL_M = AT_BAG_M + 1.4 // from the edge of the bag to the farthest spot
 const FARTHEST_M = 1.45 // and how far he may be from where the recording has him
 const AROUND_M = [0, 0.4, -0.4, 0.8, -0.8] // how far to a side he goes round a runner on his way back
 const ROUND_S = 0.8 // he starts round him this long before he goes back
@@ -270,10 +271,10 @@ function bodiesOf(poses) {
 // by where the men stand. When two bodies are drawn too near each other all the
 // same, the fielder tries his next best spots, and the runner gets up later or
 // at once.
-export function leaveRoom(staged, park, recorded, show) {
+export function leaveRoom(staged, park, recorded = staged, show) {
   if (!staged.pitch || !staged.actors || !staged.catches || !park?.base) return staged
   const first = stepOff(stayDown(staged), park, recorded)(0)
-  if (!divesBack(first).length) return first
+  if (!show || !divesBack(first).length) return first
   const draw = (play) => {
     const [shown, poses] = show(play)
     return [shown, bodiesOf(poses)]
@@ -308,18 +309,31 @@ export function leaveRoom(staged, park, recorded, show) {
   if (best.room >= CLEAR_M) return best.play
   const rises = [stayDown(staged), staged, ...LATER_S.map((more) => stayDown(staged, more))]
     .filter((play, i, all) => all.findIndex((other) => sameRise(play, other)) === i)
-    .map((play) => stepOff(play, park, recorded))
+  const choices = rises.map((play) => stepOff(play, park, recorded))
   // Drawing takes long. Guess from the first drawing how much they would touch,
   // and draw only the best ones.
-  const options = rises.flatMap((spots, rise) => Array.from({ length: CHOICES }, (_, choice) => {
+  const options = choices.flatMap((spots, rise) => Array.from({ length: CHOICES }, (_, choice) => {
     const play = rise || choice ? spots(choice) : null
     if (!play) return null
     const { sum, risky } = guess(play, first, ...drawn)
-    return { play, risky, sum: sum + 0.01 * (choice + rise) }
+    return { play, risky, rise, choice, sum: sum + 0.01 * (choice + rise) }
   })).filter(Boolean).sort((a, b) => a.sum - b.sum)
-  for (const { play, risky } of options.slice(0, TRIES)) {
-    look(play, risky)
+  let closest = { rise: 0, choice: 0 }
+  for (const option of options.slice(0, TRIES)) {
+    const before = best.room
+    look(option.play, option.risky)
+    if (best.room > before) closest = option
     if (best.room >= NEARLY_M) break
+  }
+  // On a low throw a few centimetres of footing can make the difference.
+  // Keep the runner's timing and refine the closest fit, within reach of the ball.
+  if (best.room < NEARLY_M) {
+    for (const far of [0.82, 0.86, 0.9, 0.76]) {
+      const spots = stepOff(rises[closest.rise], park, recorded, [far, ...STEPS_M.slice(1)])
+      const play = spots(closest.choice)
+      if (play) look(play, guess(play, first, ...drawn).risky)
+      if (best.room >= NEARLY_M) break
+    }
   }
   return best.play
 }
@@ -368,7 +382,7 @@ const sameRise = (a, b) => divesBack(a).every((e, i) => e.up === divesBack(b)[i]
 
 // Each man on the best spot for him, or on his next best ones for a `choice`
 // above 0. Null if nobody has that many.
-function stepOff(play, park, recorded) {
+function stepOff(play, park, recorded, distances = STEPS_M) {
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
   const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0])) + 0.5
@@ -467,7 +481,7 @@ function stepOff(play, park, recorded) {
 
         function rank() {
           const found = []
-          for (const far of STEPS_M) for (let k = 0; k < WAYS; k++) {
+          for (const far of distances) for (let k = 0; k < WAYS; k++) {
             const angle = (2 * Math.PI * k) / WAYS
             const off = new V(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(far)
             const least = (1.5 * far) / HASTE_MPS
@@ -476,6 +490,7 @@ function stepOff(play, park, recorded) {
             const back = after === Infinity ? b : Math.max(out + time, Math.min(b, after - least))
             const straight = { spot: bag.clone().add(off), out, there: out + time, back, home: Math.min(after, back + time) }
             if (straight.home - straight.back < least - 1e-6) continue
+            if (flat(track, straight.there).distanceTo(straight.spot) > PULL_M) continue
             // Only the best way to each spot counts.
             let top = null
             for (const wait of WAIT_S) for (const around of AROUND_M) {
@@ -564,7 +579,10 @@ const roundFrom = ({ there, back }) => Math.max(there, back - ROUND_S)
 // back he can go round a runner who is in his way.
 function moved(position, step, t) {
   const { spot, out, there, back, home, around } = step
-  position.lerp(spot, ease(t, out, there) * (1 - ease(t, back, home)))
+  const pull = spot.clone().sub(position)
+  // A man still running in must not accelerate toward a distant spot.
+  if (t < there) pull.clampLength(0, PULL_M)
+  position.addScaledVector(pull, ease(t, out, there) * (1 - ease(t, back, home)))
   return position.addScaledVector(around, Math.sin(Math.PI * ease(t, roundFrom(step), home)))
 }
 
