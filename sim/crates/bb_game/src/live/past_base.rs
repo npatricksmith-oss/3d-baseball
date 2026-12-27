@@ -26,7 +26,7 @@ const CARRY_FROM_M: f64 = 3.0;
 /// After his stop he begins to come back, and is back on the base, s: on his feet, and head
 /// first, as he gets up (from the same clips; the end of the second is [E]).
 const STAND_BACK_S: [f64; 2] = [0.8, 1.8];
-const SLIDE_BACK_S: [f64; 2] = [0.9, 2.0];
+const SLIDE_BACK_S: [f64; 2] = [0.45, 1.4];
 /// The share of runners who go into second, third and home head first (Sports Info Solutions,
 /// 2024; single players went from 0 to 88%). One man does it at a base all game, or not at all.
 const HEAD_FIRST_SHARE: [f64; 3] = [0.3, 0.48, 0.38];
@@ -143,6 +143,6 @@ mod tests {
             assert!(steps[0] == 0.0 && (steps[9] - far).abs() < 1e-9);
             assert!(steps.windows(3).all(|w| w[2] - w[1] < w[1] - w[0]), "he loses speed all the way: {steps:?}");
         }
-        assert!(still_past(0.5) == 1.0 && still_past(2.1) == 0.0);
+        assert!(still_past(0.4) == 1.0 && still_past(2.1) == 0.0);
     }
 }

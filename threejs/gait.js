@@ -19,6 +19,7 @@ import { TAG_UP } from './tag-up.js'
 import { locomotion } from './locomotion.js'
 import { phaseLag, weightShift } from './kinetics.js'
 import { bounce, strideBody, swingShoe } from './stride.js'
+import { pastBases, withoutReturn } from './past-base.js'
 import { approachTrack, groundDistance, poseAt } from './tracks.js'
 
 // One step is pi radians. Lead with the belt, then reverse the chest
@@ -188,8 +189,9 @@ function timeBagSteps(track, steps, base, mirror, rightFirst) {
   }
 }
 
-function turnRate(track, t, cover) {
-  const facing = (at) => (cover ? cover.facing(at) : (course(track, at, 0.486)?.heading ?? 0))
+function turnRate(track, t, cover, base) {
+  const way = cover ? null : withoutReturn(track, base)
+  const facing = (at) => (cover ? cover.facing(at) : (course(way, at, 0.486)?.heading ?? 0))
   const delta = facing(t + 0.34) - facing(t)
   return ease(Math.abs(delta), 0.32, 1.3)
 }
@@ -591,7 +593,7 @@ function schedule(track, first, base, leadUntil, mirror = 1, rightFirst = false,
       // A runner losing speed still needs quick steps into the stop.
       const speed = Math.max(speedAt(track, t + 0.12), base ? speedAt(track, t) : 0)
       // A check and turn needs quick little steps even at zero speed.
-      const pivot = base ? turnRate(track, t + 0.1) : 0
+      const pivot = base ? turnRate(track, t + 0.1, null, base) : 0
       const forwardStep = breakAt == null ? 1 : ease(t, breakAt + 0.05, breakAt + 0.48)
       const walk =
         walking(Math.max(speed, speedAt(track, t + 0.359))) *
@@ -809,9 +811,12 @@ export function gait(
   const runOut = actor.runOut != null ? ease(t, actor.runOut - 0.32, actor.runOut) :
     base && pitch?.after?.bases?.[0] === actor.id && hit && !actor.fielding && leadUntil == null
       ? ease((root.x * mirror + root.y) / Math.SQRT2 - base, -0.5, 0.5) : 0
+  // One who goes back to the base he has stopped just past does not turn round.
+  const way = cover || actor.fielding ? track : withoutReturn(track, base)
+  const pastBase = cover || actor.fielding ? [] : pastBases(track, base)
   const direction = (at) => {
     if (cover) return cover.facing(at)
-    const a = course(track, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
+    const a = course(way, at, actor.fielding ? 0.2 : 0.486)?.heading ?? Math.PI * 0.75
     // The man who walks off third goes straight down the line, whatever he does next.
     const walks = plan ? strolls(plan, at) / STROLL : 0
     if (walks) return turn(plan.along, a, 1 - walks)
@@ -933,7 +938,7 @@ export function gait(
   function footprint(j, side) {
     const at = steps[j]
     const speed = velocity(at)
-    const pivot = base || cover ? turnRate(track, at, cover) : 0
+    const pivot = base || cover ? turnRate(track, at, cover, base) : 0
     const landing = Math.max(speed, velocity(at + 0.115), velocity(at + 0.23))
     // The faster he goes over a base, the sooner his shoe has to leave it: held
     // down longer, the leg stretches straight behind him and then snaps.
@@ -1053,7 +1058,7 @@ export function gait(
       lerp(halfWidth(settling, accel(mid) * possible(mid)), WATCH_STANCE * stature, waiting) +
       0.108 * pivot * clearOfBag
     const straighten = base
-      ? 1 - Math.max(pivot, turnRate(track, mid, cover), turnRate(track, end, cover))
+      ? 1 - Math.max(pivot, turnRate(track, mid, cover, base), turnRate(track, end, cover, base))
       : 1 - pivot
     const line = slow * straighten * ease(settling, 0.4, 0.97)
     // On a banked curve, shift off-bag footprints slightly toward the outside
@@ -1263,7 +1268,13 @@ export function gait(
   // steps up beside it. A second step on the spot would drag it over the bag.
   // A man who slid or dived onto it (`down`) gets up in his own way.
   function keepBase(print, j, side) {
-    if (j < 2 || cover || down || print.lead || velocity(steps[j]) > 0.25) return print
+    if (j < 2 || cover || down || print.lead) return print
+    // His body goes on past the base and comes back over the foot that is on it.
+    if (pastBase.some(({ over, back }) => steps[j] > over && steps[j] < back + 0.3)) {
+      const { ankle, toe } = spacedPrint(j - 2, side)
+      if (cleatRise({ ankle, toe, heel: 0, bank: 0 }, bagOffset(ankle, base)) >= 0.08) return { ...print, ankle, toe, stays: true }
+    }
+    if (velocity(steps[j]) > 0.25) return print
     const spot = center(steps[j])
     if (bagDistance(spot, base) > 0.1 || center(steps[j] + 0.3).distanceTo(spot) > 0.03) return print
     const { ankle, toe } = spacedPrint(j - 2, side)
@@ -1848,7 +1859,7 @@ export function gait(
   // Give the arms room for a checking step even when speed is zero
   // at the instant a runner changes direction. Stay low during acceleration
   // instead of popping upright out of a lead or ready stance.
-  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17) : 0)
+  const brake = Math.max(-drive, base ? turnRate(track, t - 0.17, null, base) : 0)
   // Where the chest points in the lead.
   const stance = plan ? plan.face + plan.style.open - 0.32 * rise : heading
   // He stands tall on his base until he goes, and sinks into the lead over his
