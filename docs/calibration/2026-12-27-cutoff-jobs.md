@@ -1,8 +1,8 @@
 # Cutoff and relay jobs that change hands (2026-12-27, #161, #162, #163)
 
-**Result.** The shortstop and the second baseman no longer trade the relay job in the middle of a play. In 100 games they traded it on 183 balls, 113 times after a run of 5 m or more. Now it is NNN balls and NNN times. Two men stood on one bag for more than half a second on 20 plays; now on NNN. On a single with runners on first and third the infield now lines up for the throw to third, not for a run that scores anyway.
+**Result.** The shortstop and the second baseman no longer trade the relay job in the middle of a play. In 100 games they traded it on 183 balls, 113 times after a run of 5 m or more. Now it is 71 balls and 38 times. Two men stood on one bag for more than half a second on 20 plays; now on 5. On a single with runners on first and third the infield now lines up for the throw to third, not for a run that scores anyway (at the throw, a man was in line for third on 0 of 24 such singles; now on 9 of 31). Runs do not move.
 
-Measured with `examples/cutoff_jobs_probe.rs -- 100 0 list` on main `aecc353c`.
+Measured with `examples/cutoff_jobs_probe.rs -- 100 0 list` on main `aecc353c`, and after it on the version of the sixth shared run. That version also has the backups behind second, the fifth shared run and one repair for runners.
 
 ## 1. The relay man changed (#161)
 
@@ -33,3 +33,11 @@ Now a runner from third who is on his way home on a hit is not counted (`live/ru
 - `relay_base` uses the outfielder's own eyes for all men. This matters only when players' eyes differ.
 
 ## 5. Whole games
+
+2 x 300 games, seeds 0 and 1000 (the second set in square brackets).
+
+| | Fifth shared run alone | With this change and the backups |
+|---|---|---|
+| Runs per team-game | 4.84 [4.81] | 4.84 [4.82] |
+
+The two sets differ by about 0.2 runs by chance alone, so a change smaller than that cannot be seen here.
