@@ -477,13 +477,14 @@ pub(crate) mod tests {
                 assert!(l.levels_whole(t));
                 assert!(l.books.holds(t, &l.clubs[c], 1, 46, &l.money));
                 assert!(cut.money <= l.gm_cfg.sign_dead);
+                // As the club read them all that morning: it reads a man a little sharper, for
+                // better or worse, once he is its own.
                 let of = |x: &League| {
-                    let men = men(&x.lens(), t, &x.active[c], &model);
+                    let men = men(&before.lens(), t, &x.active[c], &model);
                     side(&men, &model, &l.gm_cfg).unwrap()
                 };
                 let (was, is) = (of(&before), of(&l));
                 assert!(is.holes <= was.holes);
-                // (A player who changes clubs is read a little sharper by his own.)
                 assert!(is.holes < was.holes || is.worth > was.worth, "seed {seed}");
             }
             // He who waits a week has not changed his mind.
@@ -499,7 +500,10 @@ pub(crate) mod tests {
     #[test]
     fn a_club_without_a_second_catcher_signs_one() {
         let mut found = 0;
-        for seed in 1..=4 {
+        for seed in 1..=60 {
+            if found == 3 {
+                break;
+            }
             let mut l = League::new(seed, 4, 12).unwrap();
             // Only a hole can make a signing.
             l.gm_cfg.sign_gain = f64::INFINITY;
