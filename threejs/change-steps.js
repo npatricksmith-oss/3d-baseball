@@ -424,6 +424,8 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
       ankle.addScaledVector(forward(toe), studShift(heel))
       const clearance = 0.082 + (0.133 * run + 0.095 * weights.sprint) * (1.84 - 1.74 * u)
       ankle.z += soleHeight(heel) - 0.092 + arc * arc * clearance
+      // On the way down the stairs the shoe goes over the curb, it does not scrape along it.
+      ankle.z = Math.max(ankle.z, surface(ankle, toe) + soleHeight(heel) + 0.03 * arc)
     }
 
     // Replant the inside shoe first. Split a large reversal into two

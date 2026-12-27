@@ -4,7 +4,7 @@ import { wholeGames } from './replay-fixtures.js'
 import { playerPose } from './defense.js'
 import { course, forward, watchBall } from './motion.js'
 import { review } from './review.js'
-import { angle } from './axes.js'
+import { angle, turn } from './axes.js'
 import { poppedCatches } from './events.js'
 import { Vector3 as V } from 'three'
 import { ballAt, poseAt } from './tracks.js'
@@ -42,11 +42,13 @@ test('fielders do not turn full circles on their way to the ball', (ctx) => {
   let checked = 0
   const circles = []
   for (const { pose, from, to, who } of fielders()) {
-    let lo = Infinity, hi = -Infinity
+    let lo = Infinity, hi = -Infinity, way = 0
     for (let t = from; t <= to; t += 0.06) {
+      // The turn from one picture to the next: 200° one way is also 160° the other way.
       const { hips } = pose(t)
-      lo = Math.min(lo, hips)
-      hi = Math.max(hi, hips)
+      way = t === from ? hips : turn(way, hips, 1)
+      lo = Math.min(lo, way)
+      hi = Math.max(hi, way)
     }
     checked++
     if ((hi - lo) * deg >= 330) circles.push(`${who}: ${((hi - lo) * deg).toFixed(0)}`)
