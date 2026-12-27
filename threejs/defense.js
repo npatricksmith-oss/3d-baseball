@@ -1164,7 +1164,7 @@ function released(actor, event, base, body) {
 export const LOOSE_SHOULDER = 0.05
 
 // When his arms come down after he has stepped on the base with the ball, s [E].
-const WALKS_ON = [0.45, 1.15]
+const WALKS_ON = [0.8, 1.7]
 // How far a man on the run looks down at the base he will step on, rad.
 const LOOKS_AT_BAG = -0.5
 // How far a man who walks back to his base looks down at the ground, rad.
@@ -1617,9 +1617,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const runsWithIt = event && !event.diving
     ? ease(speed, 1.5, 3) * ease(dt, ...(event.height > 0.9 ? [0, 0.18] : [0.3, 0.75])) * (event.throwAt == null ? 1 : ease(event.throwAt - t, 0.6, 1.1)) : 0
   // He looks for the base and leans that way, and comes up once he has stepped on it.
-  const onto = runsWithIt && actor.runOut != null ? event.touches.at(-1)?.at : null
-  const overBag = onto == null ? 0 : tossed ? ease(t, onto + 0.1, onto + 0.9) : ease(t, onto - 0.05, onto + 0.45)
-  const findsBag = onto == null ? 0 : tossed ? ease(dt, 0, 0.12) * (1 - ease(t, onto + 0.15, onto + 0.6))
+  const onto = (runsWithIt || tossed) && actor.runOut != null ? event.touches.at(-1)?.at : null
+  const overBag = onto == null ? 0 : tossed ? ease(t, onto + 0.2, onto + 1.3) : ease(t, onto - 0.05, onto + 0.45)
+  const findsBag = onto == null ? 0 : tossed ? 1.5 * ease(dt, -0.02, 0.1) * (1 - ease(t, onto + 0.2, onto + 0.7))
     : ease(t, onto - 1, onto - 0.6) * (1 - ease(t, onto, onto + 0.3))
   // Lean into a run while keeping the held ball in front of the chest.
   const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) * (1 - runsWithIt) : 0
