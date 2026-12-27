@@ -1558,12 +1558,14 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const gazing = live && !event ? live * chestTurn(heading, eyes) * (1 - ease(speed, 0.6, 3)) : 0
   // Going back for a fly an outfielder keeps his chest partly turned to it.
   const backward = live && outfield && event?.caughtInAir ? live * eyes.ball * 1.9 * chestTurn(heading, eyes) * ease(-dt, 0.1, 0.6) * ease(speed, 1, 3) : 0
+  // On a backhand the glove shoulder goes ahead of him, and the other one back with its arm.
+  const reaches = 0.55 * (event?.form?.backhand ?? 0) * ease(dt, -0.34, -0.06) * (1 - ease(dt, 0.08, 0.36)) * (1 - throwMove)
   const upperTurn = (delay) =>
     heading + gazing + backward - 0.058 * sway + (watching && back.chest * watching) +
     1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
     run.body.chest * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
-    throwingSide * (throwMove - 0.62 * toss) * coilAt(delay)
+    throwingSide * (throwMove - 0.62 * toss) * coilAt(delay) + throwingSide * reaches
   // An outfielder with time turns his chest a little more away from the target
   // while his hips already open, and unwinds from there.
   const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))

@@ -374,8 +374,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     // His hands come up first and his back after them.
     ...setting > 0.05 && time > 0.55 ? [[at + 0.17, lerp(lean(0.85), ahead, setting), lerp(0.7, 0.98, setting) * aside]] : [],
     // Over that foot until the ball is out of the glove.
-    [after(0.27, 0.36), lerp(lerp(lerp(0.6, 0.84, setting), 0.92, far), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    [before(0.36, 0.38), infield ? lerp(lerp(0.52, 0.76, setting), 0.76, far) : 0.3, 0],
+    [after(0.27, 0.36), lerp(lerp(lerp(0.6, 0.84, setting), 0.98, far), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
+    [before(0.36, 0.38), infield ? lerp(lerp(0.52, 0.76, setting), 0.88, far) : 0.3, 0],
   )
   return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? far * (1 - runs) * (1 - beside) : 0 }
 }
