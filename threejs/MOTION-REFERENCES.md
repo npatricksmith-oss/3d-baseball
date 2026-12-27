@@ -602,6 +602,12 @@ times of that walk are estimates [E]. When he has a ball to field, a base to
 cover or any other move in the recording, the back foot still lands at 0.53 s,
 nearer the rubber, because the recording has him start from there.
 
+The arms follow the collar all the way back up the mound (#933). The step
+keeps the body low for longer than the pitching arm takes to relax. At the
+end of that arm motion the shoulders used to jump up by the depth of the
+step, about 3 cm or 7 cm for a pitcher who spins off. When he fields a hit
+instead, the shoulders still follow the collar but the glove reaches the ball.
+
 The four videos Nathan named could not be opened from the cloud. The notes
 made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
