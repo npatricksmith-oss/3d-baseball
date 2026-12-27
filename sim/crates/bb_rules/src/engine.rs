@@ -1423,14 +1423,14 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
             st.walk_off = true;
         }
     } else {
-        for target in &award.targets {
+        for (i, target) in award.targets.iter().enumerate() {
             if !alive(target.runner) {
                 continue;
             }
             // A walk-off: the game ended with the winning run; nobody behind him is awarded
             // anything more (rules-spec §4.1; the batter's credit is the scorer's, OBR 9.06(f)).
             if st.walk_off {
-                forced_one_base(st, &lp, ev);
+                forced_one_base(st, &lp, &award.targets[..i], ev);
                 break;
             }
             if !target.skip_same_base || target.to != target.from_start {
@@ -1452,8 +1452,14 @@ fn settle_award(st: &mut RulesState, award: &AwardPlay, ev: &mut Vec<Event>) {
 }
 
 /// A walk-off award with the bases loaded: the batter and the runners he forces must still take
-/// the next base before the game is over (rules-spec §7.2; OBR 5.08(b)).
-fn forced_one_base(st: &mut RulesState, lp: &LivePlay, ev: &mut Vec<Event>) {
+/// the next base before the game is over (rules-spec §7.2; OBR 5.08(b)). `placed` have their
+/// award already: with a run needed to tie, the man from second has scored too.
+fn forced_one_base(
+    st: &mut RulesState,
+    lp: &LivePlay,
+    placed: &[AwardTarget],
+    ev: &mut Vec<Event>,
+) {
     let started = |b: Base| lp.runners.iter().find(|r| r.start_base == b);
     if (0..=3).any(|b| started(b).is_none()) {
         return;
@@ -1462,6 +1468,9 @@ fn forced_one_base(st: &mut RulesState, lp: &LivePlay, ev: &mut Vec<Event>) {
         let Some(r) = started(from).filter(|r| !r.out) else {
             continue;
         };
+        if placed.iter().any(|target| target.runner == r.runner) {
+            continue;
+        }
         ev.push(Event::RunnerAdvanced {
             runner: r.runner,
             from,

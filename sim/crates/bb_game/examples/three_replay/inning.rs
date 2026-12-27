@@ -18,7 +18,10 @@ fn ordinary_receive(step: &PitchStep, call: PitchCall) -> Option<f32> {
         || !step.viz.secured.is_empty()
         || !matches!(
             call,
-            PitchCall::Ball | PitchCall::CalledStrike | PitchCall::SwingingStrike
+            PitchCall::Ball
+                | PitchCall::CalledStrike
+                | PitchCall::SwingingStrike
+                | PitchCall::MissedBunt
         )
     {
         return None;

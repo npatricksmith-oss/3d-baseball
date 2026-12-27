@@ -629,7 +629,10 @@ fn read_book(bytes: &[u8], scorer: BookScorer) -> Result<GameBook, LogError> {
                     let outcome = x.outcome();
                     let (Some(ctx), Some(pit)) = (pa_of_play, pitcher) else { continue };
                     let (bat_in, pit_in) = r.splits(&ctx, pit);
-                    let whiff = outcome == ev::PitchOutcome::SwingingStrike;
+                    let whiff = matches!(
+                        outcome,
+                        ev::PitchOutcome::SwingingStrike | ev::PitchOutcome::MissedBunt
+                    );
                     let called = outcome == ev::PitchOutcome::CalledStrike;
                     let strike = !matches!(outcome, ev::PitchOutcome::Ball | ev::PitchOutcome::HitByPitch);
                     let zone = p.in_zone == Some(true);
