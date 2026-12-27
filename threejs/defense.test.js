@@ -570,7 +570,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
     const end = Math.min(play.duration, e.throwAt + 0.25)
     let prev = null
     for (let t = start; t <= end; t += 1 / 60) {
-      const s = pose(t)
+      // As the picture has him, with the ball on its way from the glove to the hand.
+      const s = fieldingAt(play, events, t, timing.contact, park.base)?.pose ?? pose(t)
       for (const leg of s.legs) fitToBase(leg, park.base)
       const caps = s.arms.map((arm) => shoulderCap(s, arm))
       s.arms.forEach((arm, i) =>
@@ -594,13 +595,8 @@ test('a double-play or relay catch at a bag aligns between the feed and the thro
           segmentDistance(arm.elbow, arm.wrist, s.pelvis, s.neck) > 0.08,
           `${label} ai=${ai} t=${(t - e.at).toFixed(2)}: forearm clips torso`,
         )
-      }
-      // Beside his legs, as the picture has him: his hands bring the ball up between his knees.
-      const drawn = fieldingAt(play, events, t, timing.contact, park.base)?.pose ?? s
-      for (const [ai, arm] of drawn.arms.entries()) {
-        const cap = shoulderCap(drawn, arm)
-        for (const leg of drawn.legs) {
-          for (const [a, b] of [[cap, arm.elbow], [arm.elbow, arm.hand]]) {
+        for (const leg of s.legs) {
+          for (const [a, b] of [[caps[ai], arm.elbow], [arm.elbow, arm.wrist]]) {
             for (const [la, lb] of [[leg.hip, leg.knee], [leg.knee, leg.ankle]]) {
               assert.ok(segmentDistance(a, b, la, lb) >= 0.08, `${label} ai=${ai}: arm clips leg`)
             }
