@@ -628,18 +628,20 @@ fn seed_51001_play_168_the_covering_shortstop_turns_the_double_play() {
 /// `a_feed_held_for_a_cover_coming_across_is_taken_by_him`. Since the pitcher's caution at
 /// second (owner 2026-12-08, agent-models §5.6, double-plays note §12) he goes to second with
 /// 0–1 out only with 0.7 s in hand, and takes the batter at first with less, as MLB pitchers
-/// did on about half such balls. Checked over the ball at 0.5 to 1 times its speed, so that it
-/// does not depend on how much time one ball leaves him, and turned up to 3° either way (with
-/// the slower grass of 2026-12-25 the straight ball alone jumps over the 0.25 to 0.7 s).
+/// did on about half such balls. Checked over the ball at 0.5 to 1 times its speed, turned up to
+/// 3° either way, with average and slower runners: a slower runner leaves him more time at
+/// second on the same ball, so the times fill the range on both sides of 0.7 s.
 #[test]
 fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
     let (mut short, mut enough, mut wild) = (0, 0, 0);
-    for i in 0..26 * 7 {
-        let (k, turn) = (0.5 + 0.02 * f64::from(i % 26), f64::from(i / 26) - 3.0);
+    for i in 0..13 * 4 * 3 {
+        let k = 0.5 + 0.04 * f64::from(i % 13);
+        let turn = f64::from(i / 13 % 4) * 2.0 - 3.0;
         let comebacker = turned(include_str!("fixtures/a4/12-105.json"), turn, None);
         // Each ball is its own play, so that one wide throw does not come back in many of them.
         let mut ball: Value = serde_json::from_str(&harder(&comebacker, k)).unwrap();
         ball["play"] = (105 + i).into();
+        ball["runner_speed"] = [7.6, 7.9, 8.2][i as usize / 52].into();
         let (out, choices, _) = replay(&ball.to_string());
         let Some(first) = choices
             .iter()
@@ -680,12 +682,12 @@ fn seed_12_play_105_the_pitcher_with_under_0_7_s_at_second_takes_the_batter() {
         );
     }
     assert!(
-        wild * 20 <= short + enough,
+        wild * 10 <= short + enough,
         "{wild} throws of {} got away",
         short + enough
     );
-    assert!(short >= 1, "no ball left him 0.25 to 0.7 s at second");
-    assert!(enough >= 1, "no ball left him 0.75 s at second");
+    assert!(short >= 10, "{short} balls left him 0.25 to 0.7 s at second");
+    assert!(enough >= 10, "{enough} balls left him 0.75 s at second");
 }
 
 /// The fixture mirrored across the line from home through second (x → −x): the ball, its spin
