@@ -18,7 +18,9 @@ fn his_strike_belief_matches_the_calls() {
     // By true pitch type, read right: [n, sum of (error across)² / his variance across].
     let mut honest = std::collections::BTreeMap::<u8, [f64; 2]>::new();
     for seed in 4000..4016 {
-        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
+        // His honest estimate: what he leaves out of the curve still to come is the next test.
+        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default())
+            .map_matchups(|mu| mu.knobs.late_curve = 0.0);
         while let Some(st) = g.step_pitch() {
             let r = &st.record;
             let (Some(d), Some(p)) = (&r.decision, r.plate) else { continue };
@@ -57,4 +59,32 @@ fn his_strike_belief_matches_the_calls() {
     let wide = out[1] / out[0];
     println!("truth minus belief across, away from the middle: {:.2} cm", 100.0 * wide);
     assert!(wide.abs() < 0.015, "he sees pitches {:.1} cm further from the middle of the plate than they are", -100.0 * wide);
+}
+
+/// He leaves out part of the curve still to come, so he places a pitch that spin holds up lower
+/// than it is, a pitch that dives higher, and each pitch too little to the side it runs
+/// (docs/calibration/2026-12-27-the-curve-still-to-come.md).
+#[test]
+fn he_places_a_pitch_too_little_along_its_bend() {
+    // [across, height]: sums for the slope of (his place - truth) on the pitch's acceleration.
+    let mut sums = [[0.0f64; 5]; 2];
+    for seed in 4000..4008 {
+        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
+        while let Some(st) = g.step_pitch() {
+            let r = &st.record;
+            let (Some(d), Some(p), Some(t)) = (&r.decision, r.plate, r.t_plate) else { continue };
+            // The steady acceleration that takes the ball from the hand to where it crossed.
+            let bend = (p - r.release.r - r.release.v * t) * (2.0 / (t * t));
+            for (k, (e, a)) in [(d.aim.mean.x - p.x, bend.x), (d.aim.mean.y - p.z, bend.z)].into_iter().enumerate() {
+                for (sum, v) in sums[k].iter_mut().zip([1.0, a, e, a * a, a * e]) {
+                    *sum += v;
+                }
+            }
+        }
+    }
+    for (k, [n, a, e, aa, ae]) in sums.into_iter().enumerate() {
+        let slope = (n * ae - a * e) / (n * aa - a * a);
+        println!("direction {k}: {:.2} cm for each m/s² (n {n})", 100.0 * slope);
+        assert!((-0.030..-0.010).contains(&slope), "direction {k}: {slope:.4} m for each m/s²");
+    }
 }
