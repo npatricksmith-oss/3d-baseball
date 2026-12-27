@@ -53,7 +53,17 @@ export function fieldKit(player, style, kit, hitter) {
     if (panel === 2 && !style.umpire && y < 0.097) color = y < 0.003 ? sole : boot
     shade.copy(color).multiplyScalar(light).toArray(colors, i * 3)
   }
-  const geometry = new BufferGeometry().setIndex(original.index)
+  // Panel 8 is the field cap, including its bill. The catcher wears a
+  // separate helmet. Keep the shared Field geometry intact for everyone else.
+  const geometry = new BufferGeometry()
+  if (style.catcher) {
+    const indices = []
+    for (let i = 0; i < original.index.count; i += 3) {
+      const a = original.index.getX(i)
+      if (panels.getX(a) !== 8) indices.push(a, original.index.getX(i + 1), original.index.getX(i + 2))
+    }
+    geometry.setIndex(indices)
+  } else geometry.setIndex(original.index)
   for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute)
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   player.geometry = geometry
