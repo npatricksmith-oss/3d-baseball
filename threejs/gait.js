@@ -45,6 +45,8 @@ function stroke(angle, run, beat, freeSwing = 0) {
 
 // How far the heel comes up (rad) as a man standing by a bag starts his next step.
 const HEEL_ROLL = 0.14
+// Beside a base the toe must also stay clear of its edge as the heel comes up this far.
+const ROLLS_OFF = [HEEL_ROLL, 0.3, 0.45]
 
 // A runner who has stopped on a base keeps the foot that is on it where it came
 // down (#247), if the print of his next step there is this near (m) and turned no
@@ -1437,7 +1439,7 @@ export function gait(
         return cleatRise({ ankle, toe: print.toe, heel, bank: 0 }, bagOffset(ankle, base))
       }
       if (rise(0) <= 0)
-        for (let i = 0; i < 4 && rise(HEEL_ROLL) > 0; i++) print.ankle.addScaledVector(away, 0.006)
+        for (let i = 0; i < 6 && ROLLS_OFF.some((heel) => rise(heel) > 0); i++) print.ankle.addScaledVector(away, 0.006)
     }
     // The shoe fits in a 16 cm sphere centred 5 cm ahead of the ankle.
     // Reserve swing clearance on prints within reach of the bag wall.
