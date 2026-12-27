@@ -162,7 +162,7 @@ function frameRatio(value, limits, id, fallback, salt, low, high) {
 }
 
 // A number from 0 to 1 that belongs to this ID and salt.
-function share(id, salt) {
+export function share(id, salt) {
   let bits = Math.imul(id ^ salt, 0x9e3779b1)
   bits = Math.imul(bits ^ (bits >>> 16), 0x85ebca6b) >>> 0
   return bits / 0x100000000
