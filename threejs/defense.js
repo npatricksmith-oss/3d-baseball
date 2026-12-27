@@ -1000,7 +1000,7 @@ export function intoBase(pose, play, actor, t, takeOff) {
     // The recording stops his body as his hand gets to the bag. He leaves his
     // feet from a full stride, not from the braking step before a stop.
     if (dive !== play.dive && t > dive.leave && t < dive.end) leaveFeet(pose, actor, dive.leave, t, takeOff)
-    diveBack(pose, dive, tagOn(play, dive)?.at, t, profile(actor))
+    diveBack(pose, dive, tagOn(play, dive)?.at, t, profile(actor), poseAt(actor.track, dive.up).position)
   }
 }
 

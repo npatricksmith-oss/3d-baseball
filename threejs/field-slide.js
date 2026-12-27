@@ -29,7 +29,9 @@ export function divesBack(play) {
 
 // The recording has the path of the reaching hand separately from the
 // running track. Lay the body out behind it, then push back up over the bag.
-export function diveBack(pose, dive, tag, t, style) {
+// `ends` is where he is once he is up: beside the bag if the throw got away and he set off.
+const LEFT_BAG_M = 0.5
+export function diveBack(pose, dive, tag, t, style, ends = null) {
   const { leave, end, up } = dive
   const touch = dive.touch ?? Infinity
   if (t <= leave || t > up) return
@@ -53,7 +55,7 @@ export function diveBack(pose, dive, tag, t, style) {
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
   hand.z = 0.137 + descent + palm
   const neck = point(hand, heading, -0.16, -0.55 * style.stature, 0)
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to, stepsOff: true, drawn: gather }, style)
+  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to, stepsOff: Boolean(ends) && Math.hypot(ends.x - to.x, ends.y - to.y) > LEFT_BAG_M, drawn: gather }, style)
 }
 
 const CHEST_UP = 0.3
