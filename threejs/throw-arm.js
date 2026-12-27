@@ -103,7 +103,7 @@ const SHORT = [-14, 22, 6] // upper arm, bend at the release, bend on the way up
 // From lower than the first height the arm drops as well: 1 at the second. In
 // metres for a man of ordinary size.
 const SLOT = [1.8, 0.95]
-const DROPPED = [-26, 17] // upper arm, bend on the way up, in degrees
+const DROPPED = [-26, 14] // upper arm, bend on the way up, in degrees
 export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
 
 // From well below his shoulder he does not reach down for it: he stands up as he unwinds,
