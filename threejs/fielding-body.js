@@ -19,6 +19,8 @@ import { HEIGHT, onTheRun as throwsRunning, rises, stoops, TRUNK } from './run-t
 const DOWN_S = 1
 // How far down he is on the way, as a share of the whole.
 const DESCENT = [[-1, 0], [-0.72, 0.16], [-0.45, 0.48], [-0.24, 0.8], [-0.09, 0.96], [0, 1]]
+// Running across to a backhand he leans well forward all the way, and folds in the last step.
+const ACROSS = [0.15, 0.42, 0.52, 0.72, 0.96, 1]
 // Hip height as he turns with the ball at his chest, and as he strides.
 const GATHER = 0.79
 const STRIDE = 0.83
@@ -111,7 +113,7 @@ const AHEAD = 0.5
 const LEVEL = 0.9995 // the sine of the farthest his trunk bends from upright: level
 // A pitcher who has just let go is still bent over his front leg. For a ball hit back at him he
 // stays down there on long legs, and does not stand up first and then sit down to it.
-const FINISH_HIPS = 0.85
+const FINISH_HIPS = 0.81
 const FINISH_BOW = 0.74 // how much of his bend at the ball he keeps from there
 export const staysBent = (event, contact) => event && (event.actor.id & 127) === 1 && !event.caughtInAir && !event.touches?.length
   ? (1 - ease(event.at - contact, 1, 1.5)) * (1 - ease(event.height, 0.6, 1.1)) : 0
@@ -259,8 +261,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     offsets.splice(1, 0, ...early)
   }
   const heights = down.map(([t, share]) => [t, tall - drop * share])
-  const trunk = down.map(([t, share]) => {
-    const bends = lerp(share ** lerp(0.7, 0.4, setting), 1, FINISH_BOW * finish)
+  const trunk = down.map(([t, share], i) => {
+    const bends = lerp(lerp(share ** lerp(0.7, 0.4, setting), ACROSS[i], far), 1, FINISH_BOW * finish)
     return [t, lean(bends), aside * lerp(share, bends, finish)]
   })
   // Off his feet for a high ball he falls, gives with the landing and goes on
