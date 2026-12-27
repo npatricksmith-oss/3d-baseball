@@ -517,5 +517,5 @@ export function headFirst(pose, actor, slide, t, style) {
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
   prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror,
-    flying: 4 * reach * (1 - reach), legsUp: ease(reach, 0, 0.5) * (1 - ease(t, down - 0.06, down + 0.14)), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
+    flying: 4 * reach * (1 - reach), legsUp: ease(reach, 0, 0.7) * (1 - ease(t, down - 0.06, down + 0.14)), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
 }
