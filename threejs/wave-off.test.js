@@ -76,15 +76,32 @@ test('the pitcher slows down and stops short of the bag when he sees it', () => 
   }
 })
 
-test('the wave changes only the free arm and the head', () => {
-  for (const { wave, pose, quiet, where } of waves)
-    for (let t = wave.from - 0.1; t < wave.down + 0.1; t += 0.05) {
+test('the signal changes only his arms and his head, and the ball stays in his glove', () => {
+  for (const { wave, pose, quiet, event, where } of waves)
+    for (let t = event.at - 0.1; t < wave.down + 0.1; t += 0.05) {
       const [a, b] = [pose(t), quiet(t)]
-      assert.ok(a.ball && a.ball.distanceTo(b.ball) < 1e-9, `${where}: the ball left his glove`)
-      assert.ok(a.arms[a.gloveArm].hand.distanceTo(b.arms[b.gloveArm].hand) < 1e-9, where)
-      for (const i of [0, 1]) assert.ok(a.legs[i].ankle.distanceTo(b.legs[i].ankle) < 1e-9, where)
+      const [glove, still] = [a, b].map((p) => p.arms[p.gloveArm].hand)
+      assert.equal(!a.ball, !b.ball, where)
+      const [inGlove, before] = a.ball ? [a.ball.distanceTo(glove), b.ball.distanceTo(still)] : [0, 0]
+      assert.ok(Math.abs(inGlove - before) < 0.03, `${where}: the ball is ${inGlove} m from his glove hand`)
+      if (t < event.at || t > event.at + 0.7) assert.ok(glove.distanceTo(still) < 1e-9, where)
+      assert.deepEqual(a.legs, b.legs, `${where}: his legs change`)
       if (t < wave.from || t > wave.down)
-        assert.ok(a.arms[1 - a.gloveArm].hand.distanceTo(b.arms[1 - b.gloveArm].hand) < 1e-9, where)
+        assert.ok(a.arms[1 - a.gloveArm].hand.distanceTo(b.arms[1 - b.gloveArm].hand) < 1e-4, where)
+    }
+})
+
+test('he brings the ball up to his belt with his glove elbow down', () => {
+  for (const { pose, event, actor, where } of waves)
+    for (let t = event.at + 0.1; t < event.at + 0.4; t += 1 / 60) {
+      const p = pose(t)
+      const side = p.gloveArm
+      const { stature } = profile(actor)
+      const arm = p.arms[side]
+      assert.ok(arm.hand.z < p.neck.z - 0.16 * stature, `${where}: his glove is up at his neck at ${t}`)
+      solveArm(arm, shoulderCap(p, arm), side ? 1 : -1, stature, p.glove)
+      const under = arm.shoulder.z - arm.elbow.z
+      assert.ok(under > 0.12 * stature, `${where}: his glove elbow is only ${under} m under his shoulder at ${t}`)
     }
 })
 

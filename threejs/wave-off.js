@@ -1,5 +1,6 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { across, angle, clamp, ease, forward, joint, lerp, turn } from './motion.js'
+import { habit } from './prep-step.js'
 import { poseAt } from './tracks.js'
 import { wristFor } from './wrist.js'
 
@@ -12,14 +13,19 @@ import { wristFor } from './wrist.js'
 // out soon after the pitcher hears him (0.3 s, bb_game's CALL_HEARD_S). Four
 // MLB first basemen on film have the arm out 0.25 to 0.5 s after they have the
 // ball and bring it down 0.9 to 1.6 s after it.
-const RISE = [0.12, 0.46]
+const RISE = [0.1, 0.42]
 const LOWER = 0.34
 const DOWN = 1.35
-// Shoulder to palm, as a share of his height scale: a soft elbow, not a locked one.
-const LONG = 0.63
+// Each man has his own signal: how straight the arm is (shoulder to palm, as a
+// share of his height scale), how far the hand is under the shoulder, and how far
+// (rad) his fingers tip from straight up toward the pitcher.
+const signalOf = (id) => ({
+  long: lerp(0.58, 0.65, habit(id, 11)),
+  under: lerp(0, 0.08, habit(id, 12)),
+  tip: lerp(0.25, 0.48, habit(id, 13)),
+})
 // How far (rad) the arm goes across his chest to a pitcher on his glove side.
 const ACROSS = 0.45
-const TIP = 0.35
 
 // When his hand goes up and is down again, or null if this man never calls.
 export function waveOff(play, actor, event) {
@@ -58,8 +64,29 @@ export function waveOffAt(wave, t) {
   return ease(t, wave.from, wave.up) * (1 - ease(t, wave.lower, wave.down))
 }
 
+// He has no throw to make, so the ball comes up only to his belt, with the elbow
+// down at his side. Without this the glove went on up to his chest and the elbow
+// out as high as his shoulder, as if to throw.
+const BELT = 0.2
+function ballToBelt(pose, dt, stature) {
+  const weight = ease(dt, 0.03, 0.12) * (1 - ease(dt, 0.4, 0.65))
+  if (!weight) return
+  const side = pose.gloveArm ? 1 : -1
+  const arm = pose.arms[pose.gloveArm]
+  const front = forward(pose.chest)
+  const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
+  const over = arm.hand.z - pose.pelvis.z - BELT * stature
+  const down = weight * (over + Math.hypot(over, 0.04)) / 2
+  arm.hand.z -= down
+  arm.hand.addScaledVector(front, 0.25 * down)
+  const tucked = across(pose.chest).multiplyScalar(0.35 * side).addScaledVector(front, -0.6).setZ(-1).normalize()
+  arm.elbow = joint(arm.shoulder, arm.hand, pole.lerp(tucked, weight), 0.343 * stature)
+  delete arm.guide
+}
+
 export function drawWaveOff(pose, play, actor, event, t, { stature }) {
   const wave = waveOff(play, actor, event)
+  if (wave) ballToBelt(pose, t - event.at, stature)
   const pitcher = wave && waveOffAt(wave, t) && play.actors.find((a) => a.fielding && (a.id & 127) === 1)
   if (!pitcher) return
   const bare = 1 - pose.gloveArm
@@ -77,9 +104,10 @@ export function drawWaveOff(pose, play, actor, event, t, { stature }) {
   const inner = lerp(0.6, -ACROSS, weight)
   const reach = pose.chest + side * clamp(outward, inner, 1.5)
   const out = across(pose.chest).multiplyScalar(side)
-  // The arm is level and nearly straight, the hand a little under the shoulder.
-  const target = arm.shoulder.clone().addScaledVector(forward(reach), LONG * stature)
-  target.z -= 0.03 * stature
+  // The arm is level and nearly straight.
+  const { long, under, tip } = signalOf(actor.playerId ?? actor.id)
+  const target = arm.shoulder.clone().addScaledVector(forward(reach), long * stature)
+  target.z -= under * stature
   const guide = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
   arm.hand.lerp(target, weight)
   // Round the outside of the chest on the way out and back.
@@ -88,11 +116,11 @@ export function drawWaveOff(pose, play, actor, event, t, { stature }) {
   const pole = out.clone().setZ(-0.8).normalize()
   arm.elbow = joint(arm.shoulder, arm.hand, guide.lerp(pole, weight), 0.343 * stature)
   delete arm.guide
-  arm.open = lerp(arm.open, 1, weight)
+  arm.open = lerp(arm.open, 0.88, weight)
   // "Stay there": palm to the pitcher, fingers up and a little toward him, as
   // far as a wrist goes back on a level arm.
-  const palm = forward(way).multiplyScalar(Math.cos(TIP)).setZ(-Math.sin(TIP))
-  const fingers = forward(way).multiplyScalar(Math.sin(TIP)).setZ(Math.cos(TIP))
+  const palm = forward(way).multiplyScalar(Math.cos(tip)).setZ(-Math.sin(tip))
+  const fingers = forward(way).multiplyScalar(Math.sin(tip)).setZ(Math.cos(tip))
   const frame = new Matrix4().makeBasis(palm.clone().negate(), fingers.clone().cross(palm.clone().negate()), fingers)
   const wrist = { roll: arm.roll ?? 0, hinge: arm.hinge ?? 0, deviation: arm.deviation ?? 0 }
   Object.assign(arm, wristFor(pose, arm, side, stature, frame, wrist, 0, weight))
