@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #990 · The notes on the clubs and on days off now have the numbers of a full season.
 - 2026-12-26 · #989 · The metrics ledger now has the numbers for the arm slots, the jump throw and the other game changes of PR #985.
 - 2026-12-26 · #988 · The metrics ledger now has the numbers for Denver's deeper outfielders and damp baseballs.
 - 2026-12-26 · #985 · Infielders throw from low, high or a jump as the play asks, their throws curve as real ones do, and long throws to first come in low or on one hop. New leagues start with strong and weak clubs, and computer clubs give their regulars days off.
