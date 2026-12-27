@@ -21,7 +21,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -1361,7 +1361,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   const balance = run.balance * (actor.fielding ? moving : 1)
   const accelSink = 0.045 * Math.max(0, run.drive) * moving
-  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink
+  // A runner who has just stopped is still down on bent knees.
+  const bob = (run.bob - 0.04 * Math.abs(run.drive)) * moving - accelSink -
+    (actor.fielding ? 0 : run.sit * (1 - moving))
   // Take the ball with the knees bent and the hips back. For one between
   // the belt and the chest get lower still, to keep the fingers up.
   const form = event?.form
@@ -1440,7 +1442,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       0.14 * reach +
       0.55 * out -
       0.086 * load +
-      0.082 * stepThrough,
+      0.082 * stepThrough -
+      SETTLE_BACK * run.settle * style.stature,
     lerp(
       0.92 * style.stature +
         (actor.fielding ? 0 : 0.044 * run.stand) -
@@ -2066,7 +2069,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
     ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
-    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase
+    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live
 
   // On the run he looks down past his hand, then up at the target.
   const lowered = runs * !leaps * ease(dt, -0.2, 0) * (1 - ease(release, ...LOOKS))

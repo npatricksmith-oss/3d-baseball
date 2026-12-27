@@ -32,6 +32,8 @@ const PEEK_S = 0.45
 const THIRD_STEP_S = 0.62
 // The last metres to a bag he looks at the bag.
 const FIND_BAG = 4.5
+// On the last steps he drops his chin to see it, at most this much (rad).
+const CHIN_DOWN = 0.22
 // A ball this far from home has gone through the infield.
 const THROUGH = 45
 
@@ -73,6 +75,7 @@ function plan(play, actor, contact, base, facing) {
     const off = Math.hypot(ball.x - here.x, ball.y - here.y)
     let to = 0
     let onBall = 0
+    let down = 0
     if (heading != null && t < over + 0.3) {
       const far = between(heading, angle(ball.clone().sub(here)))
       // On his first steps away from it he looks right back over it, with his chest turned too.
@@ -83,6 +86,12 @@ function plan(play, actor, contact, base, facing) {
       const see = side * Math.min(Math.abs(far), most)
       let watch = off > 1.2
       const running = speed > 3
+      // He finds the bag before he looks for the ball again.
+      const bag = !actor.fielding && base && speed > 0.5 && t > contact ? nextBag(track, t, base) : null
+      if (bag && bag.away < FIND_BAG) {
+        watch = false
+        down = CHIN_DOWN * ease(-bag.away, -FIND_BAG, -1.5) * (1 - ease(speed, 5.5, 7))
+      }
       if (running && t > contact) {
         // Glance only as often as he needs to.
         const hard = Math.abs(far) > (actor.fielding ? 1.95 : 1.1)
@@ -100,10 +109,9 @@ function plan(play, actor, contact, base, facing) {
             const peek = leaving > THIRD_STEP_S && leaving < THIRD_STEP_S + PEEK_S
             watch = peek || (watch && leaving > THIRD_STEP_S && Math.hypot(ball.x, ball.y) > THROUGH)
           }
-          if (next && next.away < FIND_BAG) watch = false
           // With the ball behind him the third-base coach is his eyes, from
           // two thirds of the way to second (Swenson, "Base running", 2015).
-          else if (!watch && hard && (next?.i === 3 || (next?.i === 2 && next.away < base / 3))) {
+          if (!watch && hard && next?.away >= FIND_BAG && (next?.i === 3 || (next?.i === 2 && next.away < base / 3))) {
             const coach = between(heading, angle(coachBox(base).sub(here)))
             if (Math.abs(coach) < 1.2) to = coach
           }
@@ -118,18 +126,20 @@ function plan(play, actor, contact, base, facing) {
     if (last) {
       at += clamp((to - at) * FOLLOW * STEP_S, -NECK_SPEED * STEP_S, NECK_SPEED * STEP_S)
       onBall = lerp(last[3], onBall, Math.min(1, FOLLOW * STEP_S))
+      down = lerp(last[5], down, Math.min(1, FOLLOW * STEP_S))
     } else at = to
     const way = heading ?? 0
     // What he would look at if his body pointed some other way than planned.
     const seen = way + at + between(way + at, angle(ball.clone().sub(here))) * onBall
-    out.push([way, at, last ? last[2] + between(last[2], seen) : seen, onBall, clamp(Math.atan2(ball.z - 1.7, Math.max(off, 1.45)), -0.5, 0.8)])
+    out.push([way, at, last ? last[2] + between(last[2], seen) : seen, onBall, clamp(Math.atan2(ball.z - 1.7, Math.max(off, 1.45)), -0.5, 0.8), down])
   }
   return { start, out, contact, ball: play.ball }
 }
 
 // Where he looks at `t`: how far he turns his head from the way his body was
 // planned to point, the heading of what he looks at, how much of his attention
-// the ball has, from 0 to 1, and how far above his eyes it is, in radians. Null before
+// the ball has, from 0 to 1, how far above his eyes it is, in radians, and how far
+// he drops his chin to see a bag he comes to. Null before
 // the play is live or when nothing is hit. A fielder brings `facing`, the way
 // his body points at any time, and `cover`, the stance at a bag it comes from.
 export function eyesAt(play, actor, t, contact, base, facing = null, cover = null) {
@@ -144,8 +154,8 @@ export function eyesAt(play, actor, t, contact, base, facing = null, cover = nul
   const { start, out } = kept
   const i = clamp((t - start) / STEP_S, 0, out.length - 1)
   const [a, b] = [out[Math.floor(i)], out[Math.ceil(i)]]
-  const [planned, turned, heading, ball, up] = a.map((v, k) => lerp(v, b[k], i % 1))
-  return { facing: planned, turned, heading, ball, up }
+  const [planned, turned, heading, ball, up, down] = a.map((v, k) => lerp(v, b[k], i % 1))
+  return { facing: planned, turned, heading, ball, up, down }
 }
 
 // How far off to one side he looks from `facing`. That is the planned turn while
