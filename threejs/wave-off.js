@@ -14,7 +14,7 @@ import { wristFor } from './wrist.js'
 // MLB first basemen on film have the arm out 0.25 to 0.5 s after they have the
 // ball and bring it down 0.9 to 1.6 s after it.
 const RISE = [0.1, 0.42]
-const LOWER = 0.34
+const LOWER = 0.4
 const DOWN = 1.35
 // Each man has his own signal: how straight the arm is (shoulder to palm, as a
 // share of his height scale), how far the hand is under the shoulder, and how far

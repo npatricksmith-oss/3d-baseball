@@ -191,10 +191,19 @@ function headingAlong(actor, contact, cover) {
 // He comes side-on first and then opens to his target: a relay man turns to his
 // glove side for that, all in one direction. `sideways` is how far, in radians.
 const SIDE_ON = 0.9
+// Taking a toss on his way over a base he runs on with his hips along his way, and only
+// turns this part of the way to the thrower.
+const ON_THE_WAY = 0.2
+// How far his body stays behind the toss, in metres: the recording has the ball at his middle.
+const TOSS_BEHIND = 0.3
+const tossOnTheWay = (event) =>
+  event.actor.runOut != null && event.height > 0.9 && event.touches?.length && !event.reached && event.throwAt == null
 function facings(actor, event, headingAt, incoming, outgoing, sideways) {
   const ready = headingAt(squareFrom(event) + 0.35)
   const receive = event.reached
     ? turn(ready, incoming - event.beyond, 1) + event.beyond
+    : tossOnTheWay(event)
+    ? lerp(ready, receiving(actor.track, event.at, incoming, ready), ON_THE_WAY)
     : receiving(actor.track, event.at, incoming, ready)
   return { receive, aim: turn(receive, outgoing + sideways, 1) - sideways }
 }
@@ -1398,7 +1407,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const fly = flyHands(event)
   // On his way over a base to throw it on he keeps his hips up, and only his hands go down.
   const upright = event?.bag && event.throwAt != null ? 0.3 : 1
-  const athletic = upright * under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
+  // A toss that he takes on his way over a base he takes without a crouch, holds in both
+  // hands at his chest until he is over the base, and stays bent over it for longer.
+  const tossed = event && tossOnTheWay(event) ? 1 : 0
+  const athletic = (1 - 0.7 * tossed) * upright * under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
   const bend = split?.pivot
     ? (split.straddle ? 0.17 : 0.088) * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
@@ -1600,21 +1612,24 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ? (1 - ease(event.height, 0.45, 1.05)) * ease(dt, -0.24, -0.035) * (1 - ease(dt, 0.24, 0.41))
       : 0
   const front = forward(heading)
-  // Once he runs with the ball his hips are over his steps, as those of any runner.
+  // Once he runs with the ball his hips are over his steps, as those of any runner:
+  // soon after a throw he takes at his chest, later if he comes up from the ground.
   const runsWithIt = event && !event.diving
-    ? ease(speed, 1.5, 3) * ease(dt, 0.3, 0.75) * (event.throwAt == null ? 1 : ease(event.throwAt - t, 0.6, 1.1)) : 0
+    ? ease(speed, 1.5, 3) * ease(dt, ...(event.height > 0.9 ? [0, 0.18] : [0.3, 0.75])) * (event.throwAt == null ? 1 : ease(event.throwAt - t, 0.6, 1.1)) : 0
   // He looks for the base and leans that way, and comes up once he has stepped on it.
   const onto = runsWithIt && actor.runOut != null ? event.touches.at(-1)?.at : null
-  const overBag = onto == null ? 0 : ease(t, onto - 0.05, onto + 0.45)
-  const findsBag = onto == null ? 0 : ease(t, onto - 1, onto - 0.6) * (1 - ease(t, onto, onto + 0.3))
+  const overBag = onto == null ? 0 : tossed ? ease(t, onto + 0.1, onto + 0.9) : ease(t, onto - 0.05, onto + 0.45)
+  const findsBag = onto == null ? 0 : tossed ? ease(dt, 0, 0.12) * (1 - ease(t, onto + 0.15, onto + 0.6))
+    : ease(t, onto - 1, onto - 0.6) * (1 - ease(t, onto, onto + 0.3))
   // Lean into a run while keeping the held ball in front of the chest.
   const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) * (1 - runsWithIt) : 0
   // Come forward off the heels again to reach for a runner.
   const tag = tagAfter(event)
   // Going at his target he is already back over his rear leg as the hands part.
-  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack) * (1 - runsWithIt)
+  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack) * (1 - Math.max(runsWithIt, tossed))
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
-  neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling + 0.09 * style.stature * runsWithIt * (1 - overBag))
+  neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling +
+    (tossed ? 0.26 * ease(dt, -0.4, 0) : 0.09 * runsWithIt) * style.stature * (1 - overBag))
   // On a base he goes back over that leg all the way from the catch to the throw,
   // however short the time is.
   const pivots = event?.bag && event.throwAt != null && !flip && !event.pickoff && release < 0
@@ -1759,6 +1774,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         LOOSE_SHOULDER * loosely -
         (side === throwingSide ? drop : -drop),
     )
+  // On his way over a base he comes behind the toss over some steps, not in one.
+  if (tossed) {
+    const behind = TOSS_BEHIND * ease(dt, -0.9, -0.05) * (1 - ease(dt, 0, 0.45))
+    pelvis.addScaledVector(front, -behind)
+    neck.addScaledVector(front, -behind)
+  }
   let pocket
   let receiveBack = 0
   if (field) {
@@ -1776,10 +1797,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         // from a base, or to tag a runner, he would otherwise go round the ball in a circle.
         const ahead = (pivots || tag) && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
-        const space = (event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
+        const space = (tossed ? 0.3 : event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
         neck.addScaledVector(ahead, -receiveBack)
-        pelvis.addScaledVector(ahead, -(event.bag ? 0.75 : 0.88) * receiveBack)
+        pelvis.addScaledVector(ahead, -(tossed ? 0.8 : event.bag ? 0.75 : 0.88) * receiveBack)
       }
       // Behind the edge of the bag, over the foot he turns on.
       if (split?.straddle) {
@@ -1920,8 +1941,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const span = pelvis.clone().addScaledVector(hipOffset, plantSide).sub(anchor)
     span.z -= bagHeight
     const excess = Math.max(0, span.length() - (split ? 1.01 : 0.934) * style.stature)
-    pelvis.addScaledVector(span.normalize(), -excess * plant)
-    if (!split) neck.addScaledVector(span, -excess * plant * 0.688)
+    pelvis.addScaledVector(span.normalize(), -excess * plant * (1 - 0.5 * tossed))
+    if (!split) neck.addScaledVector(span, -excess * plant * (1 - 0.5 * tossed) * 0.688)
   }
   if (split?.stepThrough && dt > 0) {
     // The first held sample jumps back to the bag. Transfer weight
@@ -2696,9 +2717,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (mine) grasp.copy(point(neck, chest, side * (glove ? 0.1 : 0.05), 0.33, -0.4 * style.stature))
       // On the run it goes along in front of his ribs, and comes a little with his arm.
       else if (runsWithIt)
-        grasp.lerp(point(neck, chest, side * (glove ? 0.13 : 0.05), 0.32 * style.stature, -0.3 * style.stature).lerp(hand, glove ? 0.5 : 0), runsWithIt)
+        grasp.lerp(point(neck, chest, side * (glove ? 0.13 : 0.05), 0.32 * style.stature, -0.3 * style.stature).lerp(hand, glove && !tossed ? 0.5 : 0), runsWithIt)
       const up = mine ? ease(dt, 0.03, 0.3 + 0.22 * lowBall) : 1
-      const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide)) * (1 - runsWithIt)
+      const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide) * (1 - tossed)) * (1 - runsWithIt * (1 - tossed))
       hand.lerp(grasp, hold * (glove ? up : cover) * (1 - longArm))
     }
     if (scoop.gather) {
