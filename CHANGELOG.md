@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #995 · A play report that cannot be sent is now kept and sent by itself the next time a game is open, and the message says what to do.
 - 2026-12-26 · #994 · The wall behind home plate is now plain, so no emblem shows behind the bat.
 - 2026-12-26 · #990 · The notes on the clubs and on days off now have the numbers of a full season.
 - 2026-12-26 · #989 · The metrics ledger now has the numbers for the arm slots, the jump throw and the other game changes of PR #985.
