@@ -42,6 +42,8 @@ const LOW_M = 0.07
 // He gives up the target for the ball over this time before he catches it. In
 // less time the mitt has to rush down to a low throw on the far side of the bag.
 const CATCH = [-0.6, 0]
+// A throw he does not take at the bag has him off it after this long.
+const OFF_S = 0.45
 // To a ball this far to the side of the bag the mitt goes straight and starts at once. The body
 // alone would bring it there in the last instant.
 const WIDE_M = [0.35, 0.6]
@@ -90,7 +92,8 @@ function layOut(play, actor, base) {
       const wide = ease(spot.clone().setZ(0).distanceTo(bag), ...WIDE_M)
       return { ...plan, ball: { at: mine.at, spot, wide }, track: [track[0]] }
     }
-    return { ...plan, go: 0, track }
+    // The way he faces once he is off. He turns to it by one side all the way.
+    return { ...plan, go: 0, track, faces: poseAt(track, OFF_S).yaw }
   }
   // The recording has him on his fielding spot when the pitch is let go.
   const there = track.findIndex(([, p]) => new V(...p).setZ(0).distanceTo(spot) > 0.3)
@@ -243,7 +246,10 @@ export function holdRunner(pose, plan, t, style, blend) {
     return body
   }
   if (t <= go) return hold
-  if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
+  if (arrive == null) {
+    const round = turn(0, plan.faces - hold.hips, 1)
+    return blend(hold, pose, t / OFF_S, turn(round, pose.hips - hold.hips, 1))
+  }
   const u = (t - go) / (arrive - go)
   const body = blend(hold, pose, evenly(u), turn(0, pose.hips - hold.hips, 1))
   const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))
