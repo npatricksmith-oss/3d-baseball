@@ -52,15 +52,33 @@ function waitsAt({ play, contact, route, own, info, plan }) {
   return there.length < 5 || there.some((t) => plan.reaches(t) < 0.9) ? [] : there
 }
 
-// Sixteen games, and more until somebody waits at a wall: that is rare.
-const games = await gamesUntil(Array.from({ length: 16 }, (_, i) => i + 1),
-  [(game) => atWalls(game).some((man) => waitsAt(man).length)], 100, wholeGames)
-const men = games.flatMap(atWalls)
+// The moments in which he comes to a wall too fast to stop, with his speed.
+function hitsAt({ route, own, actor }) {
+  return route.flatMap(([at, gap], i) => {
+    if (i < 4 || i >= route.length - 30) return []
+    const speed = (route[i - 4][1] - gap) * 30 / 4
+    if (gap > 0.42 || route[i - 1][1] <= 0.42 || speed < 2.6) return []
+    // He has no time for it just before or after he takes or throws the ball.
+    if (own.some((e) => [e.at, e.throwAt].some((s) => s != null && s > at - 0.55 && s < at + 1.6) || e.riseAt > at - 0.6)) return []
+    // Nor does he come back off it if he goes on along it.
+    const stops = [at + 0.2, at + 0.6].map((s) => poseAt(actor.track, s).position)
+    if (stops[0].distanceTo(stops[1]) > 0.7 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) return []
+    return [{ at, speed }]
+  })
+}
+const span = (from, to, step = 1 / 30) => Array.from({ length: Math.max(0, Math.floor((to - from) / step) + 1) }, (_, i) => from + i * step)
+const handOut = (man, at) => !span(at - 0.3, at + 0.4).some((t) => man.plan.reaches(t) < 0.95)
+
+// Sixteen games, and more until somebody waits at a wall. One who goes into it with a
+// hand out is rarer still, so that test can read on.
+const first = Array.from({ length: 16 }, (_, i) => i + 1)
+const waited = (game) => atWalls(game).some((man) => waitsAt(man).length)
+const goesIn = (game) => atWalls(game).some((man) => hitsAt(man).some(({ at }) => handOut(man, at)))
+const men = (await gamesUntil(first, [waited], 100, wholeGames)).flatMap(atWalls)
 const palm = (man, t) => {
   const pose = man.pose(t)
   return man.gapAt(pose.arms[1 - pose.gloveArm].hand)
 }
-const span = (from, to, step = 1 / 30) => Array.from({ length: Math.max(0, Math.floor((to - from) / step) + 1) }, (_, i) => from + i * step)
 
 test('a man at a wall under a ball in the air has his free hand on it', (ctx) => {
   let waits = 0
@@ -76,26 +94,17 @@ test('a man at a wall under a ball in the air has his free hand on it', (ctx) =>
   ctx.diagnostic(`${waits} men wait at a wall`)
 })
 
-test('a man who comes to a wall too fast goes into it with his hand out, and comes back off it', (ctx) => {
+test('a man who comes to a wall too fast goes into it with his hand out, and comes back off it', async (ctx) => {
   let [hits, hands] = [0, 0]
-  for (const man of men) {
-    const { route, own } = man
-    for (let i = 4; i < route.length - 30; i++) {
-      const [at, gap] = route[i]
-      const speed = (route[i - 4][1] - gap) * 30 / 4
-      if (gap > 0.42 || route[i - 1][1] <= 0.42 || speed < 2.6) continue
-      // He has no time for it just before or after he takes or throws the ball.
-      if (own.some((e) => [e.at, e.throwAt].some((s) => s != null && s > at - 0.55 && s < at + 1.6) || e.riseAt > at - 0.6)) continue
-      // Nor does he come back off it if he goes on along it.
-      const stops = [at + 0.2, at + 0.6].map((s) => poseAt(man.actor.track, s).position)
-      if (stops[0].distanceTo(stops[1]) > 0.7 || route.slice(i, i + 24).some(([, g]) => g > 0.6)) continue
+  for (const man of (await gamesUntil(first, [waited, goesIn], 100, wholeGames)).flatMap(atWalls)) {
+    for (const { at, speed } of hitsAt(man)) {
       hits++
       const neck = span(at, at + 0.9, 1 / 60).map((t) => man.gapAt(man.pose(t).neck))
       const deep = Math.min(...neck.slice(0, 18))
       assert.ok(deep < 0.42, `${man.label}, t=${at.toFixed(2)}: his chest stays ${deep.toFixed(2)} m from the wall`)
       // A soft one only gives a little.
       if (speed > 3.6) assert.ok(Math.max(...neck.slice(neck.indexOf(deep))) > deep + 0.02, `${man.label}, t=${at.toFixed(2)}: he stays in the wall`)
-      if (span(at - 0.3, at + 0.4).some((t) => man.plan.reaches(t) < 0.95)) continue
+      if (!handOut(man, at)) continue
       hands++
       assert.ok(span(at, at + 0.3).some((t) => palm(man, t) < 0.08), `${man.label}, t=${at.toFixed(2)}: no hand on the wall`)
     }
