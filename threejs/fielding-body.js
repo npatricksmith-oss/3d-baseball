@@ -70,6 +70,10 @@ const THROUGH_FAR = [
   [0.34, 0.58, 0.06], [0.55, 0.33, 0.02], [0.85, 0.14, 0],
 ]
 
+// How much deeper an infielder bows after the ball in his hardest throw. Read from the same
+// films: the harder he throws, the farther his chest goes on over the front leg.
+const DEEPER = 0.6
+
 // The plays that are drawn this way. On a bag, in a dive, at a tag and on a
 // pickoff he has other places to be.
 export function fieldsFreely(event) {
@@ -435,7 +439,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     ...waits ? stood.map((s) => [s, lerp(0.6, 0.2, waits), 0]) : [],
     [before(0.36, 0.38), infield ? lerp(lerp(lerp(0.52, 0.76, setting), 0.88, folded), 0.22, waits) : 0.3, 0],
   )
-  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? folded * (1 - runs) * (1 - beside) : 0 }
+  return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? folded * (1 - runs) * (1 - beside) : 0,
+    deeper: infield && !leaps && (event.actor.id & 127) !== 2 ? DEEPER * effort * (1 - runs) * (1 - hurries) : 0 }
 }
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
@@ -470,16 +475,17 @@ function bodyOf(event, t, { root, heading, bob, stature, key, until, ...given })
   const lean = forward(heading).multiplyScalar(f).addScaledVector(across(heading), s)
   if (throwAt != null) {
     const [toward, over] = curve(t - throwAt, line)
+    const on = 1 + (made.deeper ?? 0) * ease(t - throwAt, 0, 0.13)
     const low = line === TRUNK ? stoops(t - throwAt, event) : 1
     // In a hurry he is bent already as his arm goes back, and does not sit up before he throws.
     const stoop = curve(0, line)[0] * size + rush
     const bends = (most, more) => clamp(most - toward * size, 0, more * rush)
     const bent = lerp(bends(Math.max(BOWED, stoop), 1), bends(stoop, 1.8), t < throwAt ? made.hurries : 0) *
       (1 - ease(t, throwAt + 0.12, throwAt + 0.5))
-    const through = forward(aim).multiplyScalar(toward * size + bent).addScaledVector(across(aim), -given.side * over * low * size * tilt)
+    const through = forward(aim).multiplyScalar(toward * size * on + bent).addScaledVector(across(aim), -given.side * over * low * size * tilt)
     if (sideArmed) {
-      const [on, aside] = curve(t - throwAt, BESIDE)
-      through.lerp(forward(aim).multiplyScalar(on).addScaledVector(across(aim), -given.side * aside), sideArmed)
+      const [bow, aside] = curve(t - throwAt, BESIDE)
+      through.lerp(forward(aim).multiplyScalar(bow * on).addScaledVector(across(aim), -given.side * aside), sideArmed)
     }
     // An infielder is up out of the pickup before he takes the ball back. After a
     // backhand he is still bent as he stops himself on his back foot.

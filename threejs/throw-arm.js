@@ -160,9 +160,13 @@ const paced = (release, hard) => {
   return release < JOIN[1] * slow ? release - JOIN[1] * (slow - 1) : release / slow
 }
 
-function reach(release, { shoulder, spine, chest, side, length, soft = 0, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
+// After the hardest throws an infielder's arm goes on, long, down past his other knee. After softer
+// ones it stays nearer to him (upper arm and bend, in degrees).
+const PAST = [-14, -12]
+
+function reach(release, { after = 0, shoulder, spine, chest, side, length, soft = 0, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
-  const at = paced(release, hard) * (1 - 0.58 * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
+  const at = paced(release, hard) * (1 - lerp(0.58, 0.34, after) * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)
@@ -185,14 +189,18 @@ function reach(release, { shoulder, spine, chest, side, length, soft = 0, own = 
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
   const made = [raise, ahead, back, bend]
+  const past = after * ease(release, 0.03, 0.12)
   // The softer the throw, the more his arm goes the short way.
   if (soft) curve(release, SOFT).forEach((a, i) => (made[i] = lerp(made[i], a, soft)))
-  const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28)
+  const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28) * (1 - soft * ease(release, 0.04, 0.16))
   if (beside) {
     const near = ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
     const low = LOWEST.map((a, i) => near * (a * ease(slot, 0.65, 1) + HIGHEST[i] * (1 - ease(slot, 0.3, 0.65))))
     curve(at, SIDE).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], beside)))
   }
+  made[0] += PAST[0] * past
+  // Then the elbow bends again, and the hand comes up in front of his belt.
+  made[3] = Math.max(8, made[3] + PAST[1] * past) + 45 * after * ease(release, 0.24, 0.42)
   const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
   if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
   if (leaps) {

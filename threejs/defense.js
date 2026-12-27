@@ -1555,6 +1555,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His hips open a little sooner, over the long step.
   const squarer = event?.releaseHeight && inside && !runs
     ? Math.max(sideArm(slotOf(event.releaseHeight, style.stature)), 0.7 * highArm(event.releaseHeight, style.stature)) : 0
+  // The harder he throws, the farther his hips and his chest go on past the target.
+  const goesOn = (keys, most) => keys.map(([s, a]) => [s, s > 0 ? a * lerp(0.8, most, effort) : a])
   const closed = (keys, first = 0) => squarer ? keys.map(([s, a]) => [s, a - squarer * (0.75 * Math.max(0, a - 88) + first * ease(s, -0.4, -0.24) * (1 - ease(s, -0.18, -0.07)))]) : keys
   const hipTurn = twist(
     heading + 0.039 * sway +
@@ -1562,7 +1564,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     run.body.hips * rotation +
     throwingSide * (throwMove - 0.68 * toss) * hipCoil +
     (inSet ? setHold * (inSet.hips - inSet.chest) : 0),
-    swung ? FLIP_HIPS : leaps ? JUMP_HIPS : runs > 0.5 ? RUN_HIPS : inside ? closed(infieldHips, 14) : throwHips, 0, EASY_HIPS,
+    swung ? FLIP_HIPS : leaps ? JUMP_HIPS : runs > 0.5 ? RUN_HIPS : inside ? goesOn(closed(infieldHips, 14), 1.4) : throwHips, 0, EASY_HIPS,
   )
   const hips = recover ? turn(hipTurn, split.stepHeading, recover) : hipTurn
   // Sample the same driving turn later at each link. Leave the recorded
@@ -1587,7 +1589,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // An outfielder with time turns his chest a little more away from the target
   // while his hips already open, and unwinds from there.
   const wind = long * windUp * throwingSide * 0.19 * ease(release, -0.36, -0.2) * (1 - ease(release, -0.16, -0.075))
-  const chestKeys = swung ? FLIP_CHEST : leaps ? JUMP_CHEST : runs > 0.5 ? RUN_CHEST : inside ? closed(infieldChest) : throwChest
+  const chestKeys = swung ? FLIP_CHEST : leaps ? JUMP_CHEST : runs > 0.5 ? RUN_CHEST : inside ? goesOn(closed(infieldChest), 1.75) : throwChest
   const chest = twist(upperTurn(1.38 * lag), chestKeys, 1.38 * (lag - 0.06), EASY_CHEST) + wind
   const shoulders = twist(upperTurn(1.55 * lag), chestKeys, 1.55 * lag - 1.38 * 0.06, EASY_CHEST) + wind
   // Get the throwing shoulder to the side of a ground ball, leaving
@@ -2504,7 +2506,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const short = (actor.id & 127) <= 6 ? 1 : 0
     const slot = short && !quick ? slotOf(releasePoint.z, style.stature) : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, soft, own: loads, short, long, quick: compact, slot, high: short && !quick ? highArm(releasePoint.z - (leaps ? highest(releasePoint.z, style.stature) - 0.95 * style.stature : 0), style.stature) : 0, leaps, round: leaps ? 0 : circle, runs: leaps ? 0 : runs })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, soft, after: inside && !runs && !leaps ? effort : 0, own: loads, short, long, quick: compact, slot, high: short && !quick ? highArm(releasePoint.z - (leaps ? highest(releasePoint.z, style.stature) - 0.95 * style.stature : 0), style.stature) : 0, leaps, round: leaps ? 0 : circle, runs: leaps ? 0 : runs })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
