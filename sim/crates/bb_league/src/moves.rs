@@ -82,7 +82,7 @@ pub(crate) fn men(lens: &Lens, club: TeamId, players: &[PlayerId], model: &Value
             bats: p.bats,
             grades: &view.grades,
             pitches: p.arsenal.len(),
-            number: p.number,
+            number: p.wants_number(),
         };
         Man {
             rated: Rated::new(&seen, model),
