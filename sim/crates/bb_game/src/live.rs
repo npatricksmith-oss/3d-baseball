@@ -2455,13 +2455,12 @@ impl Track {
         let field = self.roll_field.unwrap_or_default();
         // One step of the roll (or the slide).
         let slide = self.slide;
-        let open = |s: [f64; 6], h: f64, still: f64| -> [f64; 6] {
+        let open = |s: [f64; 6], h: f64, still: f64, surf: &bb_physics::ground::Surface| -> [f64; 6] {
             let (v, a) = (Vec3::new(s[2], s[3], 0.0), Vec3::new(s[4], s[5], 0.0));
             let sp = v.norm();
             if sp <= 0.0 {
                 return s;
             }
-            let surf = field.surface_at(s[0], s[1]);
             // Between the slide's slowing and the roll's by the chance that it still slides.
             let mix = |sliding: f64, rolling: f64| still * sliding + (1.0 - still) * rolling;
             let (law, drag, air) = (
@@ -2480,14 +2479,18 @@ impl Track {
             let h = (t - tr.t).min(AGENT_DT);
             let still = slide.chance(tr.t + 0.5 * h);
             let s0: [f64; 6] = core::array::from_fn(|k| comps(tr.x[IX[k] / 3])[IX[k] % 3]);
-            let s1 = open(s0, h, still);
+            // The ground under his estimate, for the small changes about it too: beside an edge
+            // of the dirt, one of them would roll on the grass, and his doubt of the ball's
+            // speed would jump.
+            let surf = field.surface_at(s0[0], s0[1]);
+            let s1 = open(s0, h, still, &surf);
             let mut f = [[0.0; 6]; 6];
             for c in 0..6 {
                 let d = 1e-4;
                 let (mut sp, mut sm) = (s0, s0);
                 sp[c] += d;
                 sm[c] -= d;
-                let (gp, gm) = (open(sp, h, still), open(sm, h, still));
+                let (gp, gm) = (open(sp, h, still, &surf), open(sm, h, still, &surf));
                 for (row, fr) in f.iter_mut().enumerate() {
                     fr[c] = (gp[row] - gm[row]) / (2.0 * d);
                 }
@@ -2530,9 +2533,8 @@ impl Track {
             let v0 = tr.x[1];
             if still * (1.0 - still) > 1e-6 && v0.norm() > 0.0 {
                 let sp = v0.norm();
-                let mu_r = field.surface_at(s0[0], s0[1]).mu_r;
-                let gap =
-                    slide.decel + slide_air * sp * sp - (mu_r * bb_math::units::G + air * sp * sp);
+                let gap = slide.decel + slide_air * sp * sp
+                    - (surf.mu_r * bb_math::units::G + air * sp * sp);
                 let q = still * (1.0 - still) * gap * gap * SQRT_PI * slide.sd * h;
                 let dir = v0 * (1.0 / sp);
                 for (ax, dx) in [dir.x, dir.y].into_iter().enumerate() {
@@ -16508,6 +16510,7 @@ mod tests {
     mod overthrow_tests;
     mod pickup_tests;
     mod retouch_tests;
+    mod roll_edge_tests;
     mod rounding_tests;
     mod rundown_behind_tests;
     mod shuffle_stop_tests;
