@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1017 · The undershirt ends neatly at the collar piping, leaving the front of the jersey clean.
 - 2026-12-27 · #897 · Players wear their last names above their numbers on the backs of their jerseys.
 - 2026-12-27 · #892 · The baseball looks more in proportion to the fielders on a phone, even on a wide shot.
 - 2026-12-27 · #822 · We measured again how much hitters gain against a pitcher of the other hand: in the major leagues it is a clear advantage, and in our game it is almost missing, so fixing that comes before managers play the matchups.
