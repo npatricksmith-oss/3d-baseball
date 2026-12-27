@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #991 · Pitches can now get past the catcher and runners move up on them, the runner on third walks off his base with the pitch, infielders let ground balls come to them, errors fall to the fielders who make them in the majors, pitchers field from where they land, and hitters can stop a swing late.
+- 2026-12-27 · #1002 · Computer clubs now draft the players they would pay the most for, so you can no longer gain by trading away a first-round pick when scouting is off.
 - 2026-12-27 · #1000 · The score box clears the previous batter, and a card shows the next hitter’s name, number, statistics and a fact as he walks up.
 - 2026-12-27 · #982 · Music plays at every change of sides, with “Take Me Out to the Ball Game” in the middle of the seventh, a new country song between innings and a country-pop walk-up for a home hitter.
 - 2026-12-26 · #995 · A play report that cannot be sent is now kept and sent by itself the next time a game is open, and the message says what to do.
