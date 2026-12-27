@@ -911,6 +911,17 @@ mod tests {
         assert!(checked >= 3, "only {checked} runners compared");
     }
 
+    /// When the pitch got away from the catcher: from there on a runner can run (#491).
+    fn got_away_at(step: &crate::game::PitchStep) -> f64 {
+        step.facts
+            .iter()
+            .find_map(|f| match f {
+                bb_rules::Input::PitchGotAway { t, .. } => Some(*t),
+                _ => None,
+            })
+            .unwrap_or(f64::INFINITY)
+    }
+
     // A runner's lead is a shuffle, never a run, before the ball is hit (owner's play 78: "he
     // must scoot realistically and not break for home"), and it shows on every pitch: on a
     // pitch that is not hit he stops and goes back to his lead. Runners sent on the pitch
@@ -971,7 +982,7 @@ mod tests {
                 // third of a runner's top speed, 8.2 m/s), until the umpire's call of a base
                 // awarded to him (a walk), after which he jogs to it.
                 let walked = step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, .. } if runner == id));
-                let award_call = if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY };
+                let award_call = got_away_at(&step).min(if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY });
                 let until = t_c.unwrap_or(f64::INFINITY).min(award_call);
                 for w in knots.windows(2).filter(|w| w[1].0 <= until + 1e-4) {
                     let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
