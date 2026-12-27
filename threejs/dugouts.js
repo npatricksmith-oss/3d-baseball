@@ -4,6 +4,7 @@ import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
 import { HIP_HALF, legTarget } from './legs.js'
 import { profile } from './profiles.js'
 import { gazeAt, neckTurn } from './crew-look.js'
+import { furnishDugout } from './dugout-equipment.js'
 import { pitchEnd } from './tracks.js'
 
 // Dugout architecture, bench rosters (9 starters + 4 reserves + manager per side),
@@ -251,6 +252,12 @@ export function buildDugouts(parent, park) {
       boxP(lx - 0.04, lx + 0.04, benchO0 + 0.05, benchO1 - 0.05, PIT_FLOOR, BENCH_SEAT_Z - 0.06, steelMat)
     }
 
+    const interior = new T.Group()
+    interior.name = 'dugout-interior'
+    interior.position.set(mapPlate(0), PIT_DEEP, PIT_FLOOR)
+    interior.scale.x = d.fromNearPlate ? 1 : -1
+    furnishDugout(interior, d.length, benchStart, benchEnd, roofMat.color)
+    dugout.add(interior)
     group.add(dugout)
   }
 
