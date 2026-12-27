@@ -985,8 +985,15 @@ mod tests {
                 let award_call = got_away_at(&step).min(if walked && t_c.is_none() { step.pitch_flight.last().t + UMPIRE_SIGNAL_S } else { f64::INFINITY });
                 let until = t_c.unwrap_or(f64::INFINITY).min(award_call);
                 for w in knots.windows(2).filter(|w| w[1].0 <= until + 1e-4) {
-                    let v = (w[1].1 - w[0].1).norm() / (w[1].0 - w[0].0);
-                    assert!(v <= sh.speed_mps + 0.05, "play {} runner {id:#x}: {v:.2} m/s at {:.2} s", step.play, w[0].0);
+                    // Two knots can be a microsecond apart, where the stored places round off.
+                    let (moved, dt) = ((w[1].1 - w[0].1).norm(), w[1].0 - w[0].0);
+                    let most = (sh.speed_mps + 0.05) * dt + 1e-5;
+                    assert!(
+                        moved <= most,
+                        "play {} runner {id:#x}: {moved:.3} m in {dt:.3} s at {:.2} s",
+                        step.play,
+                        w[0].0
+                    );
                 }
                 let gone = knots.iter().filter(|k| k.0 <= award_call).map(|k| (k.1 - *standing).norm()).fold(0.0, f64::max);
                 if t_c.is_none() {
