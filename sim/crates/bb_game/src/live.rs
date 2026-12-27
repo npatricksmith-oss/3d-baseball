@@ -1700,11 +1700,17 @@ const PIVOT_MIN_P: f64 = 0.1;
 /// "under about 12 m"]. Within it the fielder flips when the flip gets there first by his own
 /// timing (agent-models §5.5).
 const FLIP_MAX_M: f64 = 12.0;
+/// The first baseman tosses the ball to the man who covers first from up to here, m [S]: MLB's
+/// first basemen do so at 32 mph in the middle, and one in ten as softly as 27, on ground balls
+/// taken 8 m from the bag and 20 m from it alike (Statcast 2024, 407 throws;
+/// docs/calibration/2026-12-27-first-base-toss.md).
+const FIRST_TOSS_MAX_M: f64 = 20.0;
 /// The flip's catch-to-release at a `Transfer` grade of 50, s [E, unsourced: the diagnosis
 /// note's 0.3–0.4 s for a shortstop's flip], scaled by his `Transfer` as the pivot is.
 const FLIP_S_50: f64 = 0.35;
-/// The flip's ball speed, m/s [E, unsourced: firm but soft, about 34 mph, against 70–85 mph for
-/// an infielder's throw].
+/// The flip's ball speed, m/s: firm but soft, about 34 mph, against 70–85 mph for an infielder's
+/// throw. MLB's first basemen toss to first at 32 mph in the middle, half of them at 29 to 36
+/// (Statcast 2024, the same note) [S]; for the other feeds it is unsourced [E].
 const FLIP_MPS: f64 = 15.0;
 /// The flip leaves his hand at about waist height, m [E].
 const FLIP_RELEASE_Z: f64 = 0.9;
@@ -14801,10 +14807,16 @@ impl<'a> Sim<'a> {
         let aim = self.feed_aim(by, tgt, None);
         let to = aim - fd.pos;
         let d = m::hypot(to.x, to.y);
-        if d > FLIP_MAX_M || fd.relayed || fd.pivot || fd.took_diving {
+        let b = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() < 1e-6)?;
+        let to_cover = by == 2 && b == 1;
+        let longest = if to_cover {
+            FIRST_TOSS_MAX_M
+        } else {
+            FLIP_MAX_M
+        };
+        if d > longest || fd.relayed || fd.pivot || fd.took_diving {
             return None;
         }
-        let b = (1..=4u8).find(|&b| (base_pos(b) - tgt).norm() < 1e-6)?;
         if !self.force_pending_at(b) {
             return None;
         }
@@ -14829,9 +14841,20 @@ impl<'a> Sim<'a> {
         let flip_flight = solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, FLIP_MPS)?.t_flight;
         let snap_flight = solve_throw(&env, release_z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
-        // Jogging at first with time in hand he tosses it: there is no race to win.
-        let easy = fd.closes_in == Some(true) && b == 1;
         let flip = SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange);
+        // Jogging at first with time in hand the pitcher tosses it: there is no race to win. The
+        // first baseman always does, unless the toss would be too close a play on the batter.
+        let easy = b == 1
+            && (fd.closes_in == Some(true)
+                || to_cover && {
+                    let tossed_at = self.t.max(fd.up_at + flip.set_s) + flip_flight;
+                    self.r
+                        .iter()
+                        .find(|r| r.start == 0 && !r.out && !r.scored)
+                        .is_none_or(|r| {
+                            self.t + runner_eta_to(r.s, 1, r.v) - tossed_at >= SAFE_MARGIN_S
+                        })
+                });
         (easy || flip.set_s + flip_flight < snap.set_s + snap_flight).then_some((flip, flip_flight))
     }
 
@@ -32912,6 +32935,79 @@ mod tests {
         assert_ne!(sim.f[0].backs, Some(1));
     }
 
+    /// A first baseman set with a ground ball `d` m from first, a pitcher `to_bag` m from the bag
+    /// and running at it, and a batter `eta` s from it.
+    fn feed_to_the_pitcher<'a>(
+        inp: &'a LiveInput<'a>,
+        st: &'a mut RulesState,
+        d: f64,
+        to_bag: f64,
+        eta: f64,
+    ) -> Sim<'a> {
+        let mut sim = new_sim(inp, st);
+        sim.t = 3.0;
+        let bag = base_pos(1);
+        held_at(&mut sim, 2, bag + Vec3::new(-0.6, 0.8, 0.0) * d);
+        (sim.r[0].s, sim.r[0].v, sim.r[0].goal) = (BASE_L - eta * 8.2, 8.2, 1);
+        sim.f[2].up_at = 1.0;
+        sim.f[2].set_quick = sim.f[2].a.transfer_quick;
+        sim.f[0].pos = bag + Vec3::new(-0.6, -0.8, 0.0) * to_bag;
+        sim.f[0].vel = Vec3::new(0.6, 0.8, 0.0) * 6.0;
+        known_doing(&mut sim, 0, Role::Cover(1));
+        sim
+    }
+
+    // MLB's first basemen toss the ball to the man covering first at one soft speed, from 8 m and
+    // from 20 m (docs/calibration/2026-12-27-first-base-toss.md). Only a toss that would be too
+    // close a play on the batter is thrown harder.
+    #[test]
+    fn the_first_baseman_tosses_it_to_the_man_covering_first() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![d24_batter(&fx)]);
+        let bag = base_pos(1);
+        for (d, eta, toss) in [
+            (8.0, 2.0, true),
+            (13.0, 2.0, true),
+            (18.0, 2.0, true),
+            (13.0, 0.9, false),
+            (18.0, 1.2, false),
+            (24.0, 3.0, false),
+        ] {
+            let mut st = fx.st.clone();
+            let mut sim = feed_to_the_pitcher(&inp, &mut st, d, 0.5, eta);
+            assert_eq!(sim.flip_throw(2, bag), toss, "{d} m, batter {eta} s away");
+            sim.throw_to(2, bag, 1, 0, false, 1.0);
+            let Ball::Thrown { path, .. } = &sim.ball else {
+                panic!("no throw")
+            };
+            let mph = path.first().s.v.norm() / MPH;
+            assert_eq!(mph < 40.0, toss, "{d} m, batter {eta} s away: {mph:.0} mph");
+        }
+    }
+
+    // Issue #672: he judges whether the pitcher will be ready by the throw he makes, not by a
+    // hard one. The pitcher is not at the bag yet when a hard throw would get there, but he is
+    // when the toss does: the first baseman lets it go at once.
+    #[test]
+    fn a_toss_leaves_before_the_pitcher_is_ready_for_a_hard_throw() {
+        let fx = fixture(&[]);
+        let inp = input(&fx, vec![d24_batter(&fx)]);
+        let mut st = fx.st.clone();
+        let mut sim = feed_to_the_pitcher(&inp, &mut st, 13.0, 4.0, 2.5);
+        let race = sim.throw_race(2, 1);
+        let hard = throw_time(infield_share(2, sim.f[2].pos, 1) * sim.f[2].a.arm, 13.0);
+        let (ready, tossed) = (race.receiver_at - sim.t, race.direct - sim.t);
+        assert!(
+            hard < ready && ready < tossed,
+            "hard {hard:.2} s, ready {ready:.2} s, toss {tossed:.2} s"
+        );
+        sim.holder_act();
+        assert!(
+            matches!(sim.ball, Ball::Thrown { .. }),
+            "he waited for a pitcher who would be there"
+        );
+    }
+
     #[test]
     fn flip_to_a_moving_pitcher_waits_for_the_catch_point() {
         let fx = fixture(&[]);
@@ -32930,6 +33026,9 @@ mod tests {
         sim.f[0].vel = Vec3::X * 6.0;
         known_doing(&mut sim, 0, Role::Cover(1));
 
+        // The batter is so near that a toss would be too close a play: he makes whichever throw
+        // gets there first.
+        sim.r[0].s = BASE_L - 0.5 * 8.2;
         // With no turn, the snap wins only if it too is timed to the lead point.
         // (An arm that throws at 35 m/s over this short length.)
         sim.f[2].a.arm = 35.0 / infield_share(2, sim.f[2].pos, 1);
@@ -32943,6 +33042,7 @@ mod tests {
         sim.f[2].a.arm = 37.0;
         sim.f[2].face = Some(Vec3::new(-1.0, -1.0, 0.0));
         assert!(sim.flip_throw(2, bag));
+        sim.r[0].s = BASE_L - 8.2;
 
         // A flip to the bag takes 0.402 s. To the pitcher one stride short it takes
         // only 0.338 s, too soon for him to take it on the run.
