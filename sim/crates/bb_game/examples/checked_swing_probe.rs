@@ -13,6 +13,9 @@ const BALL_R: f64 = 0.0366;
 /// The sweet spot's distance from the knob, m.
 const SWEET_SPOT_M: f64 = 0.70;
 
+/// What one thread counted: single numbers, and pairs.
+type Counts = (Vec<f64>, Vec<(f64, f64)>);
+
 fn main() {
     let arg = |i: usize, or: u64| {
         std::env::args()
@@ -22,7 +25,7 @@ fn main() {
     };
     let (games, seed0) = (arg(1, 200), arg(2, 0));
     let per = games.div_ceil(4);
-    let parts: Vec<(Vec<f64>, Vec<(f64, f64)>)> = std::thread::scope(|s| {
+    let parts: Vec<Counts> = std::thread::scope(|s| {
         let jobs: Vec<_> = (0..4)
             .map(|j| {
                 s.spawn(move || {

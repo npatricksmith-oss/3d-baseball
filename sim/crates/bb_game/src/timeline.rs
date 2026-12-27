@@ -195,7 +195,15 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
-        if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice | bb_rules::AdvanceCause::WildPitch | bb_rules::AdvanceCause::PassedBall) || to <= from {
+        if matches!(
+            cause,
+            bb_rules::AdvanceCause::OnPlay
+                | bb_rules::AdvanceCause::Steal
+                | bb_rules::AdvanceCause::FieldersChoice
+                | bb_rules::AdvanceCause::WildPitch
+                | bb_rules::AdvanceCause::PassedBall
+        ) || to <= from
+        {
             continue;
         }
         // After a throw that got away in play he ran there himself.
@@ -526,7 +534,11 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             }
             continue;
         }
-        let base = match c.base { 2 => "second", 3 => "third", _ => "home" };
+        let base = match c.base {
+            2 => "second",
+            3 => "third",
+            _ => "home",
+        };
         let result = if c.choice { "defensive indifference at" }
             else if c.t_tag < c.t_touch { if c.loose { "out at" } else { "caught stealing" } }
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }

@@ -108,11 +108,12 @@ pub fn replay(
             let far = (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]);
             f64::from(far) > 0.9 * bb_game::play::PITCHER_LANDS_M && w[1].0 - w[0].0 < 0.05
         };
-        if id & 128 != 0 && id & 127 == 1 {
-            if let Some(i) = track.windows(2).position(jump) {
-                let lands = track[i + 1].1;
-                track[..=i].iter_mut().for_each(|k| k.1 = lands);
-            }
+        if id & 128 != 0
+            && id & 127 == 1
+            && let Some(i) = track.windows(2).position(jump)
+        {
+            let lands = track[i + 1].1;
+            track[..=i].iter_mut().for_each(|k| k.1 = lands);
         }
         let player = rosters.player(id);
         let side = player.map(|p| {
