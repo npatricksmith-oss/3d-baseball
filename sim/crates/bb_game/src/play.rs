@@ -492,6 +492,20 @@ pub fn positions_called(
     home
 }
 
+/// How far in front of his place on the rubber the pitcher is when his delivery is over, m [E]:
+/// his front foot lands 82-85% of his height in front of the rubber (Oi et al. 2019, US
+/// professionals; Kageyama et al. 2014, college pitchers), 1.5-1.6 m for a man of 1.88 m, and
+/// with his trunk bent forward his hips stay a little behind that foot (agent-models §5.9).
+pub const PITCHER_LANDS_M: f64 = 1.25;
+
+/// The fielders once the pitch is on its way: as they stood for it ([`positions_called`]), but
+/// the pitcher is where his delivery leaves him, [`PITCHER_LANDS_M`] nearer home. Everything he
+/// does on a ball in play or a pitch that gets away starts here, not from the rubber.
+pub fn after_the_pitch(mut home: [Vec3; 9]) -> [Vec3; 9] {
+    home[0] = home[0] - home[0].normalized() * PITCHER_LANDS_M;
+    home
+}
+
 /// Standard pre-pitch positions for a neutral right-handed batter with bases empty.
 pub fn home_positions() -> [Vec3; 9] {
     home_positions_for(bb_observe::Hand::Right, false, false, 0)

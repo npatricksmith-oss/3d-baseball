@@ -840,13 +840,13 @@ impl Game {
         let mut onward = Vec::new();
         if let bb_rules::PlayState::Steal(sp) = st.play {
             let fside = 1 - side;
-            let home = crate::play::positions_called(
+            let home = crate::play::after_the_pitch(crate::play::positions_called(
                 mu.batter.bats,
                 plan.delivery.plays_for_first(),
                 bases_before[1].is_some(),
                 outs_before as u8,
                 field_call,
-            );
+            ));
             let fid = |pos: usize| ((fside as u16) << 8) | 0x80 | (pos as u16 + 1);
             // Where and when the catcher has the ball, and how long he needs to throw it.
             let mut catcher_at = home[1];
