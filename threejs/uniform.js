@@ -1,4 +1,5 @@
-import { BufferGeometry, Color, PlaneGeometry, SRGBColorSpace, Vector3 } from 'three'
+import { BufferGeometry, Color, Group, PlaneGeometry, SRGBColorSpace, Vector3 } from 'three'
+import { chestProtector } from './catcher-gear.js'
 import { layout, onCloth, pinstripes, ribbon, sew } from './lettering.js'
 import { ease } from './motion.js'
 import { garment, part } from './shapes.js'
@@ -349,8 +350,8 @@ function collarInset(add, shirt, front, insert) {
   })
 }
 
-export function uniform(parent, style, kit, catcher, mirror) {
-  const waist = part(parent, ({ loft, oval, bar, seam }) => {
+export function uniform(parent, style, kit, catcher, mirror, far = false) {
+  const waist = far ? new Group() : part(parent, ({ loft, oval, bar, seam }) => {
     // The legs carry the outside of the seat. Close the underside
     // between them when a stride or deep squat pulls the panels apart.
     loft(kit.pants, [
@@ -538,29 +539,14 @@ export function uniform(parent, style, kit, catcher, mirror) {
       oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
     if (style.number != null) jerseyBack(add, style, mirror, kit, shirt, catcher)
-    if (!catcher) return
-    for (const s of [-1, 1]) {
-      seam((kit.gear ?? kit.dark), 0.02, [
-        [0.137, s * 0.103, 0.27],
-        [0.121, s * 0.124, 0.43],
-        [0.082, s * 0.137, 0.51],
-        [0, s * 0.142, 0.549],
-        [-0.082, s * 0.136, 0.503],
-        [-0.15, s * 0.12, 0.424],
-      ], false, 8)
-      // A flexible flap over the sleeve follows the shoulder slope.
-      oval((kit.gear ?? kit.dark), -0.077, s * 0.193, 0.485, 0.061, 0.093, 0.069, 0, -s * 0.38)
-    }
-    oval((kit.gear ?? kit.dark), -0.155, 0, 0.331, 0.041, 0.175, 0.223)
-    for (let i = 0; i < 6; i++) {
-      const z = 0.17 + i * 0.054
-      oval(i === 4 ? (kit.gear ? kit.trim : kit.primary) : '#233343', -0.181, 0, z, 0.024, 0.121 + 0.008 * i, 0.032)
-    }
+    if (catcher) chestProtector({ loft, seam, oval }, kit, false)
   }
+  // In wide shots the Field mesh already supplies the shirt and belt.
+  const draw = far ? (tools) => chestProtector(tools, kit, true) : jersey
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
-  const [hem, loin, ribs, body, left, right] = garment(parent, jersey, 6, ({ y, z }) => {
+  const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, ({ y, z }) => {
     const [low, middle, high] = [ease(z, 0.088, 0.19), ease(z, 0.17, 0.29), ease(z, 0.28, 0.41)]
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
