@@ -53,23 +53,25 @@ export function diveBack(pose, dive, tag, t, style) {
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
   hand.z = 0.137 + descent + palm
   const neck = point(hand, heading, -0.16, -0.55 * style.stature, 0)
-  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to }, style)
+  prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: touch === end && to, drawn: gather }, style)
 }
 
 const CHEST_UP = 0.3
 const ROLL = 0.5
 const OVER = 0.6
-const HIPS_BEHIND = 0.18
+const HIPS_BEHIND = 0.15
 const LEGS_BEHIND = 0.34
 // Laid out behind the reaching hand, then up. `reach` is how much of him is
 // down there and `phase` how far he is with getting up: the hips come forward
 // into a crouch (`gather`), then he stands (`stand`). `mirror` is 1 when the
 // right hand reaches and -1 for the left. `bag` is the middle of the base he
 // steps onto, if he does, and with `stepsOff` he may step down off it again.
-// `flying` is how much his hips and legs are still up behind his chest, and
+// `flying` is how much his hips are still up behind his chest and `legsUp` how
+// much his legs are, one well above the other. They come down last.
 // `prop` how far he has pushed his chest up on his arms. `over` is how far he has rolled
-// onto the side of the reaching hand: his chest opens to the other side.
-function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1, flying = 0, prop = 0, over = prop }, style) {
+// onto the side of the reaching hand: his chest opens to the other side. `drawn` is how far
+// he has drawn his feet up under him.
+function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1, flying = 0, legsUp = flying, prop = 0, over = prop, drawn = ease(phase, 0, 0.27) }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
   neck.setZ(0.33 * span)
@@ -128,8 +130,8 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       }
     }
     // The leg he pushed off with is still the lower one in the air.
-    const trail = point(down, heading, side * lerp(0.23, 0.32, over), (-0.86 + (leads ? 0.65 * gather : 0)) * span, 0).setZ(0.21 + (leads ? 1.35 : 0.6) * LEGS_BEHIND * span * flying)
-    const ankle = leg.print.clone().lerp(trail, lerp(reach, ease(reach, 0, 0.78), flying)).lerp(plant, step)
+    const trail = point(down, heading, side * lerp(0.23, 0.32, over), (-0.86 + (leads ? 0.65 : 0.4) * drawn) * span, 0).setZ(0.21 + (leads ? 1.6 : 0.6) * LEGS_BEHIND * span * legsUp)
+    const ankle = leg.print.clone().lerp(trail, lerp(reach, ease(reach, 0, 0.78), legsUp)).lerp(plant, step)
     if (phase > 0) {
       // The trailing toe needs room to clear the rounded edge of the bag
       // and swing past the planted shoe before settling into the stance.
@@ -158,8 +160,8 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       const bent = joint(hip, solved.ankle, guide, leg.length)
       solved.knee.lerp(bent, fold)
     }
-    // The other knee comes under him on the dirt and takes his weight.
-    if (leads && gather && stand < 1) {
+    // His knees come under him on the dirt and take his weight until he steps up.
+    if (gather && stand < 1) {
       const kneel = joint(hip, solved.ankle, point(new V(), heading, 0.3 * side, 0.45, -0.85), leg.length)
       solved.knee.lerp(kneel, gather * (1 - fold) * (1 - ease(step, 0.6, 0.95)))
     }
@@ -295,8 +297,9 @@ export function feetFirst(pose, actor, slide, t, style) {
   const off = ease(gather, 0.5, 1)
   const tucked = point(root, heading, lerp(0.03, -0.13, gather) * mirror, lerp(-0.67, -0.5, off) * stature, 0)
     .setZ(lerp(0.105, soleHeight(curl), gather) + 0.1 * off)
-  // He throws the arm over the leading leg up as he goes down, and holds it there.
-  const thrown = ease(t, start + 0.2, start + 0.5) * (1 - 0.5 * ease(t, at, at + 0.35))
+  // The arm over the leading leg stays low until he is nearly down. Then he throws it up.
+  const thrown = ease(t, start + 0.24, start + 0.6) * (1 - 0.5 * ease(t, at, at + 0.35))
+  const low = ease(t, start + 0.22, start + DOWN_S)
 
   const shoes = [-1, 1].map((side, i) => {
     const leg = pose.legs[i]
@@ -369,11 +372,12 @@ export function feetFirst(pose, actor, slide, t, style) {
 
     const arm = pose.arms[i]
     arm.shoulder.lerp(point(pose.neck, heading, side * 0.205 * build, 0, -0.04), early)
-    // The other hand goes down behind him to the dirt. Both come forward as
+    // The other arm is out behind him for balance, and that hand goes to the dirt last. Both come forward as
     // he draws his feet back under him to stand.
     const free = leads
-      ? point(arm.shoulder, heading, side * 0.2, lerp(0.5, 0.26, thrown), lerp(0, 0.43, thrown) * stature)
-      : point(arm.shoulder, heading, side * 0.2, -0.2 * stature, 0).setZ(Math.max(0.06, arm.shoulder.z - 0.5 * stature))
+      ? point(arm.shoulder, heading, side * 0.2, lerp(0.42, 0.26, thrown), lerp(-0.3, 0.43, thrown) * stature)
+      : point(arm.shoulder, heading, side * lerp(0.3, 0.2, low), lerp(-0.46, -0.2, low) * stature, 0)
+        .setZ(Math.max(0.06, arm.shoulder.z - lerp(0.2, 0.5, low) * stature))
     const ready = point(arm.shoulder, heading, side * 0.22, 0.3, -0.34)
     arm.hand.lerp(free.lerp(ready, gather), early)
     const pole = point(new V(), heading, side, -0.3, -0.75)
@@ -476,7 +480,8 @@ export function headFirst(pose, actor, slide, t, style) {
   const phase = (t - lying) / Math.max(0.001, up - lying)
   const gather = ease(phase, 0, 0.38)
   const stand = ease(phase, 0.55, 1)
-  const reach = ease(t, off, lerp(start, at, 0.62))
+  const down = lerp(start, at, 0.62)
+  const reach = ease(t, off, down)
 
   // Where his hand would be with the arm straight ahead of him.
   const { spot } = slide
@@ -512,5 +517,5 @@ export function headFirst(pose, actor, slide, t, style) {
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
   prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror,
-    flying: 4 * reach * (1 - reach), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
+    flying: 4 * reach * (1 - reach), legsUp: ease(reach, 0, 0.5) * (1 - ease(t, down - 0.06, down + 0.14)), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
 }
