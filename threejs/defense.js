@@ -1373,7 +1373,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const upright = event?.bag && event.throwAt != null ? 0.3 : 1
   const athletic = upright * under * ((fly ? 0.02 : 0.075) + (fly ? 0.07 : 0.13) * stoop) * style.stature
   const bend = split?.pivot
-    ? 0.088 * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
+    ? (split.straddle ? 0.17 : 0.088) * ease(dt, -0.46, -0.094) * (1 - ease(release, -0.219, 0.053))
     : 0
   // With time to set his feet he turns side-on to the target. The hips open
   // as the front foot comes down and the chest holds back until they have
@@ -1492,7 +1492,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (!actor.fielding) neck.z += breath
   // Turning a double play he bends at the hips over the ball until he throws.
   const turnTwo = event?.bag && event.throwAt != null && !event.receive && !event.tags?.length && role > 2
-    ? lerp(ease(dt, -0.42, -0.02), ease(dt, 0.04, 0.2), ease(event.height, 1.1, 1.35)) *
+    ? Math.max(split?.straddle ? 0.9 * ease(dt, -0.42, -0.1) : 0,
+      lerp(ease(dt, -0.42, -0.02), ease(dt, 0.04, 0.2), ease(event.height, 1.1, 1.35))) *
       (1 - ease(release, -0.4, -0.13)) * (1 - reach) * (1 - high) : 0
   // A feed at his shoulders he takes first, or his face would be in his arm.
   if (turnTwo) {
@@ -1730,6 +1731,12 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         receiveBack = clamp(space - depth, 0, 0.8) * field
         neck.addScaledVector(ahead, -receiveBack)
         pelvis.addScaledVector(ahead, -(event.bag ? 0.75 : 0.88) * receiveBack)
+      }
+      // Behind the edge of the bag, over the foot he turns on.
+      if (split?.straddle) {
+        const beside = ease(dt, -0.5, -0.08) * (1 - ease(dt / (event.throwAt - event.at), 0, 0.9))
+        pelvis.addScaledVector(split.straddle.shift, beside)
+        neck.addScaledVector(split.straddle.shift, beside)
       }
       // Carry the hips forward once the shoulder can no longer reach.
       const need = pocket.clone().sub(shoulderAt(-throwingSide))
@@ -2242,6 +2249,10 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel = lerp(heel, print.heel, weight)
       toe = turn(toe, print.toe, weight)
     }
+    if (pivot?.heel) {
+      ankle.addScaledVector(forward(toe), studShift(pivot.heel))
+      heel = pivot.heel
+    }
     if (toes && toes > heel) {
       ankle.addScaledVector(forward(toe), studShift(toes) - studShift(heel))
       heel = toes
@@ -2395,6 +2406,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // His throwing arm through an overhand throw: `whip` is how much of it that is.
   // A catcher who throws from his crouch.
   const quick = throws && crouched ? 1 : 0
+  // Turning a play on a base in little time he takes it straight to his ear, as a catcher does.
+  const compact = Math.max(quick, throws && turns ? 1 - ease(event.throwAt - event.at, 0.5, 0.75) : 0)
   // With the ball in his bare hand he has nothing to take it out of.
   const parted = event?.bare ? runs : 0
   const whip = throws ? ease(release, lerp(-0.5, -0.6, long + 0.9 * circle), lerp(-0.24, -0.42, long + 0.9 * circle + 0.5 * quick + 0.5 * parted)) * ease(dt, 0, 0.12) * (1 - ease(release, 0.24, 0.52)) : 0
@@ -2408,7 +2421,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     const short = (actor.id & 127) <= 6 ? 1 : 0
     const slot = short && !quick ? slotOf(releasePoint.z, style.stature) : 0
     const loads = ((actor.playerId ?? 4 * style.team) % 5 - 2) / 2
-    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long, quick, slot, high: short && !quick ? highArm(releasePoint.z - (leaps ? highest(releasePoint.z, style.stature) - 0.95 * style.stature : 0), style.stature) : 0, leaps, round: leaps ? 0 : circle, runs: leaps ? 0 : runs })
+    const arm = (shoulder, pose) => ({ shoulder, spine: pose.neck.clone().sub(pose.pelvis), chest: pose.chest, side: throwingSide, length, own: loads, short, long, quick: compact, slot, high: short && !quick ? highArm(releasePoint.z - (leaps ? highest(releasePoint.z, style.stature) - 0.95 * style.stature : 0), style.stature) : 0, leaps, round: leaps ? 0 : circle, runs: leaps ? 0 : runs })
     const last = then.shoulder.clone()
     const own = shoulderAt(throwingSide)
     // The shoulder goes with the hand at the end of its reach.
