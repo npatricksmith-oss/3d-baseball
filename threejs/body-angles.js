@@ -7,6 +7,7 @@ import { across, sideOf } from './axes.js'
 import { segmentDistance, shoulderCap, solveArm } from './arms.js'
 import { swingArm } from './bat-arm.js'
 import { fittedBody, profile } from './profiles.js'
+import { backCurve } from './spine.js'
 
 const degrees = 180 / Math.PI
 const cross = (a, b) => new V().crossVectors(a, b)
@@ -27,15 +28,17 @@ export function drawnArms(pose, stature) {
 // The shirt's outline up the spine from the belt (uniform.js): height as a
 // share of the trunk, then half its depth and half its width in metres.
 const shirt = [
-  [0.02, 0.115, 0.156], [0.2, 0.158, 0.191], [0.45, 0.143, 0.188],
-  [0.65, 0.152, 0.211], [0.82, 0.154, 0.229], [0.93, 0.138, 0.231], [1, 0.123, 0.212],
+  [0.02, 0.115, 0.156], [0.2, 0.165, 0.2], [0.45, 0.144, 0.199],
+  [0.65, 0.154, 0.217], [0.82, 0.15, 0.233], [0.93, 0.138, 0.231], [1, 0.123, 0.212],
 ]
 
 // How deep a point is inside the shirt, in metres. Less than zero is outside.
-function insideShirt(point, pelvis, trunk, { up, ahead, right }, build, body) {
+function insideShirt(point, pelvis, trunk, { up, ahead, right, back }, build, body) {
   const from = point.clone().sub(pelvis)
   const h = from.dot(up) / trunk
   if (h <= shirt[0][0] || h >= 1) return -Infinity
+  // The shirt goes round his back, which is a curve when he bends.
+  from.subVectors(point, back(h).point)
   const i = shirt.findIndex(([z]) => z >= h)
   const [a, b] = [shirt[i - 1], shirt[i]]
   const u = (h - a[0]) / (b[0] - a[0])
@@ -56,6 +59,7 @@ export function bodyAngles(pose, actor) {
   right.addScaledVector(up, -right.dot(up)).normalize()
   const ahead = cross(up, right)
   const body = fittedBody(actor)
+  const curve = backCurve(pose)
   // Bending at the waist is counted from upright and from where his hips face.
   const belt = across(pose.hips)
   const face = new V(-Math.cos(pose.hips), Math.sin(pose.hips), 0)
@@ -113,7 +117,7 @@ export function bodyAngles(pose, actor) {
     a['palm up'] = s * Math.atan2(-z.y, z.z) * degrees
     a['wrist toward palm'] = s * Math.asin(Math.max(-1, Math.min(1, z.x))) * degrees
     a['wrist toward thumb'] = Math.atan2(-y.x, x.x) * degrees
-    const frame = { up, ahead, right }
+    const frame = { up, ahead, right, back: curve }
     const inside = (p, r) => insideShirt(p, pose.pelvis, trunk, frame, build, body) + r
     const middle = arm.wrist.clone().addScaledVector(palm[0], 0.06)
     a['hand in shirt'] = Math.max(inside(middle, 0.02), inside(arm.wrist, 0.03))

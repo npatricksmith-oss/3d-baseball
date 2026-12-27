@@ -82,13 +82,13 @@ const workings = {
   bent: [42, 53], // front knee as that foot lands
   side: [-7, 6], // trunk over to the glove side, beside what his arm slot needs
   lead: [-26, 34], // glove arm: how high he reaches with it
-  kickUp: [0.8, 1.26], // back foot after the pitch
+  kickUp: [0.86, 1.34], // back foot after the pitch
   lands: [0.71, 0.82], // and when it is down
   show: [-16, 64], // forearm of the glove arm hangs down, or shows the glove to the batter
   flies: [0, 1], // glove stays on the chest after the pitch, or swings out
   trail: [-0.03, 0.22], // back toe drags to his glove side or throwing side
   falls: [0, 0.14], // off to his glove side at the end, in metres
-  kickBend: [18, 50], // knee of that back leg at the top
+  kickBend: [10, 42], // knee of that back leg at the top
   cocks: [-0.03, 0.022], // throwing hand comes up early or late, in seconds
 }
 const motions = new Map()
@@ -267,19 +267,19 @@ export function fittedBody(actor) {
     // Keep the padding under the fabric so the placket follows it.
     const plate = (actor.umpireRole ?? (actor.id & 3)) === 0
     return {
-      neck: 0.92, chest: plate ? 1.03 : 0.87, depth: plate ? 1.06 : 0.81,
-      waist: plate ? 0.95 : 0.88, hips: 0.94, arm: 0.88, thigh: 0.87, calf: 0.93,
+      neck: 0.99, chest: plate ? 1.03 : 0.9, depth: plate ? 1.06 : 0.83,
+      waist: plate ? 0.99 : 0.92, hips: 0.96, arm: 0.88, thigh: 0.92, calf: 0.94,
     }
   }
   return {
-    neck: 0.91 * body.neck,
-    chest: 0.91 * body.chest,
-    depth: 0.82 * body.depth,
-    waist: 0.86 * body.waist,
-    hips: 0.9 * body.hips,
+    neck: 0.99 * body.neck,
+    chest: 0.94 * body.chest,
+    depth: 0.84 * body.depth,
+    waist: 0.9 * body.waist,
+    hips: 0.96 * body.hips,
     arm: 0.88 * body.arm,
-    thigh: 0.86 * body.thigh,
-    calf: 0.91 * body.calf,
+    thigh: 0.93 * body.thigh,
+    calf: 0.94 * body.calf,
   }
 }
 

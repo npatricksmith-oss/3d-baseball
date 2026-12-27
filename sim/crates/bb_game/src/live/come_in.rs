@@ -154,7 +154,11 @@ impl Sim<'_> {
         let r = &self.r[k];
         let g = r.goal;
         let seen = (self.out.secured.len(), self.out.released.len());
-        if r.come_in.is_some_and(|c| c.0 == g && c.2 == seen) {
+        // A turn he chose ends when he sees a runner ahead stop on the next base: he has nowhere
+        // to turn to, and he chooses again while he can still brake or slide.
+        let turn_shut =
+            r.come_in.is_some_and(|c| c.1 == ComeIn::Turn) && self.base_stood_on_ahead(k, g + 1);
+        if r.come_in.is_some_and(|c| c.0 == g && c.2 == seen) && !turn_shut {
             return;
         }
         // At a walk there is nothing to choose: he steps onto the bag.

@@ -90,12 +90,12 @@ fn share(plays: &[Comebacker], f: impl Fn(&Comebacker) -> bool) -> f64 {
     plays.iter().filter(|p| f(p)).count() as f64 / plays.len() as f64
 }
 
-/// Nobody on, a hard ball back to him: he has seconds in hand. Mostly he runs several steps
+/// Nobody on, a firm ball back to him: he has seconds in hand. Mostly he runs several steps
 /// toward first with the ball and tosses it from close in, and now and then he waits where he
 /// is. The first baseman is on his bag for it, and the batter is out.
 #[test]
 fn with_time_in_hand_he_goes_toward_first_and_tosses_it() {
-    let plays = hit_back_to_the_pitcher(75.0, &[], 0);
+    let plays = hit_back_to_the_pitcher(68.0, &[], 0);
     assert!(plays.len() > 40, "only {} plays to look at", plays.len());
     let went = share(&plays, |p| p.nearer > 4.0);
     assert!((0.5..0.9).contains(&went), "he goes on {went:.2} of them");
@@ -112,8 +112,8 @@ fn with_time_in_hand_he_goes_toward_first_and_tosses_it() {
 #[test]
 fn he_holds_it_only_when_the_batter_is_the_play() {
     let third = [(7, 3)];
-    let two_out = hit_back_to_the_pitcher(75.0, &third, 2);
-    let one_out = hit_back_to_the_pitcher(75.0, &third, 1);
+    let two_out = hit_back_to_the_pitcher(60.0, &third, 2);
+    let one_out = hit_back_to_the_pitcher(60.0, &third, 1);
     assert!(two_out.len() > 40 && one_out.len() > 10);
     assert!(share(&two_out, |p| p.nearer > 4.0) > 0.5);
     assert_eq!(share(&one_out, |p| p.nearer > 4.0), 0.0);

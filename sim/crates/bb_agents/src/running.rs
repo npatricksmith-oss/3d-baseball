@@ -695,14 +695,19 @@ pub const STRONG_HOLD: f64 = 1.0;
 /// Normal primary leads, base-path distance from the bag, m; index = base (agent-models §6.1).
 /// First and second [SOURCED]: with the runner's own choices around them (`choose_lead`) the
 /// average is Statcast's for runners who stay, 2023–2026: 10.28 and 13.21 ft
-/// (`analysis/statcast/runner_leads.py`; note 2026-12-23-runner-leads). Third [E]: no tracking
-/// figure found; the 1.7 m cut of owner Q80 (b) from the old Q27-fit lead.
-pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 3.85, 2.1];
+/// (`analysis/statcast/runner_leads.py`; note 2026-12-23-runner-leads). Third [SOURCED]: no
+/// tracking figure is published, so 17 men were measured on MLB film (2024): 11.5 ft off the
+/// bag at the pitcher's first move (note 2026-12-26-leads-off-third).
+pub const PRIMARY_LEAD_M: [f64; 4] = [0.0, 3.1, 3.85, 3.6];
 /// How hard the runner on each base pushes off into his shuffle, m/s²; index = base. First and
 /// second [fitted]: Statcast's average gain from the primary lead to the release for runners who
-/// stay, 3.22 ft off first and 3.89 ft off second (source as above). Third [E]: to the shuffle's
-/// speed as a typical pitch reaches the plate; no tracking figure found.
+/// stay, 3.22 ft off first and 3.89 ft off second (source as above). Third [E]: an easy step into
+/// his walk (`WALK_OFF_THIRD_MPS`).
 pub const SHUFFLE_ACCEL_MPS2: [f64; 4] = [0.0, 5.0, 6.2, 2.9];
+/// A man on third walks down the line with the pitch, he does not shuffle: m/s [SOURCED: the same
+/// 17 men, from 11.5 ft at the first move to 14.4 ft at the release and 15.8 ft as the pitch
+/// arrives; note 2026-12-26-leads-off-third].
+pub const WALK_OFF_THIRD_MPS: f64 = 1.5;
 /// How much farther a big lead is than a normal one, m [E].
 pub const BIG_LEAD_EXTRA_M: f64 = 0.6;
 /// How much farther off first he goes once the pitcher has used one throw over, and two, m
@@ -884,10 +889,16 @@ impl Default for ShuffleParams {
 }
 
 impl ShuffleParams {
-    /// The shuffle of a runner on `base` (`SHUFFLE_ACCEL_MPS2`), and his walking lead.
+    /// The shuffle of a runner on `base` (`SHUFFLE_ACCEL_MPS2`), or his walk off third, and his
+    /// walking lead before a steal.
     pub fn off(self, base: u8) -> Self {
         Self {
             accel_mps2: SHUFFLE_ACCEL_MPS2[(base as usize).min(3)],
+            speed_mps: if base == 3 {
+                self.speed_mps.min(WALK_OFF_THIRD_MPS)
+            } else {
+                self.speed_mps
+            },
             walk_mps2: if base == 2 { self.walk_mps2 } else { 0.0 },
             ..self
         }
@@ -1452,6 +1463,25 @@ mod lead_tests {
             assert!((p - primary).abs() < 0.7, "base {base}: primary {p:.2} ft");
             let g = ShuffleParams::default().off(base).at(0.0).0 / ft;
             assert!((g - gain).abs() < 0.35, "base {base}: {g:.2} ft gained by the release");
+        }
+    }
+
+    // 17 men on MLB film, 2024 (note 2026-12-26-leads-off-third): 11.5 ft off third at the first
+    // move, 14.4 ft at the release and 15.8 ft 0.4 s later, at a walk.
+    #[test]
+    fn the_lead_off_third_is_the_one_on_film() {
+        let sh = ShuffleParams::default().off(3);
+        for (t, film, near) in [
+            (-1.1, 11.5, 0.7),
+            (-0.4, 12.5, 1.0),
+            (0.0, 14.4, 1.0),
+            (0.4, 15.8, 1.0),
+        ] {
+            let off = (primary_lead_m(3, LeadSize::Normal) + sh.at(t).0) / 0.3048;
+            assert!(
+                (off - film).abs() < near,
+                "{off:.2} ft at {t} s, film {film}"
+            );
         }
     }
 }

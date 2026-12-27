@@ -555,6 +555,16 @@ the bare hand behind it, the shoulders round and the chin tucks. The sim
 stops a pitch where it lands. The viewer adds the hop into the catcher and
 the ball dying in front of him. It changes nothing in the game.
 
+**Pitches that get away (#491).** The game plays these itself: `pitch.loose`
+holds the time `at` which the ball leaves him, `byHim` if it went by, and the
+time to `go` after it. For a ball in the dirt he slides over behind it onto one
+knee, with the leg that pushed him stretched out (`CATCHER.slideTime`). He
+looks for the ball, stays down until `go`, starts bent low (`chaseLow`) and
+runs round the hitter (`loose-pitch.js`). The hitter backs out of the box with
+his bat (`stepAside` in `hitter-walk.js`), after the catcher if he runs past.
+**Broadcast** goes from the center-field view to the high view one second after
+the ball is loose. Made after MLB's game clips of 2024.
+
 On a steal, **Broadcast** cuts from the catcher’s throw to the play at the
 base, and **Action cam** glides smoothly along the infield toward the tag. The ball stays in the catcher’s glove until his
 throwing hand takes it, then follows that hand until release. Select
@@ -1353,8 +1363,9 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   he starts for first on a walk or hit-by-pitch. The fingers open during
   release, and the bat arcs down onto the dirt, bounces once and slides to
   rest until the play ends. After a swing it falls behind the runner on his
-  way to first; walks and hit-by-pitches toss it toward the batting team's
-  dugout (third-base side in the top half, first-base side in the bottom).
+  way to first. A bat that he tried to stop, with the ball in play all the
+  same, he lets go where it stopped, clear of his legs. Walks and
+  hit-by-pitches toss it toward the batting team's dugout (third-base side in the top half, first-base side in the bottom).
   Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants

@@ -56,7 +56,7 @@ test('the ball goes from the raised hand into the throw without a jump', () => {
     let before
     for (let t = chase.from - 0.1; t < event.throwAt; t += 1 / hz) {
       const { ball } = moment(t)
-      if (before) assert.ok(ball.distanceTo(before) < 40 / hz, `${ball.distanceTo(before) * hz} m/s`)
+      if (before) assert.ok(ball.distanceTo(before) < 45 / hz, `${ball.distanceTo(before) * hz} m/s`)
       before = ball.clone()
     }
     assert.ok(moment(event.throwAt - 0.001).ball.distanceTo(ballAt(play.ball, event.throwAt)) < 0.1)

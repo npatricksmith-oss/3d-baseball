@@ -30,7 +30,7 @@ function dress(uniforms, { home = 1, mirror = 1, far = false, ...traits } = {}) 
   world.updateMatrixWorld(true)
   let jersey
   world.traverse((part) => {
-    if (part.skeleton?.bones.length === 4 && part.geometry.morphAttributes.position?.length) jersey = part
+    if (part.name === 'jersey') jersey = part
   })
   return { world, move, jersey }
 }

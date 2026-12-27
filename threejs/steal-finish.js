@@ -10,7 +10,7 @@ import { nextSetup, settle } from './return-throw.js'
 import { review } from './review.js'
 import { walkOff } from './scorer-finish.js'
 import { fieldingAt } from './tags.js'
-import { ballAt, poseAt } from './tracks.js'
+import { ballAt, pitchEnd, poseAt } from './tracks.js'
 import { SIGNAL_DURATION, UMPIRE_CALL_LAG } from './umpires.js'
 
 // The recording of a steal stops half a second after the slide. In the
@@ -54,7 +54,7 @@ export function finishSteals(play, park, nextPlay) {
   if (!play.pitch?.before || !play.actors) return play
   const slides = play.actors.flatMap((actor) => {
     const slide = stealSlide(play, actor)
-    return slide ? [{ actor, up: slide.end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) }] : []
+    return slide && slide.up == null ? [{ actor, up: slide.end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) }] : []
   })
   if (!slides.length) return play
   const goesOn = halfGoesOn(play)
@@ -95,7 +95,7 @@ function tossPlan(play, park, nextPlay) {
   const pitcher = play.actors.find((a) => role(a) === 1)
   if (!tag || last.throwAt != null || !last.actor.fielding || !pitcher || last.actor === pitcher || role(last.actor) === 2) return null
   const catcher = play.actors.find((a) => role(a) === 2)
-  const contact = seen.timing?.contact ?? seen.events[0].at
+  const contact = seen.timing?.contact ?? pitchEnd(play, seen.events)
   const body = (actor, t) => fieldingAt(play, seen.events.filter((e) => e.actor === actor), t, contact, park.base, park)?.pose ??
     playerPose(play, actor, t, contact, seen.events, park.base)
 

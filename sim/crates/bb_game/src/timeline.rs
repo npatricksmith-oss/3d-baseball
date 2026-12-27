@@ -58,17 +58,19 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // Ball track: the pitch, then each batted-ball segment.
     let mut segs = Vec::new();
     let t_contact = rec.contact_state.map(|c| c.0);
+    // Where the pitch's own flight ends: at the bat, or where it gets away from the catcher.
+    let t_cut = t_contact.or(step.viz.loose.as_ref().map(|l| l.ball[0].0));
     {
         let knots: Vec<BallKnot> = step
             .pitch_flight
             .knots
             .iter()
-            .filter(|k| t_contact.map(|tc| k.t <= tc).unwrap_or(true))
+            .filter(|k| t_cut.is_none_or(|tc| k.t <= tc))
             .map(|k| BallKnot::new(k.t as f32, &v3f(k.s.r), &v3f(k.s.v)))
             .collect();
         // End the pitch exactly at contact, so the batted ball starts where the pitch stops.
         let mut knots = knots;
-        if let Some(tc) = t_contact {
+        if let Some(tc) = t_cut {
             let (r, v) = step.pitch_flight.at(tc);
             knots.push(BallKnot::new(tc as f32, &v3f(r), &v3f(v)));
         }
@@ -193,7 +195,24 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let t_after = if step.batted.is_none() { t_pitch_end } else { t_end } + 0.4;
     for e in &step.rules_events {
         let bb_rules::Event::RunnerAdvanced { runner, from, to, cause } = e else { continue };
-        if matches!(cause, bb_rules::AdvanceCause::OnPlay | bb_rules::AdvanceCause::Steal | bb_rules::AdvanceCause::FieldersChoice) || to <= from {
+        if matches!(
+            cause,
+            bb_rules::AdvanceCause::OnPlay
+                | bb_rules::AdvanceCause::Steal
+                | bb_rules::AdvanceCause::FieldersChoice
+                | bb_rules::AdvanceCause::WildPitch
+                | bb_rules::AdvanceCause::PassedBall
+        ) || to <= from
+        {
+            continue;
+        }
+        // After a throw that got away in play he ran there himself.
+        if step
+            .viz
+            .contests
+            .iter()
+            .any(|c| c.onward.iter().any(|o| o.0 == *runner))
+        {
             continue;
         }
         let (t_jog, pace) = match cause {
@@ -290,8 +309,8 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
-            BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
-            default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
+            PRE_SWING_LOAD_S, SwingTemplate, TAKE_HOLD_END_S, TAKE_RETURN_S, default_launch_target,
+            load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
         let side = SwingTemplate::side(ba.bats);
@@ -299,7 +318,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
             let t1 = match sw.t_brake {
-                Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
+                Some(tb) => (tb + sw.brake_s).min(sw.t_end()),
                 None => sw.t_end(),
             };
             let t_dec = rec.t_decide.min(t0).max(0.0);
@@ -485,7 +504,9 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     // View state after the play.
     let view = view_state(&mut fbb, st);
     for c in &step.viz.contests {
-        if c.t_tag.is_finite() { t_end = t_end.max(c.t_tag + 0.25); }
+        if c.tagged() {
+            t_end = t_end.max(c.t_tag + 0.25);
+        }
     }
     let duration = beyond.map_or(t_end, |tr| t_end.max(tr.last().t)) as f32;
     let mut text = crate::describe::describe_credited(
@@ -497,6 +518,17 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
         step.scorer_ruling,
         step.credits.as_ref(),
     );
+    if let Some(l) = step
+        .viz
+        .loose
+        .as_ref()
+        .filter(|_| !step.viz.contests.is_empty())
+    {
+        text.push_str(match l.charged() {
+            bb_rules::Loose::WildPitch => ", wild pitch",
+            bb_rules::Loose::PassedBall => ", passed ball",
+        });
+    }
     for c in &step.viz.contests {
         if c.uncaught_third {
             if c.throwing_error() {
@@ -507,12 +539,20 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             }
             continue;
         }
-        let base = if c.base == 2 { "second" } else { "third" };
+        let base = match c.base {
+            2 => "second",
+            3 => "third",
+            _ => "home",
+        };
         let result = if c.choice { "defensive indifference at" }
-            else if c.t_tag < c.t_touch { "caught stealing" }
+            else if c.t_tag < c.t_touch { if c.loose { "out at" } else { "caught stealing" } }
             else if step.rules_events.iter().any(|e| matches!(e, bb_rules::Event::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner)) { "stole" }
             else { "advanced to" };
-        text.push_str(&format!(", {result} {base}"));
+        if c.loose && c.base == 4 && c.t_touch <= c.t_tag {
+            text.push_str(", scored");
+        } else {
+            text.push_str(&format!(", {result} {base}"));
+        }
         if c.throwing_error() {
             text.push_str(&format!(
                 ", throwing error{}",

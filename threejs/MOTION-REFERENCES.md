@@ -467,10 +467,11 @@ toward his dugout (`bat-drop.js`).
 
 ## A swing he starts and holds up
 
-About once every other game a hitter starts his swing and stops it. The
-game brakes his bat before the moment the swing was timed to meet the
-ball, and the bat's recorded track ends there, 0.04 to 0.09 s after the
-swing began. The viewer used to play this as a full swing. When the pitch
+About three times a game a hitter starts his swing and holds it up, and one or
+two more times he tries but the bat goes too far. The game brakes his bat, and
+its recorded track ends 0.05 to 0.2 s after the swing began, at the latest
+about 0.05 s after the moment the swing was timed to meet the ball. A whole
+swing goes on for a third of a second (`STOPPED_S` in `review.js`). The viewer used to play this as a full swing. When the pitch
 was ball four the hitter spun through a finish, flung the bat aside as if
 he had hit the ball and ran a first step on the spot, and one shoe went
 through his other heel (game 13, [#419](https://github.com/npatricksmith-oss/3d-baseball/issues/419)).
@@ -501,14 +502,27 @@ ball until it is in the mitt. The viewer now does this (`CHECK` in
   the next 0.06 s [E], so his body and his bat stop together.
 - He holds the bat still for 0.2 s, brings it back to his shoulder in 0.35 s,
   and looks into the mitt for 0.25 s more. Both feet stay where they are.
+- A bat that stopped out near the plate has up to 4 m to go back. In 0.35 s the
+  barrel would move at 30 m/s, about as fast as a swing. So it takes up to
+  0.6 s, while he looks into the mitt, and 15 m/s at the most [E].
+- He begins to stand up as he looks into the mitt, about 0.12 m at the neck in
+  0.4 s. The Angels hitter comes up about twice as far. His hands go down to
+  his belt, but our bat goes back the way that it came, so more would pull our
+  hitter's shoulders out.
 - He steps back into his stance in 0.6 s and looks at the pitcher again.
 - On ball four the game sends him about 0.7 s after the bat stopped. He
   stands up as he brings the bat back, and goes from there: the bat tossed
   toward his dugout, a walking first step and an upright jog.
 
-The way of the bat back is its recorded way in reverse. The game stops the bat
-earlier than MLB hitters do: in 24 games all 25 held-up swings ended with the
-barrel still behind him, while in the clips it is out near the plate.
+The way of the bat back is its recorded way in reverse.
+
+Until December 26 the game stopped every bat while the barrel was still behind
+him. Now it often stops out near the plate, as in the clips. In the Angels clip
+the hitter's chest then still faces the plate, he is bent about 45 degrees over
+it and his front arm is long. So from 0.065 s before contact the hips and
+shoulders of a hitter who stops go on at a third of their pace, and he leans 13
+degrees farther over the plate (`holdsBack` and `HELD_OVER` in
+`batting-form.js`). A hitter who stops earlier than that is not changed.
 
 ## After a miss
 
@@ -1192,7 +1206,7 @@ or they turn a double play. A man who catches a fly on his feet brakes as he doe
 
 | Source | What it says | In the viewer |
 | --- | --- | --- |
-| [Dugout Captain, double-play drill for a shortstop](https://www.dugoutcaptain.com/?p=176) | "Approach the bag, place right foot behind the bag as ball is received, place left foot, shuffle/click and throw." | A man who waits at second has his right foot on the bag at the catch, then puts the left foot down, the right and the left again, and throws. |
+| [Dugout Captain, double-play drill for a shortstop](https://www.dugoutcaptain.com/?p=176) | "Approach the bag, place right foot behind the bag as ball is received, place left foot, shuffle/click and throw." | A man who waits at second for a feed from the first-base side has his right foot on the bag at the catch, then puts the left foot down, the right and the left again, and throws. For a feed from the other side see the double-play turns below. |
 | [Baseball Tips, pivots for a second baseman](https://baseballtips.com/?p=303026) | On the straddle, "push off with your left foot toward first base." | Not the same turn, but the same push: a man who comes across the bag on the run has his left foot on it, plants the right one and strides to first. |
 
 (For a left-handed thrower the feet change over.)
@@ -1354,7 +1368,7 @@ Read frame by frame from video. The times are from the release.
 | [Tylor Megill walks off the mound](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | The shoulders are low and the arms hang beside him with a soft elbow. They swing from the shoulder. | `LOOSE_SHOULDER` in `defense.js` and `strideArm` in `gait.js`, now also for the men who walk between the innings and after an at-bat (`side-change.js`). The bat goes with the arm (`bat-hold.js`). |
 | [Miami's double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:10 and [Isbel out at first](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:22, slow replays | The first baseman's front foot is down far out while the ball is still metres away. His trunk goes out over it after that, and the glove last. In the second one the throw is wide. His foot was down before he knew that, and he leaned the other way over the bag. | `EARLY` in `footwork.js` (0.15 s sooner on a full stretch), `out` and `lastly` in `defense.js`. The times are by eye: the replays are slowed by an unknown amount. |
 | [Stubbs throws out Wong at second](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/11/2a8eda6a-900b9c48-e6c7fbe7-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay at 0:07 | He takes the ball to his chest at once and his trunk comes up with it, knees still bent. The ball goes from the mitt straight to his ear. The elbow stays bent at the height of his shoulder and the hand is never far behind his mask. | `pullTime` and `pullUp` in `catcher.js`, `QUICK` in `throw-arm.js`. |
-| Double-play turns: [Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/80a65e3b-f393f660-c673ff15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:15, [Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:08, [Boston](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/ffec5e5c-7080f775-51ebeb0a-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:23 | A second baseman waits with his left foot on the bag, both hands at his chest, steps back off it with the right and strides to first. A shortstop drags his right foot across the bag. | Compared with ours; no change was needed. |
+| Double-play turns: [Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/80a65e3b-f393f660-c673ff15-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:15, [Miami](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:08, [Boston](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/08/ffec5e5c-7080f775-51ebeb0a-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 0:23 | A second baseman waits with his left foot on the bag, both hands at his chest, steps back off it with the right and strides to first. A shortstop drags his right foot across the bag. | `onTheEdge` in `footwork.js`: a man who opens to his glove side for the throw waits behind the bag with that foot on its edge, the other one wide behind him. He turns on the back foot and takes one step. His hips stay between his feet, and his arm goes the short way beside his cap (`compact` in `defense.js`). |
 
 **The back leg of the stretch** is almost straight at the catch, with the front of the shoe on the bag (Nathan, from the
 Miami replay). Drawn on the bag, the knee bends 12 to 21 degrees on 16 long stretches of two games. `REAR_LEG` in
@@ -1524,3 +1538,24 @@ length. An infielder who takes a
 ball at his throwing-side foot stays bent over it until the ball leaves the glove (`late` in
 `fielding-body.js`). The bodies were compared from the same camera angle as the replays. All
 distances, angles and times are **by eye**.
+
+## The back and the build
+
+Checkers who saw all the moves next to film kept naming the same three things: a back that folds in one sharp bend at the
+belt and is stiff above it, a thin body, and a long neck. `spine.js`, `rig.js` and `fittedBody` in `profiles.js` hold the
+corrections. The poses did not change: the belt, the neck, the hands and the feet are where they were.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Esola and others, 1996](https://pubmed.ncbi.nlm.nih.gov/9122766/): a man who bends forward to 111 degrees has 41.6 degrees of it in the loin and 69.4 at the hips | The hips have the larger part of a deep bend, and the loin the most of the rest | `PELVIS`: the pelvis takes 0.54 of the lean, less in the deepest bends. The knees of a man who fields a ball are bent, so the part is **an estimate** between this source and the next |
+| [Sharif University of Technology, sensors on the back](https://repository.sharif.edu/resource/428551/) (read from the summary only): a full bend of 118 degrees has about 48 at the pelvis, 50 in the loin and 20 in the ribs, where the lower ribs have 15 of the 20 | The ribs bend little and the shoulder blades least | `LOIN` and `RIBS` shape one curve from the belt to the neck, **by eye**; `rig.js` hangs the shirt on three places along it |
+| [ANSUR II, the US Army's survey of 2012](https://www.openlab.psu.edu/ansur2/), public file for men. Middle of the 218 men from 1.83 to 1.93 m and 86 to 102 kg (1.86 m, 93.8 kg): neck 400 mm round, chest 1084, waist 962, seat 1052, thigh 645, calf 402; the waist is 336 wide and 240 deep | The girths of a man of a ballplayer's size | The ratios in `fittedBody` and the rows of the shirt and trousers in `uniform.js`. A tape round the drawn usual man gives about 400 for the neck, 940 to 960 for the waist and 1140 for the chest with the shirt on |
+
+Ballplayers are not soldiers: the same height and weight can sit in other places. A heavier or lighter player is still drawn
+heavier or lighter, from his own height and weight in the recording. The shoulders keep their width and the legs their
+length, because the gloves, the bat and the shoes are fitted to them.
+
+After the ball is gone and there is nothing to field, a pitcher now comes up slowly, still turned to his glove side, and his
+back leg swings on and lands turned (`until`, `easyHips`, `easyArm` in `delivery.js`), as in six MLB clips from center field.
+
+**Still different:** real clothes hang and fold, and ours are smooth. Many real pitchers step off the mound to the side after a pitch.

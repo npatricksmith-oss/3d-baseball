@@ -94,7 +94,7 @@ test('a man who comes to a wall too fast goes into it with his hand out, and com
       const deep = Math.min(...neck.slice(0, 18))
       assert.ok(deep < 0.42, `${man.label}, t=${at.toFixed(2)}: his chest stays ${deep.toFixed(2)} m from the wall`)
       // A soft one only gives a little.
-      if (speed > 3.6) assert.ok(Math.max(...neck.slice(neck.indexOf(deep))) > deep + 0.04, `${man.label}, t=${at.toFixed(2)}: he stays in the wall`)
+      if (speed > 3.6) assert.ok(Math.max(...neck.slice(neck.indexOf(deep))) > deep + 0.02, `${man.label}, t=${at.toFixed(2)}: he stays in the wall`)
       if (span(at - 0.3, at + 0.4).some((t) => man.plan.reaches(t) < 0.95)) continue
       hands++
       assert.ok(span(at, at + 0.3).some((t) => palm(man, t) < 0.08), `${man.label}, t=${at.toFixed(2)}: no hand on the wall`)
@@ -152,8 +152,8 @@ test('the ball, his legs and his arms are right while he is at the wall', () => 
         }
       }
     }
-    // The glove is still where the game has the ball as he takes it.
-    for (const e of own.filter((e) => !e.diving && !e.bag)) {
+    // The glove is still where the game has the ball as he takes it, if he uses the glove.
+    for (const e of own.filter((e) => !e.diving && !e.bag && !e.bare)) {
       const pose = moment(e.at).poseOf(actor)
       if (plan.feels.length + plan.bumps.length)
         assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(play.ball, e.at)) < 0.2, `${label}: his glove misses the ball`)

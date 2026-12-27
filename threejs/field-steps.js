@@ -601,6 +601,9 @@ function plan(event, pose, base) {
         .addScaledVector(across(taken.chest), -side * BARE_BESIDE).addScaledVector(forward(taken.chest), -BARE_BEHIND)
       print.ankle.add(beside.sub(print.ankle).clampLength(0, BARE_MOST))
     }
+    // The foot under him comes down late, so that his hips are near it and stay high.
+    const under = steps.flat().find((s) => s.land < event.at && s.off > event.at)
+    if (under) under.land = Math.max(under.land, Math.min(under.land + 0.06, event.at - 0.02, under.off - 0.1))
   }
   // On a backhand the glove is out past the foot he stands on.
   if (event.form?.backhand)
@@ -620,9 +623,27 @@ function plan(event, pose, base) {
         const now = sample(at)
         return now.pelvis.clone().addScaledVector(across(now.hips), (k ? 1 : -1) * HIP_HALF)
       }
+      // The step before the lunge is short: the leg is stretched out behind him at the ball, and
+      // not already on its way past.
+      const there = hip(event.at)
+      const go = there.clone().sub(hip(event.at - 0.1)).setZ(0)
+      const pace = go.length() / 0.1
+      go.normalize()
+      const nearer = clamp(there.clone().sub(print.ankle).dot(go) - LUNGE * taken.stature, 0, 0.6) *
+        event.form.backhand * ease(pace, 1.5, 3)
+      if (nearer) {
+        print.ankle.addScaledVector(go, nearer)
+        print.land = Math.min(print.land + nearer / pace, event.at - 0.1)
+        print.off = Math.max(print.off, print.land + 0.06)
+      }
       let off = print.off
       while (off < event.at + TRAILS && hip(off).distanceTo(print.ankle) < 0.95 * taken.stature) off += 0.01
       off = lerp(print.off, off, event.form.backhand)
+      // The step after it has to wait for that leg: a little later, and so farther on.
+      const after = list[i + 2]?.land ?? Infinity
+      const wait = clamp(off + 0.28 - next.off, 0, Math.min(0.12, Math.max(0, after - next.off - 0.15))) * event.form.backhand
+      next.ankle.addScaledVector(go, wait * pace)
+      next.off += wait
       const land = Math.min(Math.max(next.land, off + 0.2), next.off - 0.08)
       if (land - off < 0.17) continue
       print.off = off
@@ -675,6 +696,7 @@ const BARE_BESIDE = 0.2
 const BARE_BEHIND = 0.12
 const BARE_MOST = 0.42
 const BACKHAND_PAST = 0.45
+const LUNGE = 0.62 // how far that foot is behind his hip at the ball (m)
 const TRAILS = 0.01 // when his back foot leaves the ground, from the catch (s)
 
 export function pickupSteps(event, t, sample, split, base) {

@@ -223,6 +223,7 @@ export function receivingStance(event) {
     const deep = Math.sqrt(0.42 ** 2 - wide ** 2) * (from.dot(ahead) < -0.05 ? -1 : 1)
     return bag.clone().addScaledVector(out, wide).addScaledVector(ahead, deep).setZ(print.z)
   }
+  const straddle = relay ? onTheEdge(event, incoming, center(at)) : null
   const plan = {
     early,
     stepThrough,
@@ -232,8 +233,10 @@ export function receivingStance(event) {
     aside,
     near,
     mound,
-    pivot:
-      relay && ((dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
+    straddle,
+    pivot: relay && (straddle
+      ? (dt, side, glove) => straddle.foot(dt, side, glove)
+      : (dt, side, glove, depth) => doublePlay(event, incoming, dt, side, glove, depth)),
     center,
     brace: (t) => ease(t, at - 1.04, at - 0.56),
     facing(t) {
@@ -282,6 +285,82 @@ export function receivingStance(event) {
   }
   stretches.set(event, plan)
   return plan
+}
+
+// A man who opens to his glove side for the throw, as a second baseman does with a
+// feed from the left side of the infield, waits behind the bag and not on it: his glove-side
+// foot on its near edge, the other one wide behind him. He turns on that back foot and
+// steps to the target with the front one. Read from video (MOTION-REFERENCES.md).
+const EDGE = {
+  opens: [0.7, 2.5], // rad from the feed to the target
+  low: 0.6, // he bends down between his knees for a feed lower than this
+  behind: 0.33, // the hips from the ball, in metres like all below
+  over: 0.12, // and to the throwing side
+  front: [0.29, 0.1], // the foot on the bag from the hips: to the side, ahead
+  back: [0.36, -0.03],
+  reach: 0.28, // from the middle of the bag to its corners, less the edge of the shoe
+  clear: 0.46,
+  release: [0.5, -0.34], // the hips behind the ball as he lets go, and to the side of it
+  stride: 0.27,
+  push: 0.36,
+  near: [0.4, 0.52], // the back foot stays if it is this near to where he pushes off
+}
+function onTheEdge(event, incoming, root) {
+  const side = event.throwingSide ?? 1
+  const aim = turn(incoming, angle(event.target), 1)
+  const opens = (incoming - aim) * side
+  if (opens < EDGE.opens[0] || opens > EDGE.opens[1] || !event.releasePoint || event.height < EDGE.low) return null
+  const { bag } = event
+  const span = event.throwAt - event.at
+  const at = (from, heading, wide, ahead) => from.clone()
+    .addScaledVector(across(heading), side * wide).addScaledVector(forward(heading), ahead).setZ(0.092)
+  // For a ball well in front of him he reaches. His hips do not go out to it.
+  const ahead = Math.min(-EDGE.behind, root.clone().sub(event.point).dot(forward(incoming)))
+  const hips = at(event.point, incoming, EDGE.over, ahead)
+  // Without this stance they are behind the ball, but straight over his recorded spot.
+  const usual = at(hips, incoming, side * root.clone().sub(hips).dot(across(incoming)), 0)
+  // The nearest place on the bag, whose corners are on the lines from home to second and first to third.
+  const front = at(hips, incoming, -EDGE.front[0], EDGE.front[1])
+  const off = front.clone().sub(bag)
+  const past = Math.max(0, Math.abs(off.x) + Math.abs(off.y) - EDGE.reach) / 2
+  const on = front.clone()
+  on.x -= Math.sign(off.x) * Math.min(past, Math.abs(off.x))
+  on.y -= Math.sign(off.y) * Math.min(past, Math.abs(off.y))
+  // Past a corner, that corner.
+  on.sub(bag).setZ(0).multiplyScalar(Math.min(1, EDGE.reach / Math.max(1e-6, Math.abs(on.x) + Math.abs(on.y)))).add(bag).setZ(0.092)
+  hips.add(on).sub(front)
+  const back = at(hips, incoming, EDGE.back[0], EDGE.back[1])
+  const lets = at(event.releasePoint, aim, EDGE.release[1], -EDGE.release[0])
+  const stride = at(lets, aim, -0.17, EDGE.stride)
+  // It comes down on the dirt, clear of the bag.
+  const [x, y] = [stride.x - bag.x, stride.y - bag.y]
+  const onto = Math.max(0, EDGE.clear - Math.abs(x) - Math.abs(y)) / 2
+  stride.x += Math.sign(x) * onto
+  stride.y += Math.sign(y) * onto
+  const push = at(lets, aim, 0.1, -EDGE.push)
+  const steps = ease(push.distanceTo(back), ...EDGE.near)
+  push.lerp(back, 1 - steps)
+  return {
+    shift: hips.sub(usual).setZ(0),
+    foot(dt, _, glove) {
+      const u = dt / span
+      if (glove) {
+        const step = ease(u, lerp(0.2, 0.47, steps), lerp(0.6, 0.84, steps))
+        const ankle = on.clone().lerp(stride, step)
+        ankle.z += 0.11 * Math.sin(Math.PI * step)
+        return { ankle, toe: lerp(incoming - side * 0.25, aim - side * 0.05, step) }
+      }
+      // A short step takes less time: it is down before the glove foot goes.
+      const step = ease(u, 0.08, lerp(0.2, 0.46, steps))
+      const release = dt - span
+      const kick = ease(release, 0.02, 0.24)
+      const land = ease(release, 0.24, 0.46)
+      const ankle = back.clone().lerp(push, step).lerp(at(lets, aim, 0.22, 0.42), kick)
+      ankle.z += 0.12 * steps * Math.sin(Math.PI * step) + 0.2 * (kick - land)
+      // He is up on the toes of it as the ball goes.
+      return { ankle, heel: 0.8 * ease(release, -0.12, 0.02) * (1 - land), toe: lerp(incoming + side * 0.3, aim + side * lerp(1.25, 0.3, kick), ease(u, 0.1, 0.5)) }
+    },
+  }
 }
 
 // Changing the lead foot twice keeps the ball-side cleat at the bag

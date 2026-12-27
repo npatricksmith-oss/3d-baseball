@@ -243,6 +243,20 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 items.push((t, EventBody::BattedBall, bb.as_union_value()));
             }
         }
+        // A wild pitch or passed ball is charged when it let somebody advance (OBR 9.13). A
+        // batter who is on first only because the catcher threw wild is there on that error.
+        let thrown_away = contests.iter().find(|c| c.uncaught_third && c.throwing_error()).map(|c| c.runner);
+        let loose = rules.iter().find_map(|e| match e {
+            RE::RunnerAdvanced { runner, .. } if Some(*runner) == thrown_away => None,
+            RE::RunnerAdvanced { cause: bb_rules::AdvanceCause::WildPitch, .. } => Some(ev::RulingKind::WildPitch),
+            RE::RunnerAdvanced { cause: bb_rules::AdvanceCause::PassedBall, .. } => Some(ev::RulingKind::PassedBall),
+            _ => None,
+        });
+        if let Some(kind) = loose {
+            let error_agent = if kind == ev::RulingKind::WildPitch { pitcher } else { (pitcher & 0xff00) | 0x82 };
+            let x = ev::ScorerRuling::create(fbb, &ev::ScorerRulingArgs { kind, error_agent, ..Default::default() });
+            items.push((rec.map_or(0.0, |r| r.t_plate.unwrap_or_default()), EventBody::ScorerRuling, x.as_union_value()));
+        }
         for c in contests {
             if c.thrower != 0 {
                 let (t, start) = c.ball[0];
@@ -254,7 +268,7 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                 });
                 items.push((t, EventBody::Throw, x.as_union_value()));
             }
-            if !c.pickoff && !c.choice && !c.uncaught_third {
+            if !c.pickoff && !c.choice && !c.uncaught_third && !c.loose {
                 let x = ev::StolenBaseAttempt::create(fbb, &ev::StolenBaseAttemptArgs {
                     runner: c.runner, to_base: c.base, jump_s: c.jump_s,
                     success: rules.iter().any(|e| matches!(e, RE::RunnerAdvanced { runner, cause: bb_rules::AdvanceCause::Steal, .. } if *runner == c.runner))
@@ -312,7 +326,7 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                     items.push((*t, EventBody::UmpireSignal, x.as_union_value()));
                 }
                 RE::RunnerAdvanced { runner, from, to, cause } => {
-                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal, bb_rules::AdvanceCause::FieldersChoice => ev::AdvanceCause::FieldersChoice, bb_rules::AdvanceCause::Error => ev::AdvanceCause::Error };
+                    let cause = match cause { bb_rules::AdvanceCause::Walk => ev::AdvanceCause::Walk, bb_rules::AdvanceCause::HitByPitch => ev::AdvanceCause::HitByPitch, bb_rules::AdvanceCause::Award => ev::AdvanceCause::Award, bb_rules::AdvanceCause::OnPlay => ev::AdvanceCause::Unknown, bb_rules::AdvanceCause::Steal => ev::AdvanceCause::Steal, bb_rules::AdvanceCause::FieldersChoice => ev::AdvanceCause::FieldersChoice, bb_rules::AdvanceCause::Error => ev::AdvanceCause::Error, bb_rules::AdvanceCause::WildPitch => ev::AdvanceCause::WildPitch, bb_rules::AdvanceCause::PassedBall => ev::AdvanceCause::PassedBall };
                     let t_arrival = contests.iter().find(|c| c.runner == *runner).map_or(0.0, |c| c.t_touch);
                     let x = ev::RunnerAdvanced::create(fbb, &ev::RunnerAdvancedArgs { runner: *runner, from_base: *from, to_base: *to, cause, t_arrival });
                     items.push((0.0, EventBody::RunnerAdvanced, x.as_union_value()));
@@ -323,7 +337,7 @@ pub fn write_action(w: &mut LogWriter, index: u32, play: u32, pitcher: u16, rec:
                     let credit = scorer.and_then(|sc| sc.credits.iter().find(|c| c.runner == *runner));
                     // The catcher has the putout on a strikeout he holds (OBR 9.09(a)(1)).
                     let (t, putout, assists) = match (tag, credit) {
-                        (Some(c), _) => (c.t_tag, c.cover, vec![c.thrower]),
+                        (Some(c), _) => (c.t_tag, c.cover, if c.thrower == 0 { Vec::new() } else { vec![c.thrower] }),
                         (None, Some(c)) => (c.t, c.putout, c.assists.clone()),
                         (None, None) if *kind == OutKind::Strikeout => (0.0, (pitcher & 0xff00) | 0x82, Vec::new()),
                         (None, None) => (0.0, 0, Vec::new()),

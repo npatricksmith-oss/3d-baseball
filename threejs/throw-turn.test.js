@@ -36,7 +36,8 @@ for (const { park, plays } of await wholeGames([3, 5])) {
       const travel = moved.dot(toward)
       const sideways = moved.addScaledVector(toward, -travel).length()
       // Or he has only just stopped going away from it, and comes round on the spot.
-      const retreat = poseAt(actor.track, throwAt - 0.6).position.sub(poseAt(actor.track, throwAt).position).dot(toward)
+      const place = (dt) => poseAt(actor.track, throwAt + dt).position.dot(toward)
+      const retreat = Math.max(place(-0.6) - place(0), place(-0.9) - place(-0.3))
       throws.push({ e, speed, pace, pose, closed, toward, travel, retreat, sideways, lead, label })
     }
   }
@@ -76,8 +77,9 @@ test('he steps at the target with his lead foot', (t) => {
     // The softer the throw, the shorter the step.
     const least = Math.min(0.4, Math.max(0.35, 0.35 + (speed - 25) * 0.05 / 3))
     const moves = along(-0.03) - start
-    // For a soft throw from feet already apart a short one will do.
-    assert.ok(moves > (speed < 28 ? 0.15 : 0.25), `${label}: lead foot moves ${moves.toFixed(2)} m`)
+    // From feet already apart a short one will do, and more so for a soft throw. How far
+    // apart they end is what the films show, and that is checked below.
+    assert.ok(moves > 0.15, `${label}: lead foot moves ${moves.toFixed(2)} m`)
     // One whose front foot already stands well out has less of a step to take.
     if (moves < least) short.push(label)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)
@@ -92,7 +94,8 @@ test('he steps at the target with his lead foot', (t) => {
 
 test('a hard throw takes a bigger turn and a longer step than an easy one', () => {
   const mean = (list) => list.reduce((sum, x) => sum + x, 0) / list.length
-  const still = throws.filter(({ pace }) => pace < 1.4)
+  // Men who stand: one who still walks has his hips farther over his front foot.
+  const still = throws.filter(({ pace }) => pace < 0.5)
   const hard = still.filter(({ speed }) => speed > 33)
   const easy = still.filter(({ speed }) => speed < 29)
   assert.ok(hard.length && easy.length, 'need hard and easy throws')
