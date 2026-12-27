@@ -48,27 +48,29 @@ In the unit test, 279 ground balls are played with and without the rule: the sam
 This is the larger part. The same speed, angle and depth, timed frame by frame on 24 MLB highlight clips (two samples, 11 and 13 clips; `gb_video_check`, 2,000 rpm):
 
 - Our ball reaches the infielder 0.45 s later than MLB's (median; 0.46 s and 0.37 s in the two samples). 23 of the 24 are late.
-- It crosses the back of the dirt at 11 to 20 m/s. The time that MLB's ball takes needs a mean speed of about 25 to 39 m/s over the whole way.
+- It crosses the back of the dirt at 11 to 20 m/s. The time that MLB's ball takes needs a mean speed of about 20 to 40 m/s over the whole way.
 - With the friction of the bounce at 0.6 of its value and no loss from ploughing into the dirt, the median gap is 0.00 and -0.03 s, and our men take the ball about as deep as MLB's.
 
 It cannot be corrected alone. With a ball as quick as that, our infielders let .28 (ploughing at 0.3 of its value) to .34 (both changes) of MLB's mix of balls through (MLB .185), and hits on ground balls go from .24 to .32 or more. Their first steps and reach were fitted to the slow ball. The ball and the infielders' first steps must be fitted again together, and the outfielders' pickups checked after that. That is the next change.
 
-**Limits.** The ground's loss of speed comes from a field survey (Penn State, physics-spec §9.2): a ball without spin, 40 m/s, that strikes the ground at 25 and 35 degrees. Most batted balls strike it flatter and with spin, and there the game uses a formula. The clips show that the whole way takes too long. They do not yet show which bounce loses the speed, or if the survey or the formula is wrong. That must be known before the ground changes.
+**Why, as far as known.** The loss at a bounce comes from a field survey ([Brosnan & McNitt 2005](https://plantscience.psu.edu/research/centers/turf/research/annual-reports/2005/brosnan3.pdf/@@download/file/brosnan3.pdf), physics-spec §9.2): a ball at 40 m/s that strikes at 25 degrees. Its dirt was the skin beside first and third and at second, with 5 to 25 mm of loose material. It did not test the hard dirt round home plate, where about 65% of our ground balls strike first ([note](2026-12-07-dirt-pace-speed.md)), and it did not test flat bounces. So the clips do not contradict the survey. They contradict the way the game uses it at those two places.
+
+A trial with no digging loss on the dirt at home, and elsewhere a loss that grows with the square of the downward speed (equal to the survey at its own angle), brings the median gap from -0.45 to -0.11 s. The scatter falls from 0.21 to 0.15 s. The same balls then reach the outfielders about 0.5 s too early, so the outfield grass must slow them more. That is not solved.
 
 ## 4. In games
 
-Runs, walks, strikeouts and hits do not move (300 games, seeds 0 to 299; base `8473aab5`; no rules warnings):
+Runs, walks, strikeouts and hits do not move beyond chance (300 games a set; base `8473aab5`; no rules warnings):
 
-| | Before | After |
+| Before → after | Seeds 0 to 299 | Seeds 1000 to 1299 |
 |---|---:|---:|
-| Runs a team-game | 5.04 | 5.00 |
-| K% / BB% | 19.9 / 11.2 | 20.0 / 11.2 |
-| HR/PA | 2.87% | 2.83% |
-| Hits on ground balls | .247 | .246 |
-| Ground balls with two outs or more | .058 | .058 |
-| Hits on line drives / fly balls | .689 / .105 | .690 / .102 |
-
-SECOND
+| Runs a team-game | 5.04 → 5.00 | 4.82 → 4.71 |
+| K% | 19.9 → 20.0 | 19.5 → 19.5 |
+| BB% | 11.2 → 11.2 | 11.0 → 11.1 |
+| HR/PA | 2.87% → 2.83% | 2.60% → 2.53% |
+| Hits on ground balls | .247 → .246 | .236 → .233 |
+| Hits on line drives | .689 → .690 | .678 → .682 |
+| Hits on fly balls | .105 → .102 | .107 → .106 |
+| Ground balls with two outs or more | .058 → .058 | .060 → .060 |
 
 ## 5. Again
 
