@@ -60,7 +60,10 @@ fn every_throw_is_recorded_with_its_kind_and_its_share_of_his_arm() {
     for arm in [30.0, 40.0] {
         let (kind, share) = recorded(2, arm, near, 1.0);
         assert_eq!(kind, ThrowKind::Flip);
-        assert!((FLIP_MPS * 0.6..=FIRM_FLIP_MPS).contains(&(share * arm)), "{share:.2}");
+        assert!(
+            (FLIP_MPS * 0.6..=FIRM_FLIP_MPS).contains(&(share * arm)),
+            "{share:.2}"
+        );
     }
     let (kind, share) = recorded(SS, 38.0, Vec3::new(-20.0, 40.0, 0.0), 1.0);
     assert!(kind == ThrowKind::Full && share > 0.8, "{share:.2}");

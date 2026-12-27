@@ -32961,7 +32961,7 @@ mod tests {
     }
 
     // MLB's first basemen toss the ball to the man covering first at one soft speed, from 8 m and
-    // from 20 m (docs/calibration/2026-12-27-first-base-toss.md). Only a toss that would be too
+    // from 20 m (docs/calibration/2026-12-27-kinds-of-throw.md). Only a toss that would be too
     // close a play on the batter is thrown harder.
     #[test]
     fn the_first_baseman_tosses_it_to_the_man_covering_first() {

@@ -45,14 +45,25 @@ fn game(seed: u64) -> Vec<String> {
         let Some(&(release, _)) = v.released.iter().find(|r| r.0 >= pickup && r.1 == first) else {
             continue;
         };
-        let track = &v.actors.iter().find(|a| a.0 == pitcher).expect("he plays").1;
-        let from_bag = |p: bb_math::Vec3| bb_math::m::hypot(p.x - base_pos(1).x, p.y - base_pos(1).y);
+        let track = &v
+            .actors
+            .iter()
+            .find(|a| a.0 == pitcher)
+            .expect("he plays")
+            .1;
+        let from_bag =
+            |p: bb_math::Vec3| bb_math::m::hypot(p.x - base_pos(1).x, p.y - base_pos(1).y);
         let Some(at) = track.windows(2).find(|w| w[1].0 >= catch) else {
             continue;
         };
         let speed = (at[1].1 - at[0].1).norm() / (at[1].0 - at[0].0);
         let touch = step.facts.iter().find_map(|f| match *f {
-            Input::BaseTouched { t, agent, base: 1, holding_ball: true } if agent == pitcher => Some(t - catch),
+            Input::BaseTouched {
+                t,
+                agent,
+                base: 1,
+                holding_ball: true,
+            } if agent == pitcher => Some(t - catch),
             _ => None,
         });
         rows.push(format!(
