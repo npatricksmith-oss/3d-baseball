@@ -113,3 +113,23 @@ test('with any effort his shoes swing to their prints, and none jumps there in o
       }
     }
 })
+
+test('the harder an infielder throws, the farther he goes on after the ball', () => {
+  for (const name of ['overhand', 'stepping']) {
+    const range = [0.6, 0.8, 1].map((effort) => thrown(saved[name], effort > 0.92 ? 'full' : 'easy', effort))
+    const bow = ({ pose, event }) => {
+      const { neck, pelvis } = pose(0.14)
+      return neck.clone().sub(pelvis).dot(forward(angle(event.target)))
+    }
+    grows(range.map(bow), `${name}: how far his neck goes past his hips`, 0.08)
+  }
+})
+
+test('after a hard throw from a stand he stays on the front foot until the other one is down', () => {
+  const { pose, throwing } = thrown(saved.stepping, 'full', 1)
+  for (let release = 0; release < 0.4; release += 1 / 60) {
+    const { legs } = pose(release)
+    assert.ok(Math.min(...legs.map((leg) => leg.ankle.z)) < 0.13, `${release.toFixed(2)} s: both feet are in the air`)
+  }
+  assert.ok(pose(0.22).legs[throwing].ankle.z > 0.6, 'his back leg goes up behind him')
+})
