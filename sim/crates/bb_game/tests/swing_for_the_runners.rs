@@ -8,8 +8,10 @@ use bb_observe::{Count, Hand};
 use bb_physics::bat::sweet_spot;
 use bb_physics::contact::BatPose;
 
+type Contact = (f64, f64);
+
 /// The bat's direction toward right field and its speed at each contact, for the same pitches.
-fn contacts(bats: Hand, situation: Situation) -> Vec<Option<(f64, f64)>> {
+fn contacts(bats: Hand, situation: Situation) -> Vec<Option<Contact>> {
     let mu = Matchup::for_hands(Hand::Right, bats);
     let (spot, mass) = (sweet_spot(mu.bat.profile.length()), mu.bat.mass);
     let count = Count {
@@ -58,7 +60,7 @@ fn with_a_runner_on_second_and_nobody_out_only_the_right_handed_hitter_goes_the_
         .filter_map(|(a, b)| a.zip(b))
         .collect();
     assert!(both.len() > 50, "{} pitches hit in both cases", both.len());
-    let mean = |f: fn(&((f64, f64), (f64, f64))) -> f64| {
+    let mean = |f: fn(&(Contact, Contact)) -> f64| {
         both.iter().map(f).sum::<f64>() / both.len() as f64
     };
     let (turn, speed) = (mean(|(a, b)| b.0 - a.0), mean(|(a, b)| b.1 - a.1));
