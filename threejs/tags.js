@@ -333,7 +333,8 @@ function reach(pose, actor, point, weight, tag) {
   // His hips go along once his back is as long as it gets, and drop out of
   // the way when he bends down onto them for a low ball.
   const spine = pose.neck.clone().sub(pose.pelvis)
-  const over = spine.length() - clamp(spine.length(), 0.474 * stature, 0.57 * stature)
+  const shortest = actor.beside ? 0.474 * stature : 0
+  const over = spine.length() - clamp(spine.length(), shortest, 0.57 * stature)
   if (!tag && over) {
     const shift = spine.setLength(over)
     pose.pelvis.add(shift)

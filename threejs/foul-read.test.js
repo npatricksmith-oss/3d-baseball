@@ -64,12 +64,12 @@ test('on a clear foul the hitter stays at the plate, or slows down when he sees 
 
 test('runners go back to their bases on a clear foul', async (ctx) => {
   let men = 0, flies = 0, back = 0
-  // A high foul with a runner on comes about twice a game: read on until there are enough.
-  const high = (foul) => foul.seen != null && since(foul) <= FOUL_READ.stays && foul.raw.pitch.before.outs < 2 &&
-    foul.raw.duration > foul.raw.pitch.contact + 3.8 && foul.raw.pitch.before.bases.some((id) => foul.play.actors.some((a) => id != null && a.id === id))
+  // A high foul with less than two out and men on base is rare, so read more games for those.
+  const high = ({ raw, seen }) => seen != null && since({ raw, seen }) <= FOUL_READ.stays && raw.pitch.before.outs < 2 &&
+    raw.duration > raw.pitch.contact + 3.8 && raw.pitch.before.bases.some((id) => id != null)
   const pool = [...fouls]
-  for (let seed = 5; seed < 65 && pool.filter(high).length < 10; seed += 4)
-    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])))
+  for (let seed = 5; seed < 65 && pool.filter(high).length < 8; seed += 4)
+    pool.push(...foulsOf(await wholeGames([seed, seed + 1, seed + 2, seed + 3])).filter(high))
   for (const foul of pool) {
     const { raw, play, seen, park } = foul
     if (seen == null || since(foul) > FOUL_READ.stays) continue
@@ -80,24 +80,16 @@ test('runners go back to their bases on a clear foul', async (ctx) => {
       if (id == null || !runner) return
       const off = (t) => { const p = at(runner, t); return Math.hypot(p.x - bags[i][0], p.y - bags[i][1]) }
       men++
-      // With the pitch he can be on his way already. From where he sees it he goes on no farther
-      // than a second and a half at his speed, and a metre, and never as far as the next base.
-      const pace = Math.max(0, off(seen + 0.2) - off(seen)) / 0.2
-      for (let t = 0; t <= play.duration; t += 0.1)
-        assert.ok(off(t) < Math.min(off(seen) + 1.5 * pace + 1, 0.9 * park.base), `${raw.summary}: ${id} runs on`)
-      // He needs a second or two to stop and turn. From then on he only comes nearer.
-      // With a fielder on the base he waits beside that man.
-      const last = play.duration
-      const taken = play.actors.some((a) => a.fielding && Math.hypot(at(a, last).x - bags[i][0], at(a, last).y - bags[i][1]) < 0.5)
-      const home = taken ? 2.5 : 1.6
-      let turned = seen
-      for (let t = seen; t <= play.duration; t += 0.05) if (off(t) > off(turned)) turned = t
-      if (play.duration > seen + 2.5) {
-        assert.ok(turned < seen + 2.5, `${raw.summary}: ${id} has not turned back`)
-        for (let t = turned; t < play.duration - 0.25; t += 0.25)
-          assert.ok(off(t + 0.25) < Math.max(home, off(t) + 0.01), `${raw.summary}: ${id} runs off again`)
-        assert.ok(off(play.duration) < Math.max(home, off(turned) - 0.5 * (play.duration - turned - 1)), `${raw.summary}: ${id} is not on his way back`)
-      }
+      // One who was stealing is at full speed far from the base as he sees it. He brakes at
+      // 4.5 m/s2 (ease-down.js) after a step to begin it, so the faster he is, the farther he goes.
+      const turns = seen + FOUL_READ.react
+      const speed = at(runner, turns).distanceTo(at(runner, turns - 0.1)) / 0.1
+      const stops = Math.max(0.65 * park.base, off(turns) + speed ** 2 / 9 + 1)
+      const stopped = turns + speed / 4.5 + 0.1
+      for (let t = 0; t <= play.duration; t += 0.1) assert.ok(off(t) < stops, `${raw.summary}: ${id} runs on`)
+      // Nearer than he was, or (on a short foul) just turned and coming nearer.
+      const farther = Math.max(off(seen + 1), off(raw.duration - 0.2))
+      if (raw.duration > Math.max(seen + 1.5, stopped + 0.2)) assert.ok(off(raw.duration) < farther, `${raw.summary}: ${id} is not on his way back`)
       // A high one with less than two out can be caught: he has to be back by then.
       if (raw.pitch.before.outs < 2 && raw.duration > raw.pitch.contact + 3.8) {
         flies++

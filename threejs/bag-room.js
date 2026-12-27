@@ -21,17 +21,16 @@ const NEAR_M = 1.6 // from the bag, for a man who waits beside it
 const STANDING_MPS = 1.5
 export const BAG_ROOM_M = 0.85 // from the middle of a man who stands to the middle of another
 const STEPS_M = [0.8, 0.95, 1.15, 1.4] // how far off the middle of the bag he goes
+const PULL_M = AT_BAG_M + 1.4 // from the edge of the bag to the farthest spot
 const FARTHEST_M = 1.45 // and how far he may be from where the recording has him
 const AROUND_M = [0, 0.4, -0.4, 0.8, -0.8] // how far to a side he goes round a runner on his way back
 const ROUND_S = 0.8 // he starts round him this long before he goes back
 const WAIT_S = [0, 0.4, 0.8, -0.4] // and how long he can wait for him to get up, or be off sooner
 const WAYS = 24
-const PULL_M = AT_BAG_M + 1.4 // from anywhere on the bag to the farthest spot
 const STEP_MPS = 1.35 // slower than this he keeps his face to the ball (motion.js)
 const HASTE_MPS = 2.4 // with a runner on his way in there is less time
-const RUSH_MPS = 4 // so much faster than he runs anyway is a rush
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
-const OVER_M = 0.8 // a ball this near a runner on his stomach is taken over him
+const OVER_M = 1 // a ball this near a runner on his stomach is taken over him
 const SOON_S = 0.5 // and he waits for one that comes this soon after he would be up
 const STRAIGHT_S = 0.45 // after the ball is in his glove
 const RISING_M = 0.2 // his knees and feet swing out that much as he gets up
@@ -110,11 +109,13 @@ function stayDown(play, more = 0) {
     const [body] = lying(play, runner).filter(({ dive, from }) => dive && from === e.leave)
     const over = duties(play, null, () => true).filter(({ ball, catching: { at } }) => ball && at > e.leave && at < e.up + SOON_S &&
       alongside(body, new V(...e.to).setZ(0), ballAt(play.ball, at).setZ(0)) < OVER_M)
+    if (!over.length) return 0
     const wait = Math.max(0, ...over.map(({ catching: { at } }) => at + STRAIGHT_S - riseAt(e))) + more
-    // Unless he is off again by then, or the play is over.
+    // Never delay his next advance. Prefer to show him get up, but on
+    // a late throw he can still be on the ground when the replay ends.
     const gone = (t) => flat(runner.track, t).distanceTo(new V(...e.to).setZ(0)) > ON_BAG_M
     for (let t = e.up; t <= e.up + wait + 0.1; t += DT) if (gone(t)) return 0
-    return e.up + wait > play.duration - 0.2 ? 0 : wait
+    return !more && e.up + wait > play.duration - 0.2 ? 0 : wait
   }
   const list = play.divesBack.map((dive) => {
     const e = divesBack(play).find(({ runner, leave }) => runner === dive.runner && leave === dive.leave)
@@ -272,10 +273,10 @@ function bodiesOf(poses) {
 // by where the men stand. When two bodies are drawn too near each other all the
 // same, the fielder tries his next best spots, and the runner gets up later or
 // at once.
-export function leaveRoom(staged, park, recorded, show) {
+export function leaveRoom(staged, park, recorded = staged, show) {
   if (!staged.pitch || !staged.actors || !staged.catches || !park?.base) return staged
   const first = stepOff(stayDown(staged), park, recorded)(0)
-  if (!divesBack(first).length) return first
+  if (!show || !divesBack(first).length) return first
   const draw = (play) => {
     const [shown, poses] = show(play)
     return [shown, bodiesOf(poses)]
@@ -310,18 +311,31 @@ export function leaveRoom(staged, park, recorded, show) {
   if (best.room >= CLEAR_M) return best.play
   const rises = [stayDown(staged), staged, ...LATER_S.map((more) => stayDown(staged, more))]
     .filter((play, i, all) => all.findIndex((other) => sameRise(play, other)) === i)
-    .map((play) => stepOff(play, park, recorded))
+  const choices = rises.map((play) => stepOff(play, park, recorded))
   // Drawing takes long. Guess from the first drawing how much they would touch,
   // and draw only the best ones.
-  const options = rises.flatMap((spots, rise) => Array.from({ length: CHOICES }, (_, choice) => {
+  const options = choices.flatMap((spots, rise) => Array.from({ length: CHOICES }, (_, choice) => {
     const play = rise || choice ? spots(choice) : null
     if (!play) return null
     const { sum, risky } = guess(play, first, ...drawn)
-    return { play, risky, sum: sum + 0.01 * (choice + rise) }
+    return { play, risky, rise, choice, sum: sum + 0.01 * (choice + rise) }
   })).filter(Boolean).sort((a, b) => a.sum - b.sum)
-  for (const { play, risky } of options.slice(0, TRIES)) {
-    look(play, risky)
+  let closest = { rise: 0, choice: 0 }
+  for (const option of options.slice(0, TRIES)) {
+    const before = best.room
+    look(option.play, option.risky)
+    if (best.room > before) closest = option
     if (best.room >= NEARLY_M) break
+  }
+  // On a low throw a few centimetres of footing can make the difference.
+  // Keep the runner's timing and refine the closest fit, within reach of the ball.
+  if (best.room < NEARLY_M) {
+    for (const far of [0.82, 0.86, 0.9, 0.76]) {
+      const spots = stepOff(rises[closest.rise], park, recorded, [far, ...STEPS_M.slice(1)])
+      const play = spots(closest.choice)
+      if (play) look(play, guess(play, first, ...drawn).risky)
+      if (best.room >= NEARLY_M) break
+    }
   }
   return best.play
 }
@@ -370,7 +384,7 @@ const sameRise = (a, b) => divesBack(a).every((e, i) => e.up === divesBack(b)[i]
 
 // Each man on the best spot for him, or on his next best ones for a `choice`
 // above 0. Null if nobody has that many.
-function stepOff(play, park, recorded) {
+function stepOff(play, park, recorded, distances = STEPS_M) {
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
   const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0])) + 0.5
@@ -469,59 +483,50 @@ function stepOff(play, park, recorded) {
 
         function rank() {
           const found = []
-          for (const far of STEPS_M) for (let k = 0; k < WAYS; k++) {
+          for (const far of distances) for (let k = 0; k < WAYS; k++) {
             const angle = (2 * Math.PI * k) / WAYS
             const off = new V(Math.cos(angle), Math.sin(angle), 0).multiplyScalar(far)
-            const spot = bag.clone().add(off)
-            const run = (t) => Math.max(far, flat(track, t).distanceTo(spot) - AT_BAG_M)
+            const least = (1.5 * far) / HASTE_MPS
+            const time = Math.max(least, Math.min((1.5 * far) / STEP_MPS, a - before))
+            const out = Math.max(before, a - time)
+            const back = after === Infinity ? b : Math.max(out + time, Math.min(b, after - least))
+            const straight = { spot: bag.clone().add(off), out, there: out + time, back, home: Math.min(after, back + time) }
+            if (straight.home - straight.back < least - 1e-6) continue
+            if (flat(track, straight.there).distanceTo(straight.spot) > PULL_M) continue
             // Only the best way to each spot counts.
             let top = null
-            // A man who only runs past the bag has farther to go than one who stands on it. One who
-            // walks off it soon can take the shorter time, if he does not have to rush.
-            for (const way of Math.max(run(a), run(b)) > far + 0.05 ? [run, () => far] : [run]) {
-              const quickest = (t) => (1.5 * way(t)) / HASTE_MPS
-              const least = quickest(b)
-              const time = Math.max(quickest(a), Math.min((1.5 * way(a)) / STEP_MPS, a - before))
-              const out = Math.max(before, a - time)
-              const back = after === Infinity ? b : Math.max(out + time, Math.min(b, after - least))
-              const straight = { spot, out, there: out + time, back, home: Math.min(after, back + Math.max(time, (1.5 * way(b)) / STEP_MPS)) }
-              if (straight.home - straight.back < least - 1e-6) continue
-              // One he cannot get to in time would pull him there in a jump.
-              if (flat(track, straight.there).distanceTo(spot) > PULL_M) continue
-              if (way !== run && rushes(track, { ...straight, around: new V() })) continue
-              for (const wait of WAIT_S) for (const around of AROUND_M) {
-                if (straight.home + wait > after || straight.back + wait < straight.there) continue
-                const step = {
-                  ...straight, back: straight.back + wait, home: straight.home + wait,
-                  around: new V(-off.y, off.x, 0).setLength(1).multiplyScalar(around),
-                }
-                // Past the bag from a man who dives, or on the infield side, and no
-                // farther than he needs to go.
-                const aim = lies ? lies.clone().negate() : new V(0, d, 0).sub(bag).normalize()
-                const extra = (0.35 * off.dot(aim)) / far - 0.5 * (far + Math.abs(around)) - 0.2 * Math.abs(wait)
-                let room = BAG_ROOM_M
-                let passing = BAG_ROOM_M
-                const score = () => (room + passing) * 4 + extra
-                if (score() <= top?.score) continue
-                const place = (t) => moved(flat(track, t), step, t)
-                if (taken.some((t) => place(t).distanceTo(ballAt(play.ball, t).setZ(0)) > REACH_M)) continue
-                if (strays(track, own, step)) continue
-                const takes = beside.map(({ catching: { at, throwAt } }) => ({
-                  at, by: goToBall(play, actor, place(at), at),
-                  throwAt, back: throwAt != null && loadUp(play, place(throwAt), throwAt),
-                }))
-                const body = (t) => takes.reduce((p, { at, by, throwAt, back }) => {
-                  p.addScaledVector(by, stepToBall(t - at))
-                  return back ? p.addScaledVector(back, ease(t - throwAt, -0.45, -0.25) * (1 - ease(t - throwAt, -0.05, 0.25))) : p
-                }, place(t))
-                for (let t = step.out; t <= Math.min(step.home, end) && !(score() <= top?.score); t += 2 * DT) {
-                  // On his way there and back the recording itself has him near the runner.
-                  const near = roomAt(actor, body(t), t)
-                  room = Math.min(room, near + (t >= step.there - 0.2 && t <= step.back ? 0 : 0.45))
-                  if (t > step.back) passing = Math.min(passing, near)
-                }
-                if (!(score() <= top?.score)) top = { score: score(), step: { ...step, body } }
+            for (const wait of WAIT_S) for (const around of AROUND_M) {
+              if (straight.home + wait > after || straight.back + wait < straight.there) continue
+              const step = {
+                ...straight, back: straight.back + wait, home: straight.home + wait,
+                around: new V(-off.y, off.x, 0).setLength(1).multiplyScalar(around),
               }
+              // Past the bag from a man who dives, or on the infield side, and no
+              // farther than he needs to go.
+              const aim = lies ? lies.clone().negate() : new V(0, d, 0).sub(bag).normalize()
+              const extra = (0.35 * off.dot(aim)) / far - 0.5 * (far + Math.abs(around)) - 0.2 * Math.abs(wait)
+              let room = BAG_ROOM_M
+              let passing = BAG_ROOM_M
+              const score = () => (room + passing) * 4 + extra
+              if (score() <= top?.score) continue
+              const place = (t) => moved(flat(track, t), step, t)
+              if (taken.some((t) => place(t).distanceTo(ballAt(play.ball, t).setZ(0)) > REACH_M)) continue
+              if (strays(track, own, step)) continue
+              const takes = beside.map(({ catching: { at, throwAt } }) => ({
+                at, by: goToBall(play, actor, place(at), at),
+                throwAt, back: throwAt != null && loadUp(play, place(throwAt), throwAt),
+              }))
+              const body = (t) => takes.reduce((p, { at, by, throwAt, back }) => {
+                p.addScaledVector(by, stepToBall(t - at))
+                return back ? p.addScaledVector(back, ease(t - throwAt, -0.45, -0.25) * (1 - ease(t - throwAt, -0.05, 0.25))) : p
+              }, place(t))
+              for (let t = step.out; t <= Math.min(step.home, end) && !(score() <= top?.score); t += 2 * DT) {
+                // On his way there and back the recording itself has him near the runner.
+                const near = roomAt(actor, body(t), t)
+                room = Math.min(room, near + (t >= step.there - 0.2 && t <= step.back ? 0 : 0.45))
+                if (t > step.back) passing = Math.min(passing, near)
+              }
+              if (!(score() <= top?.score)) top = { score: score(), step: { ...step, body } }
             }
             if (top) found.push(top)
           }
@@ -536,8 +541,8 @@ function stepOff(play, park, recorded) {
       const beside = new Set()
       for (const stay of stays) {
         const busy = duties(play, actor.id, (at) => at > stay.from && at < stay.to)
-        // Nobody has taken the ball yet: a wild throw to him. He is on the bag for it before he makes room.
-        const on = play.catches.some((c) => c.at < stay.to) ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
+        // On a wild throw he has to reach the bag before stepping aside.
+        const on = play.catches.length ? null : track.find(([, [x, y]]) => Math.hypot(x - stay.bag.x, y - stay.bag.y) < 0.05)
         if (on) busy.push({ from: -Infinity, to: Math.min(on[0], stay.from), ball: null })
         const whole = busy.some(({ ball, from, to }) => ball && from < stay.to && to > stay.from) &&
           !busy.some(({ ball, from, to }) => !ball && from < stay.to && to > stay.from) && spotFor(stay, [stay.from, stay.to], busy)
@@ -577,19 +582,10 @@ const roundFrom = ({ there, back }) => Math.max(there, back - ROUND_S)
 function moved(position, step, t) {
   const { spot, out, there, back, home, around } = step
   const pull = spot.clone().sub(position)
-  // Still on his way to the bag, he runs as the recording has him, not faster.
+  // A man still running in must not accelerate toward a distant spot.
   if (t < there) pull.clampLength(0, PULL_M)
   position.addScaledVector(pull, ease(t, out, there) * (1 - ease(t, back, home)))
   return position.addScaledVector(around, Math.sin(Math.PI * ease(t, roundFrom(step), home)))
-}
-
-// Would he have to go much faster to his spot or back than he runs anyway?
-function rushes(track, step) {
-  const own = (t) => flat(track, t)
-  const place = (t) => moved(own(t), step, t)
-  const speed = (at, t) => at(t + DT).distanceTo(at(t)) / DT
-  for (let t = step.out; t < step.home; t += DT) if (speed(place, t) > speed(own, t) + RUSH_MPS) return true
-  return false
 }
 
 // Where his body goes for a ball he takes from `spot`: across to get behind it,
