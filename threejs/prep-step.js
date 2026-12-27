@@ -26,7 +26,7 @@ const WAITS = {
 }
 
 // The same man has the same habits in every game.
-const habit = (id, k) => {
+export const habit = (id, k) => {
   const s = Math.sin(id * 12.9898 + k * 78.233) * 43758.5453
   return s - Math.floor(s)
 }

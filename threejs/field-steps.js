@@ -4,6 +4,9 @@ import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { BELT, flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_OUT, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
+import { STEP as EASY_STEP } from './easy-throw.js'
+import { takesItHimself } from './exchange.js'
+import { flips } from './flip-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { steadyBeat } from './gait.js'
@@ -46,7 +49,7 @@ const speedOver = (track, from, to) =>
 // Set a print at each recorded force and on the glove side at
 // release. Share the same step when the bag touch is only a few
 // ticks after securing the ball. Alternate feet between these keys.
-function footfalls(event, sample) {
+function footfalls(event, sample, sooner = 0) {
   const { at, throwAt, touches = [] } = event
   const { throwingSide, stature } = sample(at)
   const keys = [event, ...touches]
@@ -93,7 +96,8 @@ function footfalls(event, sample) {
     const patient = target.release && !event.bag && !touches.length && !event.pickoff &&
       (event.actor.id & 127) <= 6 && sample(target.at).sideOn > 0 && time / (count - 2) < 0.37
     if (patient && count > 5) count -= 2
-    const beat = time / (count + (patient ? 0.5 * (count - 2) : 0))
+    // On a soft throw the front foot is down early, and all the steps before it are too.
+    const beat = (time - (target.release ? sooner : 0)) / (count + (patient ? 0.5 * (count - 2) : 0))
     let next = prev.at
     for (let j = 1; j < count; j++) {
       next += beat * (patient && j > 1 ? 1.5 : 1)
@@ -227,9 +231,42 @@ const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05, down: 0.2 }
 const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1, down: 0.12 }
 
 const pickups = new WeakMap()
+// Between a soft throw and a full one his feet are between those two as well.
 function plan(event, pose, base) {
+  const full = footwork(event, pose, base)
+  const { soft } = full
+  if (!soft) return flips(event) || takesItHimself(event) ? unhurried(full, event) : full
+  const easy = footwork(event, pose, base, EASY_STEP)
+  const same = full.steps.every((list, k) => list.length === easy.steps[k].length)
+  if (soft === 1 || !same) return soft < 0.5 ? full : unhurried(easy, event)
+  const [most, other, share] = soft < 0.5 ? [full, easy, soft] : [easy, full, 1 - soft]
+  const between = (a, b) => {
+    const print = { ...a, ankle: a.ankle.clone().lerp(b.ankle, share), toe: turn(a.toe, b.toe, share) }
+    for (const key of ['land', 'off', 'push', 'pivot', 'throws', 'stride', 'glides', 'early', 'late']) print[key] = lerp(a[key], b[key], share)
+    return print
+  }
+  return unhurried({ ...most, steps: most.steps.map((list, k) => list.map((print, i) => between(print, other.steps[k][i]))) }, event)
+}
+// In a toss, a soft throw, or a throw after a run to the base, each shoe has the time to
+// swing to its next print: it leaves the last one sooner, or comes down later.
+function unhurried(plan, { at, throwAt }) {
+  for (const list of plan.steps)
+    for (let k = 0; k + 1 < list.length; k++) {
+      const [a, b] = [list[k], list[k + 1]]
+      if (b.land < at || a.off > throwAt) continue
+      const swing = 0.16 + 0.16 * ease(a.ankle.distanceTo(b.ankle), 0.3, 1.7)
+      a.off = Math.max(Math.min(a.off, b.land - swing), Math.min(a.off, a.land + 0.06))
+      b.land = Math.max(b.land, Math.min(a.off + swing, b.off - 0.06))
+      if (!a.plain) continue
+      // A running step does not reach out as far as a step into a throw.
+      const reach = b.ankle.distanceTo(a.plain.hip(1).joint) / a.plain.stature
+      a.plain = { ...a.plain, time: b.land - a.off, weight: a.plain.weight * (1 - ease(reach, 0.8, 0.87)) }
+    }
+  return plan
+}
+function footwork(event, pose, base, own = null) {
   const { throwAt } = event
-  const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose)
+  const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose, own?.sooner)
   const sample = (at) => pose(at, rhythm(prints, at, 1))
   const release = throwAt != null && event.target ? sample(throwAt) : null
   // Film of throws from well below the shoulder and from far above the cap: the front foot is
@@ -238,17 +275,20 @@ function plan(event, pose, base) {
   const ownSlot = release && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? Math.max(...slots) : 0
   // How much sooner that front foot goes, when he has the time.
   const sooner = 0.028 * ownSlot * ease(throwAt - event.at, 0.65, 0.9)
-  const throwStep = release !== null && !release.flip && releaseIndex < Infinity
+  const way = release && (own ?? release.steps)
+  const throwStep = release !== null && !release.flip && !way && releaseIndex < Infinity
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
   const planted = throwStep ? release.strides ?? release.planted ?? 0 : 0
   // For an underhand toss he steps at the target too, short and low, and
   // follows the ball. At a full run, or going across the toss or away from it,
   // he tosses it in stride. How far his hips go at the target in the step:
-  const gained = release?.flip
-    ? release.pelvis.clone().sub(sample(throwAt - TOSS_STEP).pelvis).dot(forward(angle(event.target))) : 0
-  const tossStep = release?.flip
-    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / TOSS_STEP, 1.5, 4)) : 0
+  const tossed = way ? -way.land : TOSS_STEP
+  const gained = release?.flip || way
+    ? release.pelvis.clone().sub(sample(throwAt - tossed).pelvis).dot(forward(angle(event.target))) : 0
+  const stepsIn = release?.flip || way
+    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / tossed, 1.5, way ? 5 : 4)) : 0
+  const tossStep = stepsIn
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
@@ -349,14 +389,33 @@ function plan(event, pose, base) {
     if (tossStep && !anchor && i === releaseIndex) {
       // Moving at the target he lands on a bent knee, not on a long straight leg.
       const aim = angle(event.target)
-      const ahead = point(pelvis, aim, side * 0.15, clamp(0.44 - gained, 0, 0.3), 0)
+      const ahead = point(pelvis, aim, side * 0.15, way ? way.ahead * release.stature : clamp(0.44 - gained, 0, 0.3), 0)
       ankle.lerp(ahead.setZ(0.092), tossStep)
       toe = turn(toe, aim + side * 0.2, tossStep)
-      land = lerp(land, throwAt - TOSS_STEP, tossStep)
+      land = lerp(land, throwAt - tossed, tossStep)
       const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
+      // When he comes in fast, the foot is down as soon as his leg reaches that far.
+      while (way && land < throwAt - 0.12 && far(land) > 0.6 * release.stature) land += 0.01
       let until = throwAt + 0.06
-      while (until < throwAt + 0.24 && far(until + 0.03) < 0.42) until += 0.03
+      // Walking on, he keeps it down until the other one is.
+      const [last, most] = way ? [way.through + 0.05, 0.5] : [0.24, 0.42]
+      while (until < throwAt + last && far(until + 0.03) < most) until += 0.03
       off = lerp(off, until, tossStep)
+    }
+    if (way && !anchor && i === releaseIndex - 1) {
+      const aim = angle(event.target)
+      // That foot needs time to get there.
+      const tossStep = stepsIn * ease(throwAt - event.at, 0.4, 0.6)
+      ankle.lerp(point(release.pelvis, aim, side * 0.13, -way.behind * release.stature, 0).setZ(0.092), tossStep)
+      toe = turn(toe, aim + side * 0.5, tossStep)
+      land = lerp(land, Math.min(land, throwAt - 0.34), tossStep)
+      off = lerp(off, throwAt + way.leaves, tossStep)
+    }
+    if (way && !anchor && i === releaseIndex + 1) {
+      land = lerp(land, throwAt + way.through, tossStep)
+      off = Math.max(off, land + 0.08)
+      const under = sample((land + off) / 2).pelvis.sub(pelvis).setZ(0)
+      ankle.addScaledVector(under.addScaledVector(forward(angle(event.target)), way.on * release.stature), tossStep)
     }
     // On the run that foot is down as long as his leg lets it be.
     const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z)) > (event.jump ? 0.7 : 0.5) * frame.stature
@@ -563,6 +622,8 @@ function plan(event, pose, base) {
       off,
       run,
       low,
+      // After a soft throw he walks on: that foot stays near the ground.
+      glides: way && !anchor && i === releaseIndex - 1 ? (way.glides ?? 0) * tossStep : 0,
       drive,
       hop: drive && hops,
       anchored: Boolean(anchor),
@@ -576,7 +637,8 @@ function plan(event, pose, base) {
       pivot: drive ? -0.7 * sideOn * release.throwingSide : 0,
       push: drive && !event.bag && !event.touches?.length && !event.tags?.length &&
         !event.diving && !event.riseAt
-        ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62) : 0,
+        ? plant * (1 - near) * ease(throwAt - event.at, 0.42, 0.62)
+        : way && !anchor && i === releaseIndex - 1 ? way.trails * tossStep : 0,
       // Hips that go far past this foot take its heel high up before it leaves.
       throws: drive && throwStep ? ease(release.pelvis.clone().sub(ankle).setZ(0).length() / (release.stature ?? 1), 0.12, 0.36) : 0,
       catcher: (event.actor.id & 127) === 2,
@@ -679,7 +741,7 @@ function plan(event, pose, base) {
       .filter((p) => p.side !== side)
       .reduce((best, p) => (Math.abs(p.at - join) < Math.abs(best - join) ? p.at : best), Infinity),
   )
-  return { steps, prints, base, switchAt }
+  return { steps, prints, base, switchAt, soft: release?.soft ?? 0 }
 }
 
 // How far a man takes the lead foot out of its way before his step into a throw, in metres
@@ -754,7 +816,7 @@ export function pickupSteps(event, t, sample, split, base) {
       const swung = swingShoe(u, plain.time, plain.pace, plain.stature, plain.hip, { ...last, velocity },
         { ankle: end, heel: strike, velocity: forward(to.toe).multiplyScalar(0.16 * plain.pace).setZ(down) },
         // The foot he threw from comes after him low.
-        from.runs ? 0.35 : 0)
+        from.runs ? 0.35 : from.glides)
       own.ankle.lerp(swung.ankle, plain.weight)
       own.heel = lerp(own.heel, swung.heel, plain.weight)
       const gap = (print) => Math.hypot(own.ankle.x - print.ankle.x, own.ankle.y - print.ankle.y)
@@ -893,7 +955,7 @@ export function pickupSteps(event, t, sample, split, base) {
       // Start a long step back into the throwing drive early, and a long
       // or hurried stride at the target too, so the knee does not snap out.
       const hurry = ease(distance / (b.land - a.off), 3, 5)
-      const land = b.drive ? 0.33 : lerp(0.61, 0.5 - 0.22 * hurry, b.stride)
+      const land = b.drive || b.push ? 0.33 : lerp(0.61, 0.5 - 0.22 * hurry, b.stride)
       ankle.lerp(sweep, ease(u, 0, leave) * (1 - ease(u, land, 1)) * shift * (a.brace || a.flies === HANGS ? 0.39 : 1))
       const out = across(hips).multiplyScalar(side)
       const edge = ankle.clone().sub(pelvis).dot(out)

@@ -5,12 +5,12 @@
 // frame by frame from film: see MOTION-REFERENCES.md. Times are seconds from the release.
 import { bareHanded } from './bare-hand.js'
 import { ease } from './axes.js'
+import { flips } from './flip-throw.js'
 import { jumps, PLANT as TAKE_OFF } from './jump-throw.js'
 import { poseAt } from './tracks.js'
 
 const shares = new WeakMap()
-// 1 for such a throw, 0 for all others. A slow, low one is an underhand toss (`isFlip` in defense.js).
-const tossed = (event) => event.releaseHeight < 1.25 && event.releasePace < 20
+// 1 for such a throw, 0 for all others. An underhand toss is none (flip-throw.js).
 // Metres per second as he lets it go. With the glove he sets his feet if he is slower.
 const RUNNING = [3.4, 4.2]
 const gloved = ({ actor, at, throwAt, height, caughtInAir, hurry }) => {
@@ -22,7 +22,7 @@ const gloved = ({ actor, at, throwAt, height, caughtInAir, hurry }) => {
 export function onTheRun(event) {
   if (jumps(event)) return 1
   if (!event || event.throwAt == null || event.throwAt - event.at > 0.85 || !event.target || event.bag || event.touches?.length || event.tags?.length ||
-      event.riseAt || event.diving || event.reachOnly || event.pickoff || event.hop || tossed(event)) return 0
+      event.riseAt || event.diving || event.reachOnly || event.pickoff || event.hop || flips(event)) return 0
   if (!shares.has(event)) {
     const { at, throwAt, actor } = event
     const far = poseAt(actor.track, throwAt).position.distanceTo(poseAt(actor.track, at).position)

@@ -1,4 +1,4 @@
-import { canGather, gatherBall } from './exchange.js'
+import { canGather, gatherBall, takesItHimself } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { bodyTag, tagGlove } from './body-tag.js'
@@ -41,7 +41,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const taken = keepsInGlove(wallPlan(play, actor, park, events, contact), event)
   if (canGather(taken)) {
     const ball = gatherBall(pose, taken, t)
-    carryHigh(pose, play, event, t, base)
+    if (!takesItHimself(taken)) carryHigh(pose, play, event, t, base)
     return { actor, pose, ball }
   }
 
