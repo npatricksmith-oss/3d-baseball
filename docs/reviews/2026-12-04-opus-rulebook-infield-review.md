@@ -99,5 +99,6 @@ Coordinator thread, 2026-12-04 (branch `claude/project-thread-3kgz8s`).
 - **P3-5 fixed.** physics-spec §9.2 names the rolling drag (form, parameter, off, why) and the built edge switch.
 - **P3-7 partly.** The test prints how many seeds give the case and its comment says what to do if none does. Setting the ball without a seed search: deferred.
 - **Deferred (TASKS §5):** P3-2 (filter vs read at the wall: measure first), P3-3 (edge inside the Jacobian step; rare), P3-6 (foul-ground cuts at first and third, sim vs client; client needs the laptop).
+- **The deferred points, closed 2026-12-27 (#174):** P3-2 is gone, because a ball that rolls to the wall now comes off it in the world and in his read (2026-12-09). P3-3 is fixed: the ground is read once for each step. P3-6 is gone for the Three.js game: the dirt circles at first and third now end at the foul line in the world (`Field::dirt_at`) and in the picture (`threejs/field.js`). P3-7 is fixed: one seed in 40 gives the case. The spin-belief test uses the median's 99% interval.
 - **Item 5 (spin-belief test):** not changed here; the batter thread finds it passes on its branch (1784 vs 1955). Refit the table after the batter merge or add seeds: owner's choice.
 - Re-review skipped: small, test-covered fixes (CLAUDE.md "Pace").

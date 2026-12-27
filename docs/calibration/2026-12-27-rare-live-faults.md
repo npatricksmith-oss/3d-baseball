@@ -1,4 +1,4 @@
-# Five rare faults in live plays (2026-12-27, #173)
+# Rare faults in live plays (2026-12-27, #173, #174)
 
 **Result.** The [review of live plays of 2026-11-14](../reviews/2026-11-14-codex-live-play-review.md) left ten smaller findings open. Five were already right on main. The other five are corrected here. Runs do not change.
 
@@ -25,3 +25,7 @@
 - 322 of the 600 games differ in at least one fact of a play; one tick (P3-1) is enough for that. Five have another score.
 - All 16 throws out of play had bounced first, so P2-1 touched each of them: about one in 37 games.
 - P2-5 and P2-8 are rarer than these games can count. Scenarios awards-025 to 027 hold them.
+
+## 3. A fielder's read at the edge of the dirt (#174)
+
+A fielder works out how sure he is of a rolling ball by moving his estimate a tenth of a millimetre each way. Beside an edge of the dirt, one of these rolled on the grass, and his doubt of the ball's speed jumped from 0.28 to 9.8 m/s for one step. Now all of them roll on the ground under his estimate (`Track::roll_to`, test `an_edge_of_the_dirt_does_not_shake_his_estimate`). The 600 games above do not have this change; the review put it at about one crossing in 10,000.
