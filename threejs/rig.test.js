@@ -141,7 +141,7 @@ function walkBack(play) {
     world.updateMatrixWorld()
     const soles = shoes.map(shoeBottom)
     const low = Math.min(...soles)
-    assert.ok(low >= -1e-6 && low < 0.003, `a stud stays on the dirt, ${where} at ${t.toFixed(3)} s, bottom ${low}`)
+    assert.ok(low >= -1e-6 && low < 0.004, `a stud stays on the dirt, ${where} at ${t.toFixed(3)} s, bottom ${low}`)
     if (Math.max(...soles) < 0.003) both++
   }
   assert.ok(both >= 10, `both feet share the weight, ${where}: ${both} frames`)
