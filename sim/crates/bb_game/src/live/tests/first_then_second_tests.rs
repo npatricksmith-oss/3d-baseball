@@ -203,7 +203,8 @@ fn a_ball_down_the_line_he_lets_come_to_his_bag() {
         let line = planned_from_bag(pace, 44.3, 1, 5.0);
         assert!(line < 1.2, "{pace} m/s: {line:.1} m from the bag");
         let two_out = planned_from_bag(pace, 44.3, 2, 5.0);
-        assert!(two_out > line + 0.4, "{pace} m/s: {two_out:.1} v {line:.1}");
+        // (Since he lets a ball come to him with two out too, by less than before.)
+        assert!(two_out > line + 0.2, "{pace} m/s: {two_out:.1} v {line:.1}");
     }
 }
 

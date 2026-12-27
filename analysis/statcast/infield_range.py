@@ -40,7 +40,7 @@ def mlb(oaa,gb):
             used.add(id(best[1])); p=best[1]
             sx,sy=(p['intercept_fielder_starting_position_x']+7.5)*FT,(p['intercept_fielder_starting_position_y']-7.5)*FT
             out.append(dict(ev=float(r['launch_speed']),la=float(r['launch_angle']),sp=best[2],hc=sp,pos=best[3],side=r['stand'],res=res,ok=res=='out',
-                through=hit and r['hit_location'] in('7','8','9'),r=math.hypot(sx,sy),a=math.degrees(math.atan2(sx,sy)),
+                through=hit and r['hit_location'] in('7','8','9'),r=math.hypot(sx,sy),ri=math.hypot(p['intercept_point_x']+7.5,p['intercept_point_y']-7.5)*FT,a=math.degrees(math.atan2(sx,sy)),
                 off=math.hypot(sx,sy)*math.sin(math.radians(best[2]-math.degrees(math.atan2(sx,sy)))),dist=p['intercept_point_distance_for_fielder'],esr=p['adj_estimated_success_rate'],on1=bool(r['on_1b']),outs=int(r['outs_when_up']),loc=r['hit_location']))
     return out,len(G)
 SPOT={('R',0):[(114.1,29.6),(152.9,6.8),(122.0,-36.4),(148.3,-18.3)],('R',1):[(88.0,40.5),(148.7,6.7),(118.8,-36.5),(144.8,-17.3)],
