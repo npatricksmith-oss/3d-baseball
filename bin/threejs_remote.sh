@@ -113,7 +113,7 @@ set +e
       url="${BASH_REMATCH[1]}" port="${BASH_REMATCH[2]}"
       # The same port number on both laptops, so the page's address is the one the game expects.
       if ! "${SSH[@]}" -o ControlPath="$link" -O forward -L "127.0.0.1:$port:127.0.0.1:$port" "$HOST" </dev/null; then
-        echo "This laptop is already using port $port. Start again to get another one."
+        echo "This laptop is already using port $port. Close the other game that runs from a terminal here, then start again."
         "${SSH[@]}" -o ControlPath="$link" -O exit "$HOST" >/dev/null 2>&1
         exit 1
       fi

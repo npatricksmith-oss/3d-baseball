@@ -4,15 +4,12 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
+import { post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
 export async function request(action, fields = {}) {
-  const response = await fetch('/league', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...fields }),
-  })
+  const response = await post('/league', { action, ...fields })
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
   if (action === 'list' && response.status === 501) return { relaunch: true }

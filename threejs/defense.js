@@ -1152,6 +1152,8 @@ function released(actor, event, base, body) {
 // How far a loose shoulder hangs below one held ready, in metres.
 export const LOOSE_SHOULDER = 0.05
 
+// How far a man on the run looks down at the base he will step on, rad.
+const LOOKS_AT_BAG = -0.5
 // How far a man who walks back to his base looks down at the ground, rad.
 const LOOKS_DOWN = 0.3
 // How far the head goes down to look at something `down` radians below level.
@@ -1344,7 +1346,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   let plant = bag && !event.reachOnly ? field : 0
   if (plant && !split) plant *= 1 - ease(Math.abs(dt), 0.022, 0.176)
   const carry = touch && touch.at - event.at > 0.108
-  const stop = carry && !event.throwAt && event.touches.at(-1) === touch
+  const stop = carry && !event.throwAt && event.touches.at(-1) === touch && actor.runOut == null
   if (touch)
     plant =
       ease(t - touch.at, -0.176, -0.008) *
@@ -1595,15 +1597,22 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ? (1 - ease(event.height, 0.45, 1.05)) * ease(dt, -0.24, -0.035) * (1 - ease(dt, 0.24, 0.41))
       : 0
   const front = forward(heading)
+  const himself = event && takesItHimself(event)
+  // Once he runs with the ball his hips are over his steps, as those of any runner.
+  const runsWithIt = event && !event.diving && !himself
+    ? ease(speed, 1.5, 3) * ease(dt, 0.3, 0.75) * (event.throwAt == null ? 1 : ease(event.throwAt - t, 0.6, 1.1)) : 0
+  // He looks for the base and leans that way, and comes up once he has stepped on it.
+  const onto = runsWithIt && actor.runOut != null ? event.touches.at(-1)?.at : null
+  const overBag = onto == null ? 0 : ease(t, onto - 0.05, onto + 0.45)
+  const findsBag = onto == null ? 0 : ease(t, onto - 1, onto - 0.6) * (1 - ease(t, onto, onto + 0.3))
   // Lean into a run while keeping the held ball in front of the chest.
-  const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) : 0
+  const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) * (1 - runsWithIt) : 0
   // Come forward off the heels again to reach for a runner.
   const tag = tagAfter(event)
   // Going at his target he is already back over his rear leg as the hands part.
-  const himself = event && takesItHimself(event)
-  const cradling = !himself * hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
+  const cradling = !himself * hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack) * (1 - runsWithIt)
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
-  neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling)
+  neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling + 0.09 * style.stature * runsWithIt * (1 - overBag))
   if (himself) {
     // He runs there low, his chest over the ball, and steps on the base with his body over that foot.
     const { at, bag } = event.touches[0]
@@ -2125,7 +2134,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watched = fly ? ease(dt, -1.2, -0.8) * (1 - ease(dt, fly.hang, fly.hang + 0.35)) : 0
   const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
-    ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
+    ? lerp(lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow)), LOOKS_AT_BAG, findsBag)
     : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live - LOOKS_DOWN * looksDown
 
   // On the run he looks down past his hand, then up at the target.
@@ -2706,8 +2715,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // recording has it at the middle of his route from the first moment.
       const mine = freely && event.throwAt == null
       if (mine) grasp.copy(point(neck, chest, side * (glove ? 0.1 : 0.05), 0.33, -0.4 * style.stature))
+      // On the run it goes along in front of his ribs, and comes a little with his arm.
+      else if (runsWithIt)
+        grasp.lerp(point(neck, chest, side * (glove ? 0.13 : 0.05), 0.32 * style.stature, -0.3 * style.stature).lerp(hand, glove ? 0.5 : 0), runsWithIt)
       const up = mine ? ease(dt, 0.03, 0.3 + 0.22 * lowBall) : 1
-      const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide))
+      const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide)) * (1 - runsWithIt)
       hand.lerp(grasp, hold * (glove ? up : cover) * (1 - longArm))
     }
     if (scoop.gather) {

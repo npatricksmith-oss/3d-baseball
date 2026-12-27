@@ -532,7 +532,13 @@ While watching, press **⚑ Flag play** (or the F key) at the moment that looks 
 pauses. Write what the agents should look at and press **Save and send to GitHub** (or press
 Ctrl+Enter / Cmd+Enter).
 The window closes at once and a notice at the bottom of the game says when the report is
-sent, with a link to it. If sending fails, **Try again** brings back your note.
+sent, with a link to it. If the report is refused, **Try again** brings back your note.
+
+If the launcher was closed while the page stayed open, the notice says so. Your browser keeps the
+report, also when you close the page. Open **3D Baseball (Three.js)** and watch a new game, and the
+report goes out by itself with the right seed and play. If you flagged the play in a saved game, open a
+saved game. If the game came from [another laptop](#from-another-laptop) or a terminal, start it that way again.
+
 After sending or cancelling, press **Play** or **Space** to continue from the same moment.
 The viewer restores game sound at your previous volume and keeps it off if you chose **Mute**.
 If the browser interrupts sound just after play resumes, the viewer tries again while the game
@@ -547,7 +553,11 @@ runs. Sounds missed during the interruption stay skipped.
 - It files a GitHub issue labelled `play-report` with your note, the seed, the play, the moment
   on the replay clock, the camera, the game code version and how to watch it again.
 - A copy of each report stays in `~/3D Baseball Saved Games/Play reports/`. If GitHub can't be
-  reached, the report is kept there and `bin/threejs_launcher.py --send-reports` sends it later.
+  reached, the report is kept there and goes out by itself the next time you start a game.
+  `bin/threejs_launcher.py --send-reports` sends it at once.
+- Games use the same local address each time, because the browser keeps waiting reports for each address:
+  port 23170 for the window, 23171 for a terminal and 23172 for saved games. If a second launcher finds
+  its address in use, it takes any free one. A report from that game can't wait for a later game, and the notice says so.
 - A viewer address ending in `#play=12&t=1.250&view=game` opens play 12 of the list at
   1.250 seconds with the game camera. Each issue gives the one for its moment.
 

@@ -1608,3 +1608,14 @@ Which man has which habit comes from his player number. No source gives how many
 with a smaller step and hop, which is **an estimate**.
 
 **Still different:** the real shortstop has his weight a little more over one leg as he steps, and both films show a rounder back.
+
+## A fielder who takes the ball to a base himself
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [Alonso, 2024-06-05](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/8954961d-90a62560-a8d71d1c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Santana, 2024-06-13](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/13/fde4b232-33618888-7b8a80d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He runs with his hips over his steps, bent a little forward, with the glove in front of his ribs and the other arm swinging. He looks down at the base, steps on it with one foot and runs on for some steps | `runsWithIt`, `findsBag` in `defense.js`; `stepsOn`, `OVER_BAG` in `ease-down.js` |
+
+How far he leans, how far he looks down and how he slows down after the base are **by eye**.
+
+**Still different:** Santana gets to the base in a full running stride. The recording slows our man down before the
+base, so his steps are short and his hips are low there.

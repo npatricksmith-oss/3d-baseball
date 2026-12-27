@@ -683,7 +683,16 @@ fn strike_three_that_gets_away_in_the_air_lets_the_batter_run() {
         "{:?}",
         st.play
     );
-    touch(&mut st, batter, 1);
+    // The passed ball put him on first (OBR 9.13).
+    assert_eq!(
+        touch(&mut st, batter, 1)[0],
+        Event::RunnerAdvanced {
+            runner: batter,
+            from: 0,
+            to: 1,
+            cause: AdvanceCause::PassedBall
+        }
+    );
     touch(&mut st, runner, 3);
     assert_eq!((st.outs, st.bases), (0, [Some(batter), None, Some(runner)]));
 }
