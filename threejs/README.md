@@ -929,6 +929,15 @@ infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
 
+Before each pitch the fielders wait, each in his own way: hands on his knees, at ease,
+or with the bare hand in the glove (`prep-step.js`). As the pitcher starts home they bend at
+the hips, and some infielders sit right down first. As his arm comes forward they take a short
+step with the foot of the throwing arm and hop into a wide stance, which they land in just
+before the ball gets to the bat. When nobody hits it they come up and step back to where they
+wait for the next one. Some infielders stay tall with their hands at the belt. A
+man's habits stay with him. Nothing in it depends on where the ball goes. The first baseman
+who holds a runner, and a man on his way to a base, have their own moves.
+
 When a runner on first can steal second, the first baseman holds him at the bag
 (`hold-runner.js`). His right shoe is against the bag and he faces the pitcher.
 He stands easy during the sign. As the pitcher comes set he bends his knees and
