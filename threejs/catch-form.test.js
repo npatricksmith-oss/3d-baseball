@@ -5,7 +5,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { bareHanded } from './bare-hand.js'
 import { CATCH, catchForm } from './catch-form.js'
 import { playerPose } from './defense.js'
-import { across, angle, bagOffset, fitToBase, forward, turn } from './motion.js'
+import { across, angle, bagOffset, fitToBase, forward, turn, lerp } from './motion.js'
 import { canGather } from './exchange.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { gamesUntil } from './movement-fixtures.js'
@@ -47,7 +47,8 @@ test('a fielder faces where the ball came from when he catches it', (t) => {
     !event.bag && (form.kind === 'one' || form.kind === 'two' || form.kind === 'basket'))
   for (const { name, form, pose } of found) {
     assert.ok(degrees(pose.glove.angle - form.from) <= CATCH.openRun + 0.01, name + ' body')
-    assert.ok(degrees(pose.chest - form.from) < 48, name + ' chest')
+    // On film he reaches for a backhand with his glove shoulder ahead, side-on to the ball.
+    assert.ok(degrees(pose.chest - form.from) < lerp(48, 80, form.backhand ?? 0), name + ' chest')
     assert.ok(degrees(pose.head - form.from) < 30, name + ' eyes')
   }
   t.diagnostic(found.length + ' catches')
@@ -156,13 +157,14 @@ test('running speed, direction and height choose the kind of catch', () => {
 test('on the run to his throwing side he takes a grounder backhand, with the bare hand behind him', () => {
   for (const { name, event, pose, form } of find('backhand', ({ form }) => form.backhand > 0.9)) {
     const side = event.throwingSide ?? 1
-    const out = across(pose.chest).multiplyScalar(side)
+    // Over from where his hips point: his glove shoulder goes with the glove.
+    const out = across(pose.hips).multiplyScalar(side)
     const glove = pose.arms[pose.gloveArm].hand.clone().sub(pose.neck)
     const bare = pose.arms[1 - pose.gloveArm].hand.clone().sub(pose.neck)
     assert.ok(glove.dot(out) > 0.1, `${name}: glove ${glove.dot(out).toFixed(2)} m over`)
-    assert.ok(bare.dot(forward(pose.chest)) < -0.1, `${name}: bare hand ${bare.dot(forward(pose.chest)).toFixed(2)} m ahead`)
+    assert.ok(bare.dot(forward(pose.hips)) < -0.1, `${name}: bare hand ${bare.dot(forward(pose.hips)).toFixed(2)} m ahead`)
     for (const leg of pose.legs) {
-      const past = event.point.clone().sub(leg.ankle).dot(forward(pose.chest))
+      const past = event.point.clone().sub(leg.ankle).dot(forward(pose.hips))
       assert.ok(past > 0.15, `${name}: glove only ${past.toFixed(2)} m past a foot`)
     }
     assert.equal(form.kind, 'one')

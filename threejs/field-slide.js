@@ -303,7 +303,8 @@ export function feetFirst(pose, actor, slide, t, style) {
   const tucked = point(root, heading, lerp(0.03, -0.13, gather) * mirror, lerp(-0.67, -0.5, off) * stature, 0)
     .setZ(lerp(0.105, soleHeight(curl), gather) + 0.1 * off)
   // The arm over the leading leg stays low until he is nearly down. Then he throws it up.
-  const thrown = ease(t, start + 0.24, start + 0.6) * (1 - 0.5 * ease(t, at, at + 0.35))
+  const spent = Math.min(at, start + 0.75)
+  const thrown = ease(t, start + 0.24, start + 0.6) * (1 - 0.5 * ease(t, spent, spent + 0.35) - 0.4 * ease(t, end - 0.3, end + 0.3) * !slide.touched)
   const low = ease(t, start + 0.22, start + DOWN_S)
 
   const shoes = [-1, 1].map((side, i) => {
@@ -341,6 +342,13 @@ export function feetFirst(pose, actor, slide, t, style) {
       const flat = Math.hypot(from.x, from.y)
       const near = 0.74 * leg.length
       if (flat < near) ankle.z = Math.min(ankle.z, leg.hip.z + (seat.z - leg.hip.z) * weight - Math.sqrt(near ** 2 - flat ** 2))
+    }
+    // Put out on the way in, he slides on across the base, and his legs ride up over it. The
+    // leading heel brushes the top.
+    if (slide.over) {
+      const near = Math.hypot(ankle.x - slide.over.x, ankle.y - slide.over.y)
+      const height = 0.215 - (leads ? 0.03 * (1 - ease(near, 0.08, 0.24)) : 0)
+      ankle.z += Math.max(0, height - ankle.z) * (1 - ease(near, 0.36, 0.62)) * (1 - stand)
     }
     const toe = turn(leg.toe, heading + (leads ? 0 : 1.05 * mirror * (1 - gather)), weight)
     return { ankle, toe }
@@ -408,6 +416,8 @@ const STEP_UP = 0.1
 // How far he leans over to the side of the folded leg, in statures of trunk.
 const LEAN_OVER = 0.16
 const SLIDE_ROOM = 1.5
+const BAG_M = 27.432 / Math.SQRT2
+const BAGS = { 2: new V(0, 2 * BAG_M, 0), 3: new V(-BAG_M, BAG_M, 0) }
 export function slideIn(actor, slide) {
   const from = poseAt(actor.track, slide.start).position
   // The track has a sample every 0.1 s. A runner who touched the bag is at
@@ -415,17 +425,23 @@ export function slideIn(actor, slide) {
   const touched = slide.at != null
   const past = slide.base === 4
   // Head first he does not stay on the middle of it: `slide.spot` is where his path stopped.
-  const toward = slide.spot ? new V(...slide.spot) : poseAt(actor.track, touched ? slide.end + 0.1 : slide.end).position
+  const toward = slide.spot ? new V(...slide.spot) : poseAt(actor.track, slide.end + 0.1).position
   const run = toward.clone().sub(from)
   if (run.length() < 0.05) return null
   const heading = angle(run)
   // His leading foot stays ahead of a body that never reached the bag.
-  if (!touched || past) toward.addScaledVector(run.normalize(), SLIDE_REACH)
+  const bag = BAGS[slide.base]
+  if (!past && !touched && toward.distanceTo(bag) < SLIDE_REACH) toward.copy(bag)
+  else if (past || !touched) toward.addScaledVector(run.normalize(), SLIDE_REACH)
   if (toward.distanceTo(from) < SLIDE_ROOM) return null
+  const over = !past && !touched && toward.clone().sub(bag).dot(run) > 0.05 ? bag : null
+  // That foot is there before his body stops.
+  let at = slide.at ?? slide.start + 0.2
+  if (!touched) while (at < slide.end && toward.distanceTo(poseAt(actor.track, at).position) > SLIDE_REACH) at += 0.01
   // Put out sliding, he takes the longer recovery of a runner who is out.
   const up = touched ? slide.up : undefined
   return {
-    ...slide, at: slide.at ?? slide.end, touched, up, toward, spot: past && touched ? new V() : toward, heading, past: slide.spot ? pastOf(actor.track, toward, heading, slide.end) : 0, reach: SLIDE_REACH, stepUp: past ? 0 : STEP_UP,
+    ...slide, at, touched, up, toward, spot: past && touched ? new V() : toward, heading, past: slide.spot ? pastOf(actor.track, toward, heading, slide.end) : 0, reach: SLIDE_REACH, stepUp: past ? 0 : STEP_UP, over,
   }
 }
 

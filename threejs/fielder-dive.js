@@ -354,6 +354,11 @@ export function drawDive(pose, dive, play, t, style, throwingSide, ends, grip) {
     // The free hand pushes until the first foot is down.
     const free = glove ? 1 - ease(t, up - 0.42, up + 0.06) : 1 - ease(t, up - 0.32, up + 0.08)
     const share = t < at ? (glove ? ease(t, at - LEAVE_S, at - 0.04) : ease(t, at - 0.36, at - 0.02)) : free
+    // At full stretch that shoulder slides forward too, so that the glove gets to the ball.
+    if (glove) {
+      const far = shape.hand.clone().sub(shoulder)
+      shoulder.addScaledVector(far.normalize(), share * clamp(shape.hand.distanceTo(shoulder) - 0.715 * S, 0, 0.05))
+    }
     const to = (glove ? shape.hand : shape.bare).clone().sub(shoulder).clampLength(0, 0.715 * S)
     // His arm as the ordinary pose has it, on the chest as it is turned now.
     const carried = (v) => {
