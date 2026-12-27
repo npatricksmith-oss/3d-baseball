@@ -358,6 +358,10 @@ export function carriedBat(play, actor, t, timing, base) {
 // Where the front foot is for his first step out of the box, at the most: how
 // far toward the plate and toward the pitcher from his spot (m).
 const PAST = [-0.1, 0.65]
+// How far a hitter who held up his swing comes up out of his crouch: as he
+// looks into the mitt, and as the bat comes back. On film he is nearly upright.
+// More than this pulls his shoulders out, because the bat goes back low.
+const STANDS_UP = [0.15, 0.4]
 // How long his leg is from hip to ankle in that step, at the most (m).
 const FIRST_REACH = 0.86
 
@@ -432,8 +436,13 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
       : ease(now, went - 0.1, went + 0.5)
   // A swing takes him up out of his stance. On a take he stands up out
   // of it himself once the pitch is by and his hands come down.
-  // One who held up his swing stands up as he brings the bat back.
-  const crouch = went == null ? 1 : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : brought)
+  // One who held up his swing begins to stand up before the bat moves, and goes
+  // on as it comes back. If he stays he sinks into his stance again as he steps.
+  const stood = checked
+    ? load * (STANDS_UP[0] * ease(now, finish + CHECK.hold - 0.05, finish + CHECK.hold + CHECK.back) + STANDS_UP[1] * brought)
+    : 0
+  const crouch = went == null ? 1 - stood
+    : 1 - Math.max(exit, take ? ease(now, finish + 0.08, finish + 0.5) : Math.max(brought, stood))
   const hipTurn = angleMix(
     trunk.hips,
     heading + run.body.hips * pace,

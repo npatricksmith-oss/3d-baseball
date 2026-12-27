@@ -26,6 +26,9 @@ export const REST_COM_Z = 0.025 + (BAT_COM - 0.012) * Math.sin(REST_PITCH)
 const GRAVITY = 9.81
 // The share of his speed that the bat has as it leaves his hand.
 const KEEPS = 0.75
+// How far a bat that he tried to stop goes on toward the far batter's box as it
+// falls, clear of his legs as he runs (m). Chosen for that; no source gives it.
+const TOSS = 0.9
 const SKIP_FRACTION = 0.14
 const BOUNCE_HORIZONTAL_SCALE = 0.62
 const X_AXIS = new V(1, 0, 0)
@@ -50,6 +53,12 @@ const STEPS_AT = CHECK.hold + CHECK.back + CHECK.watch
 // From the end of the bat's track until he is in his stance again.
 export const CHECK_S = STEPS_AT + CHECK.step
 
+// How long after the start of his swing the bat stopped (s): from the first to
+// the second the way back gets longer. Chosen so that the barrel comes back at
+// 15 m/s at the most; no source gives it.
+const LATE_STOP = [0.08, 0.16]
+const SLOWER = 0.6
+
 // Where the swing's own clock stands at time `t` of the play. A swing
 // runs on with the play. A take is over when the bat's track ends. A
 // checked swing stops there too, then runs back to where it started.
@@ -62,7 +71,14 @@ export function swingClock(timing, t) {
   // Given first base before he could step back, he goes from where he stands.
   const stays = goes == null || goes >= finish + CHECK_S
   const step = stays ? ease(at, STEPS_AT, CHECK_S) : 0
-  return lerp(finish, launch, ease(at, CHECK.hold, CHECK.hold + CHECK.back)) * (1 - step)
+  // A bat stopped out near the plate has a long way back. It takes the time that
+  // he looks into the mitt as well, up to his first step to first base, and is
+  // slower where the swing was fast.
+  const late = ease(finish - launch, ...LATE_STOP)
+  const soonest = CHECK.hold + CHECK.back
+  const back = Math.max(soonest, Math.min(soonest + CHECK.watch * late, goes == null ? Infinity : goes - finish))
+  const left = (1 - ease(at, CHECK.hold, back)) ** lerp(1, SLOWER, late)
+  return lerp(launch, finish, left) * (1 - step)
 }
 
 // The hips and shoulders of a hitter who holds up are too heavy to stop as
@@ -92,6 +108,8 @@ export function batReleaseTime(timing, track) {
   if (went == null) return null
   // A hitter who took the pitch or held up his swing keeps his bat until
   // he goes. One running out a swing takes it a step or two up the line.
+  // One who tried to stop has it low in front of him, and lets go there.
+  if (timing.stopped && !timing.checked) return timing.finish
   return Math.max(timing.finish, went) + (timing.take || timing.checked ? 0 : CARRY_S)
 }
 
@@ -147,7 +165,7 @@ function planDrop(play, actor, timing, base) {
   const kind = timing.take || timing.checked ? 'walk' : 'swing'
   const sampleAt = swingClock(timing, at)
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
-  const raw = kind === 'swing'
+  const raw = kind === 'swing' && at > timing.finish
     ? carriedBat(play, actor, at, timing, base)
     : applyHbpBat(batAt(drawnBat(play), sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
 
@@ -212,6 +230,10 @@ function planDrop(play, actor, timing, base) {
     const run = here.sub(poseAt(actor.track, at - 0.1).position).multiplyScalar(KEEPS / 0.1)
     targetX = startCenter.x + run.x * travelSpan
     targetY = startCenter.y + run.y * travelSpan
+    if (timing.stopped) {
+      targetX = startCenter.x - boxSide * TOSS
+      targetY = startCenter.y
+    }
   }
   const vxAir = travelSpan > 1e-6 ? (targetX - startCenter.x) / travelSpan : 0
   const vyAir = travelSpan > 1e-6 ? (targetY - startCenter.y) / travelSpan : 0

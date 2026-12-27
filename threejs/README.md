@@ -1357,8 +1357,9 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   he starts for first on a walk or hit-by-pitch. The fingers open during
   release, and the bat arcs down onto the dirt, bounces once and slides to
   rest until the play ends. After a swing it falls behind the runner on his
-  way to first; walks and hit-by-pitches toss it toward the batting team's
-  dugout (third-base side in the top half, first-base side in the bottom).
+  way to first. A bat that he tried to stop, with the ball in play all the
+  same, he lets go where it stopped, clear of his legs. Walks and
+  hit-by-pitches toss it toward the batting team's dugout (third-base side in the top half, first-base side in the bottom).
   Arms can stretch slightly to meet a grip.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
