@@ -10,10 +10,10 @@ import { sideChangePose } from './side-change.js'
 // again in about a second and walks on with loose arms (MOTION-REFERENCES.md). This is the
 // viewer's own. All the times are estimates.
 // He goes on watching this long after the play, and one man a little longer than another, s.
-const WATCHES_S = 0.3
+const WATCHES_S = 0.15
 const STAGGER_S = 0.09
 // After his own throw, catch or tag he has finished with it, s.
-const DONE_S = 0.85
+const DONE_S = 0.65
 // He brings his feet under him one after the other, s.
 export const EASE_S = 0.95
 const STILL_MPS = 0.3
