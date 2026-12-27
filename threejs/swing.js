@@ -699,7 +699,7 @@ function pose(play, actor, t, timing, base, last, carried = null, letsGo = null,
   }
   // He stands on the base with one foot on it and the other one beyond it. As he comes back over
   // them his hips go down as far as the farther leg needs, or that shoe would come up.
-  const slow = exit * (1 - ease(run.speed, 0.5, 1.2))
+  const slow = exit * ease(gone, 3, 6) * (1 - ease(run.speed, 0.5, 1.2))
   const tooHigh = slow && Math.max(0, ...[-1, 1].map((side) => {
     const step = run.foot(side)
     if (step.initial) return 0
