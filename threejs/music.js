@@ -1,4 +1,4 @@
-import { fieldBank, noticeDelay } from './sound-bank.js'
+import { fieldBank, noticeDelay, noticeIndex } from './sound-bank.js'
 
 // One mono recording, decoded once at 24 kHz. Start and length in ms, with
 // 100 ms of silence between pieces. The PA reflections are in each recording.
@@ -63,6 +63,8 @@ const starts = {
   guitar: [1.88, 3.8], funk: [1.9, 3.85], dance: [1.8], brass: [1.35],
 }
 
+const shortest = track => musicBank[track][1] / 1000 - (starts[track]?.at(-1) ?? 0)
+
 // A change of sides can have two songs: the longer intermission and the
 // first home hitter's own entrance. During a rally a short organ cue can
 // pass the baton to a walk-up. All times are on the viewer's play clock.
@@ -120,34 +122,35 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
         // Reserve the transition and the shortest cut of this hitter's
         // song, with at least five seconds for the introduction.
-        const shortest = musicBank[signature][1] / 1000 - (starts[signature]?.at(-1) ?? 0)
-        const finish = add('rally', delay, end - Math.max(5, shortest + .28) * rate,
+        const finish = add('rally', delay, end - Math.max(5, shortest(signature) + .28) * rate,
           key % 2 ? 'climb' : 'bounce', answer, 'slide')
         if (finish) delay = finish + .28 * rate
       }
       add('walkUp', delay, end, signature)
     }
   } else if (!change.pitchers) {
-    // Reserve the last part of the break for the home leadoff hitter.
-    // The notice starts on the replay clock but plays at natural speed.
-    const notice = play.pitch.lineScore && half === 1
-    const afterNotice = notice ? noticeDelay + (fieldBank.pa[1] / 1000 + .45) * rate : 0
+    // Every change of sides has music. Give the crowd a little longer
+    // after a run or a close escape. Both park notices play at real speed.
+    const stretch = half === 13
+    const pause = stretch ? (close ? 5 : 3.5) : (scored || close || runners(before) ? 4.55 : 2.7)
+    const afterNotice = noticeIndex(play.pitch) < 0 ? 0 : noticeDelay + (fieldBank.pa[1] / 1000 + .45) * rate
+    // Protect a complete refrain at the stretch, even at double speed.
+    // In a tight window shorten the pause, then the home entrance.
+    const minimum = shortest(stretch ? 'stretch' : 'skip') * rate
+    const delay = Math.max(afterNotice, 1.35 * rate, Math.min(pause * rate, end - minimum))
+    const gap = .45 * rate
     const room = Math.max(6.1, musicBank[signature][1] / 1000 + .59) * rate
-    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room, afterNotice)
-    const leadoff = !next.top && change.walkUpAt != null && entrance + 4.6 * rate <= end
-    const until = leadoff ? entrance - .45 * rate : end
-    if (notice || !(scored && before.top)) {
-      if (half === 13) {
-        add('change', (close ? 5 : 3.5) * rate, until, 'stretch', 'shuffle', 'climb')
-      } else if (!(close && runners(before)) && half % 4 !== 0) {
-        // Fixed quiet breaks and the stretch don't use up a song.
-        const slotNumber = half - Math.floor(half / 4) - Number(half > 13)
-        const pick = (game + slotNumber) % intermissions.length
-        // The park's previous stretch shuffle still gets a turn in the rotation.
-        const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
-        const delay = Math.max(afterNotice, (close || runners(before) ? 4.55 : 2.7) * rate)
-        add('change', delay, until, song, 'shuffle', answer)
-      }
+    const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room, delay + minimum + gap)
+    const leadoff = !next.top && change.walkUpAt != null &&
+      entrance + Math.max(4.6, shortest(signature)) * rate <= end
+    const until = leadoff ? entrance - gap : end
+    if (stretch) {
+      add('change', delay, until, 'stretch')
+    } else {
+      // The stretch is the only break outside the rotation.
+      const pick = (game + half - Number(half > 13)) % intermissions.length
+      const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
+      add('change', delay, until, song, 'shuffle', answer, 'skip')
     }
     if (leadoff) add('walkUp', entrance, end, signature)
   }

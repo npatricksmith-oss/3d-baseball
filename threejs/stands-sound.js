@@ -1,5 +1,5 @@
 // A seat a few rows behind the plate. The stands stay put across camera cuts.
-import { noticeDelay } from './sound-bank.js'
+import { noticeDelay, noticeIndex } from './sound-bank.js'
 import { crowdResponse } from './fan-reactions.js'
 import { umpireSignals } from './umpires.js'
 import { ballAt } from './tracks.js'
@@ -15,8 +15,7 @@ export function listenTo(play, info, park) {
   const wind = Math.min(1, Math.max(0, park.weather?.windMph ?? 5) / 22)
   // Long changes of sides run on the replay clock. Short gaps, skipped
   // breaks and the end of the game never reach these announcements.
-  const half = before?.inning * 2 - Number(before?.top)
-  const message = play.pitch?.lineScore && !play.pitch.lineScore.final ? [1, 8].indexOf(half) : -1
+  const message = noticeIndex(play.pitch)
   const lull = t => message < 0 && !crowd.lead && crowd.stakes < .36 && crowd.tension < .25 &&
     before?.strikes !== 2 && (t < -.65 || t > play.duration)
   const reactions = [...crowd.reactions]
