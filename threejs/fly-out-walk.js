@@ -16,12 +16,16 @@ const SEES_S = 0.25
 // One who has hardly left the box has his own way off (hitter-walk.js).
 const NEAR_HOME_M = 8
 const MOVING_MPS = 0.5
-// How far he may go on before he turns to his dugout, in metres.
-const STRAIGHT = [0, 1.5, 3, 5, 8]
+// How far he may go on before he turns to his dugout, in metres, and how far when
+// no shorter way is clear.
+const STRAIGHT = [0, 1.5, 3]
+const LONG_STRAIGHT = [5, 8]
 // And how far he bears off to the side on it to get round a man, in radians.
 const VEER = [0, -0.35, 0.35, -0.8, 0.8, -1.3, 1.3]
-// So much more room than others get he leaves to a runner who goes back, in metres.
+// So much more room than others get he leaves to a runner who goes back, in metres,
+// and so much when that would send him far round.
 const WIDE_M = 1.6
+const LESS_WIDE_M = 0.6
 // How long he may stand and let the runner go by, in seconds.
 const WAIT = [0.7, 1.4, 2.1, 3]
 const LAST_WAIT_S = 2.4
@@ -53,17 +57,22 @@ export function leaveAfterFly(play, park, nextPlay) {
   const end = (play.recordedEnd ?? play.duration) + (nextPlay ? breakLength([play, nextPlay], 0) : LAST_WAIT_S)
   const yaw = batter.track.at(-1)[2]
   const standing = speed < MOVING_MPS
-  const way = (wait) => ({ wait, ...wayOff(play, park, batter, {
+  const way = (wait, { straights = STRAIGHT, wide = WIDE_M } = {}) => ({ wait, ...wayOff(play, park, batter, {
     from, speed, gone: 0, at: at + wait, yaw,
     heading: angle(standing ? to.clone().sub(from) : velocity),
     jog: { speed: FLY_JOG_MPS, far: jogFor(from.distanceTo(to), end - at - wait) },
-  }, to, end, { straights: STRAIGHT, veers: VEER, wide: WIDE_M }) })
+  }, to, end, { straights, veers: VEER, wide }) })
   // One who had stopped may let the runner go by first.
   let best = way(0)
   for (const wait of standing ? WAIT : []) {
     if (best.room >= SCORER_ROOM_M) break
     const later = way(wait)
     if (later.room > best.room + 0.1) best = later
+  }
+  for (const other of [{ wide: LESS_WIDE_M }, { straights: LONG_STRAIGHT, wide: LESS_WIDE_M }]) {
+    if (best.room >= SCORER_ROOM_M) break
+    const next = way(0, other)
+    if (next.room >= SCORER_ROOM_M || next.room > best.room + WIDE_M - LESS_WIDE_M) best = next
   }
   const { knots, wait } = best
   if (!knots.length) return play
