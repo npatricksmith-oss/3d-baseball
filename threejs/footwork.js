@@ -297,7 +297,7 @@ const EDGE = {
   over: 0.12, // and to the throwing side
   front: [0.29, 0.1], // the foot on the bag from the hips: to the side, ahead
   back: [0.36, -0.03],
-  reach: 0.3, // from the middle of the bag to its corners, less the edge of the shoe
+  reach: 0.28, // from the middle of the bag to its corners, less the edge of the shoe
   clear: 0.46,
   release: [0.5, -0.34], // the hips behind the ball as he lets go, and to the side of it
   stride: 0.27,
@@ -313,7 +313,9 @@ function onTheEdge(event, incoming, root) {
   const span = event.throwAt - event.at
   const at = (from, heading, wide, ahead) => from.clone()
     .addScaledVector(across(heading), side * wide).addScaledVector(forward(heading), ahead).setZ(0.092)
-  const hips = at(event.point, incoming, EDGE.over, -EDGE.behind)
+  // For a ball well in front of him he reaches. His hips do not go out to it.
+  const ahead = Math.min(-EDGE.behind, root.clone().sub(event.point).dot(forward(incoming)))
+  const hips = at(event.point, incoming, EDGE.over, ahead)
   // Without this stance they are behind the ball, but straight over his recorded spot.
   const usual = at(hips, incoming, side * root.clone().sub(hips).dot(across(incoming)), 0)
   // The nearest place on the bag, whose corners are on the lines from home to second and first to third.
@@ -323,6 +325,8 @@ function onTheEdge(event, incoming, root) {
   const on = front.clone()
   on.x -= Math.sign(off.x) * Math.min(past, Math.abs(off.x))
   on.y -= Math.sign(off.y) * Math.min(past, Math.abs(off.y))
+  // Past a corner, that corner.
+  on.sub(bag).setZ(0).multiplyScalar(Math.min(1, EDGE.reach / Math.max(1e-6, Math.abs(on.x) + Math.abs(on.y)))).add(bag).setZ(0.092)
   hips.add(on).sub(front)
   const back = at(hips, incoming, EDGE.back[0], EDGE.back[1])
   const lets = at(event.releasePoint, aim, EDGE.release[1], -EDGE.release[0])
