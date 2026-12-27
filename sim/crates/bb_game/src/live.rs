@@ -2971,8 +2971,8 @@ struct Fielder {
     /// The bag he is carrying the ball to (agent-models §5.5 A4), so that abandoning the
     /// carry for a throw or for no play brakes him instead of leaving him running at it.
     carry_to: Option<u8>,
-    /// He runs across that bag rather than slowing onto it (`holder::carry_step`).
-    carry_across: bool,
+    /// His approach to the bag and follow-through after the touch.
+    carry_stride: holder::CarryStride,
     /// How long he has before the play can need him at his spot, s (`Sim::time_in_hand`),
     /// worked out as he moves; `None`: it may need him now.
     in_hand: Option<f64>,
@@ -3290,7 +3290,8 @@ pub struct LiveOutput {
     pub events: Vec<Event>,
     /// The batted ball's free path at contact (for timelines).
     pub path: BallPath,
-    /// Realized ball positions (t, position) every tick.
+    /// Realized ball positions (t, position) every tick, including the held ball
+    /// while the carrier slows after a play-ending force.
     pub ball_track: Vec<(f64, Vec3)>,
     /// A ball over the outfield fence: its flight on from there to where it comes down
     /// (recorded plays only; the ball is dead as it clears, and nothing in the play reads it).
@@ -5499,6 +5500,9 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
         };
         return step_toward(fd.pos, fd.vel, fd.target, &a, false, 0.0, f64::INFINITY);
     }
+    if fd.carry_stride == holder::CarryStride::RunOn {
+        return no_hurry::run_on_step(fd.pos, fd.vel);
+    }
     if fd.carry_to.is_some_and(|b| fd.target == base_pos(b)) {
         return holder::carry_step(
             fd.pos,
@@ -5506,7 +5510,7 @@ fn fielder_step(fd: &Fielder, t: f64, t_contact: f64) -> (Vec3, Vec3) {
             fd.target,
             &fd.a,
             fd.turn_back_mps2,
-            fd.carry_across,
+            fd.carry_stride == holder::CarryStride::Cross,
         );
     }
     if let (Role::Cover(b), true) = (fd.role, fd.feed_at.is_finite()) {
@@ -10850,7 +10854,7 @@ impl<'a> Sim<'a> {
                 // back at the spot he planned (which a running catch has carried him past).
                 fd.target = stop_point(fd);
                 fd.carry_to = None;
-                fd.carry_across = false;
+                fd.carry_stride = holder::CarryStride::Brake;
                 fd.carry_touch = None;
                 (fd.pivot, fd.pivot_wait_bag, fd.relayed) = (false, false, false);
                 // No longer racing the ball: he brakes onto that spot.
@@ -14045,6 +14049,7 @@ impl<'a> Sim<'a> {
                     runner: r.id,
                     holding_ball: true,
                 });
+                self.f[by].carry_stride = holder::CarryStride::Brake;
                 if self.done {
                     return;
                 }
@@ -14079,7 +14084,19 @@ impl<'a> Sim<'a> {
                     if self.f[by].carry_to == Some(base) && !self.f[by].pivot {
                         self.f[by].carry_touch = Some((self.t, fd.vel, fd.face));
                     }
+                    let before = self.out.events.len();
                     self.emit(Input::BaseTouched { t: self.t, agent: fd.id, base, holding_ball: true });
+                    // A tag can also score as a force. Only this touch can start the run
+                    // past the bag, including when it ends the inning.
+                    if fd.carry_to == Some(base)
+                        && fd.carry_stride == holder::CarryStride::Cross
+                        && !fd.pivot
+                        && self.out.events[before..].iter().any(|e| {
+                            matches!(e, Event::RunnerOut { kind: OutKind::Force, base: b, .. } if *b == base)
+                        })
+                    {
+                        self.f[by].carry_stride = holder::CarryStride::RunOn;
+                    }
                     if self.done {
                         return;
                     }
@@ -14174,7 +14191,7 @@ impl<'a> Sim<'a> {
                     self.trace_choice(by, "carry", o.base, false, Some(i), &options);
                     self.f[by].target = base_pos(o.base);
                     self.f[by].carry_to = Some(o.base);
-                    self.f[by].carry_across = o.crosses;
+                    self.f[by].carry_stride = holder::CarryStride::approach(o.crosses);
                     if by == 2 && o.base == 1 && o.force && self.out.first_base_call.is_none()
                         && self.seen(by, 0).0 == Role::Cover(1) && self.f[0].vel.dot(base_pos(1) - self.f[0].pos) > 0.0
                     {
@@ -14189,6 +14206,13 @@ impl<'a> Sim<'a> {
                 return;
             }
             (o.base, o.through, Some((o.runner_at - o.ball_at, o.runner_at - o.set_ball_at)), self.r[o.runner].id)
+        } else if self.f[by].carry_stride == holder::CarryStride::RunOn
+            && fd.vel != Vec3::ZERO
+            && self.current_slide(by).is_none_or(|s| self.t >= s.end + 0.2)
+        {
+            // No further play. Finish his stride before turning back toward the mound.
+            // A new play can still take precedence on any tick.
+            return;
         } else if by >= 6 && m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R && self.no_play_cutoff(by).is_some() {
             // No play, and a cutoff man out in front of him: he hits the cutoff man, even when
             // a throw straight to second would get there sooner (owner Q76, 2026-11-30, plays 58
@@ -14996,6 +15020,7 @@ impl<'a> Sim<'a> {
     /// any other target (a receiver's step to his bag, the catch's own stop) is left alone.
     fn abandon_carry(&mut self, by: usize) {
         if self.f[by].carry_to.take().is_some() {
+            self.f[by].carry_stride = holder::CarryStride::Brake;
             self.f[by].target = stop_point(&self.f[by]);
         }
     }
@@ -15664,6 +15689,9 @@ impl<'a> Sim<'a> {
                 }
             }
         }
+        if last {
+            self.record_run_on();
+        }
     }
 }
 
@@ -15820,7 +15848,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
                 peel: None,
                 gave_way: None,
                 carry_to: None,
-                carry_across: false,
+                carry_stride: holder::CarryStride::Brake,
                 in_hand: None,
                 behind: None,
                 trails: false,
@@ -22922,7 +22950,7 @@ mod tests {
             (f.set_base, f.face, f.catch_vel, f.took_diving, f.catch_stretched, f.backs, f.peel, f.carry_to, (f.asks, f.gave_way), f.pivot, f.pivot_wait_bag, f.relayed),
             (f.through.get(), f.air.get(), f.stays.get(), f.cut.get(), f.deep_conv, f.bag_set_since, f.set_quick, f.carry_touch),
             f.belief.as_ref().map(|p| (p.at(sim.t), p.at(p.t_end()), p.t_end())),
-            (f.carry_across, f.in_hand),
+            (f.carry_stride, f.in_hand),
         )
     }
 
@@ -23067,8 +23095,11 @@ mod tests {
         ));
         v.push(("carry_to".into(), Box::new(|f: &mut Fielder| f.carry_to = if f.carry_to.is_some() { None } else { Some(4) })));
         v.push((
-            "carry_across".into(),
-            Box::new(|f: &mut Fielder| f.carry_across = !f.carry_across),
+            "carry_stride".into(),
+            Box::new(|f: &mut Fielder| {
+                f.carry_stride =
+                    holder::CarryStride::approach(f.carry_stride != holder::CarryStride::Cross)
+            }),
         ));
         v.push((
             "in_hand".into(),

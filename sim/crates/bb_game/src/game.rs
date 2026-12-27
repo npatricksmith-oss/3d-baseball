@@ -1403,7 +1403,7 @@ impl Game {
                 secured, margin, throws: out.scorer_throws.clone(), carries: out.scorer_carries.clone(), touches, batter_eta: if first_touch.is_none() { out.batter_first_eta } else { None },
             });
             if record {
-                // Every other tick, and always the last one (the instant the play ended) and
+                // Every other tick, and always the last one (after any run past a bag) and
                 // each tick a glove took the ball (where the glove met it: a man stretched out
                 // from a bag takes it 2 m from his chest, and the client reads that point).
                 let n = out.ball_track.len();

@@ -97,6 +97,20 @@ pub(super) struct ThrowRace {
     pub through: bool,
 }
 
+/// How he approaches his bag, then the steps after a force touch with no throw left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CarryStride {
+    Brake,
+    Cross,
+    RunOn,
+}
+
+impl CarryStride {
+    pub(super) fn approach(crosses: bool) -> Self {
+        if crosses { Self::Cross } else { Self::Brake }
+    }
+}
+
 /// The most a carry is stepped, s; beyond it he is taken at top speed. (No carry chosen takes as
 /// long: a fielder covers 20 m in it.)
 const CARRY_STEP_CAP_S: f64 = 4.0;
@@ -539,6 +553,12 @@ impl Sim<'_> {
             let target = base_pos(base);
             let distance = (target - fd.pos).norm();
             let race = self.throw_race(by, base);
+            let pivot_gate = if self.dp_turn_risk_free() && base > 1 {
+                PIVOT_MIN_P
+            } else {
+                RACE_MIN_P
+            };
+            let playable = |chance: &(f64, f64)| chance.0 > pivot_gate;
             let option = |carry: bool, crosses, bag_vel, ball_at, set_ball_at| {
                 let p_out = phi((runner_at - ball_at) / RACE_SIGMA_S);
                 let weight = self.out_weight(k, base);
@@ -567,14 +587,7 @@ impl Sim<'_> {
                 // Only a second out whose throw would be attempted (the pivot man's own gate:
                 // `PIVOT_MIN_P` when the turn risks nothing, else `RACE_MIN_P`) adds to the value
                 // (Gemini A4 review P1-2).
-                let pivot_gate = if self.dp_turn_risk_free() && base > 1 {
-                    PIVOT_MIN_P
-                } else {
-                    RACE_MIN_P
-                };
-                if let Some((p_second, second_at)) =
-                    option.continuation.filter(|c| c.0 > pivot_gate)
-                {
+                if let Some((p_second, second_at)) = option.continuation.filter(playable) {
                     // A run that comes home before a tag at second counts (OBR 5.08(a)).
                     let saves_run =
                         run_coming && (base > 1 || !self.home_before(params, second_at));
@@ -636,13 +649,24 @@ impl Sim<'_> {
                     let (at, vel) = self.carry_run(by, base, crosses);
                     option(true, crosses, vel, at + carry_tag, at + carry_tag)
                 };
-                // He slows onto the bag, unless running across it is clearly worth more: with
-                // the runner close, or a second out to throw for. A tag he makes at the bag.
+                // With only the force to make, take the bag in stride even on an easy out.
+                // For a turn or an appeal keep the plant unless crossing is clearly better.
+                // A tag still needs him on the bag.
                 let onto = carry(false);
-                let across = touch
-                    .then(|| carry(true))
-                    .filter(|o| o.value > onto.value + NEAR_TIE_VALUE * onto.weight);
-                let best = across.unwrap_or(onto);
+                let best = if !touch {
+                    onto
+                } else {
+                    let across = carry(true);
+                    let turn = fd.pivot_wait_bag
+                        || onto.continuation.iter().any(playable)
+                        || across.continuation.iter().any(playable);
+                    let gain = across.value > onto.value + NEAR_TIE_VALUE * onto.weight;
+                    if (force && !turn) || gain {
+                        across
+                    } else {
+                        onto
+                    }
+                };
                 if distance < params.carry_max_m || best.ball_at < throw_ball_at {
                     options.push(best);
                 }
