@@ -81,7 +81,8 @@ const RISE = [0.7, 1]
 const TURNS_AT = [2, 3.6]
 
 const NOT_GIVEN = ['Foul', 'CalledStrike', 'SwingingStrike']
-const LETS_FALL = 0.4
+// Slower than this the bat falls against his back leg as he runs past it.
+const LETS_FALL = 0.6
 
 const STEP = 1 / 60
 const TURNS = 60
