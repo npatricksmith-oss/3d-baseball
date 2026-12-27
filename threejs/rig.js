@@ -98,9 +98,9 @@ function legModel(rig, style, kit, side, catcher, hitter) {
   const guard = side === 1 && hitter ? shinGuard(rig, style, kit) : null
   const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
-  return ({ hip, knee, ankle, toe, heel, bank }, waist, batting) => {
-    align(thigh, knee, hip, across(toe), 0.45, style.build * 0.96)
-    align(shin, ankle, knee, across(toe), 0.45, style.build * 0.96)
+  return ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
+    align(thigh, knee, hip, hinge, 0.45, style.build * 0.96)
+    align(shin, ankle, knee, hinge, 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
     // frame preserves the volume of the knee when the heel folds up.
     calf.position.copy(knee)

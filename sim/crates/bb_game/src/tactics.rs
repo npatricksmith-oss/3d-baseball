@@ -6,6 +6,7 @@
 //! The other club is not told: a batter who is pitched around does not know it.
 
 use crate::game::Game;
+use bb_agents::runners_swing::Situation;
 use bb_agents::running::AdvanceParams;
 use bb_math::Vec3;
 use bb_observe::{Count, Hand};
@@ -86,11 +87,12 @@ impl SwingCall {
     }
 }
 
-/// What the battery's and the batter's managers want on one pitch.
+/// What the battery's and the batter's managers want on one pitch, and the runners and outs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PitchCall {
     pub pitching: Pitching,
     pub swing: SwingCall,
+    pub situation: Situation,
 }
 
 /// Where the infield stands.
@@ -99,7 +101,7 @@ pub enum Infield {
     /// By the batter's side, the runners and the outs, as every club does by itself.
     #[default]
     Auto,
-    /// Everyone on the edge of the infield grass, to throw a runner out at home.
+    /// Everyone near the base paths, to throw a runner out at home.
     In,
     /// The first and third basemen only.
     Corners,
@@ -124,6 +126,9 @@ pub enum Outfield {
 pub struct FieldCall {
     pub infield: Infield,
     pub outfield: Outfield,
+    /// The park's height above the sea, ft: outfielders stand deeper where the air is thin
+    /// ([`THIN_AIR_BACK_FT`]).
+    pub elevation_ft: i16,
 }
 
 /// The three-man shift, `(depth_ft, angle_deg)` for `(1B, 2B, 3B, SS)` as in
@@ -137,24 +142,31 @@ pub const SAVANT_SHIFT_LHB: [(f64, f64); 4] =
 pub const SAVANT_SHIFT_RHB: [(f64, f64); 4] =
     [(111.8, 27.7), (154.4, -6.1), (121.1, -38.2), (146.4, -23.2)];
 
-/// How far inside the base paths a drawn-in infielder stands, m [E]: on the edge of the infield
-/// grass. No measured depth is published (docs/calibration/2026-11-14-infield-alignment.md §1).
-const GRASS_EDGE_M: f64 = 1.0;
+/// How far from home a drawn-in infielder stands, ft, `(1B, 2B, 3B, SS)`: the mean of those who
+/// were in on ground balls with a runner on third in 2023 and 2024 (Savant gives where each
+/// responsible fielder started; `analysis/statcast/infield_in.py`; 1,269 men) [S]. Each keeps
+/// his usual direction.
+const IN_DEPTH_FT: [f64; 4] = [93.0, 109.0, 95.0, 108.0];
 /// How far from the foul line a man who guards it stands, m [E].
 const GUARD_LINE_M: f64 = 2.0;
 /// How much shallower or deeper than usual the outfield stands when told to, ft [E]. Regular
 /// outfielders' own average depths differ by about 10 ft either way (Savant 2024).
 const OUTFIELD_MOVE_FT: f64 = 20.0;
+/// How much deeper the outfield stands for each 1,000 ft of the park's height above
+/// [`USUAL_ELEVATION_FT`], ft. Savant 2023-2025, starting spots by plate appearance: at Coors
+/// Field (5,190 ft) left, center and right stand 10.0, 10.8 and 7.7 ft (± 1) deeper than the
+/// league (docs/calibration/2026-12-26-outfield-depth-by-park.md).
+const THIN_AIR_BACK_FT: f64 = 2.0;
+/// The mean height of the major league parks, ft (MLB Stats API): the usual spots are for it.
+/// Nobody stands shallower in a lower park: that would be 1 ft at most.
+const USUAL_ELEVATION_FT: f64 = 500.0;
 
 impl FieldCall {
     /// The spots this call gives in place of the usual `home` (`play::home_positions_for`).
     /// `holds_first`: the first baseman plays by the bag for a runner, and stays there.
     pub(crate) fn place(self, home: &mut [Vec3; 9], bats: Hand, holds_first: bool) {
-        let on_grass = |p: Vec3| {
-            // The base paths from first and third to second: |x| + y = 2 × 90 ft / √2.
-            let path = 27.432 * core::f64::consts::SQRT_2;
-            let r = p.norm();
-            p * ((path * r / (p.x.abs() + p.y) - GRASS_EDGE_M) / r).min(1.0)
+        let come_in = |home: &mut [Vec3; 9], i: usize| {
+            home[i] *= (IN_DEPTH_FT[i - 2] * 0.3048 / home[i].norm()).min(1.0);
         };
         let by_line = |p: Vec3| {
             let r = p.norm();
@@ -164,11 +176,11 @@ impl FieldCall {
         let first = if holds_first { 3 } else { 2 };
         match self.infield {
             Infield::Auto => {}
-            Infield::In => home[first..6].iter_mut().for_each(|p| *p = on_grass(*p)),
+            Infield::In => (first..6).for_each(|i| come_in(home, i)),
             Infield::Corners => {
-                home[4] = on_grass(home[4]);
+                come_in(home, 4);
                 if !holds_first {
-                    home[2] = on_grass(home[2]);
+                    come_in(home, 2);
                 }
             }
             Infield::Lines => {
@@ -187,13 +199,17 @@ impl FieldCall {
                 }
             }
         }
-        let back = match self.outfield {
-            Outfield::Normal => return,
-            Outfield::Shallow => -OUTFIELD_MOVE_FT * 0.3048,
-            Outfield::Deep => OUTFIELD_MOVE_FT * 0.3048,
+        let told = match self.outfield {
+            Outfield::Normal => 0.0,
+            Outfield::Shallow => -OUTFIELD_MOVE_FT,
+            Outfield::Deep => OUTFIELD_MOVE_FT,
         };
-        for p in &mut home[6..] {
-            *p *= 1.0 + back / p.norm();
+        let above_ft = (f64::from(self.elevation_ft) - USUAL_ELEVATION_FT).max(0.0);
+        let back_ft = told + THIN_AIR_BACK_FT * above_ft / 1000.0;
+        if back_ft != 0.0 {
+            for p in &mut home[6..] {
+                *p *= 1.0 + back_ft * 0.3048 / p.norm();
+            }
         }
     }
 }
@@ -363,7 +379,10 @@ impl Game {
     }
 
     pub(crate) fn field_call(&self) -> FieldCall {
-        self.board.sides[1 - self.st.half.batting()].field
+        FieldCall {
+            elevation_ft: self.res.weather.elevation_ft,
+            ..self.board.sides[1 - self.st.half.batting()].field
+        }
     }
 
     /// What both managers want on the next pitch.
@@ -382,6 +401,10 @@ impl Game {
         PitchCall {
             pitching: self.board.sides[1 - batting].pitching,
             swing,
+            situation: Situation {
+                on: self.st.bases.map(|r| r.is_some()),
+                outs: self.st.outs,
+            },
         }
     }
 }
@@ -457,6 +480,7 @@ mod tests {
         let field = FieldCall {
             infield: Infield::In,
             outfield: Outfield::Deep,
+            ..Default::default()
         };
         let (mut same, mut next, mut halves) = (0, 0, 0);
         at_each_pitch(|g, batting| {
@@ -609,10 +633,40 @@ mod tests {
     }
 
     #[test]
+    fn outfielders_stand_deeper_in_thin_air() {
+        for bats in [Hand::Left, Hand::Right] {
+            let usual = crate::play::home_positions_for(bats, false, false, 0);
+            let at = |elevation_ft| {
+                let mut home = usual;
+                FieldCall {
+                    elevation_ft,
+                    ..Default::default()
+                }
+                .place(&mut home, bats, false);
+                home
+            };
+            assert_eq!(at(0), usual);
+            assert_eq!(at(500), usual);
+            let high = at(5190);
+            assert_eq!(high[..6], usual[..6], "infielders stay");
+            for i in 6..9 {
+                let back_ft = (high[i].norm() - usual[i].norm()) / 0.3048;
+                assert!((back_ft - 9.38).abs() < 1e-9, "{i}: {back_ft}");
+                assert!(high[i].cross(usual[i]).norm() < 1e-9, "straight back");
+            }
+        }
+    }
+
+    #[test]
     fn the_fielders_stand_where_they_are_told() {
         let spots = |bats, holds, infield, outfield| {
             let mut home = crate::play::home_positions_for(bats, holds, false, 0);
-            FieldCall { infield, outfield }.place(&mut home, bats, holds);
+            FieldCall {
+                infield,
+                outfield,
+                elevation_ft: 0,
+            }
+            .place(&mut home, bats, holds);
             home
         };
         // How far a spot is past the line from first or third to second, m.
@@ -637,7 +691,10 @@ mod tests {
                         }
                         continue;
                     }
-                    assert!(past_path(drawn[i]) < 0.0, "{i} is on the grass");
+                    // The men at the corners are at the edge of the grass, those in the middle on
+                    // the dirt near the base path.
+                    let limit = if i == 2 || i == 4 { 1.5 } else { 3.0 };
+                    assert!(past_path(drawn[i]) < limit, "{i} is in");
                     assert!(drawn[i].y > 0.0 && drawn[i].norm() <= usual[i].norm());
                 }
                 for home in [lines, drawn] {

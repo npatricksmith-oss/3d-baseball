@@ -209,8 +209,8 @@ fn a_sure_lead_force_beats_a_carry_to_first() {
         include_str!("fixtures/a4/23-109.json"),
         include_str!("fixtures/a4/13-140.json"),
     ] {
-        for speed in [1.0, 1.1, 1.2, 1.3] {
-            for turn in [-4.0, -2.0, 0.0, 2.0, 4.0] {
+        for speed in [1.1, 1.2, 1.3, 1.4, 1.5] {
+            for turn in [-4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0] {
                 let (out, choices, _) = replay(&turned(&harder(text, speed), turn, None));
                 let Some(first) = choices.first() else {
                     continue;
@@ -415,7 +415,7 @@ fn seed_155_play_23_the_centre_fielder_setting_up_still_catches_the_deep_fly() {
 /// comes down in front of the left fielder can look high and deep to him at first. One liner,
 /// struck at several speeds and angles and turned over the ground in front of him, in several
 /// games: he never goes back for it, and when it comes down within his run he takes it, on the
-/// fly or on its first hop, or lays out for it.
+/// fly or on its first hop (he may miss that one), or lays out for it.
 #[test]
 fn the_left_fielder_only_comes_in_on_a_sinking_liner_in_front_of_him() {
     let (env, field) = (FlightEnv::default_env(), Field::default());
@@ -444,9 +444,12 @@ fn the_left_fielder_only_comes_in_on_a_sinking_liner_in_front_of_him() {
             }
             bb_game::live::read_trace::ON.with(|x| x.set(true));
             bb_game::live::read_trace::take();
+            bb_game::live::read_trace::take_caps();
             let (out, _, _) = replay(&text);
             bb_game::live::read_trace::ON.with(|x| x.set(false));
             let recs = bb_game::live::read_trace::take();
+            // His tries at the ball, held or not: a ball just up off the grass can beat him.
+            let tries = bb_game::live::read_trace::take_caps();
             let down = v["t_contact"].as_f64().unwrap() + hang;
             let lf = recs.iter().filter(|r| r.i == 6 && r.t <= down);
             let deepest = lf.map(|r| r.pos.norm()).fold(0.0, f64::max) - stands.norm();
@@ -462,7 +465,7 @@ fn the_left_fielder_only_comes_in_on_a_sinking_liner_in_front_of_him() {
                 continue;
             }
             reached += 1;
-            let took = who & 0x7F == 7 && t - down < 0.25;
+            let took = tries.iter().any(|c| c.i == 6 && c.t - down < 0.25);
             assert!(
                 took || dove,
                 "{label}: fielder {} has it {:.2} s after it comes down",

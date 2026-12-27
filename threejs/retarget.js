@@ -147,7 +147,7 @@ function makeSide(bones, rest, pose, style, side, far) {
   const hand = fingers(bones, rest, side, s)
   return (leg, arm, torso, cap, cuff) => {
     const { hip, knee, ankle, toe, heel, bank } = leg
-    const out = across(toe).negate()
+    const out = (leg.side ?? across(toe)).clone().negate()
     joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.52) * body.thigh))
     joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 * body.calf : 0.54)))
     const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))

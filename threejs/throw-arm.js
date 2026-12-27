@@ -7,6 +7,8 @@
 import { Vector3 as V } from 'three'
 import { across, ease, forward, lerp } from './axes.js'
 import { curve } from './kinetics.js'
+import { ARM as IN_THE_AIR, FOLLOW, GLOVE as OFF_GLOVE } from './jump-throw.js'
+import { ARM, GLOVE, lowArm } from './run-throw.js'
 
 const deg = Math.PI / 180
 // Seconds from the release, then degrees: the upper arm from straight down (90
@@ -57,14 +59,14 @@ const LONG = [
 // then goes up beside his ear in a tenth of a second. Read from side-on films of four
 // infielders.
 const ROUND = [
-  [-0.46, 20, 30, 10, 118],
-  [-0.38, 14, 12, -10, 86],
-  [-0.32, 15, -8, -18, 60],
-  [-0.27, 23, -24, -14, 48],
-  [-0.22, 37, -34, -2, 58],
-  [-0.18, 61, -36, 20, 84],
-  [-0.145, 88, -29, 60, 108],
-  [-0.12, 98, -21, 92, 114],
+  [-0.5, 22, 30, 10, 116],
+  [-0.42, 20, 0, -6, 80],
+  [-0.36, 26, -26, -14, 50],
+  [-0.3, 42, -40, -8, 42],
+  [-0.24, 58, -42, 4, 50],
+  [-0.19, 76, -38, 34, 70],
+  [-0.155, 89, -32, 66, 94],
+  [-0.125, 97, -22, 92, 110],
   [-0.09, 99, -14, 112, 112],
 ]
 // A catcher has no time for either. The ball goes from his chest straight up to
@@ -100,9 +102,54 @@ const SHORT = [-14, 22, 6] // upper arm, bend at the release, bend on the way up
 
 // From lower than the first height the arm drops as well: 1 at the second. In
 // metres for a man of ordinary size.
-const SLOT = [1.75, 0.95]
-const DROPPED = [-26, 22] // upper arm, bend on the way up, in degrees
+const SLOT = [1.8, 0.95]
+const DROPPED = [-26, 14] // upper arm, bend on the way up, in degrees
 export const slotOf = (height, stature) => Math.min(1, Math.max(0, (SLOT[0] * stature - height) / ((SLOT[0] - SLOT[1]) * stature)))
+
+// From well below his shoulder he does not reach down for it: he stands up as he unwinds,
+// and his arm comes round beside him. The elbow leads at the height of his ribs, the forearm
+// lies back level with it, and the hand passes his belt far out to the side and finishes
+// across his chest. Read frame by frame from six MLB infielders: see MOTION-REFERENCES.md.
+const SIDE = [
+  [-0.42, 40, 4, -30, 84],
+  [-0.36, 66, -14, -40, 92],
+  [-0.3, 92, -24, -34, 100],
+  [-0.24, 106, -27, 8, 112],
+  [-0.19, 106, -25, 56, 121],
+  [-0.155, 101, -22, 82, 122],
+  [-0.125, 94, -17, 98, 120],
+  [-0.09, 84, -11, 120, 98],
+  [-0.055, 70, -6, 156, 66],
+  [-0.03, 58, 4, 164, 40],
+  [-0.014, 57, 17, 120, 22],
+  [0, 62, 33, 44, 18],
+  [0.02, 70, 58, 10, 18],
+  [0.05, 78, 86, 10, 30],
+  [0.1, 80, 106, 30, 48],
+  [0.2, 64, 112, 28, 54],
+  [0.32, 42, 110, 10, 46],
+  [0.44, 24, 76, 16, 44],
+]
+// And one that leaves far above his cap: his arm is long then, and the ball away from his head.
+export const highArm = (height, stature) => ease(height / stature, 1.68, 1.88)
+// It opens as soon as it is laid back, a long line up and back from his shoulder, and is
+// nearly straight when the ball leaves.
+const HIGH = [
+  [-0.11, 97, -17, 100, 110],
+  [-0.085, 99, -13, 120, 104],
+  [-0.06, 106, -8, 146, 78],
+  [-0.042, 113, -2, 158, 50],
+  [-0.028, 119, 5, 148, 34],
+  [-0.014, 125, 13, 126, 20],
+  [0, 128, 24, 98, 13],
+  [0.017, 122, 40, 56, 14],
+  [0.035, 106, 60, 8, 26],
+  [0.075, 84, 80, 0, 38],
+]
+// The lowest ones leave at his belt: the elbow comes down closer to his ribs.
+const LOWEST = [-20, 0, -24, 0]
+// How much of a throw that is, from its slot: all of it below about 1.2 m.
+export const sideArm = (slot) => ease(slot, 0.3, 0.65)
 
 // A softer throw is slower through the ball. The way up to it takes as long as ever.
 const paced = (release, hard) => {
@@ -110,8 +157,9 @@ const paced = (release, hard) => {
   return release < JOIN[1] * slow ? release - JOIN[1] * (slow - 1) : release / slow
 }
 
-function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0 }, hard) {
-  const at = paced(release, hard)
+function reach(release, { shoulder, spine, chest, side, length, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
+  // On film an infielder's arm takes a little longer to come down past his chest.
+  const at = paced(release, hard) * (1 - 0.58 * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
   const wide = long * (1 - ease(at, ...JOIN))
   const angles = curve(at, ACTION)
@@ -120,6 +168,8 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
   if (circle) curve(at, ROUND).forEach((a, i) => (angles[i] = lerp(angles[i], a, circle)))
   const near = quick * (1 - ease(at, ...LATE_JOIN))
   if (near) curve(at, QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
+  const up = leaps ? 1 - ease(at, -0.03, -0.006) : 0
+  if (up) curve(at, IN_THE_AIR).forEach((a, i) => (angles[i] = lerp(angles[i], a, up)))
   const lower = ease(release, -0.34, -0.2) * (1 - ease(release, 0.03, 0.16))
   const low = short * lower
   const bent = short * (0.3 + 0.7 * hard) * ease(at, -0.05, -0.012) * (1 - ease(at, -0.012, 0.022))
@@ -131,7 +181,28 @@ function reach(release, { shoulder, spine, chest, side, length, own = 0, short =
     angles[3] + LOAD[2] * load + SHORT[1] * bent + (SHORT[2] + DROPPED[1] * slot) * folded,
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
-  return placed({ shoulder, spine, chest, side, length }, [raise, ahead, back, bend])
+  const made = [raise, ahead, back, bend]
+  const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28)
+  if (beside) {
+    const share = ease(slot, 0.65, 1) * ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
+    const low = LOWEST.map((a) => a * share)
+    curve(at, SIDE).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], beside)))
+  }
+  const over = high * (1 - quick) * ease(at, leaps ? -0.03 : -0.11, leaps ? -0.002 : -0.07) * (1 - ease(at, 0.03, 0.075))
+  if (over) curve(at, HIGH).forEach((a, i) => (made[i] = lerp(made[i], a, over)))
+  if (leaps) {
+    // In the air the ball goes with the hand still a little behind his cap.
+    const behind = ease(at, -0.03, -0.004) * (1 - ease(at, 0.002, 0.03))
+    made[1] -= 14 * behind
+    made[2] += 20 * behind
+    const on = (0.4 + 0.6 * high) * ease(at, 0, 0.035)
+    curve(at, FOLLOW).forEach((a, i) => (made[i] = lerp(made[i], a, on)))
+  }
+  if (runs) {
+    const low = lowArm(release, slot)
+    curve(release, ARM).forEach((a, i) => (made[i] = lerp(made[i], a + low[i], runs)))
+  }
+  return placed({ shoulder, spine, chest, side, length }, made)
 }
 
 // An arm from its four angles in degrees, on the side of the chest that `side` gives.
@@ -198,6 +269,29 @@ const LEAD_FOLD = [
   [-0.07, 58, -2, -2, 122],
   [-0.03, 42, 6, -8, 116],
 ]
+// An infielder turned that far has the glove out in front of his chest, on the far side from
+// the target, and brings the elbow round as he unwinds.
+const LEAD_TURNED = [
+  [-0.56, 38, 46, -6, 112],
+  [-0.46, 58, 58, -10, 66],
+  [-0.4, 70, 62, -16, 36],
+  [-0.3, 80, 58, -22, 24],
+  [-0.24, 76, 50, -28, 34],
+  [-0.18, 74, 32, -34, 64],
+  [-0.13, 69, 12, -46, 88],
+  [-0.09, 52, -3, -46, 98],
+]
+// Low, he keeps it out long at the target, at the height of his belt, until he has unwound.
+const LEAD_BESIDE = [
+  [-0.42, 46, 40, 0, 84],
+  [-0.33, 56, 26, -10, 56],
+  [-0.25, 66, 14, -14, 34],
+  [-0.18, 74, 8, -16, 26],
+  [-0.12, 70, 8, -18, 34],
+  [-0.06, 56, 14, -20, 52],
+  [0, 46, 24, -10, 68],
+  [0.08, 38, 34, 0, 84],
+]
 export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const at = paced(release, hard)
   const angles = curve(at, LEAD)
@@ -205,6 +299,9 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   if (near) curve(at, LEAD_QUICK).forEach((a, i) => (angles[i] = lerp(angles[i], a, near)))
   const folded = fold * (1 - ease(at, -0.03, 0.03))
   if (folded) curve(at, LEAD_FOLD).forEach((a, i) => (angles[i] = lerp(angles[i], a, folded)))
+  const turned = (body.short ?? 0) * (1 - quick) * (1 - fold) * (1 - ease(at, -0.13, -0.09))
+  if (turned) curve(at, LEAD_TURNED).forEach((a, i) => (angles[i] = lerp(angles[i], a, turned)))
+  const low = sideArm(body.slot ?? 0) * (1 - quick) * (1 - fold) * ease(at, -0.42, -0.3)
   // An outfielder leads with a high elbow and lets the glove hang from it.
   const hangs = 1 - (body.short ?? 0)
   const high = hangs * ease(at, -0.46, -0.34) * (1 - ease(at, -0.24, -0.14))
@@ -212,12 +309,16 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   angles[3] += 34 * high
   // An infielder has it higher, in front of his chest, until the ball is gone.
   const held = (1 - hangs) * ease(at, -0.18, -0.1) * (1 - ease(at, 0.02, 0.12))
-  angles[0] += 16 * held
-  angles[2] += 34 * held
+  angles[0] += 13 * held
+  angles[2] += 16 * held
+  angles[3] += 20 * held
+  if (low) curve(at, LEAD_BESIDE).forEach((a, i) => (angles[i] = lerp(angles[i], a, low * (1 - ease(at, 0.02, 0.1)))))
   // An infielder and a catcher finish with the glove up in front of the chest.
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
   angles[3] += 16 * up
+  if (body.leaps) curve(release, OFF_GLOVE).forEach((a, i) => (angles[i] = a))
+  if (body.runs) curve(release, GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.runs)))
   const { hand, elbow } = placed(body, angles)
   return { hand, pole: elbow.sub(body.shoulder.clone().lerp(hand, 0.5)) }
 }
@@ -232,7 +333,7 @@ export const freeHand = (body, hard = 1) => reach(0, body, hard).hand
 export function throwingArm(release, body, atRelease, ball, hard = 1) {
   const now = reach(release, body, hard)
   const off = ball.clone().sub(freeHand(atRelease, hard))
-  const share = release < 0 ? ease(release, -0.07, 0) : 1 - ease(release, 0.02, 0.16)
+  const share = release < 0 ? ease(release, -0.07 - 0.05 * (body.slot ?? 0), 0) : 1 - ease(release, 0.02, 0.16)
   const { hand, elbow } = now
   const open = hand.distanceTo(body.shoulder)
   hand.addScaledVector(off, share)

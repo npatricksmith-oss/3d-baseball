@@ -54,13 +54,15 @@ A unit test must encode this table. During this spec's cross-check, a sign error
 
 | Quantity | Default | Allowed range | Status |
 | :--- | :--- | :--- | :--- |
-| Mass m | 0.14529 kg (5.125 oz) | 0.1417–0.1488 kg (5–5¼ oz) | [S] Official Baseball Rules |
+| Mass m, stored at 57% humidity | 0.14529 kg (5.125 oz) | 0.1417–0.1488 kg (5–5¼ oz) | [S] Official Baseball Rules |
 | Circumference | 0.231775 m (9.125 in) | 9–9¼ in | [S] |
 | Radius R | 0.036888 m | | [D] |
 | Cross-section A = πR² | 4.2748 × 10⁻³ m² | | [D] |
 | Moment of inertia I_b = α m R² | α = 0.4 | 0.35–0.42 | [E] uniform-sphere value (as used by Kensrud et al.); one collegiate ball measured 0.378, see [contact measurements](research/ball-contact-measurements.md) |
 
 Pass 1's R = 0.0366 m is replaced by 0.036888 m.
+
+**Storage** *(added 2026-12-26)*. A club that keeps its balls in damper air has heavier balls that bounce less [S] (Nathan et al. 2011): COR ∝ 0.574 − 0.122 RH, mass +3.8% from 33% to 97% RH. `Park::ball_rh_pct` is 57 everywhere (MLB's standard) but 65 in Denver; e_ref (§8.2) and m follow it ([note](calibration/2026-12-26-damp-baseballs-in-denver.md)).
 
 ---
 

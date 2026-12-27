@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { jumps } from './jump-throw.js'
 import { across, angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
 import { profile } from './profiles.js'
 
@@ -20,6 +21,11 @@ function guide(arm, target, weight, chest, side, length, own = 0) {
   arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
 }
 
+// When the hands part in a jump throw, from the release, and where the glove is before
+// that: from his neck to the throwing side, ahead and up, by stature.
+const PART = [-0.255, -0.18]
+const AT_SHOULDER = [0.2, 0.25, -0.05]
+
 export function gatherBall(pose, event, t) {
   const dt = t - event.at
   const span = event.throwAt - event.at
@@ -33,7 +39,9 @@ export function gatherBall(pose, event, t) {
   // An infielder who takes it at his throwing-side foot has his own way up with it.
   const own = pose.funnel ?? 0
   const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : 0.25)))
-  const separate = ease(dt, Math.max(split, leave - 0.245), leave)
+  // In a jump throw both hands go up to that shoulder, and part as he leaves the ground.
+  const leaps = jumps(event)
+  const separate = leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - 0.245), leave)
   // Pick up the target before the shoulders finish coming around. Use
   // the same signed turn from the incoming direction through the pivot.
   if (event.facing) {
@@ -50,19 +58,29 @@ export function gatherBall(pose, event, t) {
   // through separation until the release animation takes it over.
   const grip = ease(dt, meet - Math.min(0.084, 0.33 * meet), meet)
   hand.ballGrip = Math.max(hand.ballGrip ?? 0, grip * (1 - ease(dt, span - 0.12, span)))
-  const gather = ease(dt, 0.012, Math.min(0.154, meet * 0.72)) * (1 - separate)
+  // From a squat over a low throw at a base the hands come in as he rises, over his knees.
+  const squats = event.bag ? 1 - ease(event.height, 0.3, 0.7) : 0
+  const gather = ease(dt, 0.012 + 0.05 * squats, lerp(Math.min(0.154, meet * 0.72), meet, squats)) * (1 - separate)
   if (gather > 0) {
     const { stature } = profile(event.actor)
     const rise = ease(dt, 0.035, split + 0.042)
     // On a delayed return, keep the hands together and settle them
     // toward the belt until the stride begins.
-    const wait = ease(dt, split, split + 0.24) * ease(leave - split, 0.29, 0.61)
+    const wait = ease(dt, split, split + 0.24) * ease(leave - split, 0.29, 0.61) * !leaps
     const depth = 0.296 + 0.071 * Math.sin(Math.PI * rise) - 0.048 * wait
-    const height = lerp(-0.135 - 0.448 * low, -0.155, rise) - 0.091 * wait
+    // Bent over a backhand he keeps the glove down under his chest, where the hands meet.
+    const hangs = outfield ? 0 : (event.form?.backhand ?? 0) * low * (1 - ease(dt, meet, meet + 0.24))
+    const height = lerp(-0.135 - 0.448 * low, -0.155 - 0.27 * hangs, rise) - 0.091 * wait
     const pocket = point(pose.neck, pose.chest, side * lerp(-0.094, 0.034, rise),
-      depth * stature, height * stature)
+      (depth - 0.12 * hangs * rise) * stature, height * stature)
     const length = 0.343 * stature
     pocket.lerp(mitt.hand, own)
+    if (leaps) {
+      // From the ball he brings them to his belt first.
+      pocket.z -= 0.2 * stature * rise * (1 - ease(dt, span - 0.4, span - 0.26))
+      const [aside, ahead, up] = AT_SHOULDER
+      pocket.lerp(point(pose.neck, pose.chest, side * aside * stature, ahead * stature, up * stature), ease(dt, span - 0.41, span - 0.24))
+    }
     // Roll the pocket toward the bare wrist before the grip closes.
     const roll = ease(dt, 0.022, 0.78 * meet) * (1 - separate)
     pose.glove.turn = lerp(pose.glove.turn ?? 0, 0, roll)

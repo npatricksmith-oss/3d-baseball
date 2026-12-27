@@ -1747,6 +1747,7 @@ impl Save {
             my_club: read_my_club(&conn)?,
             gms,
             managers,
+            days_off: true,
             farm,
             return_day,
             pool_since,
@@ -2129,6 +2130,12 @@ impl Save {
         crate::statstore::write_dirty(&tx, league)?;
         // The clubs' managers ran this day ([`Save::restore_played`]).
         tx.execute("INSERT OR REPLACE INTO meta VALUES ('managed', '1')", [])?;
+        // The computer clubs rested regulars, and the owner's club did not ([`crate::rest`]).
+        let owner = league.my_club.map_or("-".into(), |c| c.to_string());
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('days_off', ?1)",
+            [format!("{} {} {owner}", league.season, league.day)],
+        )?;
         crate::statstore::write_derived_day(&tx, league, games, &logs)?;
         seal(&tx, league.season)?;
         tx.commit()?;
@@ -2517,13 +2524,24 @@ impl Save {
     }
 
     /// Put back, in `l` only, the orders, active rosters and managers that played the last day,
-    /// for the clubs that have changed them since. [`League::replay_today`] then builds the same
+    /// for the clubs that have changed them since, and the club that was the owner's. [`League::replay_today`] then builds the same
     /// game.
     pub fn restore_played(&self, l: &mut League) -> Result<(), SaveError> {
         let managed = "SELECT EXISTS (SELECT 1 FROM meta WHERE key = 'managed')";
         if !self.conn.query_row(managed, [], |r| r.get::<_, bool>(0))? {
             // The last day is from before the clubs had managers.
             l.managers.clear();
+        }
+        let days_off = "SELECT value FROM meta WHERE key = 'days_off'";
+        let days_off: Option<String> =
+            self.conn.query_row(days_off, [], |r| r.get(0)).optional()?;
+        let owner = days_off
+            .as_deref()
+            .and_then(|v| v.strip_prefix(&format!("{} {} ", l.season, l.day)));
+        match owner {
+            Some(owner) => l.my_club = owner.parse().ok(),
+            // The last day is from before the clubs gave days off.
+            None => l.days_off = false,
         }
         for c in 0..l.clubs.len() {
             let by: Option<String> = self
@@ -3862,6 +3880,8 @@ mod tests {
         let path = temp("recall");
         let mut league = League::new(6, 2, 12).unwrap();
         let mut save = Save::create(&path, &league).unwrap();
+        // The owner's club: a computer club makes its own moves between these.
+        save.set_my_club(0).unwrap();
         for _ in 0..2 {
             assert!(save.advance_day(&mut league, 4).unwrap());
         }
@@ -4906,6 +4926,44 @@ mod tests {
         let mut played = l.clone();
         save.restore_played(&mut played).unwrap();
         assert_eq!(played.managers, [other, drawn[1]]);
+    }
+
+    /// A club that rested a regular on the last day plays the same game again, also when the owner
+    /// has taken another club since. A save from before the days off is built again without them.
+    #[test]
+    fn a_day_with_days_off_is_built_again() {
+        for old in [false, true] {
+            let path = temp(if old { "before_days_off" } else { "days_off" });
+            let mut league = League::new(6, 2, 20).unwrap();
+            let mut save = Save::create(&path, &league).unwrap();
+            // The next day on which a club rests somebody.
+            let rested = |l: &League| {
+                let day = l.day + 1;
+                (0..2).any(|c| l.orders_today(c, day).order != l.lineups[c as usize].order)
+            };
+            while !rested(&league) {
+                assert!(save.advance_day(&mut league, 4).unwrap());
+            }
+            league.days_off = !old;
+            assert!(save.advance_day(&mut league, 4).unwrap());
+            if old {
+                save.conn
+                    .execute("DELETE FROM meta WHERE key = 'days_off'", [])
+                    .unwrap();
+            }
+            save.set_my_club(0).unwrap();
+            save.close().unwrap();
+
+            let (save, mut l) = Save::open(&path).unwrap();
+            assert_eq!((l.my_club, l.days_off), (Some(0), true));
+            save.restore_played(&mut l).unwrap();
+            assert_eq!((l.my_club.is_none(), l.days_off), (!old, !old));
+            let mut game = l.replay_today(0).unwrap();
+            while game.step_action().is_some() {}
+            let last = l.games.last().unwrap();
+            assert_eq!(game.finish().digest, last.digest, "old {old}");
+            std::fs::remove_file(&path).ok();
+        }
     }
 
     /// A free agent takes the place of the player who is cut. The money follows the rules, the

@@ -298,11 +298,16 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
             .iter()
             .any(|&(t, by, _, _)| by == id && t <= at && at < t + bb_game::live::DIVE_GETUP_S);
         let pitch = step.record.contact_state.is_none() && !step.record.bounced && id & 127 == 2;
-        catches.push(
-            json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
+        let mut catch = json!({"id": id, "at": at as f32, "base": base, "touches": touches, "diving": diving,
             "tags": tags, "caughtInAir": i == 0 && (fly || pitch),
-            "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry}),
-        );
+            "throwAt": release.map(|(_, r)| r.0 as f32), "hurry": hurry});
+        if step.viz.bare_hands.contains(&(at, id)) {
+            catch["bare"] = json!(true);
+        }
+        if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
+            catch["jump"] = json!(true);
+        }
+        catches.push(catch);
     }
     catches
 }

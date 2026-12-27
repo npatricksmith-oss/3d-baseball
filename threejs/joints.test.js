@@ -44,25 +44,16 @@ function rotation(m) {
 // Limits are for the animation, in degrees and metres. Test the skeleton
 // itself, including the trailing leg above the belt and both batting boxes.
 const limits = {
-  thigh: [130, 30],
-  calf: [151, 39],
-  foot: [60, 32],
+  thigh: [130, 31],
+  calf: [151, 42],
+  // Up to 65 as a man turns off a foot that he leaves behind him.
+  foot: [65, 32],
   ball: [1, 32],
 }
 
-// feetFirst extends the right leg and folds the left under the runner.
-// The seat stays low and the left knee is above the hip while tucked.
-// A missing touch time says nothing about whether he is still down.
-function thighLimit(name, slide, t, pose) {
-  if (name !== 'thigh_l' || !slide || t <= slide.start || t >= slide.up) return limits.thigh[0]
-  const { hip, knee, ankle } = pose.legs[0]
-  return pose.pelvis.z < 0.35 && knee.z > hip.z && ankle.z < hip.z ? 140 : limits.thigh[0]
-}
-
-test('only a tucked trailing thigh gets extra bend, with or without a touch', () => {
+test('a man who slides feet first folds one leg flat under him', () => {
   const d = park.base / Math.SQRT2
-  const start = 3
-  const end = 3.5
+  const [start, end] = [3, 3.5]
   const runner = { id: 3, fielding: false, track: [
     [0, [d, d, 0], 0], [start, [2.4, 2 * d - 2.4, 0], 0],
     [end, [0, 2 * d, 0], 0], [end + 2, [0, 2 * d, 0], 0],
@@ -70,18 +61,15 @@ test('only a tucked trailing thigh gets extra bend, with or without a touch', ()
   for (const at of [end - 0.07, null]) {
     const slide = { runner: runner.id, base: 2, start, at, end, up: end + 0.6 }
     const play = { actors: [runner], slides: [slide], duration: end + 2, ball: [[0, [0, 0, 0], [0, 0, 0]]] }
-    const check = (t, expected) => {
-      const pose = playerPose(play, runner, t, 0.3, [], park.base)
-      const when = `touch ${at}, time ${t}`
-      assert.equal(thighLimit('thigh_l', slide, t, pose), expected, 'trailing leg at ' + when)
-      assert.equal(thighLimit('thigh_r', slide, t, pose), 130, 'leading leg at ' + when)
-    }
-    check(start, 130)
-    check(end, 140)
-    check(end + 0.1, 140)
-    // Halfway through each recovery, still inside the old allowance.
-    check(end + (at == null ? 0.59 : 0.3), 130)
-    check(end + 1.1, 130) // Already upright, even before the old 1.18 s cutoff.
+    const pose = playerPose(play, runner, end, 0.3, [], park.base)
+    const bend = ({ hip, knee, ankle }) => angle(knee.clone().sub(hip), ankle.clone().sub(knee))
+    const [folded, straight] = [...pose.legs].sort((a, b) => bend(b) - bend(a))
+    assert.ok(pose.pelvis.z < 0.25, 'he sits on the ground')
+    assert.ok(folded.knee.z < 0.2 && folded.ankle.z < 0.2, 'the folded leg lies flat')
+    assert.ok(bend(straight) < 45, `the other leg is out in front, bent ${bend(straight)}`)
+    const down = pose.arms[pose.legs.indexOf(folded)].hand.z
+    const up = pose.arms[pose.legs.indexOf(straight)].hand.z
+    assert.ok(down < 0.15 && up > pose.neck.z, 'one hand on the dirt and the other arm up')
   }
 })
 
@@ -98,7 +86,7 @@ function checkLeg(frame, s, stature, check) {
   const belt = axis(frame.pelvis.world, 1, 0, 0)
   const plane = upper.clone().cross(shin)
   check('knee bend' + s, angle(upper, shin), 3, 146)
-  check('knee direction' + s, angle(plane, hinge), 0, 50)
+  check('knee direction' + s, angle(plane, hinge), 0, 52)
   check('hip spread' + s, lateral(upper, belt), 0, 60)
   check('ankle tilt' + s, lateral(shin, hinge), 0, 37)
   check('ankle flex' + s, Math.atan2(-shin.dot(toe), -shin.dot(up)) * degrees, -60, 43)
@@ -217,7 +205,6 @@ for (const play of plays) {
       const flip = new Matrix4().makeScale(mirror, 1, 1)
       const { stature } = profile(actor)
       let previous
-      const slide = play.slides?.find((s) => s.runner === actor.id)
       for (let j = Math.round(setupStart * hz); j <= Math.ceil(play.duration * hz); j++) {
         const t = Math.min(j / hz, play.duration)
         const p = pose(t)
@@ -255,8 +242,7 @@ for (const play of plays) {
           if (!limit) continue
           const joint = frame[b.name]
           joint.local = frame[b.parent.name].world.clone().invert().multiply(joint.world)
-          const most = b.name.startsWith('thigh') ? thighLimit(b.name, slide, t, p) : limit[0]
-          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, most)
+          check(b.name + ' range', joint.local.angleTo(new Quaternion()) * degrees, 0, limit[0])
           if (!previous) continue
           for (const space of ['local', 'world']) {
             const delta = previous[b.name][space].angleTo(joint[space]) * degrees

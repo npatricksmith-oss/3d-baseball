@@ -252,6 +252,10 @@ pub struct PlayViz {
     pub dives: Vec<(f64, u16, bb_math::Vec3, bb_math::Vec3)>,
     /// Runners' dives back to a bag (agent-models §6.4, "Diving back").
     pub runner_dives: Vec<crate::live::RunnerDive>,
+    /// Every try at a ground ball with the bare hand (t, fielder; agent-models §5.4).
+    pub bare_hands: Vec<(f64, u16)>,
+    /// Every throw made in a jump (t, fielder; agent-models §5.5).
+    pub jump_throws: Vec<(f64, u16)>,
     /// The fielder who lost the ball in the sun, and when. Also set in games with no recording.
     pub lost_in_sun: Option<(f64, u16)>,
     /// Runners' slides into the base ahead (agent-models §6.2, "Coming into a base").
@@ -434,7 +438,7 @@ impl Game {
                 mus.len() - 1
             })
         });
-        weather.prepare(&mut mus);
+        weather.prepare(park.ball_rh_pct, &mut mus);
         let mut st = RulesState::new(rosters.lineups(), bb_rules::RulesOptions::default());
         st.lineups = Some(Box::new(crate::bench::lineups(&rosters)));
         let log = step(&mut st, &Input::StartGame);
@@ -850,10 +854,44 @@ impl Game {
             // is not thrown at, nor is a runner stealing while the catcher throws to first on
             // an uncaught third strike).
             let lead = (0..3).rev().find(|&i| sp.runners[i].is_some());
+            let recovery = crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced);
+            // With a man on third the catcher may keep the ball. He knows his own exchange and
+            // arm, and sees the runner's jump.
+            let keeps = bases_before[2].is_some()
+                && sp.runners[0].is_some_and(|id| {
+                    let read = bb_agents::running::StealParams::default();
+                    let catcher = weather.fielder(self.fattrs[fside][1]);
+                    let exchange = read.exchange_s * catcher.transfer
+                        / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S;
+                    let flight = read.throw_flight_s * read.arm_mph
+                        / bb_math::units::mps_to_mph(catcher.arm);
+                    let tag = t_plate + recovery + exchange + flight + read.tag_s;
+                    let touch = crate::steal::touch_time(
+                        1,
+                        primary(1),
+                        &shuffle_of(1),
+                        self.runner_speed.speed(id),
+                        runner_tau(id),
+                        false,
+                    );
+                    !crate::steal::throws_with_third_taken(touch - tag, outs_before as u8)
+                });
             for i in (0..3).rev() {
                 let Some(id) = sp.runners[i] else { continue };
                 let from = i as u8 + 1;
-                if batter_threw || Some(i) != lead || from >= 3 || plan.indifferent {
+                if batter_threw || Some(i) != lead || from >= 3 || plan.indifferent || keeps {
+                    // The cover man still runs to the bag for the throw that does not come.
+                    if record
+                        && keeps
+                        && !batter_threw
+                        && let Some(run) = plan.covers[i]
+                    {
+                        let man = weather.fielder(self.fattrs[fside][run.index]);
+                        viz.actors.push((
+                            fid(run.index),
+                            run.motion(home[run.index], man, f64::INFINITY).0,
+                        ));
+                    }
                     let sh = shuffle_of(from);
                     let t = crate::steal::touch_time(from, primary(from), &sh, self.runner_speed.speed(id), runner_tau(id), false);
                     if let bb_rules::PlayState::Steal(active) = &mut st.play {
@@ -895,7 +933,7 @@ impl Game {
                     t_catch: t_plate,
                     // Only a late break can be accelerated by seeing the catch.
                     t_cover_go: run.go.min(t_plate + crate::play::IF_REACTION_S),
-                }, crate::steal::recovery_s(pitch_flight.at(t_plate).0, rec.bounced), &self.field);
+                }, recovery, &self.field);
                 viz.contests.push(crate::running::Contest {
                     runner: id, base: from + 1, thrower: fid(1), cover: fid(cover),
                     t_start: race.t_break, jump_s: race.t_break - plan.delivery.commit, transfer_s: race.exchange_s, t_release: race.t_release, t_touch: race.t_touch, t_tag: race.t_tag,
@@ -1070,6 +1108,8 @@ impl Game {
                 viz.hurry = out.hurry.clone();
                 viz.dives = out.dives.clone();
                 viz.runner_dives = out.runner_dives.clone();
+                viz.bare_hands = out.bare_hands.clone();
+                viz.jump_throws = out.jump_throws.clone();
                 viz.runner_slides = out.runner_slides.clone();
             }
             // Balls out of play, by what they were (lab diagnostic).

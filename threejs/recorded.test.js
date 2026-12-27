@@ -194,7 +194,7 @@ function visible({ play, events, timing, park }, index, t, expectedMode) {
 const highFly = (e) => e.caughtInAir && e.height > 2.79
 checkEvents('Broadcast leaves room above a high fly at 16:9', highFly, (e, game, index) => {
   visible(game, index, e.at)
-})
+}, () => fullGames(26))
 
 checkEvents('a high catch lifts the lead knee and bends into the landing', highFly, (e, { pose }) => {
   const caught = pose(e, e.at)
@@ -223,7 +223,7 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
     if (previous) assert.ok(forearm.angleTo(previous) < 0.46)
     previous = forearm
   }
-})
+}, () => fullGames(26))
 
 test('the home run trot plants on second without a sudden drop off the edge', (ctx) => {
   let checked = 0
@@ -251,16 +251,16 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         const { ankle } = leg
         const prev = previous[i]
         if (prev) assert.ok(Math.abs(ankle.z - prev.z) < 0.006)
-        // The ankle tips over the planted shoe as he leans, at 1.3 m/s at the most.
+        // The ankle tips over the planted shoe as he leans, at 1.3 m/s at the most, and rises 4 mm with it.
         // A swinging foot goes at 7 m/s and more.
-        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && Math.abs(ankle.z - 0.182) < 0.004 && prev?.distanceTo(ankle) < 2e-3) {
+        if (Math.hypot(ankle.x, ankle.y - y) < 0.36 && Math.abs(ankle.z - 0.182) < 0.006 && prev?.distanceTo(ankle) < 2e-3) {
           hold[i]++
           longest = Math.max(longest, hold[i])
         } else hold[i] = 0
         previous[i] = ankle
       }
     }
-    assert.ok(longest >= 80, 'one print on second for at least 80 ms')
+    assert.ok(longest >= 80, `one print on second for at least 80 ms, play ${play.index} (${play.summary}): ${longest} ms`)
     checked++
   }
   assert.ok(checked, 'no home run trots')
@@ -285,7 +285,9 @@ checkEvents('Broadcast cuts to the pitcher covering first before the catch',
 
 checkEvents('a long reach on a low pickup brings the web up gradually',
   (e, game, i) => i === 0 && e.throwAt != null && !e.diving && !e.caughtInAir &&
-    e.offset > 0.6 && e.height < 0.2,
+    e.offset > 0.6 && e.height < 0.2 &&
+    // After a backhand the arm stays long: catch-form.test.js.
+    !e.form?.backhand,
   (event, { pose }) => {
     const { stature } = profile(event.actor)
     function bend(t) {

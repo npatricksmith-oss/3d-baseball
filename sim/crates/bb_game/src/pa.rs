@@ -7,8 +7,10 @@
 
 use crate::tactics::{PitchCall, Pitching, SwingCall};
 use bb_agents::batter::{self, Bank, Decision, Discipline, OwnExecution, Perception, PitcherMemory, Scouting, eye_point, type_model};
+use bb_agents::count_swing::CountSwing;
 use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_release, execute_swing};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release, plan_release_seeded};
+use bb_agents::runners_swing::RunnersSwing;
 use bb_agents::swing::{BatterAttrs, SwingTemplate, apply_placement, plan_swing};
 use bb_math::{KeyedRng, Purpose, RngKey, Vec3, m};
 use bb_observe::{BallObs, Count, PitchType, ReleaseObs, spin_signature};
@@ -678,6 +680,10 @@ pub fn simulate_pitch_called(
     tired: bb_agents::fatigue::Tired,
     call: PitchCall,
 ) -> PitchRecord {
+    // His swing for this count, the runners and the outs (agent-models §3.6).
+    let (hitter, template) = CountSwing::at(count).apply(&mu.batter, &mu.template);
+    let (hitter, template) =
+        RunnersSwing::at(hitter.bats, call.situation).apply(&hitter, &template);
     let intent = choose_pitch_told(mu, count, seed, play, call.pitching);
     let def = &mu.arsenal.iter().find(|a| a.def.ty == intent.ty).unwrap().def;
     let worn;
@@ -794,7 +800,7 @@ pub fn simulate_pitch_called(
         .collect();
     let aim = bank.dominant();
     let own = OwnExecution { vertical: mu.batter.bat_control * mu.knobs.swing_miss, timing: mu.batter.timing * mu.knobs.swing_miss };
-    let depth = |x: f64| mu.template.contact_y(&mu.batter, x);
+    let depth = |x: f64| template.contact_y(&hitter, x);
     // Where to aim: the dominant hypothesis' path at contact depth; if that prediction is
     // unavailable, its plate-plane mean (Codex M3 review #8).
     let aim_of = |bank: &Bank, c: &batter::Component| -> (Vec3, f64) {
@@ -859,7 +865,7 @@ pub fn simulate_pitch_called(
         let off = Vec3::new(0.0, 0.0, mu.template.aim_offset_z);
         let planner = |p: Vec3, t: f64| {
             let a = p + off;
-            plan_swing(&mu.batter, &mu.template, &mu.bat.profile, &mu.bat.mass, mu.bat.contact.ss_from_tip, a, t, mu.template.attack_angle_at(&mu.batter, a))
+            plan_swing(&hitter, &template, &mu.bat.profile, &mu.bat.mass, mu.bat.contact.ss_from_tip, a, t, template.attack_angle_at(&hitter, a))
         };
         let sn = SwingNoise::new(&mu.batter, mu.knobs.swing_miss, mu.knobs.swing_effort);
         let ex = execute_swing(&planner(cur, t_aim), &sn, &mut rng(seed, play, BATTER, Purpose::SwingExecution, 0), &mut rng(seed, play, BATTER, Purpose::SwingEffort, 0));

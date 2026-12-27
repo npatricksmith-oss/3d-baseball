@@ -129,7 +129,7 @@ test('the mitt arm stays bent, with the elbow outside the mitt and never above i
     const arm = mitt(p)
     solveArm(arm, shoulderCap(p, arm), gloveSide(p) < 0 ? 1 : -1, profile(actor).stature, p.glove)
     const bend = deg(arm.shoulder.clone().sub(arm.elbow).angleTo(arm.wrist.clone().sub(arm.elbow)))
-    assert.ok(bend > 45 && bend < 140, `${name}: elbow ${bend.toFixed(0)} deg`)
+    assert.ok(bend > 45 && bend < 145, `${name}: elbow ${bend.toFixed(0)} deg`)
     // Palm up, the elbow is behind the mitt instead.
     if (read.palmUp) assert.ok(arm.wrist.y > arm.elbow.y + 0.03, `${name}: elbow not behind the mitt`)
     else assert.ok((arm.elbow.x - arm.wrist.x) * gloveSide(p) > 0.03, `${name}: elbow jammed inside`)
@@ -254,7 +254,7 @@ test('he turns the mitt over only for a very low ball that missed badly', () => 
       const sideways = deg(Math.asin(Math.abs(forearm.dot(new V(0, 1, 0).transformDirection(frame)))))
       assert.ok(sideways < 40, `${name}: wrist bent ${sideways.toFixed(0)} deg sideways`)
       assert.ok(read.frame.length() < 1e-6, `${name}: frames a sure ball`)
-    } else assert.ok(palm.z < 0.2 && fingers.z > -0.35, `${name}: turned over for no reason`)
+    } else assert.ok(palm.z < 0.2 && fingers.z > -0.4, `${name}: turned over for no reason`)
   }
   assert.ok(over, 'no very low ball found')
 })

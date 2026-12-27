@@ -136,7 +136,9 @@ test('up from a missed dive he turns into his next play, and the glove meets the
             assert.ok(spin < 20, `${where} ${time.toFixed(2)} s: chest turning ${spin.toFixed(0)} rad/s`)
             pose.arms.forEach((arm, i) => {
               const speed = arm.hand.distanceTo(before.arms[i].hand) * 60
-              assert.ok(speed < 25, `${where} ${time.toFixed(2)} s: hand moving ${speed.toFixed(0)} m/s`)
+              // The hand of a man who throws goes nearly as fast as the ball.
+              const throwing = i === 1 - pose.gloveArm && Math.abs(time - next.throwAt) < 0.1
+              assert.ok(speed < (throwing ? 40 : 25), `${where} ${time.toFixed(2)} s: hand moving ${speed.toFixed(0)} m/s`)
               const full = arm.shoulder.distanceTo(arm.elbow) / before.arms[i].shoulder.distanceTo(before.arms[i].elbow)
               assert.ok(Math.abs(full - 1) < 0.1, `${where} ${time.toFixed(2)} s: upper arm changed length by ${full.toFixed(2)}x`)
             })

@@ -46,6 +46,7 @@ function addThrow(event, ball, i) {
   event.throwAt = ball[i][0]
   const release = ballAt(ball, event.throwAt)
   event.releaseHeight = release.z
+  event.releasePace = ballAt(ball, event.throwAt + 0.05).distanceTo(release) / 0.05
   event.target = ballAt(ball, ball[i + 1][0]).sub(release)
 }
 
@@ -87,6 +88,8 @@ function recordedEvents(play, defenders) {
     event.hurry = c.hurry ?? null
     // He takes it with his bare hand (bare-hand.js).
     event.bare = c.bare ?? false
+    // He throws it in the air (jump-throw.js).
+    event.jump = c.jump ?? false
     // An outfielder's crow hop (crow-hop.js).
     event.hop = Boolean(c.hop)
     return event

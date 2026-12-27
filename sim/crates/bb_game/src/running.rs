@@ -104,6 +104,9 @@ pub(crate) struct Watch {
 /// plus the looks before this one.
 const HOLD_THROW_SUB: u32 = 500;
 
+/// Sub-index of the pitcher's draw for looking a runner on second back (`Purpose::AgentPolicy`).
+const WALKING_LEAD_SUB: u32 = 499;
+
 impl Game {
     /// The runner on `base` has seen `looks` more from there.
     pub(crate) fn watched(&mut self, base: usize, looks: f64) {
@@ -163,7 +166,28 @@ impl Game {
         // The shuffle waits for a readable leg lift. A runner going all
         // out keys on the very first motion. Neither can precede commitment.
         sh.commit_s = (-commit - 0.26).max(0.25);
-        let hold = (3.1 + 0.38 * noise(self.seed, self.play, pitcher, Purpose::AgentPolicy, 10 + self.checks)).max(2.6);
+        // A runner on second whom he does not look back takes a walking lead. That is on a
+        // pitch he takes his time with: the runner first gets to his usual lead.
+        let forgets =
+            choice(self.seed, self.play, pitcher, WALKING_LEAD_SUB) < run::WALKING_LEAD_CHANCE;
+        if forgets {
+            sh.walk_mps2 = run::WALKING_LEAD_MPS2;
+        }
+        let hold = (3.1
+            + 0.38
+                * noise(
+                    self.seed,
+                    self.play,
+                    pitcher,
+                    Purpose::AgentPolicy,
+                    10 + self.checks,
+                ))
+        .max(2.6);
+        let hold = if forgets && mask & 2 != 0 {
+            hold.max(3.7)
+        } else {
+            hold
+        };
         let delivery = Delivery {
             runners: st.bases,
             set: (mask != 0).then_some(commit - hold),
@@ -231,7 +255,8 @@ impl Game {
                 going[k] = OnThePitch::Go;
                 continue;
             }
-            if k == 3 || mask & 4 != 0 || (k == 2 && st.outs == 2) {
+            // With third taken only a man on first alone behind it can go.
+            if k == 3 || (mask & 4 != 0 && mask != 5) {
                 continue;
             }
             // How sure of his start he feels on this pitch. Little of it is true: he cannot
@@ -247,7 +272,9 @@ impl Game {
                 exchange_s: sp.exchange_s * catcher.transfer / bb_agents::throwing::INFIELD_SET_TRANSFER_50_S,
                 arm_mph: bb_math::units::mps_to_mph(catcher.arm) + live::steal_arm_misread(st, self.seed, id),
             };
-            let expected = sp.window_s(read, base, jump) - sp.run_s(lead, speed, tau);
+            let (walked, moving) = sh.off(base).walk();
+            let expected =
+                sp.window_s(read, base, jump) - sp.run_from(lead + walked, moving, speed, tau);
             let mut adv = sp.caution(self.bold_or_careful(), aggression);
             if situation.held {
                 adv.caution_z -= sp.throw_used_z * used as f64;
@@ -270,12 +297,22 @@ impl Game {
             let goes = if full && mask == 1 {
                 adv.goes(expected + felt + sp.full_count_credit_s, &values)
             } else {
-                let read = run::PitchRead {
+                let pitch = run::StealPitch {
                     margin_s: expected,
                     felt_s: felt,
                     looks,
+                    thrown: if mask == 5 {
+                        sp.thrown_third_taken[(st.outs as usize).min(2)]
+                    } else {
+                        1.0
+                    },
+                    again: if moving > 0.0 {
+                        run::WALKING_LEAD_CHANCE
+                    } else {
+                        1.0
+                    },
                 };
-                sp.picks_this_pitch(&adv, read, &values, st.outs, count)
+                sp.picks_this_pitch(&adv, &pitch, &values, st.outs, count)
             };
             if goes {
                 going[k] = OnThePitch::Go;
@@ -1119,6 +1156,15 @@ mod tests {
                 let bytes = crate::timeline::encode_pickoff(pick, &g.st, &g.rosters);
                 let clip = flatbuffers::root::<PlayTimeline>(&bytes).unwrap();
                 assert!(clip.duration_s() as f64 >= up - 1e-3, "base {base}");
+                let marked = clip
+                    .markers()
+                    .unwrap()
+                    .iter()
+                    .find(|m| m.kind() == MarkerKind::DiveUp);
+                assert!(
+                    (marked.unwrap().t() as f64 - up).abs() < 1e-3,
+                    "base {base}"
+                );
             }
         }
     }
@@ -1240,8 +1286,9 @@ mod tests {
     fn he_does_not_run_on_the_first_pitch_he_sees() {
         let mut first = 0;
         let mut later = 0;
+        let start = on_first().with_runner_speed(|_| run::LEAGUE_TOP_SPEED_MPS + 0.4);
         for play in 0..400 {
-            let mut g = on_first().with_runner_speed(|_| run::LEAGUE_TOP_SPEED_MPS + 0.4);
+            let mut g = start.clone();
             g.play = play;
             first += (g.plan().going[1] == OnThePitch::Go) as u32;
             g.watched(1, 6.0);
@@ -1267,6 +1314,63 @@ mod tests {
             g.plan().going[1] == OnThePitch::Go
         });
         assert!(went.count() > 0, "a read time of zero must not stop him");
+    }
+
+    #[test]
+    fn with_a_man_on_third_the_runner_goes_and_the_catcher_may_keep_the_ball() {
+        use bb_rules::{AdvanceCause, Event};
+        let (mut kept, mut thrown) = (0, 0);
+        let start = on_first();
+        for play in 0..400 {
+            let mut g = start.clone();
+            g.play = play;
+            let (runner, third) = (g.st.bases[0].unwrap(), g.st.lineup[0][3]);
+            g.st.bases[2] = Some(third);
+            g.st.outs = 2;
+            g.order_sign(0, crate::orders::StealSign::Steal).unwrap();
+            let Some(Action::Pitch(step)) = g.step_action() else {
+                continue;
+            };
+            let Some(c) = step.viz.contests.iter().find(|c| c.runner == runner) else {
+                continue;
+            };
+            if c.ball.is_empty() {
+                kept += 1;
+                assert!(step.rules_events.iter().any(|e| matches!(*e, Event::RunnerAdvanced { runner: r, to: 2, cause: AdvanceCause::Steal, .. } if r == runner)));
+                assert_eq!(g.st.bases, [None, Some(runner), Some(third)]);
+                assert!(
+                    step.viz
+                        .actors
+                        .iter()
+                        .any(|a| [fid(1, 3), fid(1, 5)].contains(&a.0)),
+                    "a man covers second"
+                );
+            } else {
+                thrown += 1;
+            }
+        }
+        assert!(kept > 20 && thrown > 5, "kept {kept}, thrown {thrown}");
+    }
+
+    #[test]
+    fn the_pitcher_seldom_forgets_the_runner_on_second() {
+        let mut walks = 0;
+        let mut goes = [0; 2];
+        let mut g = on_first();
+        g.st.bases.swap(0, 1);
+        g.st.outs = 1;
+        g.watched(2, 6.0);
+        for play in 0..2000 {
+            g.play = play;
+            let p = g.plan();
+            let walk = p.shuffle.off(2).walk().1 > 0.0;
+            walks += walk as u32;
+            goes[walk as usize] += (p.going[2] == OnThePitch::Go) as u32;
+        }
+        let share = walks as f64 / 2000.0;
+        assert!((share - run::WALKING_LEAD_CHANCE).abs() < 0.02, "{share}");
+        // Steals of third come from the walking lead, not from a standing start.
+        assert!(goes[1] > 5 * goes[0], "{goes:?}");
     }
 
     #[test]

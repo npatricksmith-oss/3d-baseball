@@ -493,6 +493,9 @@ pub struct StealParams {
     /// Caution saved for each throw the pitcher has used, in spreads of doubt [E, fitted as
     /// above]: a third that gets no out is a balk (OBR 6.02(a)).
     pub throw_used_z: f64,
+    /// How often he expects the catcher to throw to second with a man on third, by outs [E,
+    /// fitted to big-league attempts, note 2026-12-26-steals-with-a-man-on-third].
+    pub thrown_third_taken: [f64; 3],
     /// Credit for a forced walk or avoiding the double play on 3–2 [E].
     pub full_count_credit_s: f64,
 }
@@ -511,7 +514,7 @@ impl Default for StealParams {
             delivery_sigma_s: 0.025,
             jump_sigma_s: 0.09,
             anticipation_s: 0.11,
-            fixed_route_z: 0.52,
+            fixed_route_z: 0.44,
             aggression_z: 0.15,
             feel_sigma_s: 0.12,
             feel_truth: 0.25,
@@ -519,6 +522,7 @@ impl Default for StealParams {
             unread_half: 3.0,
             throw_looks: 3.0,
             throw_used_z: 0.05,
+            thrown_third_taken: [0.75, 0.55, 0.2],
             full_count_credit_s: 0.075,
         }
     }
@@ -527,15 +531,19 @@ impl Default for StealParams {
 /// Base path, m (90 ft).
 const BASE_PATH_M: f64 = 27.432;
 
-/// What a runner goes by when he picks his pitch (`StealParams::picks_this_pitch`).
-#[derive(Clone, Copy, Debug)]
-pub struct PitchRead {
+/// A steal as the runner sees it before one pitch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StealPitch {
     /// The race as he knows it on any pitch, s.
     pub margin_s: f64,
     /// How much better this pitch feels, s (`StealParams::feel_sigma_s`).
     pub felt_s: f64,
-    /// What he has seen of the pitcher, pitches.
+    /// What he has seen of the pitcher from here, pitches.
     pub looks: f64,
+    /// How likely he thinks it that the catcher throws at all.
+    pub thrown: f64,
+    /// How often a later pitch gives him the same start (`WALKING_LEAD_CHANCE`).
+    pub again: f64,
 }
 
 impl StealParams {
@@ -553,26 +561,24 @@ impl StealParams {
     }
 
     /// Whether he goes on this pitch, or waits for a better one (agent-models §6.1, "He picks
-    /// his pitch"), by his `read` of it. He goes when going now is worth more than staying, and more than the chance to go later,
-    /// which he has only if there is a later pitch.
+    /// his pitch"). He goes when going now is worth more than staying, and more than the
+    /// chance to go later, which he has only if there is a later pitch.
     pub fn picks_this_pitch(
         &self,
         adv: &AdvanceParams,
-        read: PitchRead,
+        pitch: &StealPitch,
         values: &AdvanceValues,
         outs: u8,
         count: bb_observe::Count,
     ) -> bool {
-        let PitchRead {
-            margin_s,
-            felt_s,
-            looks,
-        } = read;
         let worth = |felt: f64, looks: f64, v: &AdvanceValues| {
-            let p = phi((margin_s + felt) / adv.sigma_race_s - adv.caution_z - self.unread(looks));
-            p * v.safe + (1.0 - p) * v.out - v.hold
+            let p = phi((pitch.margin_s + felt) / adv.sigma_race_s
+                - adv.caution_z
+                - self.unread(looks));
+            let out = pitch.thrown * (1.0 - p);
+            (1.0 - out) * v.safe + out * v.out - v.hold
         };
-        let now = worth(felt_s, looks, &values.on_count(count));
+        let now = worth(pitch.felt_s, pitch.looks, &values.on_count(count));
         if now <= 0.0 {
             return false;
         }
@@ -581,10 +587,10 @@ impl StealParams {
             for i in -6..=6 {
                 let z = 0.4 * i as f64;
                 let w = bb_math::m::exp(-0.5 * z * z);
-                sum += w * worth(z * self.feel_sigma_s, looks + 1.0, values).max(wait);
+                sum += w * worth(z * self.feel_sigma_s, pitch.looks + 1.0, values).max(wait);
                 all += w;
             }
-            sum / all
+            pitch.again * sum / all + (1.0 - pitch.again) * wait
         };
         let outs = (outs as usize).min(2);
         let mut wait = 0.0;
@@ -615,8 +621,12 @@ impl StealParams {
     /// off first, his ordinary start (`ShuffleParams::go_at`, top speed `v_max`, time constant
     /// `tau`), and his slide. He knows his own legs.
     pub fn run_s(&self, lead_m: f64, v_max: f64, tau: f64) -> f64 {
-        let d = BASE_PATH_M - lead_m - self.on_bag_m;
-        accel_time(d, 0.0, v_max, tau) + self.slide_s
+        self.run_from(lead_m, 0.0, v_max, tau)
+    }
+
+    /// The same for a man already moving at `v0` when he breaks (`ShuffleParams::walk`).
+    pub fn run_from(&self, lead_m: f64, v0: f64, v_max: f64, tau: f64) -> f64 {
+        accel_time(BASE_PATH_M - lead_m - self.on_bag_m, v0, v_max, tau) + self.slide_s
     }
 
     /// The ball's time from his first step to the tag at second as he believes it, s: the
@@ -643,7 +653,7 @@ pub fn steal_values(bases: u8, outs: u8) -> AdvanceValues {
 }
 
 /// Whether the runner on first steals second on this pitch (agent-models §6.1, "The steal"):
-/// second and third open (with a man on third the catcher's choice to throw is not built),
+/// second and third open,
 /// his believed margin `margin_s` (`StealParams::margin_s`), the run table's
 /// values weighted by the scoreboard (`run_weight`), and his caution (`AdvanceParams::goes`:
 /// he goes when his chance, one spread of doubt taken off, beats the break-even).
@@ -838,7 +848,23 @@ pub struct ShuffleParams {
     /// ground contact (Han, Lee, Park & Park 2026, Korean J. Sport Sci. 37(2):367-376, Table 2
     /// and Fig. 3). An athlete stopping out of a run manages 4.2-5.0 (`throwing::BRAKE_MPS2`).
     pub stop_mps2: f64,
+    /// How he builds up a walking lead before he steals, m/s²: only off second, when the
+    /// pitcher lets him (`WALKING_LEAD_MPS2`).
+    pub walk_mps2: f64,
 }
+
+/// The walking lead of a man who steals third, m/s² [fitted to Statcast]: nobody holds him, so
+/// he is already walking when the pitcher commits. He is 2.4 ft farther off at the pitcher's
+/// first move than runners on second who stay (15.54 and 13.15 ft), and by the release he has
+/// gained 15.8 ft where a man who steals second from a standing start has 11.4 (Basestealing
+/// Run Value, 2023–26, 1,158 and 6,835 steals; `analysis/statcast/steal_leads.py`). Leaning
+/// into a walk of 0.94 m/s over 1.4 s gives him 2.2 ft and 4.5 ft.
+pub const WALKING_LEAD_MPS2: f64 = 0.67;
+/// How often the pitcher does not look him back, so that he can take it [E, fitted to 0.10
+/// steals of third a team-game].
+pub const WALKING_LEAD_CHANCE: f64 = 0.20;
+/// How long before his break he starts the walking lead, s.
+pub const WALKING_LEAD_S: f64 = 1.4;
 
 impl Default for ShuffleParams {
     fn default() -> Self {
@@ -852,14 +878,27 @@ impl Default for ShuffleParams {
             return_mps: 2.0,
             steal_go_s: -1.10,
             stop_mps2: 10.2,
+            walk_mps2: 0.0,
         }
     }
 }
 
 impl ShuffleParams {
-    /// The shuffle of a runner on `base` (`SHUFFLE_ACCEL_MPS2`).
+    /// The shuffle of a runner on `base` (`SHUFFLE_ACCEL_MPS2`), and his walking lead.
     pub fn off(self, base: u8) -> Self {
-        Self { accel_mps2: SHUFFLE_ACCEL_MPS2[(base as usize).min(3)], ..self }
+        Self {
+            accel_mps2: SHUFFLE_ACCEL_MPS2[(base as usize).min(3)],
+            walk_mps2: if base == 2 { self.walk_mps2 } else { 0.0 },
+            ..self
+        }
+    }
+
+    /// Ground he has gained at his break, and his speed there, m and m/s.
+    pub fn walk(&self) -> (f64, f64) {
+        (
+            0.5 * self.walk_mps2 * WALKING_LEAD_S * WALKING_LEAD_S,
+            self.walk_mps2 * WALKING_LEAD_S,
+        )
     }
 
     /// When his first shuffle step comes, s from the release (negative: before it).
@@ -897,16 +936,21 @@ impl ShuffleParams {
         }
         let u = t - self.steal_go_s;
         if u <= 0.0 {
-            return (0.0, 0.0);
+            let w = (u + WALKING_LEAD_S).max(0.0);
+            return (0.5 * self.walk_mps2 * w * w, self.walk_mps2 * w);
         }
-        accel_motion(u, 0.0, v_max, tau)
+        let (s, v) = self.walk();
+        let (gain_s, v1) = accel_motion(u, v, v_max, tau);
+        (s + gain_s, v1)
     }
 
     /// His first step on this pitch, s from the release: the shuffle's, or going, the steal's.
     pub fn first_step(&self, on: OnThePitch) -> f64 {
         match on {
             OnThePitch::Shuffle => self.t_go(),
-            OnThePitch::Go => if self.steal_go_s >= 0.0 { self.t_go() } else { self.steal_go_s },
+            OnThePitch::Go if self.steal_go_s >= 0.0 => self.t_go(),
+            OnThePitch::Go if self.walk_mps2 > 0.0 => self.steal_go_s - WALKING_LEAD_S,
+            OnThePitch::Go => self.steal_go_s,
         }
     }
 
@@ -1245,10 +1289,12 @@ mod lead_tests {
         let adv = p.caution(AdvanceParams::default(), 0.0);
         p.picks_this_pitch(
             &adv,
-            PitchRead {
+            &StealPitch {
                 margin_s: margin,
                 felt_s: felt,
                 looks,
+                thrown: 1.0,
+                again: 1.0,
             },
             &steal_values(1, outs),
             outs,
@@ -1324,6 +1370,75 @@ mod lead_tests {
         assert!(at(28.0, 1, 0) < at(28.0, 0, 0) && at(28.0, 0, 2) < at(28.0, 0, 0));
         assert_eq!(at(30.0, 2, 0), 0.0);
         assert!(h.chance(8.5, lead + 0.6, 0, 0) > h.chance(8.5, lead, 0, 0));
+    }
+
+    // Runners who stole third, 2023-26: 15.54 ft off second at the pitcher's first move and
+    // 31.37 ft at the release; those who stole second, 11.75 and 23.10 ft off first
+    // (`analysis/statcast/steal_leads.py`). These are the safe ones only, so the best starts.
+    #[test]
+    fn a_man_who_steals_third_is_already_walking() {
+        let ft = 0.3048;
+        let sh = ShuffleParams {
+            walk_mps2: WALKING_LEAD_MPS2,
+            ..Default::default()
+        };
+        let (first, second) = (sh.off(1), sh.off(2));
+        assert_eq!(first.walk(), (0.0, 0.0));
+        let v = 28.5 * ft;
+        let at = |sh: &ShuffleParams, base: u8, t: f64| {
+            (primary_lead_m(base, LeadSize::Normal) + sh.go_at(t, v, LEAGUE_TAU_S).0) / ft
+        };
+        assert!((at(&second, 2, second.steal_go_s) - 15.54).abs() < 1.5);
+        let gain = |sh: &ShuffleParams| (sh.go_at(0.0, v, LEAGUE_TAU_S).0 - sh.walk().0) / ft;
+        assert!(
+            (gain(&second) - gain(&first) - 4.5).abs() < 1.5,
+            "{:.1} and {:.1} ft",
+            gain(&second),
+            gain(&first)
+        );
+        // He never jumps: from his lead, through his break, into the run.
+        let t0 = second.first_step(OnThePitch::Go);
+        assert_eq!(second.go_at(t0, v, LEAGUE_TAU_S), (0.0, 0.0));
+        let mut last = (0.0, 0.0);
+        for k in 1..=100 {
+            let now = second.go_at(t0 + 0.02 * k as f64, v, LEAGUE_TAU_S);
+            assert!(now.0 > last.0 && now.1 > last.1 && now.1 - last.1 < 0.25);
+            last = now;
+        }
+    }
+
+    #[test]
+    fn a_catcher_who_may_keep_the_ball_makes_the_runner_bolder() {
+        let p = StealParams::default();
+        let adv = p.caution(AdvanceParams::default(), 0.0);
+        let goes = |margin_s: f64, thrown: f64, again: f64| {
+            let pitch = StealPitch {
+                margin_s,
+                felt_s: 0.0,
+                looks: 6.0,
+                thrown,
+                again,
+            };
+            p.picks_this_pitch(
+                &adv,
+                &pitch,
+                &steal_values(1, 1),
+                1,
+                bb_observe::Count {
+                    balls: 1,
+                    strikes: 1,
+                },
+            )
+        };
+        let least = |thrown, again| {
+            (0..100)
+                .map(|i| i as f64 * 0.01)
+                .find(|&m| goes(m, thrown, again))
+                .expect("a sure race")
+        };
+        assert!(least(0.4, 1.0) < least(1.0, 1.0));
+        // A start he will seldom have again is not one to wait on.
+        assert!(least(1.0, 0.1) < least(1.0, 1.0));
     }
 
     // Statcast's leads for runners who stay, 2023-2026 (`analysis/statcast/runner_leads.py`):

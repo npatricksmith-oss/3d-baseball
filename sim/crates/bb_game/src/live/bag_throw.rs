@@ -88,7 +88,7 @@ impl Sim<'_> {
             usual * usual / (usual * usual + sd * sd)
         };
         let side = side * weight(SIDE_MISS_FRAC, sd);
-        let w = u.cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
+        let w = self.expected_spin(v);
         let r = Vec3::new(p.x, p.y, p.z.max(self.inp.env.ball.radius));
         let pred = fly_throw(
             self.inp.env,

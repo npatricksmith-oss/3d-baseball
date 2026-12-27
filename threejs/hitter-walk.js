@@ -306,7 +306,7 @@ function carrying(mover, { deck, stance, settled, ahead, specs, raise = true }) 
       if (t <= first.from) return deckPose(waiting, t + ahead)
       pose = first.pose(deckBody(waiting, t + ahead), pose, t)
     }
-    if (deck) k = lerp(sway(deck, Math.min(t, depart) + ahead), DOWN, ease(t, depart - 0.1, depart + 0.9))
+    if (deck) k = lerp(sway(deck, Math.min(t, depart) + ahead), DOWN, ease(t, depart - 0.1, depart + 1.9))
     if (raise) k = Math.max(k, FRONT * ease(t, arrive - RAISE_S, arrive - RAISE_S + 1.1))
     if (settled && t > arrive) {
       pose = change(pose, settled.pose, (t - arrive - 0.4) / 1.05)
@@ -464,7 +464,7 @@ function planExit(play, park) {
     if (t < home) return { ...swinging(t), carriedBat: heldBat(t) }
     const walk = inMirror(sideChangePose(mover, t, { specs }), mirror)
     const body = t < depart ? turning.pose(up, walk, t) : walk
-    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1.2))
+    const k = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1.9))
     return holdBat(body, hold, k)
   }
   return { actor, team, mover, from: finish, home, pose }
@@ -518,7 +518,7 @@ function planWait(play, base) {
     if (!stands || t < home) return { ...swinging(Math.min(t, home)), carriedBat: heldBat(Math.min(t, home)) }
     const relaxed = inMirror(standing(actor, spot, toBall, t, []), mirror)
     const pose = t < depart ? turning.pose(up, relaxed, t) : t < back.from ? relaxed : back.pose(relaxed, up, t)
-    const lowered = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 0.9))
+    const lowered = lerp(lerp(STANCE, FRONT, ease(t, home, home + 0.6)), DOWN, ease(t, depart - 0.1, depart + 1.9))
     const raised = lerp(FRONT * ease(t, set, set + 0.85), STANCE, ease(t, set + 0.7, play.duration - 0.05))
     return holdBat(pose, hold, t < set ? lowered : Math.max(lowered, raised))
   }
