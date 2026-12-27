@@ -1346,7 +1346,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   let plant = bag && !event.reachOnly ? field : 0
   if (plant && !split) plant *= 1 - ease(Math.abs(dt), 0.022, 0.176)
   const carry = touch && touch.at - event.at > 0.108
-  const stop = carry && !event.throwAt && event.touches.at(-1) === touch
+  const stop = carry && !event.throwAt && event.touches.at(-1) === touch && actor.runOut == null
   if (touch)
     plant =
       ease(t - touch.at, -0.176, -0.008) *
@@ -1593,12 +1593,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       ? (1 - ease(event.height, 0.45, 1.05)) * ease(dt, -0.24, -0.035) * (1 - ease(dt, 0.24, 0.41))
       : 0
   const front = forward(heading)
+  // Once he runs with the ball his hips are over his steps, as those of any runner.
+  const runsWithIt = event && !event.diving
+    ? ease(speed, 1.5, 3) * ease(dt, 0.3, 0.75) * (event.throwAt == null ? 1 : ease(event.throwAt - t, 0.6, 1.1)) : 0
   // Lean into a run while keeping the held ball in front of the chest.
-  const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) : 0
+  const lean = event && !event.bag && !event.diving ? 0.153 * run.pace * hold * (1 - field) * (1 - runsWithIt) : 0
   // Come forward off the heels again to reach for a runner.
   const tag = tagAfter(event)
   // Going at his target he is already back over his rear leg as the hands part.
-  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack)
+  const cradling = hold * (tag ? 1 - ease(t, tag - 0.42, tag - 0.05) : 1) * (1 - throughIt * loadBack) * (1 - runsWithIt)
   pelvis.addScaledVector(front, -0.226 * cradling - 0.155 * slide - lean)
   neck.addScaledVector(front, -(0.371 + 0.082 * pace) * cradling)
   // On a base he goes back over that leg all the way from the catch to the throw,
@@ -2680,6 +2683,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       // recording has it at the middle of his route from the first moment.
       const mine = freely && event.throwAt == null
       if (mine) grasp.copy(point(neck, chest, side * (glove ? 0.1 : 0.05), 0.33, -0.4 * style.stature))
+      // On the run it goes along in front of his ribs, and comes a little with his arm.
+      else if (runsWithIt)
+        grasp.lerp(point(neck, chest, side * (glove ? 0.13 : 0.05), 0.3 * style.stature, -0.36 * style.stature).lerp(hand, glove ? 0.25 : 0), runsWithIt)
       const up = mine ? ease(dt, 0.03, 0.3 + 0.22 * lowBall) : 1
       const cover = up * ease(dt, 0.06, 0.22) * (1 - 0.72 * pace * (1 - slide))
       hand.lerp(grasp, hold * (glove ? up : cover) * (1 - longArm))
