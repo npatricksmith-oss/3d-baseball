@@ -2,6 +2,7 @@ import { poseAt } from './tracks.js'
 import { Euler, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { HIP_HALF, legTarget, soleHeight } from './legs.js'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
+import { cleatRise } from './cleat.js'
 import { besideShoe } from './gait.js'
 
 // How high the top of a bag stands above the dirt (field.js), in metres.
@@ -131,9 +132,11 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
       plant = point(bag, heading, -0.16 * mirror, -0.025, 0).lerp(plant, onBag).setZ(0.092 + BAG_TOP)
       // If he then stands beside the bag, he steps down off it as he comes up.
       if (stepsOff && onBag < 1) {
-        const off = ease(phase, 0.8, 1) * (1 - onBag)
-        plant.lerp(leg.print, off)
-        plant.z += 0.1 * Math.sin(Math.PI * off)
+        // Part of the shoe can still be over it: then it comes to rest on the edge.
+        const off = ease(phase, 0.8, 1)
+        const rest = { ankle: leg.print.clone().setZ(0.092), toe: leg.toe, heel: 0, bank: 0 }
+        plant.lerp(rest.ankle.clone().setZ(0.092 + cleatRise(rest, rest.ankle.clone().sub(bag).setZ(0))), off)
+        plant.z += 0.1 * (1 - onBag) * Math.sin(Math.PI * off)
       }
     }
     // The leg he pushed off with is still the lower one in the air.
@@ -164,7 +167,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     // the side. The standing solver points it into the dirt here.
     const fold = ease(step, 0, 0.16) * (1 - ease(step, 0.62, 0.95))
     if (fold > 0) {
-      const guide = point(new V(), heading, leads ? 0.3 * side : side, 1, leads ? -0.25 : 0.22)
+      const guide = point(new V(), heading, (leads ? 0.3 : 0.5) * side, 1, leads ? -0.25 : 0.1)
       const bent = joint(hip, solved.ankle, guide, leg.length)
       solved.knee.lerp(bent, fold)
     }
@@ -502,8 +505,10 @@ function bowOver(pose, heading, angle) {
   }
   if (pose.hipPitch != null) pose.hipPitch += 0.6 * angle
 }
-// How far a man who slid in head first turns to the base as he gets up, rad.
+// How far a man who slid in head first turns to the base as he gets up, on his hands and knees
+// and round the hand that keeps it, in radians.
 const TURNS_TO_BASE = 0.85
+const TURNS_BACK = 2.2 // one who slid on over it
 
 export function headFirst(pose, actor, slide, t, style) {
   const { at, end, touched = true } = slide
@@ -559,6 +564,13 @@ export function headFirst(pose, actor, slide, t, style) {
   // front of him. Then his body goes over the base and his feet end at it.
   const overIt = ease(slide.past ?? 0, OVER_IT_M[0], OVER_IT_M[1])
   if (touched) hand.lerp(spot, ease(t, at - 0.1, at) * (1 - overIt * ease(on, 0, 0.3)))
+  // Then he turns round and puts that hand back on the base, and gets up facing it.
+  const back = home ? 0 : overIt * gather
+  const faced = heading + (home ? 0 : lerp(TURNS_TO_BASE, TURNS_BACK, overIt) * mirror * gather)
+  if (back) {
+    hand.lerp(spot, back)
+    neck.lerp(point(spot, faced, -0.16 * mirror, -0.6 * stature, 0), back)
+  }
   if (away) hand.addScaledVector(across(heading), away * (home ? 0.08 : 0.1) * ease(t, start, at))
   if (home && touched) hand.lerp(point(neck, heading, 0.3 * mirror, 0.3, 0), ease(t, at + 0.03, at + 0.3))
   const offBag = home || !touched ? 0 : ease(Math.hypot(hand.x - spot.x, hand.y - spot.y), 0.2, 0.36) * overIt
@@ -570,8 +582,6 @@ export function headFirst(pose, actor, slide, t, style) {
     const { z } = hand
     hand.copy(shoulder).addScaledVector(arm.setZ(0).normalize(), flat).setZ(z)
   }
-  // On his hands and knees he comes round to the hand that keeps the base.
-  const faced = heading + (home ? 0 : TURNS_TO_BASE * mirror * gather)
   prone(pose, { heading: faced, hand, neck, reach, phase, gather, stand, bag: !home && touched && spot, stepsOff: true, mirror,
     flying: 4 * reach * (1 - reach), longLegs: 1, legsUp: ease(reach, 0.15, 0.85) * (1 - ease(t, down - 0.06, down + 0.14)), prop: ease(t, at + 0.1, at + 0.45) * (1 - gather), over: ease(t, at - 0.1, at + 0.2) }, style)
 }
