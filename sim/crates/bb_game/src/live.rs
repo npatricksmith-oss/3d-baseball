@@ -13620,6 +13620,14 @@ impl<'a> Sim<'a> {
                         m::hypot(p.x, p.y) > INFIELD_BREAK_R
                     } || self.play_at_third_or_home(k);
                     self.runner_decide(k, b);
+                    // He does not set off for a base that he sees a runner ahead come back to: he
+                    // takes his turn. (He was sent back at once, on the bag, and stopped dead.)
+                    if self.r[k].goal == b + 1
+                        && coming_in == Some(ComeIn::Turn)
+                        && self.base_held_ahead(k, b + 1)
+                    {
+                        self.r[k].goal = b;
+                    }
                     // Coming round second or third on his turn (`ComeIn::Turn`), told no, he
                     // takes it: he cannot stop on the bag. If the ball has beaten what he saw
                     // on the way in, only as far as his legs need to stop.
