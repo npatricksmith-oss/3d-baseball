@@ -929,6 +929,10 @@ infield. His feet can trace a slight arc either way along the recorded
 route. How tall he stands and where he steps vary by runner and pitch.
 He settles back into his original lead as he stops.
 
+After a pitch that nobody hits, a runner comes back a step or two sideways, turns,
+walks to his base and stands on it (`back-to-base.js`). The next pitch waits for
+him, about 2.4 seconds with a runner on.
+
 Before each pitch the fielders wait, each in his own way: hands on his knees, at ease,
 or with the bare hand in the glove (`prep-step.js`). As the pitcher starts home they bend at
 the hips, and some infielders sit right down first. As his arm comes forward they take a short
