@@ -657,16 +657,17 @@ mod tests {
         a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-9))
     }
 
-    // Throws after a tag are rare, and which games have one changes with the play. Check every
-    // one in twelve games, going on until there is one.
+    // Throws after a tag are rare: one or two in 240 games, about one in ten games with these slow
+    // runners, and which games have one changes. Check every one in twelve games, going on until
+    // there is one.
     #[test]
     fn throws_after_tags_wait_for_the_exchange() {
         let mut throws = 0;
-        for seed in 0..60 {
+        for seed in 0..80 {
             if seed >= 12 && throws > 0 {
                 break;
             }
-            let mut game = Game::new(seed, true);
+            let mut game = Game::new(seed, true).with_runner_speed(|_| 6.6);
             while let Some(step) = game.step_pitch() {
                 throws += check_throws_after_tags(&game, &step);
             }
