@@ -22,7 +22,7 @@ import {
   watchBall,
 } from './motion.js'
 import { profile } from './profiles.js'
-import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK, tipHips, turnLean, WATCH_SINK, shoulderTip } from './gait.js'
+import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK, tipHips, turnLean, WATCH_SINK, shoulderTip, watchful } from './gait.js'
 
 // How far a runner waiting between the bags turns his chest to the ball.
 const WATCH_TURN = 0.8
@@ -1155,6 +1155,8 @@ function released(actor, event, base, body) {
 // How far a loose shoulder hangs below one held ready, in metres.
 export const LOOSE_SHOULDER = 0.05
 
+// How far a man who walks back to his base looks down at the ground, rad.
+const LOOKS_DOWN = 0.3
 // How far the head goes down to look at something `down` radians below level.
 const LOWEST_FACE = 0.28
 const headDip = (up, lowest = LOWEST_FACE) => (up < 0 ? lowest * Math.tanh(up / lowest) : up)
@@ -2024,6 +2026,15 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // Check the way back over the left shoulder.
   const checkBase = run.lead?.glance ?? 0
   head -= checkBase
+  // On his way back after a pitch he keeps an eye on the catcher over his shoulder,
+  // then looks where he walks.
+  let looksDown = 0
+  if (actor.turnsBack != null) {
+    const wary = watchful(actor, t)
+    looksDown = ease(t, actor.turnsBack + 1.3, actor.turnsBack + 1.9) * (1 - ease(t, actor.backOn, actor.backOn + 0.4))
+    const off = Math.atan2(Math.sin(bearing), Math.cos(bearing))
+    head += (heading + clamp(off, -1.1, 1.1) * (1 - ease(Math.abs(off), 2.4, 3)) - head) * wary
+  }
   // The pitcher has his back to a runner on second. As he takes his lead
   // the runner looks over the shoulder nearer third for the shortstop,
   // then watches the pitcher.
@@ -2073,7 +2084,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
     ? lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow))
-    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live
+    : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live - LOOKS_DOWN * looksDown
 
   // On the run he looks down past his hand, then up at the target.
   const lowered = runs * !leaps * ease(dt, -0.2, 0) * (1 - ease(release, ...LOOKS))
