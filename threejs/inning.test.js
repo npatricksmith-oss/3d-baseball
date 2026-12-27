@@ -205,7 +205,7 @@ function checkPossession(play, events, contact, event) {
   // for a ball on the ground lifts it that far as he takes it.
   // In the last moment before the release his hand moves as fast as the ball that
   // leaves it, 30 m/s and more, and no faster. The air has taken 1 or 2% of the
-  // ball's speed by the time it is measured here.
+  // ball's speed by the time it is measured here. From a low arm it is quick a little sooner.
   const thrown = event.throwAt == null ? 0
     : ballAt(play.ball, end + 0.06).distanceTo(ballAt(play.ball, end + 0.01)) / 0.05
   const fastest = Math.max(0.18, 0.0051 * thrown)
@@ -215,7 +215,7 @@ function checkPossession(play, events, contact, event) {
     const move = at(t)
     const ball = move?.ball ?? ballAt(play.ball, t)
     const step = ball.distanceTo(previous)
-    assert.ok(step < (event.throwAt != null && end - t < 0.06 ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
+    assert.ok(step < (event.throwAt != null && end - t < (event.releaseHeight < 1.5 ? 0.07 : 0.06) ? fastest : 0.11), `play ${play.index} at ${t}s moved ${step} m`)
     assert.equal(move?.actor.id, event.actor.id)
     if (t === event.at) assert.ok(step < 0.001, `play ${play.index}: the ball jumps ${step} m at the catch`)
     // His bare hand comes over a ball on the ground, so the ball is in his fingers (bare-hand.test.js).

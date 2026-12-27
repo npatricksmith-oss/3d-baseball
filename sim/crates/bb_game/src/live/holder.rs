@@ -162,8 +162,11 @@ impl Sim<'_> {
         }
         let flip = self.flip_feed(by, base_pos(base));
         let direct = |at: f64| {
-            if let Some((setup, flight)) = flip {
-                return at.max(fd.up_at + setup.set_s).max(self.carry_touch_ready(by, base_pos(base))) + flight;
+            if let Some(toss) = flip {
+                return at
+                    .max(fd.up_at + toss.set_up.set_s)
+                    .max(self.carry_touch_ready(by, base_pos(base)))
+                    + toss.flight_s;
             }
             let (t, v) = release(base_pos(base), at);
             t + self.leg_time(fd.pos, aim, v, cut)
@@ -492,10 +495,16 @@ impl Sim<'_> {
         match self.f[by].two_out {
             TwoOut::Settled(chosen) => chosen,
             TwoOut::Open => {
+                // How easy an out is does not hang on how softly he means to toss it.
+                let soft = |b| {
+                    self.flip_feed(by, base_pos(b))
+                        .map_or(0.0, |toss| toss.later_s.max(0.0))
+                };
                 let soonest_sure = |b| {
+                    let soft = soft(b);
                     at(b)
                         .filter(|o| o.runner_at - o.ball_at >= SAFE_MARGIN_S)
-                        .map(|o| o.ball_at)
+                        .map(|o| o.ball_at - if o.carry { 0.0 } else { soft })
                         .min_by(f64::total_cmp)
                 };
                 let first = soonest_sure(1)?;

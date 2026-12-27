@@ -326,6 +326,11 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
             catch["jump"] = json!(true);
         }
+        let kinds = &step.viz.throw_kinds;
+        if let Some(k) = release.and_then(|(_, r)| kinds.iter().find(|k| (k.0, k.1) == (r.0, id))) {
+            catch["throw"] = json!(k.2.name());
+            catch["effort"] = json!((k.3 * 100.0).round() / 100.0);
+        }
         catches.push(catch);
     }
     catches

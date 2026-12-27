@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1000 · The score box clears the previous batter, and a card shows the next hitter’s name, number, statistics and a fact as he walks up.
+- 2026-12-27 · #982 · Music plays at every change of sides, with “Take Me Out to the Ball Game” in the middle of the seventh, a new country song between innings and a country-pop walk-up for a home hitter.
 - 2026-12-26 · #995 · A play report that cannot be sent is now kept and sent by itself the next time a game is open, and the message says what to do.
 - 2026-12-26 · #994 · The wall behind home plate is now plain, so no emblem shows behind the bat.
 - 2026-12-26 · #990 · The notes on the clubs and on days off now have the numbers of a full season.

@@ -724,7 +724,17 @@ mod tests {
     #[test]
     fn a_call_up_keeps_the_managers_orders() {
         use crate::season::League;
-        let mut l = League::new(4, 2, 3).unwrap();
+        // A club whose farm can spare a man of either kind.
+        let spare = |l: &League| {
+            let farm = l.farm_players(0);
+            let arms = farm
+                .iter()
+                .filter(|id| l.people[*id].player.role.is_pitcher())
+                .count();
+            arms > 8 && farm.len() - arms > 8
+        };
+        let mut leagues = (4..).map(|seed| League::new(seed, 2, 3).unwrap());
+        let mut l = leagues.find(spare).unwrap();
         let line = &mut l.lineups[0];
         line.order.reverse();
         line.rotation.reverse();

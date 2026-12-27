@@ -1766,7 +1766,12 @@ mod tests {
         let (before, after) = (Market::new(&lens, 4, &base, &money), Market::new(&lens, 4, &model, &money));
         assert_ne!(before.order.iter().map(|x| x.0).collect::<Vec<_>>(), after.order.iter().map(|x| x.0).collect::<Vec<_>>());
         let rank = |m: &Market, id: PlayerId| m.order.iter().position(|x| x.0 == id).unwrap();
-        assert!(rank(&after, best.player) <= rank(&before, best.player) && after.ask(best.player, &money) >= before.ask(best.player, &money));
+        // His own good results never cost him a place or money. (With everybody's results
+        // others can pass him, so this market knows only his.)
+        let his = ValueModel::first().with_evidence([(best.player, best.stat_row())].into(), cfg.cap);
+        let alone = Market::new(&lens, 4, &his, &money);
+        assert!(rank(&alone, best.player) <= rank(&before, best.player));
+        assert!(alone.ask(best.player, &money) >= before.ask(best.player, &money));
         let total = |m: &Market| m.asks.values().sum::<crate::money::Money>();
         assert_eq!(total(&before), total(&after));
         // The cap holds whatever the sample says.

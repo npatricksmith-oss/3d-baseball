@@ -53,11 +53,20 @@ pub struct Knobs {
     /// The swing's effort scale (agent-models §3.6 `K_effort`): σ of the bat speed about
     /// `BatSpeed` alone. Held at 1 in calibration (the 4.5% is sourced).
     pub swing_effort: f64,
+    /// Scale of the curve still to come that he leaves out (`batter::LATE_CURVE_MISSED`). Held at
+    /// 1 in games; at 0 what he decides on is his honest estimate (tests, probes).
+    pub late_curve: f64,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { perception: 1.0, command: 1.0, swing_miss: 1.0, swing_effort: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 1.0,
+            swing_miss: 1.0,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -68,7 +77,13 @@ impl Knobs {
     /// who decided and corrected his bat on what he saw too late in the pitch; with the sourced
     /// 0.15 s delay (agent-models §3.4) it is not needed (plate-discipline note §29).
     pub fn calibrated_m3() -> Self {
-        Self { perception: 1.0, command: 0.8, swing_miss: 1.4, swing_effort: 1.0 }
+        Self {
+            perception: 1.0,
+            command: 0.8,
+            swing_miss: 1.4,
+            swing_effort: 1.0,
+            late_curve: 1.0,
+        }
     }
 }
 
@@ -819,13 +834,24 @@ pub fn simulate_pitch_called(
         batter::with_bat_limit(&post, &mut d, [lim_xz, lim_xz, lim_t]);
         d
     };
+    // Whether to swing he judges with the curve still to come partly left out (agent-models §3.3,
+    // *The curve still to come*). His bat goes to where his later looks put the ball.
+    let accel = {
+        let dv = free.at(t_cross_true).1 - release.v;
+        (dv.x / t_cross_true, dv.z / t_cross_true)
+    };
+    let judged = |of: &[batter::Component], t: f64| -> Vec<batter::Component> {
+        let miss =
+            batter::late_curve_miss(accel, t_cross_true - t).map(|m| m * mu.knobs.late_curve);
+        of.iter().map(|c| c.moved(miss)).collect()
+    };
     let edge = call.swing.threshold();
     let t_aim_plan = aim_of(&bank, &aim).1;
     let doubt = doubt_at(&bank, t_now, t_aim_plan, t_now, t_aim_plan);
     let dec = batter::decide(
-        &post,
-        &doubt,
-        aim,
+        &judged(&post, t_now),
+        &judged(&doubt, t_now),
+        judged(&[aim], t_now)[0],
         count,
         zone,
         &mu.discipline,
@@ -896,9 +922,9 @@ pub fn simulate_pitch_called(
                 // where it is now (approximately: the remaining budget from his commit plan).
                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
                 let d2 = batter::decide(
-                    &post2,
-                    &doubt2,
-                    dom,
+                    &judged(&post2, t_now),
+                    &judged(&doubt2, t_now),
+                    judged(&[dom], t_now)[0],
                     count,
                     zone,
                     &mu.discipline,
