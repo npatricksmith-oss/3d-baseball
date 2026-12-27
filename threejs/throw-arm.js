@@ -149,7 +149,7 @@ const HIGH = [
 // The lowest ones leave at his belt: the elbow comes down closer to his ribs.
 const LOWEST = [-20, 0, -24, 0]
 // How much of a throw that is, from its slot: all of it below about 1.2 m.
-export const sideArm = (slot) => ease(slot, 0.3, 0.65)
+export const sideArm = (slot) => ease(slot, 0.12, 0.42)
 
 // A softer throw is slower through the ball. The way up to it takes as long as ever.
 const paced = (release, hard) => {
