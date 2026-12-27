@@ -1,4 +1,5 @@
 import { Vector3 as V } from 'three'
+import { getsSet, goesAt, setsOff } from './at-ease.js'
 import { bentPath, moverMotion, stairRoute, TURN_TIME } from './change-steps.js'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
 import { SETTLE_S, WALK_UP_MPS, boxClear, deckPlace, deckPose, onDeck, sendBack, sendToCircle, sendToPlate, strikeoutMover } from './hitter-walk.js'
@@ -71,8 +72,8 @@ export function isNextHitter(prev, next) {
 // `deck` and `following` are the men on deck in the first and the second (hitter-walk.js).
 // With `hitters` a new hitter walks to the plate too, not before `since`.
 export const breakPlan = (prev, next, park, { hitters = false, ...men } = {}) =>
-  sideChangePlan(prev, next, park, men) ??
-  (isPitchingChange(prev, next) || hitters && isNextHitter(prev, next) ? changePlan(prev, next, park, men) : null)
+  intoTheNext(fromThePlay(sideChangePlan(prev, next, park, men), prev, park, men.now), next, park) ??
+  (isPitchingChange(prev, next) || hitters && isNextHitter(prev, next) ? intoTheNext(changePlan(prev, next, park, men), next, park) : null)
 
 // The break after play `index` as the viewer shows it: `play` is its staged copy.
 export const breakAfter = (plays, index, play, park, options) => breakPlan(play, plays[index + 1], park, {
@@ -90,20 +91,60 @@ function crowding(mover, others) {
   let worst = 0
   const until = Math.max(mover.arrive, ...others.map((o) => o.arrive)) + DT
   const way = []
-  for (let t = 0; t < until; t += DT) way.push(onField(mover, t) ? moverMotion(mover, t).position : null)
+  const start = Math.min(0, mover.depart, ...others.map((o) => o.depart))
+  for (let t = start; t < until; t += DT) way.push(onField(mover, t) ? moverMotion(mover, t).position : null)
   for (const other of others) {
-    const gaps = way.flatMap((p, i) => p && onField(other, i * DT) ? [p.distanceTo(moverMotion(other, i * DT).position)] : [])
+    const gaps = way.flatMap((p, i) => p && onField(other, start + i * DT) ? [p.distanceTo(moverMotion(other, start + i * DT).position)] : [])
     if (gaps.length) worst = Math.max(worst, Math.min(PASS_M, gaps[0],
       mover.stayAfterArrive && other.stayAfterArrive ? gaps.at(-1) : PASS_M) - Math.min(...gaps))
   }
   return worst
 }
 
+// The bodies of the men in this play, on the clock of the break after it.
+function bodiesAfter(play, park, info = review(play)) {
+  let last
+  return (actor) => (t) => {
+    if (last?.t !== t) last = { t, poseOf: momentAt(play, play.duration + t, info, park).poseOf }
+    return last.poseOf(actor)
+  }
+}
+const placeOf = ({ pelvis, mirror }) => new V(pelvis.x * mirror, pelvis.y, 0)
+const hipsOf = ({ hips, mirror }) => (mirror === 1 ? hips : Math.PI - hips)
+
+// With the side out the fielders turn from where the play left them and jog off.
+function fromThePlay(plan, prev, park, now = -Infinity) {
+  if (!plan) return plan
+  const info = review(prev)
+  const bodyOf = bodiesAfter(prev, park, info)
+  return { ...plan, movers: plan.movers.map((m) => {
+    const was = m.kind === 'exit-fielder' && prev.actors.find((a) => a.id === m.actor.id)
+    if (!was) return m
+    const { course } = moverMotion(m, m.depart)
+    const depart = goesAt(prev, was, info.events, course, hipsOf(bodyOf(was)(0)), now)
+    // The recording has him on the base when he reaches from it.
+    const from = placeOf(bodyOf(was)(depart - 0.4))
+    const route = stairRoute(from, m.to, plan.specs[m.team], m.speed, false)
+    const arrive = depart + (route?.duration ?? travelTime(from.distanceTo(m.to), m.speed))
+    return setsOff({ ...m, from, route, depart, arrive }, bodyOf(was), plan.specs)
+  }) }
+}
+
+// The fielders are in their places, and ready, as the next play begins.
+function intoTheNext(plan, next, park) {
+  if (!plan) return plan
+  const { poseOf } = momentAt(next, playStart(next), review(next), park)
+  return { ...plan, movers: plan.movers.map((m) => {
+    const actor = m.actor.fielding && m.stayAfterArrive && next.actors.find((a) => a.id === m.actor.id)
+    return actor ? getsSet(m, poseOf(actor), plan.duration, plan.specs) : m
+  }) }
+}
+
 // `prev` is the play as the viewer shows it (stagedPlay).
 export const pitchingChangePlan = (prev, next, park, men) =>
-  isPitchingChange(prev, next) ? changePlan(prev, next, park, men) : null
+  isPitchingChange(prev, next) ? intoTheNext(changePlan(prev, next, park, men), next, park) : null
 
-function changePlan(prev, next, park, { deck = null, following = null, since: waited = 0 } = {}) {
+function changePlan(prev, next, park, { deck = null, following = null, since: waited = 0, now = -Infinity } = {}) {
   const relieved = isPitchingChange(prev, next)
   const since = relieved ? 0 : waited
   const base = park?.base ?? 27.432
@@ -111,17 +152,16 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
   const [before, after] = [review(prev), review(next)]
   const places = (play, t, info) => {
     const { poseOf } = momentAt(play, t, info, park)
-    return (actor) => {
-      const { pelvis, mirror } = poseOf(actor)
-      return new V(pelvis.x * mirror, pelvis.y, 0)
-    }
+    return (actor) => placeOf(poseOf(actor))
   }
   const endOf = places(prev, prev.duration, before)
   const startOf = places(next, playStart(next), after)
+  const bodyOf = bodiesAfter(prev, park, before)
   const movers = []
 
   // Take the first of these ways that keeps clear of the others, or the clearest.
-  function send(ways) {
+  // `from` is his body in the play, if he goes on from there.
+  function send(ways, from) {
     let best = null
     for (const make of ways) {
       const mover = make()
@@ -129,6 +169,7 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
       if (!best || near < best.near - 0.01) best = { mover, near }
       if (near < 0.02) break
     }
+    if (from) best.mover = setsOff(best.mover, from, specs)
     movers.push(best.mover)
     return best.mover
   }
@@ -164,16 +205,21 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
     const was = prev.actors.find((a) => same(a, actor))
     if (!was) return []
     const [from, to] = [endOf(was), startOf(actor)]
-    return [{ actor, from, to, distance: from.distanceTo(to) }]
+    return [{ actor, was, from, to, distance: from.distanceTo(to) }]
   }).sort((a, b) => a.distance - b.distance)
-  for (const { actor, from, to, distance } of stays) {
+  for (const { actor, was, from, to, distance } of stays) {
     const hitter = actor.id === next.batter
     const kind = actor.fielding ? 'shift-fielder' : hitter ? 'shift-batter' : 'shift-runner'
     const speed = clamp(distance / (relieved ? 9 : 6), WALK_MPS, 6)
+    const start = since + 0.3 + (position(actor) % 4) * 0.12
+    // A fielder goes on from his body in the play, and does not wait for the runners to stop.
+    const depart = actor.fielding
+      ? Math.max(waited ? start : -Infinity, goesAt(prev, was, before.events, angle(to.clone().sub(from)), hipsOf(bodyOf(was)(0)), Math.max(now, waited || -Infinity)))
+      : start
     send(WAITS.flatMap((wait) => (distance < 1 ? [0] : distance < 6 ? SHORT_BENDS : BENDS).map((bend) => () =>
-      man(kind, actor, from, to, speed, since + 0.3 + (position(actor) % 4) * 0.12 + wait, {
+      man(kind, actor, from, to, speed, depart + wait, {
         bend, finalFacing: facingFor(actor, to), carryBat: hitter,
-      }))))
+      }))), actor.fielding ? bodyOf(was) : null)
   }
 
   // A new hitter waits on deck. When he goes to the plate is known only at the end.
@@ -204,7 +250,8 @@ function changePlan(prev, next, park, { deck = null, following = null, since: wa
       : clamp(away / 8, 2.6, SIDE_CHANGE_JOG_MPS)
     send(WAITS.flatMap((wait) => DOORS.map((spread) => () =>
       man(actor.fielding ? 'exit-fielder' : 'exit-runner', actor, from, doorwayPoint(dugout, from, spread), speed,
-        since + (actor === old ? 0.8 : 0.1) + wait, { dugout, finalFacing: dugout.faceHeading }))))
+        since + (actor === old ? 0.8 : actor.fielding ? 1 : 0.1) + wait, { dugout, finalFacing: dugout.faceHeading }))),
+    actor.fielding ? bodyOf(actor) : null)
   }
 
   // The men who come in: the new pitcher through the bullpen gate if the park

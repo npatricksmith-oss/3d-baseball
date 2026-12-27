@@ -389,6 +389,13 @@ function createScene(renderer, canvas, data, athlete) {
       const deck = extra?.deck
       const early = sideChange?.walkUp?.pose && sideChange.walkUp.depart < 0
       if (deck) drawActor(deck.actor, early ? sideChange.walkUp.pose(t - play.duration) : deckPose(deck, t))
+      // Fielders set off for their places while the last runner still slows down.
+      const goingOff = (actor) => {
+        const mover = actor.fielding && sideChange?.movers.find((m) => m.leaves < t - play.duration && m.actor.id === actor.id && m.actor.playerId === actor.playerId)
+        if (!mover) return null
+        const pose = mover.pose(t - play.duration)
+        return mask?.catcher.id === actor.id ? withoutMask(pose) : pose
+      }
       const benchCrew = activeBenchCrew(roster, play, data.park, deck && {
         onFieldIds: [...play.actors, deck.actor].map((a) => a.id),
         onFieldPlayerIds: [...play.actors, deck.actor].flatMap((a) => a.playerId ?? []),
@@ -398,7 +405,7 @@ function createScene(renderer, canvas, data, athlete) {
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
         else if (actor.umpire) pose = umpirePose(play, actor, playTime, sequence, data.park.base, timing)
-        else pose = poseOf(actor)
+        else pose = goingOff(actor) ?? poseOf(actor)
         drawActor(actor, pose)
       }
     }
