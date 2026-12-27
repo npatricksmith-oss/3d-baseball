@@ -250,9 +250,9 @@ export function stealSlide(play, actor) {
     const tagged = play.catches?.some(c => c.tags?.some(tag => tag.runner === actor.id))
     if (end - start <= 0.451 && (tagged || end - start >= 0.449) &&
         delta.length() > 1 && delta.x < 0 && (from ? delta.y < 0 : delta.y > 0)) {
-      // How far from the bag the glide stops. Tagged short of it, he never gets there.
+      // On a caught steal the raw track ends short. finishSteals extends it to the bag.
       const short = from ? Math.abs(to[0] + to[1]) / Math.SQRT2 : Math.abs(to[0]) * Math.SQRT2
-      slide = { from, start, end, heading: angle(delta), spot: new V(...to),
+      slide = { from, start, end, at: end, heading: angle(delta), spot: new V(...to),
         speed: delta.length() / (end - start), headFirst: play.headFirst?.includes(actor.id) ?? false,
         up, short, touched: short < 0.07, past: pastOf(track, new V(...to), angle(delta), end) }
     }
@@ -596,10 +596,13 @@ export function headFirst(pose, actor, slide, t, style) {
   const floor = home ? 0.047 : lerp(0.137, 0.047, touched ? 0 : ease(t, end + 0.02, end + 0.25))
   const palm = 0.049 * gather - 0.011 * (1 - gather) * ease(gather, 0, 0.1)
   const hand = line.clone()
+  // On a steal the track already takes the hand to the bag. Keep it moving
+  // at the recorded speed through an early tag, low enough to meet the mitt.
+  const tagged = slide.tag < at
   // His hand keeps the base as he slides on over it, unless he goes so far that it stays out in
   // front of him. Then his body goes over the base and his feet end at it.
   const overIt = ease(slide.past ?? 0, OVER_IT_M[0], OVER_IT_M[1])
-  if (touched) hand.lerp(spot, ease(t, at - 0.1, at) * (1 - overIt * ease(on, 0, 0.3)))
+  if (touched && (!tagged || t >= at)) hand.lerp(spot, ease(t, at - 0.1, at) * (1 - overIt * ease(on, 0, 0.3)))
   // Then he turns round and puts that hand back on the base, and gets up facing it.
   const back = home ? 0 : overIt * gather
   const faced = heading + (home ? 0 : lerp(TURNS_TO_BASE, TURNS_BACK, overIt) * mirror * gather)
@@ -610,7 +613,7 @@ export function headFirst(pose, actor, slide, t, style) {
   if (away) hand.addScaledVector(across(heading), away * (home ? 0.08 : 0.1) * ease(t, start, at))
   if (home && touched) hand.lerp(point(neck, heading, 0.3 * mirror, 0.3, 0), ease(t, at + 0.03, at + 0.3))
   const offBag = home || !touched ? 0 : ease(Math.hypot(hand.x - spot.x, hand.y - spot.y), 0.2, 0.36) * overIt
-  hand.z = lerp(floor, 0.047, offBag) + Math.min(0.06, 1.5 * Math.max(0, at - t)) + palm
+  hand.z = lerp(floor, 0.047, offBag) + Math.min(0.06, 1.5 * Math.max(0, (tagged ? slide.tag : at) - t)) + palm
   const shoulder = point(neck, heading, mirror * 0.203 * build, 0, 0).setZ(0.33 * stature)
   const arm = hand.clone().sub(shoulder)
   if (arm.length() > ARM * stature) {

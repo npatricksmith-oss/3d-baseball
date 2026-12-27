@@ -594,8 +594,10 @@ times after the tag are estimates, in `TOSS` at the top of the file.
 
 For steals of second or third the viewer recognizes the final glide in
 the recorded route. The game decides if he goes in head first (`headFirst` in
-the export), because that takes a different time. His heel or hand stops on the
-recorded touch or earlier out. The man who covers the bag (`steal-cover.js`):
+the export), because that takes a different time. Even when the tag beats him,
+his hand or heel slides on to the bag before he gets up. The viewer finishes
+the glide at the same speed and keeps the recorded tag time and call.
+The man who covers the bag (`steal-cover.js`):
 
 - moves toward it square to the hitter with both hands in front of him, and
   sprints once the pitch has gone by. He slows down over his last steps, so
