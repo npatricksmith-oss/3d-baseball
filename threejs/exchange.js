@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { easy, PART as APART } from './easy-throw.js'
+import { PART as APART, softness } from './easy-throw.js'
 import { jumps } from './jump-throw.js'
 import { across, angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
 import { profile } from './profiles.js'
@@ -50,10 +50,12 @@ export function gatherBall(pose, event, t) {
   const split = meet + Math.min(0.046, span * 0.055)
   // An infielder who takes it at his throwing-side foot has his own way up with it.
   const own = pose.funnel ?? 0
-  const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : 0.25)))
+  const himself = takesItHimself(event)
+  const leave = Math.min(span - 0.12, Math.max(split + 0.16, span - (outfield ? 0.34 : himself ? 0.17 : 0.25)))
   // In a jump throw both hands go up to that shoulder, and part as he leaves the ground.
   const leaps = jumps(event)
-  const separate = easy(event) ? ease(dt, span + APART[0], span + APART[1]) : leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - 0.245), leave)
+  const parts = leaps ? ease(dt, span + PART[0], span + PART[1]) : ease(dt, Math.max(split, leave - (himself ? 0.13 : 0.245)), leave)
+  const separate = lerp(parts, ease(dt, span + APART[0], span + APART[1]), softness(event))
   // Pick up the target before the shoulders finish coming around. Use
   // the same signed turn from the incoming direction through the pivot.
   if (event.facing) {

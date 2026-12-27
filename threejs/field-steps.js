@@ -4,6 +4,7 @@ import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { BELT, flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_OUT, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
+import { STEP as EASY_STEP } from './easy-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { steadyBeat } from './gait.js'
@@ -227,7 +228,23 @@ const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05, down: 0.2 }
 const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1, down: 0.12 }
 
 const pickups = new WeakMap()
+// Between a soft throw and a full one his feet are between those two as well.
 function plan(event, pose, base) {
+  const full = footwork(event, pose, base)
+  const { soft } = full
+  if (!soft) return full
+  const easy = footwork(event, pose, base, EASY_STEP)
+  const same = full.steps.every((list, k) => list.length === easy.steps[k].length)
+  if (soft === 1 || !same) return soft < 0.5 ? full : easy
+  const [most, other, share] = soft < 0.5 ? [full, easy, soft] : [easy, full, 1 - soft]
+  const between = (a, b) => {
+    const print = { ...a, ankle: a.ankle.clone().lerp(b.ankle, share), toe: turn(a.toe, b.toe, share) }
+    for (const key of ['land', 'off', 'push', 'pivot', 'throws', 'stride', 'early', 'late']) print[key] = lerp(a[key], b[key], share)
+    return print
+  }
+  return { ...most, steps: most.steps.map((list, k) => list.map((print, i) => between(print, other.steps[k][i]))) }
+}
+function footwork(event, pose, base, own = null) {
   const { throwAt } = event
   const { prints, releaseIndex, finalPlant, join } = footfalls(event, pose)
   const sample = (at) => pose(at, rhythm(prints, at, 1))
@@ -238,14 +255,14 @@ function plan(event, pose, base) {
   const ownSlot = release && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? Math.max(...slots) : 0
   // How much sooner that front foot goes, when he has the time.
   const sooner = 0.028 * ownSlot * ease(throwAt - event.at, 0.65, 0.9)
-  const throwStep = release !== null && !release.flip && !release.steps && releaseIndex < Infinity
+  const way = release && (own ?? release.steps)
+  const throwStep = release !== null && !release.flip && !way && releaseIndex < Infinity
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
   const planted = throwStep ? release.strides ?? release.planted ?? 0 : 0
   // For an underhand toss he steps at the target too, short and low, and
   // follows the ball. At a full run, or going across the toss or away from it,
   // he tosses it in stride. How far his hips go at the target in the step:
-  const way = release?.steps
   const tossed = way ? -way.land : TOSS_STEP
   const gained = release?.flip || way
     ? release.pelvis.clone().sub(sample(throwAt - tossed).pelvis).dot(forward(angle(event.target))) : 0
@@ -697,7 +714,7 @@ function plan(event, pose, base) {
       .filter((p) => p.side !== side)
       .reduce((best, p) => (Math.abs(p.at - join) < Math.abs(best - join) ? p.at : best), Infinity),
   )
-  return { steps, prints, base, switchAt }
+  return { steps, prints, base, switchAt, soft: release?.soft ?? 0 }
 }
 
 // How far a man takes the lead foot out of its way before his step into a throw, in metres

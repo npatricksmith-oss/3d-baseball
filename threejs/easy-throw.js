@@ -4,21 +4,32 @@
 // release, his back foot walks on through, and the glove hangs low in front of him all the
 // time. Read frame by frame from film: see MOTION-REFERENCES.md. Times are seconds from the
 // release, angles are those of throw-arm.js.
-import { clamp } from './axes.js'
+import { clamp, ease } from './axes.js'
+import { flips } from './flip-throw.js'
 import { jumps } from './jump-throw.js'
 import { onTheRun } from './run-throw.js'
 
-// The game names the throw he chose. Without a name it is one if it is this soft, he had this
-// long to make it and it leaves above his chest. Metres per second, seconds, metres.
-const SOFT = 21
-const UNHURRIED = 0.75
-const OVER = 1.3
-export const easy = (event) => {
-  if (!event?.target || event.throwAt == null) return false
-  const role = event.actor.id & 127
-  if (role === 2 || role >= 7 || jumps(event) || onTheRun(event)) return false
-  return event.kind ? event.kind === 'easy'
-    : event.releasePace < SOFT && event.releaseHeight > OVER && event.throwAt - event.at > UNHURRIED
+// Between this one and a full throw there is no gap: with more effort his step, his turn, his
+// arm and his finish grow little by little. The recording gives his speed as a share of that
+// of his own full throw. Without it, metres per second and seconds: a throw is soft if it is
+// slow and he had the time.
+const EFFORT = [0.58, 0.92]
+const SPEED = [18, 27]
+// From an outfielder the same share of a strong arm goes a long way: that needs more of the step.
+const FAR = [22, 33]
+const TIME = [0.55, 0.8]
+const shares = new WeakMap()
+// 1 for the softest throw, 0 for a full one, and all that lies between them.
+export function softness(event) {
+  if (!event?.target || event.throwAt == null) return 0
+  if (!shares.has(event)) {
+    const role = event.actor.id & 127
+    const other = role === 2 || flips(event) || jumps(event) || onTheRun(event)
+    shares.set(event, other ? 0 : (event.share == null ? 1 - ease(event.releasePace, ...SPEED)
+      : (1 - ease(event.share, ...EFFORT)) * (1 - ease(event.releasePace, ...FAR))) *
+      ease(event.throwAt - event.at, ...TIME))
+  }
+  return shares.get(event)
 }
 
 export const ARM = [
@@ -39,11 +50,11 @@ export const TRUNK = [
 // His front foot is down this long before the release, and that far in front of his hips at
 // the release. The back one is that far behind them, leaves the ground as the ball goes and
 // comes down in front of him: he walks on.
-export const STEP = { land: -0.38, ahead: -0.02, behind: 0.58, leaves: -0.06, through: 0.28, on: 0.2, trails: 0.4 }
+export const STEP = { land: -0.42, ahead: -0.04, behind: 0.62, leaves: -0.08, through: 0.26, on: 0.24, trails: 0.12 }
 // How high his hips are through it, by stature: he stays tall.
 export const HEIGHT = { step: 0.925, least: 0.87, most: 0.965, after: [[0.14, 0.935], [0.3, 0.93], [0.5, 0.925]] }
 export const height = (high, stature) => clamp(high, HEIGHT.least * stature, HEIGHT.most * stature)
-// How far his hips go in the last 0.24 s, and in the 0.25 s after it, by stature.
-export const DRIVE = [0.32, 0.4]
+// How far his hips go in the last 0.42 s, and in the 0.25 s after it, by stature.
+export const DRIVE = [0.46, 0.4, 0.42]
 // His hands part this early, and the glove goes out low in front of him.
 export const PART = [-0.62, -0.46]

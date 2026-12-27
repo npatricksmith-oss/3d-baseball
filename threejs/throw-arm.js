@@ -158,8 +158,7 @@ const paced = (release, hard) => {
   return release < JOIN[1] * slow ? release - JOIN[1] * (slow - 1) : release / slow
 }
 
-function reach(release, { shoulder, spine, chest, side, length, soft = false, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
-  if (soft) return placed({ shoulder, spine, chest, side, length }, curve(release, SOFT))
+function reach(release, { shoulder, spine, chest, side, length, soft = 0, own = 0, short = 0, long = 0, quick = 0, slot = 0, round = 0, runs = 0, high = 0, leaps = false }, hard) {
   // On film an infielder's arm takes a little longer to come down past his chest.
   const at = paced(release, hard) * (1 - 0.58 * short * !leaps * ease(release, 0, 0.04) * (1 - ease(release, 0.07, 0.4)))
   const load = own * ease(at, -0.4, -0.24) * (1 - ease(at, -0.14, -0.05))
@@ -184,6 +183,8 @@ function reach(release, { shoulder, spine, chest, side, length, soft = false, ow
   ]
   const back = laid - 0.35 * (1 - hard) * Math.max(0, laid - 115)
   const made = [raise, ahead, back, bend]
+  // The softer the throw, the more his arm goes the short way.
+  if (soft) curve(release, SOFT).forEach((a, i) => (made[i] = lerp(made[i], a, soft)))
   const beside = sideArm(slot) * (1 - quick) * ease(release, -0.42, -0.28)
   if (beside) {
     const share = ease(slot, 0.65, 1) * ease(release, -0.14, -0.02) * (1 - ease(release, 0, 0.07))
@@ -319,7 +320,7 @@ export function leadArm(release, body, hard = 1, quick = 0, fold = 0) {
   const up = Math.max(quick, fold, body.short ?? 0) * ease(release, 0.02, 0.16) * (1 - ease(release, 0.3, 0.5))
   angles[2] += 40 * up
   angles[3] += 16 * up
-  if (body.soft) curve(release, SOFT_GLOVE).forEach((a, i) => (angles[i] = a))
+  if (body.soft) curve(release, SOFT_GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.soft)))
   if (body.leaps) curve(release, OFF_GLOVE).forEach((a, i) => (angles[i] = a))
   if (body.runs) curve(release, GLOVE).forEach((a, i) => (angles[i] = lerp(angles[i], a, body.runs)))
   const { hand, elbow } = placed(body, angles)

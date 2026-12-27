@@ -222,9 +222,10 @@ function besideBall(caught, side, share, stature) {
 const SIT = 0.8
 
 const plans = new WeakMap()
+const softPlans = new WeakMap()
 
 // `sample(at)` is the ordinary pose at that moment: { pelvis, neck, heading }.
-function plan(event, { stature, contact, side, throws, sample, effort, ball, track }) {
+function plan(event, { stature, contact, side, throws, sample, effort, ball, track, soft }) {
   const { at, throwAt, target } = event
   const root = (t) => poseAt(track, t).position
   const pace = root(at + 0.05).sub(root(at - 0.05)).length() * 10
@@ -296,7 +297,7 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const runs = throwsRunning(event)
   const leaps = jumps(event)
   const flip = FLIP.flips(event)
-  if (flip || EASY.easy(event)) {
+  if (flip || soft) {
     // He places himself so that the ball leaves his hand low, just past his front knee, or
     // up beside his cap.
     const own = flip ? FLIP : EASY
@@ -304,19 +305,20 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     const spine = way.clone().multiplyScalar(f).addScaledVector(glove, over).setZ(Math.sqrt(1 - f ** 2 - over ** 2)).multiplyScalar(0.515 * stature)
     const shoulder = released.shoulder.clone().sub(released.neck).setZ(-0.03 * stature)
     const reach = flip ? FLIP.atRelease({ aim, side, stature })
-      : freeHand({ shoulder: new V(), spine, chest: released.chest, side, length: 0.343 * stature, soft: true })
+      : freeHand({ shoulder: new V(), spine, chest: released.chest, side, length: 0.343 * stature, soft: 1, short: infield ? 1 : 0, slot: infield ? slotOf(ball.z, stature) : 0 })
     const letGo = ball.clone().sub(reach).sub(shoulder).sub(spine)
     const high = letGo.z
     letGo.z = own.height(high, stature)
     // Higher than that his arm is farther round, not bent.
     if (flip) letGo.addScaledVector(way, FLIP.closer(letGo.z - high, stature))
-    const [step, on] = own.DRIVE
-    const from = letGo.clone().sub(root(throwAt)).addScaledVector(way, root(throwAt).sub(root(throwAt - 0.24)).dot(way) - step * stature)
+    const [step, on, lasts = 0.24] = own.DRIVE
+    const bold = flip ? FLIP.size(event) : 1
+    const from = letGo.clone().sub(root(throwAt)).addScaledVector(way, root(throwAt).sub(root(throwAt - lasts)).dot(way) - step * bold * stature)
     from.setZ(0).clampLength(0, FURTHEST * stature)
     const there = letGo.clone().sub(root(throwAt))
     const [after, before] = [(s, share) => at + Math.min(s, share * time), (s, share) => throwAt - Math.min(s, share * time)]
-    offsets.push([after(0.08, 0.1), reachOff.x, reachOff.y], [before(0.24, 0.45), from.x, from.y], [throwAt, there.x, there.y],
-      [throwAt + 0.25, there.x + on * stature * way.x, there.y + on * stature * way.y], [throwAt + 0.95, 0, 0])
+    offsets.push([after(0.08, 0.1), reachOff.x, reachOff.y], [before(lasts, 0.45), from.x, from.y], [throwAt, there.x, there.y],
+      [throwAt + 0.25, there.x + on * bold * stature * way.x, there.y + on * bold * stature * way.y], [throwAt + 0.95, 0, 0])
     heights.push([after(0.09, 0.12), low + 0.03 * drop],
       // With time in hand he is up from the ball first.
       ...time > 0.9 ? [[lerp(at, throwAt, 0.45), 0.86 * stature]] : [],
@@ -429,11 +431,23 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
 
 // Where his hips and neck are at `t`, and how much of the ordinary pose this
 // replaces. `root` is his recorded place and `bob` the bounce of his stride.
-export function fieldingBody(event, t, { root, heading, bob, stature, key, until, ...given }) {
-  let made = plans.get(event)
+export function fieldingBody(event, t, given) {
+  const { soft = 0 } = given
+  const full = soft < 1 ? bodyOf(event, t, { ...given, soft: 0 }) : null
+  const easy = soft > 0 ? bodyOf(event, t, { ...given, soft: 1 }) : null
+  if (!full || !easy) return full ?? easy
+  // Between a soft throw and a full one he is between those two.
+  const long = lerp(full.neck.distanceTo(full.pelvis), easy.neck.distanceTo(easy.pelvis), soft)
+  const pelvis = full.pelvis.lerp(easy.pelvis, soft)
+  const neck = full.neck.lerp(easy.neck, soft).sub(pelvis).setLength(long).add(pelvis)
+  return { ...full, pelvis, neck, weight: lerp(full.weight, easy.weight, soft), beside: lerp(full.beside, easy.beside, soft) }
+}
+function bodyOf(event, t, { root, heading, bob, stature, key, until, ...given }) {
+  const known = given.soft ? softPlans : plans
+  let made = known.get(event)
   if (!made || made.key !== key || made.track !== given.track) {
     made = { key, track: given.track, ...plan(event, { stature, ...given }) }
-    plans.set(event, made)
+    known.set(event, made)
   }
   const { start, offsets, heights, trunk, long, throwAt, aim, size, time, rush, tilt, line, sideArmed } = made
   // Sooner when his next play comes at once.
