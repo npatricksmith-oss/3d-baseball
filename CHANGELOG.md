@@ -2,6 +2,14 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #989 · The metrics ledger now has the numbers for the arm slots, the jump throw and the other game changes of PR #985.
+- 2026-12-26 · #988 · The metrics ledger now has the numbers for Denver's deeper outfielders and damp baseballs.
+- 2026-12-26 · #985 · Infielders throw from low, high or a jump as the play asks, their throws curve as real ones do, and long throws to first come in low or on one hop. New leagues start with strong and weak clubs, and computer clubs give their regulars days off.
+- 2026-12-26 · #986 · The metrics ledger now has the numbers for the new fielding techniques, the backups on hits and the steals of third.
+- 2026-12-26 · #980 · Fielders take ground balls in front of them, use the bare hand or throw on the run on slow ones, and back up hits; runners steal third and are thrown out at home more; hitters shorten up with two strikes; and outfielders stand deeper in Denver.
+- 2026-12-26 · #978 · Outfielders in Denver now stand about 10 feet deeper, as they do at Coors Field, so there are half as many triples there.
+- 2026-12-26 · #941 · Outfielders, the pitcher and the first baseman now back up hits and the throws that follow, as coaches teach.
+- 2026-12-26 · #983 · Players run, slide and throw more like real ones in the 3D viewer, with throws on the run and jump throws; fielders take ground balls in front of them, use the bare hand on slow ones and back up hits; and runners steal third and are thrown out at home more.
 - 2026-12-26 · #979 · The metrics ledger now has the numbers for the low tag throws, the lower errors and the wider turns.
 - 2026-12-26 · #974 · Players in the 3D viewer field, throw, tag, catch, pitch, swing and walk more like real ones: ground balls beside the throwing-side foot, backhands, a long outfield arm, a straight back leg at first base, tags on one knee, and a real grip on the bat.
 - 2026-12-26 · #977 · The metrics ledger now has the numbers for the harder outfield throws and Denver's normal walls.

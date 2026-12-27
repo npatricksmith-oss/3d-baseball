@@ -56,6 +56,8 @@ After the touch nothing new was necessary: the low throw for a tag and the rundo
 
 So his choice is not what holds the play back.
 
+**Standard run** (300 games each, seeds 0 and 1000, on PR #972): runs per team-game 4.58 → 4.58 [4.65 → 4.65], ground balls with two outs or more 5.7 → 5.7% [6.0 → 6.0%]. These do not move.
+
 ## 5. Open
 
 - He plans his way to the ball for a throw to second. Near first he could take it on his way back to the base.
