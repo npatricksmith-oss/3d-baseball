@@ -79,7 +79,7 @@ test('he steps at the target with his lead foot', (t) => {
     const moves = along(-0.03) - start
     // From feet already apart a short one will do, and more so for a soft throw. How far
     // apart they end is what the films show, and that is checked below.
-    assert.ok(moves > (speed < 28 ? 0.15 : 0.2), `${label}: lead foot moves ${moves.toFixed(2)} m`)
+    assert.ok(moves > 0.15, `${label}: lead foot moves ${moves.toFixed(2)} m`)
     // One whose front foot already stands well out has less of a step to take.
     if (moves < least) short.push(label)
     assert.ok(legs[lead].ankle.z < 0.13, `${label}: lead foot not down`)

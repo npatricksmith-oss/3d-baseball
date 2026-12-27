@@ -147,7 +147,7 @@ test('his steps keep clear of the other men', () => {
 test('he steps and turns no quicker than a man can', (ctx) => {
   const most = { foot: 0, hips: 0, turn: 0 }
   const moves = [...wide, ...reaches.map((r) => ({ ...r, move: { at: r.at } }))]
-  for (const { actor, move, pose, label } of moves) {
+  for (const { actor, move, pose, label, knocked } of moves) {
     let last
     for (let t = move.at - 0.7; t < move.at + 1; t += 1 / 60) {
       const now = pose(actor, t)
@@ -158,7 +158,8 @@ test('he steps and turns no quicker than a man can', (ctx) => {
         const foot = Math.max(...kept.feet.map((f, i) => f.distanceTo(last.feet[i]) * 60))
         const hips = kept.pelvis.distanceTo(last.pelvis) * 60
         assert.ok(turn < 1100, `${label}: turns at ${turn.toFixed(0)} degrees a second`)
-        assert.ok(foot < 24, `${label}: a shoe at ${foot.toFixed(1)} m/s`)
+        // One who has knocked the ball down steps after it as fast as he can.
+        assert.ok(foot < (knocked ? 27 : 24), `${label}: a shoe at ${foot.toFixed(1)} m/s`)
         assert.ok(hips < 12, `${label}: his hips at ${hips.toFixed(1)} m/s`)
         most.foot = Math.max(most.foot, foot)
         most.hips = Math.max(most.hips, hips)

@@ -1,6 +1,6 @@
 # How far clubs are apart (2026-12-26, #966)
 
-**In short.** Clubs in a new league were nearly equal: in Season 1 their winning percentages spread by .054 (MLB .071 to .089). The cause is the draft that gave out all players just before Season 1. It undid what 12 winters of trades, signings and drafts had made. Now the draft comes before those winters, and Season 1 starts with the clubs that the winters leave. A new league has strong and weak clubs from the first day, about as far apart as in its later seasons. No rule holds a strong club back.
+**In short.** Clubs in a new league were nearly equal: in Season 1 their winning percentages spread by .054 (MLB .071 to .089). The cause is the draft that gave out all players just before Season 1. It undid what 12 winters of trades, signings and drafts had made. Now the draft comes before those winters, and Season 1 starts with the clubs that the winters leave. A new league has strong and weak clubs from the first day, about as far apart as in its later seasons. No rule holds a strong club back. **This is true on paper only so far:** in a full season the winning percentages still spread by .054 (section 6).
 
 ## 1. The gap
 
@@ -61,7 +61,31 @@ He passes in every league that the Hub can make. The last row is a league withou
 
 ## 6. A full season
 
-From the strengths, the spread of winning percentage should be about .068 (an estimate). A season with games is not played yet: it comes after the fielding changes that go into main at the same time.
+One season of 30 clubs was played with this change and the [days off](2026-12-26-days-off.md) (#964): league seed 2026, 2,430 games. The build is `8ff47896`, a trial build that is not in main: this change with the third shared run (`9423fbd0`, in main with PR #983). It has no other part of PR #985, and it lacks the last small repairs of this change (which man a club signs first, and how a watched game is built again).
+
+| | Before (`27507d0d`) | Now | MLB 2023–2025 |
+| --- | ---: | ---: | ---: |
+| **Spread of winning percentage** | .054 | **.054** | .071–.080 |
+| The same without luck (luck alone: .039) | .037 | .036 | .059–.070 |
+| Best and worst club | 95 and 57 wins | 98 and 61 wins | |
+| Spread of runs scored less runs allowed, a game | 0.45 | 0.51 | 0.73–0.88 (2021–2025) |
+| The same without luck | 0.31 | 0.39 | |
+| Spread of strength on paper, runs a game | 0.33 | 0.41 (start) to 0.48 (end) | |
+| Men with 700 plate appearances | 107 | 28 | 7–11 |
+| Most plate appearances | 774 | 737 | 732–753 |
+| Qualified hitters | 254 | 220 | 129–145 |
+| Men with 40 home runs | 11 | 7 | 4–7 |
+| Most home runs | 58 | 50 | 54–60 |
+| Runs a club and game | 4.37 | 4.32 | 4.40 (recent) |
+| Strikeouts, % | 24.3 | 24.1 | 22.5 (recent) |
+
+MLB's plate appearances are from the [MLB Stats API](https://statsapi.mlb.com/api/v1/stats?stats=season&group=hitting&season=2025&sportId=1&limit=2000&playerPool=ALL).
+
+- **The clubs' results are not farther apart.** On paper they are, and their run differences spread a little more. Their winning percentages do not. One season with 30 clubs gives the spread only to about ± .007, so a small gain can hide in it, but MLB's spread is still well above ours.
+- **The estimate of .068 made before this season was too high.** It took each run of strength on paper as 1.2 runs on the field, as in the season before. In this season it gave 0.78 ± 0.18.
+- **A likely cause is the glove.** One run of `Value` in the glove and legs saved 1.02 ± 0.25 runs in the season before and 0.70 ± 0.27 now. That difference alone can be chance. But a direct test points the same way. The same 3,034 batted balls were played with infielders ten grade points worse, then ten better (`fielder_skill_replay`). Good `Hands` gave 7.8 ± 1.4 more outs a season on the old build and -0.4 ± 0.8 now, good `ArmAccuracy` 4.3 ± 1.0 and 2.0 ± 0.7. PR #915 made fielders' errors more alike on purpose, as in MLB. `Value` still counts these skills at the old worth, so clubs pay for strength that they do not get. #976 measures the worth again.
+- **If the worth is corrected,** and each run on paper gives 1.2 runs again, this spread of strength would give .065 to .07, the low end of MLB's. That is an estimate. Only a new season after #976 can show it.
+- **The days off work.** The men who play most now play as much as MLB's. Too many men still qualify, because our league has no injuries (league-spec D18).
 
 ## 7. How to repeat
 
