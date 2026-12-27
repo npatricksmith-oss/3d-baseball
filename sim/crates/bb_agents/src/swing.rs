@@ -685,7 +685,10 @@ impl Swing {
         match self.t_brake {
             Some(tb) if t > tb => {
                 let s = (t - tb).min(self.brake_s);
-                (tb + s - s * s / (2.0 * self.brake_s), 1.0 - s / self.brake_s)
+                (
+                    tb + s - s * s / (2.0 * self.brake_s),
+                    1.0 - s / self.brake_s,
+                )
             }
             _ => (t, 1.0),
         }
@@ -1549,11 +1552,25 @@ mod tests {
     #[test]
     fn a_late_stop_light_comes_too_late() {
         let (b, tpl, prof, mp) = setup();
-        let s = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.8), 0.4).swing;
+        let s = plan(
+            &b,
+            &tpl,
+            &prof,
+            &mp,
+            Vec3::new(0.0, tpl.contact_y0, 0.8),
+            0.4,
+        )
+        .swing;
         let held = |left: f64| {
             let n = 400;
             let one = |i: u32| {
-                let key = RngKey { game_seed: 9, play_index: i, agent_id: 1, purpose: Purpose::SwingStop, sub_index: 0 };
+                let key = RngKey {
+                    game_seed: 9,
+                    play_index: i,
+                    agent_id: 1,
+                    purpose: Purpose::SwingStop,
+                    sub_index: 0,
+                };
                 let mut s = s;
                 s.brake(s.t_c - left + stop_reaction(&mut KeyedRng::new(key)));
                 !s.judged_swing()
@@ -1563,11 +1580,23 @@ mod tests {
         for ms in (180..=400).step_by(20) {
             println!("{ms} ms left: held {:.2}", held(ms as f64 * 0.001));
         }
-        assert!(held(0.38) == 1.0 && held(0.18) < 0.05, "{} {}", held(0.38), held(0.18));
-        let half = (200..380).find(|&ms| held(ms as f64 * 0.001) >= 0.5).unwrap();
-        assert!((230..=300).contains(&half), "half of the stops work with {half} ms left");
+        assert!(
+            held(0.38) == 1.0 && held(0.18) < 0.05,
+            "{} {}",
+            held(0.38),
+            held(0.18)
+        );
+        let half = (200..380)
+            .find(|&ms| held(ms as f64 * 0.001) >= 0.5)
+            .unwrap();
+        assert!(
+            (230..=300).contains(&half),
+            "half of the stops work with {half} ms left"
+        );
         let dt = 1e-3;
-        let up = (0..150).map(|i| s.t_c - 0.15 + i as f64 * dt).map(|t| (s.angular_speed(t + dt) - s.angular_speed(t)) / dt);
+        let up = (0..150)
+            .map(|i| s.t_c - 0.15 + i as f64 * dt)
+            .map(|t| (s.angular_speed(t + dt) - s.angular_speed(t)) / dt);
         println!("fastest speed-up {:.0} rad/s2", up.fold(0.0, f64::max));
     }
 
@@ -1575,11 +1604,24 @@ mod tests {
     #[test]
     fn a_faster_bat_takes_longer_to_stop() {
         let (b, tpl, prof, mp) = setup();
-        let mut early = plan(&b, &tpl, &prof, &mp, Vec3::new(0.0, tpl.contact_y0, 0.8), 0.4).swing;
+        let mut early = plan(
+            &b,
+            &tpl,
+            &prof,
+            &mp,
+            Vec3::new(0.0, tpl.contact_y0, 0.8),
+            0.4,
+        )
+        .swing;
         let mut late = early;
         early.brake(early.t_start() + 0.02);
         late.brake(late.t_c - 0.02);
-        assert!(early.brake_s == BRAKE_S && late.brake_s > early.brake_s + 0.005, "{} {}", early.brake_s, late.brake_s);
+        assert!(
+            early.brake_s == BRAKE_S && late.brake_s > early.brake_s + 0.005,
+            "{} {}",
+            early.brake_s,
+            late.brake_s
+        );
         assert!(late.angular_speed(late.t_brake.unwrap() + late.brake_s + 1e-6) == 0.0);
     }
 

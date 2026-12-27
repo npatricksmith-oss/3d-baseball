@@ -416,7 +416,9 @@ impl Contest {
     /// runner he always does. At first after an uncaught third strike the ball at the bag is
     /// enough: no tag.
     pub fn tagged(&self) -> bool {
-        !self.uncaught_third && self.t_tag.is_finite() && (self.pickoff || self.t_tag <= self.t_touch + LATE_TAG_S)
+        !self.uncaught_third
+            && self.t_tag.is_finite()
+            && (self.pickoff || self.t_tag <= self.t_touch + LATE_TAG_S)
     }
 }
 

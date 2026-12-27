@@ -45,7 +45,10 @@ fn a_runner_plants_out_of_his_shuffle_and_brakes_out_of_a_run() {
             let mut sim = new_sim(&inp, &mut st);
             sim.start_runners();
             // Off third he walks.
-            assert!(sim.r[1].shuffling && sim.r[1].v > if base == 3 { 1.4 } else { 2.0 }, "the case itself");
+            assert!(
+                sim.r[1].shuffling && sim.r[1].v > if base == 3 { 1.4 } else { 2.0 },
+                "the case itself"
+            );
             sim.r[1].shuffling = shuffling;
             let believed = sim.time_back(1, base);
             let (v, (drift, took)) = (sim.r[1].v, go_back(&mut sim, base));

@@ -1,6 +1,8 @@
 //! Release execution noise (agent-models §1.3, §2.3; Codex review #9).
 
-use bb_agents::motor::{MISFIRE_SHARE, MISFIRE_SIZE, ReleaseNoise, TRUNC_SIGMA, USUAL_MISS, execute_release};
+use bb_agents::motor::{
+    MISFIRE_SHARE, MISFIRE_SIZE, ReleaseNoise, TRUNC_SIGMA, USUAL_MISS, execute_release,
+};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release};
 use bb_math::{KeyedRng, Purpose, RngKey};
 use bb_observe::PitchType;
@@ -56,14 +58,24 @@ fn per_component_scales_bounds_and_draw_order() {
         if i == 0 {
             let mut r = rng(0);
             let z: [f64; 7] = std::array::from_fn(|_| r.truncated_normal(TRUNC_SIGMA));
-            let size = USUAL_MISS * if r.uniform() < MISFIRE_SHARE { MISFIRE_SIZE } else { 1.0 };
+            let size = USUAL_MISS
+                * if r.uniform() < MISFIRE_SHARE {
+                    MISFIRE_SIZE
+                } else {
+                    1.0
+                };
             for (k, dk) in d.iter().enumerate() {
                 let z = if k < 2 { size * z[k] } else { z[k] };
                 assert!((dk - z).abs() < 1e-9, "component {k}: {dk} vs draw {z}");
             }
         }
         for (k, dk) in d.iter().enumerate() {
-            let most = TRUNC_SIGMA * if k < 2 { USUAL_MISS * MISFIRE_SIZE } else { 1.0 };
+            let most = TRUNC_SIGMA
+                * if k < 2 {
+                    USUAL_MISS * MISFIRE_SIZE
+                } else {
+                    1.0
+                };
             assert!(dk.abs() <= most + 1e-9, "component {k} beyond 4σ: {dk}");
             sums[k] += dk * dk;
         }

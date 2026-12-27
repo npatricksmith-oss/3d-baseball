@@ -643,8 +643,19 @@ fn after_wild_throw(st: &mut RulesState, moves: Option<&[(AgentId, Base)]>) -> V
             (None, None) => from + 1,
         };
         if stealing {
-            let cause = attempt.map_or(AdvanceCause::Steal, |sp| StealPlay { fielders_choice: false, ..sp }.cause(i));
-            ev.push(Event::RunnerAdvanced { runner, from, to: from+1, cause });
+            let cause = attempt.map_or(AdvanceCause::Steal, |sp| {
+                StealPlay {
+                    fielders_choice: false,
+                    ..sp
+                }
+                .cause(i)
+            });
+            ev.push(Event::RunnerAdvanced {
+                runner,
+                from,
+                to: from + 1,
+                cause,
+            });
             from += 1;
         }
         if to > from {
@@ -709,7 +720,11 @@ fn judge_pitch(st: &mut RulesState, p: PitchState, ev: &mut Vec<Event>) {
     // their bases, rules-spec §7.3) or the call awards them the base (ball four or a hit batter
     // forcing them on): the ball is live in the catcher's hands (§8).
     let award = call == PitchCall::HitByPitch || (call == PitchCall::Ball && st.balls >= 3);
-    let mut sp = StealPlay { loose: p.loose, on_loose: p.on_loose, ..Default::default() };
+    let mut sp = StealPlay {
+        loose: p.loose,
+        on_loose: p.on_loose,
+        ..Default::default()
+    };
     for i in 0..3 {
         let forced = st.bases[..=i].iter().all(|b| b.is_some());
         if p.left[i] && !p.hit_body && call != PitchCall::Foul && !(award && forced) {

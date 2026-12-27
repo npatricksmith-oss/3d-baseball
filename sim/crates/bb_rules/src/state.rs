@@ -423,8 +423,16 @@ pub enum Input {
     BaseLeft { t: f64, agent: AgentId, base: Base },
     /// The pitch got away from the catcher. It comes before `SwingMeasured`, and before the
     /// `BaseLeft` of each runner who goes on it.
-    PitchGotAway { t: f64, kind: Loose },
-    TagContact { t: f64, fielder: AgentId, runner: AgentId, holding_ball: bool },
+    PitchGotAway {
+        t: f64,
+        kind: Loose,
+    },
+    TagContact {
+        t: f64,
+        fielder: AgentId,
+        runner: AgentId,
+        holding_ball: bool,
+    },
     /// Harness/orchestrator pseudo-fact: the play has settled (rules-spec §5.8 item 3).
     PlayEndCheck { t: f64 },
 }

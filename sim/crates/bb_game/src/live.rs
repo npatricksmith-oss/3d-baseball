@@ -7623,8 +7623,8 @@ impl<'a> Sim<'a> {
         let mut first = true;
         let mut t = fd.t_int;
         while t <= t_last + 1e-9 {
-            let settled =
-                !for_bag && (!wait.on() && controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest);
+            let settled = !for_bag
+                && (!wait.on() && controlled.is_some_and(|c| c.3 <= CONTROL_MPS) || t >= latest);
             if settled && best.is_some_and(|b| t >= b.0) {
                 break;
             }
@@ -7694,7 +7694,8 @@ impl<'a> Sim<'a> {
                     let slow = vc.map(|vc| if first { v } else { vc });
                     if wait.on() {
                         match slow.filter(|&vc| {
-                            vc <= CONTROL_MPS && wait.keeps(&deadline, |b| t + at_base(p, along * vc, b))
+                            vc <= CONTROL_MPS
+                                && wait.keeps(&deadline, |b| t + at_base(p, along * vc, b))
                         }) {
                             Some(vc) => controlled = Some((straight, p, t, vc)),
                             None => wait = Default::default(),
@@ -7708,7 +7709,9 @@ impl<'a> Sim<'a> {
                     {
                         controlled = Some((straight, p, t, vc));
                         if i < 6 && vc <= CONTROL_MPS {
-                            wait = let_it_come::Wait::from(&deadline, |b| t + at_base(p, along * vc, b));
+                            wait = let_it_come::Wait::from(&deadline, |b| {
+                                t + at_base(p, along * vc, b)
+                            });
                         }
                     }
                     let take = (straight, if first { f64::INFINITY } else { vc.unwrap_or(v) });
@@ -21546,7 +21549,10 @@ mod tests {
                     *id != f_id
                         && id >> 7 == f_id >> 7
                         && (7..=9).contains(&(id & 0x7F))
-                        && track.iter().rfind(|(t, _)| *t <= t_sec).is_some_and(|(_, p)| m::hypot(p.x - p1.x, p.y - p1.y) < 12.0)
+                        && track
+                            .iter()
+                            .rfind(|(t, _)| *t <= t_sec)
+                            .is_some_and(|(_, p)| m::hypot(p.x - p1.x, p.y - p1.y) < 12.0)
                 });
                 if between {
                     continue;
@@ -21562,8 +21568,16 @@ mod tests {
         assert!(median < 2.0, "the median outfielder strays {median:.2} m from a straight run");
         // Now and then a man misreads one ball and corrects his line; nobody circles.
         let wide = strays.iter().filter(|&&s| s > 4.5).count();
-        assert!(20 * wide <= strays.len() + 19, "{wide} of {} stray more than 4.5 m", strays.len());
-        assert!(strays[strays.len() - 1] < 6.0, "one strays {:.2} m", strays[strays.len() - 1]);
+        assert!(
+            20 * wide <= strays.len() + 19,
+            "{wide} of {} stray more than 4.5 m",
+            strays.len()
+        );
+        assert!(
+            strays[strays.len() - 1] < 6.0,
+            "one strays {:.2} m",
+            strays[strays.len() - 1]
+        );
     }
 
     // Agent-models §5.1, the persistent part of a look's error (owner's saved play, seed 40580

@@ -30,7 +30,10 @@ fn he_fields_from_where_his_delivery_leaves_him() {
         );
         hit += 1;
     }
-    assert!(hit > 30 && pitches > 200, "{hit} balls hit, {pitches} pitches");
+    assert!(
+        hit > 30 && pitches > 200,
+        "{hit} balls hit, {pitches} pitches"
+    );
 }
 
 /// Only the pitcher moves between the pitch and the hit.

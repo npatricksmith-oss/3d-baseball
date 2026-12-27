@@ -894,7 +894,11 @@ impl ShuffleParams {
     pub fn off(self, base: u8) -> Self {
         Self {
             accel_mps2: SHUFFLE_ACCEL_MPS2[(base as usize).min(3)],
-            speed_mps: if base == 3 { self.speed_mps.min(WALK_OFF_THIRD_MPS) } else { self.speed_mps },
+            speed_mps: if base == 3 {
+                self.speed_mps.min(WALK_OFF_THIRD_MPS)
+            } else {
+                self.speed_mps
+            },
             walk_mps2: if base == 2 { self.walk_mps2 } else { 0.0 },
             ..self
         }
@@ -1467,9 +1471,17 @@ mod lead_tests {
     #[test]
     fn the_lead_off_third_is_the_one_on_film() {
         let sh = ShuffleParams::default().off(3);
-        for (t, film, near) in [(-1.1, 11.5, 0.7), (-0.4, 12.5, 1.0), (0.0, 14.4, 1.0), (0.4, 15.8, 1.0)] {
+        for (t, film, near) in [
+            (-1.1, 11.5, 0.7),
+            (-0.4, 12.5, 1.0),
+            (0.0, 14.4, 1.0),
+            (0.4, 15.8, 1.0),
+        ] {
             let off = (primary_lead_m(3, LeadSize::Normal) + sh.at(t).0) / 0.3048;
-            assert!((off - film).abs() < near, "{off:.2} ft at {t} s, film {film}");
+            assert!(
+                (off - film).abs() < near,
+                "{off:.2} ft at {t} s, film {film}"
+            );
         }
     }
 }

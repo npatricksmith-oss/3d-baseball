@@ -30,11 +30,23 @@ fn some_swings_stop_early_some_late_and_some_too_late() {
             }
         }
     }
-    println!("{pitches} pitches: held {held} ({late} late), ruled a swing {ruled}, met the ball {met}");
+    println!(
+        "{pitches} pitches: held {held} ({late} late), ruled a swing {ruled}, met the ball {met}"
+    );
     // Inside Edge 2012: a checked swing on 1.6% of pitches.
     let share = (held + ruled + met) as f64 / pitches as f64;
-    assert!((0.008..0.028).contains(&share), "a checked swing on {:.1}% of pitches", 100.0 * share);
-    assert!(late * 4 > held, "{late} of {held} held swings get out near the plate");
-    assert!(ruled * 5 > held && ruled < 2 * held, "{ruled} ruled a swing, {held} held");
+    assert!(
+        (0.008..0.028).contains(&share),
+        "a checked swing on {:.1}% of pitches",
+        100.0 * share
+    );
+    assert!(
+        late * 4 > held,
+        "{late} of {held} held swings get out near the plate"
+    );
+    assert!(
+        ruled * 5 > held && ruled < 2 * held,
+        "{ruled} ruled a swing, {held} held"
+    );
     assert!(met > 0, "no slowed bat meets the ball");
 }
