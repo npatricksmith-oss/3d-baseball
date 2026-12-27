@@ -1,6 +1,7 @@
 import { restMotion } from './locomotion.js'
 import { curve, followThrough, loadStride, phaseLag, spring } from './kinetics.js'
 import { catchGrip, segmentDistance, shoulderCap } from './arms.js'
+import { asDrawn } from './bat-hold.js'
 import { airborne, HIP_HALF, legTarget, overFeet, solveLeg, soleHeight, studShift, trails, withinReach } from './legs.js'
 import { Vector3 as V } from 'three'
 import { ballAt, groundDistance, poseAt } from './tracks.js'
@@ -652,7 +653,7 @@ const stepOffs = new WeakMap()
 // He goes down on a knee for the tag (low-tag.js).
 function kneelPlan(play, event, base) {
   const runner = event.tags?.length && play.actors.find((a) => a.id === event.tags.at(-1).runner)
-  return runner ? lowTag(event, runner, (at) => playerPose(play, runner, at, event.at, [event], base)) : null
+  return runner ? lowTag(event, runner, (at) => asDrawn(playerPose(play, runner, at, event.at, [event], base))) : null
 }
 
 function afterTag(play, event, stanceAt, base) {

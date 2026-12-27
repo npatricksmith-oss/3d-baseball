@@ -79,7 +79,10 @@ fn arrivals(
             }
             // Forward: from the first-base side into second, from the second-base side into
             // third. A return comes from the other side.
-            let forward = if base == 2 { p0.0 > 0.0 } else { p0.1 > H };
+            // He can be past the line of it already, still slowing down the way he came.
+            let way = (p1.0 - p0.0, p1.1 - p0.1);
+            let into = if base == 2 { way.1 - way.0 } else { -way.0 - way.1 } / 2f64.sqrt();
+            let forward = if base == 2 { p0.0 > 0.0 } else { p0.1 > H } || into > 0.9 * dist(p0, p1);
             if !forward {
                 continue;
             }

@@ -265,13 +265,16 @@ impl Sim<'_> {
     /// Whether runner `k`, `d` m short of second or third, takes a turn past it (agent-models
     /// §6.2, "The turn at second and third"), as the batter-runner does at first: the ball he
     /// sees is out beyond the infield and not on its way to this base (the same test as for
-    /// rounding it), no runner ahead stands on the next base, and by his read, from the speed
-    /// he will cross the bag at, he is back on it before the ball and a tag.
+    /// rounding it), no runner ahead stands on the next base or slides into it, and by his
+    /// read, from the speed he will cross the bag at, he is back on it before the ball and a
+    /// tag.
     pub(super) fn takes_turn(&self, k: usize, d: f64) -> bool {
         let r = &self.r[k];
         let g = r.goal;
         let p = self.ball_at(self.t).0;
-        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || self.base_stood_on_ahead(k, g + 1) {
+        // One who slides into the next base stays there, as he can see.
+        let slid_ahead = self.r.iter().any(|o| o.id != r.id && o.start > r.start && o.slide.is_some_and(|s| s.base == g + 1));
+        if m::hypot(p.x, p.y) <= INFIELD_BREAK_R || slid_ahead || self.base_stood_on_ahead(k, g + 1) {
             return false;
         }
         let thrown_to = match self.ball {

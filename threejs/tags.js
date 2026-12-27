@@ -1,6 +1,7 @@
 import { canGather, gatherBall } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
+import { asDrawn } from './bat-hold.js'
 import { bodyTag, tagGlove } from './body-tag.js'
 import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
@@ -154,7 +155,7 @@ function tagAim(play, event, i, t, pose, base, contact, events) {
     divesBack(play).some((d) => d.runner === tag.runner && tag.at >= d.leave && tag.at <= d.up)
   const upright = !slide && !diving
   const plan = upright && bodyTag(tag, event, runner, end, (at) => ({
-    body: playerPose(play, runner, at, contact, events, base),
+    body: asDrawn(playerPose(play, runner, at, contact, events, base)),
     fielder: playerPose(play, event.actor, at, contact, events, base),
   }))
   if (upright && !plan) return null
@@ -215,13 +216,16 @@ const TAG_OFF_STATURE = -0.015
 const TAG_FINGERS = 0.35
 
 function diveTag(play, runner, at, event, base, gloveArm) {
-  const dive = playerPose(play, runner, at, event.at, [event], base)
-  const arm = dive.arms[1]
+  const pose = playerPose(play, runner, at, event.at, [event], base)
+  const dive = asDrawn(pose)
+  // He reaches back with his right hand, or his left one if he is drawn turned over.
+  const side = pose.mirror < 0 ? -1 : 1
+  const arm = dive.arms[side < 0 ? 0 : 1]
   const { stature, build } = profile(runner)
   const sleeve = sleeveScale(build, fittedBody(runner)) / 0.92
   // The rig fits the wrist and moves the elbow away from the pose guide.
   const cap = shoulderCap(dive, arm)
-  solveArm(arm, cap, 1, stature)
+  solveArm(arm, cap, side, stature)
   const along = arm.elbow.clone().sub(cap).normalize()
   const across = along.clone().cross(new V(0, 0, 1)).normalize()
   const off = across.clone().cross(along)

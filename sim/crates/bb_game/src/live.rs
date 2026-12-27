@@ -13201,7 +13201,11 @@ impl<'a> Sim<'a> {
             // good: a later chance at second is a new decision from first.
             let turn_base = self.r[k].turn_s.map(|ts| (ts / BASE_L).floor() as u8);
             let turning = turn_base.is_some();
-            if let Some(b) = turn_base.filter(|&b| self.runner_ahead_returning_to(k, b)) {
+            let crossing = turning && self.r[k].v > 0.0 && (self.r[k].s - back as f64 * BASE_L).abs() < 1e-6;
+            if crossing {
+                // Crossing the bag on his turn, he is carried past it before he can go back to it.
+                // Sent back on the bag itself, he stopped dead there from a run.
+            } else if let Some(b) = turn_base.filter(|&b| self.runner_ahead_returning_to(k, b)) {
                 self.r[k].goal = b;
             } else if g as f64 * BASE_L > self.r[k].s && self.base_held_ahead(k, g) && (!turning || self.base_stood_on_ahead(k, g)) && !forced_here && !self.return_crowded(k, back) {
                 self.r[k].goal = back;

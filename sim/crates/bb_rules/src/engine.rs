@@ -537,7 +537,10 @@ fn step_input(st: &mut RulesState, input: &Input) -> Vec<Event> {
             // The base the play is made at: the one he is heading for. Samples tell a runner
             // going back (his path progress falling) from one going on; with none he is going on.
             let going_back = r.at >= 1 && matches!((r.sample_prev, r.sample), (Some((_, a)), Some((_, b))) if b < a - 1e-9);
-            let base = if going_back { r.at } else { r.at + 1 };
+            // Back past a base he had touched, he is on the leg before it: caught there on his way
+            // forward again, he is out at that base and not at the next one.
+            let behind = r.sample.filter(|&(_, s)| s < r.at as f64 - 0.02).map_or(r.at, |(_, s)| s.floor() as Base);
+            let base = if going_back { behind } else { behind + 1 };
             // A tag on a runner still forced to that base is a force out for run counting
             // (rules-spec §5.4, §6.4).
             let kind = if r.forced_to == Some(base) && r.at < base { OutKind::Force } else { OutKind::Tag };

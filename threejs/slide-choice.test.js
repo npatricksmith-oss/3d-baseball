@@ -128,8 +128,9 @@ test('he slides on past the base as far as the recording has him, over it and no
 // Whole games, found by what happens in them.
 const live = []
 const steals = []
+const feet = [] // steals with the feet first
 let seen = 0
-for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || seen === live.length); seed += 4) {
+for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || feet.length < 4 || seen === live.length); seed += 4) {
   for (const { plays, park } of await wholeGames([seed, seed + 1, seed + 2, seed + 3])) {
     for (const [i, raw] of plays.entries()) {
       const play = stagedPlay(raw, park, plays[i + 1])
@@ -147,6 +148,10 @@ for (let seed = 1; seed < 60 && (live.length < 5 || steals.length < 4 || seen ==
         const runner = play.actors.find((a) => !a.fielding && a.id === id)
         const slide = runner && stealSlide(play, runner)
         if (slide) add(steals, runner, { ...slide, at: slide.end })
+      }
+      for (const runner of play.actors ?? []) {
+        const slide = stealSlide(play, runner)
+        if (slide && !slide.headFirst) add(feet, runner, slide)
       }
     }
   }
@@ -176,6 +181,18 @@ test('he is flat with a hand on the base, and no part of him jumps on the way do
         `${label}: part ${i} goes ${q.distanceTo(last[i][0]) * hz} m/s at ${t}`))
       last = now.map(([q]) => [q.clone()])
     }
+  }
+})
+
+test('every part of a man who steals feet first has a place, and he is down at the base', () => {
+  assert.ok(feet.length >= 4, `${feet.length} steals`)
+  for (const { slide, label, pose } of feet) {
+    for (let t = slide.start - 0.3; t < slide.end + 1.5; t += 0.05) {
+      const { pelvis, neck, legs, arms } = pose(t)
+      for (const p of [pelvis, neck, ...legs.flatMap((l) => [l.knee, l.ankle]), ...arms.flatMap((a) => [a.shoulder, a.elbow, a.hand])])
+        assert.ok(p.toArray().every(Number.isFinite), `${label}: no place at ${t}`)
+    }
+    assert.ok(pose(slide.end).pelvis.z < 0.35, label)
   }
 })
 

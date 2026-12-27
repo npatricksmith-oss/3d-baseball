@@ -53,7 +53,17 @@ still touches the base at 3 m/s or more (`slide_lead_m`).
 Runners count this time when they decide to go, and the coach at third counts it when he sends
 a man home (`slide_cost_s`). At home a man now stops 0.3 m past the plate (median, 200 games), before 2.2 m.
 
-## 4. What it does
+## 4. Two faults the new games showed
+
+- **He stopped dead on second.** A hitter took his turn at second while the man ahead slid into third.
+  As he crossed the base he saw that man there, turned back on the base itself and was at rest from
+  8 m/s. Now he is carried past it first (`turning` in `live.rs`), and he takes no turn when he
+  sees the man ahead slide into the next base (`takes_turn`).
+- **Out at the wrong base.** A runner had gone past second, back toward first and forward again. Tagged
+  1 m from second, he was called out at third. The rules now call him out at the base he comes to
+  (scenario `tag-013`).
+
+## 5. What it does
 
 The same 300 games (seeds 0 to 299), before and after:
 
@@ -71,7 +81,7 @@ MLB's tag outs are counted from Retrosheet 2024 in 2026-12-26-low-throws-for-tag
 the time a slide takes, because runners and the coach now count it and go less often. The way past the
 base is laid on the recorded path after the play and changes no result.
 
-## 5. Open
+## 6. Open
 
 - **Nobody is tagged out because he came off the base.** Our men never lose it. An MLB number would be
   needed to do that.
