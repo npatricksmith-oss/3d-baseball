@@ -237,8 +237,15 @@ function slideTag(play, runner, at, event, base, slide) {
     return {
       target, fingers: 0,
       arm: new Matrix4().makeBasis(fingers, back.clone().cross(fingers), back),
-      // Down first, then hold it there for him.
-      approach: (left) => new V(0, 0, 0.2 * ease(left, 0.03, 0.16)),
+      // Down first. If he slides on, let the mitt give with the tag and
+      // lift it clear as his arm or leg passes underneath.
+      approach: (left) => {
+        if (left >= 0 || at >= slide.end) return new V(0, 0, 0.2 * ease(left, 0.03, 0.16))
+        const give = Math.min(0.45, (slide.end - at) * slide.speed)
+        const lift = ease(-left, 0, 0.1)
+        return forward(slide.heading).multiplyScalar(give * ease(-left, 0, 0.13))
+          .addScaledVector(across(slide.heading), 0.25 * lift).setZ(0.38 * lift)
+      },
     }
   }
   const along = leg.knee.clone().sub(leg.ankle).normalize()

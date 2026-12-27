@@ -85,6 +85,27 @@ test('the umpire calls it after the touch and the tag, and finishes his call', (
   }
 })
 
+test('safe or out, the runner slides through to the bag before getting up', () => {
+  for (const { play, park, runner, slide, tag, out, at, name } of some(({ tag }) => tag)) {
+    const d = park.base / Math.SQRT2
+    const bag = slide.from ? [-d, d] : [0, 2 * d]
+    const distance = ({ x, y }) => Math.hypot(x - bag[0], y - bag[1])
+    const drawn = stealSlide(play, runner)
+    if (out) {
+      assert.ok(drawn.end > tag.at, `${name}: stopped at the tag`)
+      const tagged = poseAt(runner.track, tag.at).position
+      assert.ok(tagged.distanceTo(slide.spot) < 0.001, `${name}: moved the tag`)
+      const middle = at((tag.at + drawn.end) / 2).poseOf(runner)
+      const then = at(tag.at).poseOf(runner)
+      assert.ok(distance(middle.pelvis) < distance(then.pelvis), `${name}: stopped moving`)
+    } else assert.equal(drawn.end, slide.end, name)
+    const pose = at(drawn.end).poseOf(runner)
+    const lead = slide.headFirst ? pose.arms[1].hand : pose.legs[profile(runner).sliding.leg].ankle
+    assert.ok(distance(lead) < 0.23 && lead.z < 0.25, `${name}: missed the bag`)
+    assert.ok(pose.pelvis.z < 0.35, `${name}: already getting up`)
+  }
+})
+
 test('the runner is on his feet before the next pitch, and on his bag if he is safe', () => {
   for (const { raw, play, at, runner, out, name } of some(({ slide }) => slide)) {
     const pose = at(play.duration).poseOf(runner)
