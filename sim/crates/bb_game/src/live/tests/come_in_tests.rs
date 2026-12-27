@@ -552,6 +552,16 @@ fn a_stop_at_a_base_is_recorded_a_little_past_it_and_back_on_it() {
             assert!(track.windows(2).all(|w| (w[1].1 - w[0].1).norm() < 8.8 * (w[1].0 - w[0].0)));
         }
         assert!(farthest.iter().any(|f| *f > 0.3), "nobody goes past it: {farthest:?}");
+        if slides {
+            // One who gets up and goes on at once went in feet first.
+            let up = touch + 0.9;
+            let went: Vec<(f64, Vec3)> = recorded.iter().map(|&(t, p)| (t, if t > up { p + into * (4.0 * (t - up)) } else { p })).collect();
+            for play in 0..60 {
+                sim.out.actors[10].1 = went.clone();
+                past_base::go_past(&mut sim.out, 1000 + play as u64, play);
+                assert!(!sim.out.runner_slides[0].head_first && sim.out.actors[10].1 == went);
+            }
+        }
         assert_eq!(format!("{:?}", sim.out.facts), facts);
     }
     assert!((8..30).contains(&head_first), "{head_first} of 60 head first");

@@ -71,6 +71,7 @@ const LEGS_BEHIND = 0.34
 // `prop` how far he has pushed his chest up on his arms. `over` is how far he has rolled
 // onto the side of the reaching hand: his chest opens to the other side. `drawn` is how far
 // he has drawn his feet up under him.
+const RIDE_M = 0.09
 function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, stepsOff = false, mirror = 1, flying = 0, legsUp = flying, prop = 0, over = prop, drawn = ease(phase, 0, 0.27) }, style) {
   const span = style.stature
   const weight = reach * (1 - stand)
@@ -81,6 +82,12 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
   neck.addScaledVector(point(new V(), heading, 0, 0.45, 0.36), gather * span)
   neck.addScaledVector(point(new V(), heading, 0, 0.3, 1), CHEST_UP * span * prop)
   pelvis.z += HIPS_BEHIND * span * flying
+  // Sliding on over the base, he goes up over it: his chest, his hips, his knees, then his shoes.
+  const above = (p) => (bag ? reach * (1 - ease(Math.hypot(p.x - bag.x, p.y - bag.y), 0.16, 0.46)) : 0)
+  const ride = (p) => RIDE_M * (1 - gather) * above(p)
+  const knees = 0.8 * ride(point(down, heading, 0, -0.42 * span, 0))
+  neck.z += ride(point(neck, heading, 0, -0.18 * span, 0))
+  pelvis.z += Math.max(ride(pelvis), knees)
   const spine = pose.neck.clone().sub(pose.pelvis)
   spine.lerp(neck.clone().sub(pelvis), lerp(weight, ease(weight, 0, 0.6), flying)).setLength(0.52 * span)
   pose.pelvis.lerp(pelvis, weight)
@@ -131,6 +138,7 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     }
     // The leg he pushed off with is still the lower one in the air.
     const trail = point(down, heading, side * lerp(0.23, 0.32, over), (-0.86 + (leads ? 0.65 : 0.4) * drawn) * span, 0).setZ(0.21 + (leads ? 1.6 : 0.6) * LEGS_BEHIND * span * legsUp)
+    trail.z += Math.max(ride(trail), knees)
     const ankle = leg.print.clone().lerp(trail, lerp(reach, ease(reach, 0, 0.78), legsUp)).lerp(plant, step)
     if (phase > 0) {
       // The trailing toe needs room to clear the rounded edge of the bag
@@ -162,7 +170,11 @@ function prone(pose, { heading, hand, neck, reach, phase, gather, stand, bag, st
     }
     // His knees come under him on the dirt and take his weight until he steps up.
     if (gather && stand < 1) {
-      const kneel = joint(hip, solved.ankle, point(new V(), heading, 0.3 * side, 0.45, -0.85), leg.length)
+      const down = point(new V(), heading, 0.3 * side, 0.45, -0.85)
+      let kneel = joint(hip, solved.ankle, down, leg.length)
+      // With the base under a knee he keeps it up off it.
+      const over = above(kneel)
+      if (over) kneel = joint(hip, solved.ankle, down.setZ(lerp(-0.85, 0.2, over)), leg.length)
       solved.knee.lerp(kneel, gather * (1 - fold) * (1 - ease(step, 0.6, 0.95)))
     }
     solved.runner = true
@@ -217,6 +229,8 @@ export function stealSlide(play, actor) {
 // at second while the other knee folds, then gather over the planted foot.
 const SINK_S = 0.24
 const DOWN_S = 0.5
+const CARRIED = 0.13 // how much higher he holds the leading heel until he is near the base (m)
+const LIES_BACK = [0.35, 0.8] // how far his back is from upright, in radians
 const POINTED = 0.75 // how far the toes of the leg he lies on point, in radians
 // The knee goes round the line from hip to ankle, `share` of the way to `guide`.
 function kneeRound({ hip, ankle, knee, length }, guide, share) {
@@ -283,7 +297,9 @@ export function feetFirst(pose, actor, slide, t, style) {
     const follow = 1 - Math.max(0, 1 - Math.abs(dt) / span) ** 2
     seat.addScaledVector(forward(heading), slide.speed * span / 4 * follow * (1 - gather))
   }
-  const lean = -0.45 + 0.98 * gather
+  const lies = lerp(LIES_BACK[0], LIES_BACK[1], style.sliding.back ?? 0.5)
+  // He sits up as he stops.
+  const lean = lerp(lerp(-lies, -0.4, ease(t, at, end + 0.15)), 0.53, gather)
   const back = point(new V(), heading, -LEAN_OVER * mirror * (1 - gather), Math.sin(lean), Math.cos(lean))
   const spine = pose.neck.clone().sub(pose.pelvis).lerp(back, weight).setLength(0.52 * stature)
   pose.pelvis.lerp(seat, weight)
@@ -306,6 +322,8 @@ export function feetFirst(pose, actor, slide, t, style) {
   const spent = Math.min(at, start + 0.75)
   const thrown = ease(t, start + 0.24, start + 0.6) * (1 - 0.5 * ease(t, spent, spent + 0.35) - 0.4 * ease(t, end - 0.3, end + 0.3) * !slide.touched)
   const low = ease(t, start + 0.22, start + DOWN_S)
+  // Over his head, or with the elbow bent and the hand no higher than it.
+  const raised = lerp(0.42, 0.2, style.sliding.back ?? 0.5)
 
   const shoes = [-1, 1].map((side, i) => {
     const leg = pose.legs[i]
@@ -320,7 +338,7 @@ export function feetFirst(pose, actor, slide, t, style) {
       : raise * (0.06 * (1 - gather) + (slide.reach ? 0.05 * settle : 0))
     const leads = i === lead
     const print = leads
-      ? point(root, heading, 0.04 * mirror, -0.024, 0.118 + lift)
+      ? point(root, heading, 0.04 * mirror, -0.024, 0.118 + lift + CARRIED * ease(t, start + 0.2, start + 0.4) * (1 - ease(t, land - 0.2, land - 0.02)))
       : tucked
     // On the way down the leading foot goes out first, and the other one
     // trails behind the knee that comes down.
@@ -388,7 +406,7 @@ export function feetFirst(pose, actor, slide, t, style) {
     // The other arm is out behind him for balance, and that hand goes to the dirt last. Both come forward as
     // he draws his feet back under him to stand.
     const free = leads
-      ? point(arm.shoulder, heading, side * 0.2, lerp(0.42, 0.26, thrown), lerp(-0.3, 0.43, thrown) * stature)
+      ? point(arm.shoulder, heading, side * 0.2, lerp(0.42, 0.34, thrown), lerp(-0.3, raised, thrown) * stature)
       : point(arm.shoulder, heading, side * lerp(0.3, 0.2, low), lerp(-0.46, -0.2, low) * stature, 0)
         .setZ(Math.max(0.06, arm.shoulder.z - lerp(0.2, 0.5, low) * stature))
     const ready = point(arm.shoulder, heading, side * 0.22, 0.3, -0.34)

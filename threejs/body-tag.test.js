@@ -154,7 +154,7 @@ test('the glove moves without jumps through the tag', () => {
 
 test('the two men do not go through each other at a tag (#244)', () => {
   // With less time than this from the catch to the tag he cannot step aside first.
-  for (const { play, event, tag, apart } of some(tags.filter(({ event, tag }) => tag.at - event.at > 0.5))) {
+  for (const { play, event, tag, apart } of some(tags.filter(({ event, tag }) => tag.at - event.at > 0.4))) {
     const end = Math.min(event.throwAt ?? Infinity, play.duration, tag.at + 2)
     for (let t = tag.at - 0.3; t < end; t += 0.04) {
       const gap = apart(t)

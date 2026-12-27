@@ -115,9 +115,10 @@ export function pitchingForm(id) {
 
 // Which leg a runner puts out in front when he slides feet first, the same each time. Either
 // leg leads in MLB clips. The share of left legs is our choice. The recording has who goes in
-// head first (sim, live/past_base.rs).
+// head first (sim, live/past_base.rs). `back`: how far he lies back, from a man who sits nearly
+// upright (0) to one who is in one long line with his leg (1). Both are seen on film.
 const LEFT_LEG = 0.35
-const slidingForm = (id) => ({ leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1 })
+const slidingForm = (id) => ({ leg: share(id, 0x1c6f) < LEFT_LEG ? 0 : 1, back: share(id, 0x2ad3) })
 
 // The frames the motion is checked for: 1.67 to 2.05 m tall, and the
 // widths of men from about 15% lighter to 15% heavier for their height.
