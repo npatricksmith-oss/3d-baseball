@@ -75,6 +75,17 @@ export function withinReach(hip, ankle, length, share = 1, slack = 0) {
   return Math.max(0, over)
 }
 
+// A leg in the air that gets near its full length does so more and more slowly. The
+// knee would otherwise open or fold by half a turn in one picture there.
+export function trails(hip, ankle, length, share = 1) {
+  const span = ankle.clone().sub(hip)
+  const [from, most] = [1.7 * length, 1.99 * length]
+  const over = span.length() - from
+  if (over <= 0) return
+  const kept = from + (most - from) * Math.tanh(over / (most - from))
+  ankle.addScaledVector(span.normalize(), (kept - from - over) * share)
+}
+
 // A planted foot cannot come to the hips, so the hips have to go to it.
 // Returns how far they must move over their feet, down and along the
 // ground, for each leg to reach its own shoe. `lift` is how much higher
