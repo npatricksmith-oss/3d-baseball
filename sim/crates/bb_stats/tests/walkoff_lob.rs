@@ -427,9 +427,27 @@ fn walk_off_scenarios_count_the_runners_left_on_base() {
     assert_eq!(lob, 2, "awards-015");
     // awards-025: ground-rule double, bases loaded: H.3 scores, H.2, H.1 and the batter (awarded
     // first) are left.
-    let lob = walk_off_lob(|s| bases(s, 9, 1, [3, 3], [Some(H1), Some(H2), Some(H3)], 4), vec![
-        Input::PitchDelivered { t: 0.0 }, Input::BatContact { t: 0.42 }, Input::BallTouched { t: 3.0, what: Touch::Ground { x: 30.0, y: 80.0 } },
-        Input::BallTouched { t: 4.4, what: Touch::OutOfPlay { x: 45.0, y: 102.0, z: 0.0, in_flight: false } }], Some((H4, vec![(H3, 3), (H2, 2), (H1, 1), (H4, 0)])));
+    let lob = walk_off_lob(
+        |s| bases(s, 9, 1, [3, 3], [Some(H1), Some(H2), Some(H3)], 4),
+        vec![
+            Input::PitchDelivered { t: 0.0 },
+            Input::BatContact { t: 0.42 },
+            Input::BallTouched {
+                t: 3.0,
+                what: Touch::Ground { x: 30.0, y: 80.0 },
+            },
+            Input::BallTouched {
+                t: 4.4,
+                what: Touch::OutOfPlay {
+                    x: 45.0,
+                    y: 102.0,
+                    z: 0.0,
+                    in_flight: false,
+                },
+            },
+        ],
+        Some((H4, vec![(H3, 3), (H2, 2), (H1, 1), (H4, 0)])),
+    );
     assert_eq!(lob, 3, "awards-025");
     // gameflow-005: bases-loaded walk: H.3 scores; H.1, H.2 and the batter are left.
     let lob = walk_off_lob(|s| { bases(s, 9, 1, [3, 3], [Some(H1), Some(H2), Some(H3)], 4); s.balls = 3; s.strikes = 2; }, vec![
