@@ -927,9 +927,10 @@ mod tests {
                     continue;
                 }
                 seen += 1;
+                // A pitch in the dirt, or one that got past the catcher.
                 assert!(
-                    step.record.bounced,
-                    "seed {seed} play {} was not bounced",
+                    step.record.bounced || step.viz.loose.is_some(),
+                    "seed {seed} play {} was caught clean",
                     step.play
                 );
                 let contest = step
