@@ -112,6 +112,7 @@ Then between two copies of one club, where one has the best regulars of the leag
 | True relievers | 0.13 | 0.11 ± 0.11 | 0.86 ± 0.83 |
 
 - **The glove counts too much** in `Value`. #976 measures it again.
+- **Correction, 2026-12-27: the share of 0.60 for the glove is too low.** The paper value of these fielders had their legs in it, but in the games only their hands and arms were exchanged. The legs went with the bat, so its share of 1.09 can be a little too high. Before the next measurement, move the three lines for `run_speed`, `run_tau` and `jump_read_s` in the example `paper_strength` from the part `bat` to the part `glove`. The two shares were not measured again.
 - **Pitchers are not clear.** In the full season of section 6 one run on paper gave 1.01 ± 0.14 runs for the 292 men with the role starter, and 0.79 ± 0.23 for the 100 relievers (60 outs or more). The best 20 starters against the worst 20 give less here.
 - **True relievers change little,** because they pitch only about 4.7 outs of a club's game. Men with the role starter pitch the other 5.9 outs of a bullpen.
 
