@@ -42,12 +42,14 @@ mod hop;
 mod infield_fly;
 mod jump_throw;
 mod keep_after;
+mod keep_the_cut;
 mod leave_to_second;
 mod let_it_come;
 mod misplay;
 mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod on_the_run;
+mod one_to_a_bag;
 mod overthrow;
 mod pickup;
 mod pivot_slide;
@@ -55,6 +57,7 @@ mod relay_depth;
 mod round_path;
 mod rounding;
 mod rundown_behind;
+mod run_from_third;
 mod step_to_cut;
 mod sun_glare;
 mod tag_throw;
@@ -8783,28 +8786,22 @@ impl<'a> Sim<'a> {
     /// from third scoring does not send back while the runner from first is still coming; or a
     /// third baseman still known out on a single's cutoff home as the ball turns deep, until he is
     /// known back (the double cut then follows).
+    /// A runner from third who scores on the hit without a play is not counted (`scores_anyway`).
     fn relay_base(&self, deep: bool, viewer: usize) -> u8 {
         let moving = self.f[viewer].a.throw_choice.moving_mps;
         let at = |r: &Runner| {
             let reached = (r.s / BASE_L + 1e-6).floor() as u8;
             if deep || (reached == 3 && r.direction * r.v <= moving) { reached } else { r.start }
         };
-        let on = |b: u8| self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored && at(r) == b);
+        let on = |b: u8| self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored && !self.scores_anyway(r, viewer) && at(r) == b);
         let held_home = || [2, 4].iter().any(|&j| self.seen(viewer, j).0 == Role::Relay(4)) && self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored);
         let mut b = if on(2) || on(3) || held_home() { 4 } else if on(1) || deep { 3 } else { 2 };
-        for r in self.r.iter().filter(|r| !r.out && !r.scored) {
+        for r in self.r.iter().filter(|r| !r.out && !r.scored && !self.scores_anyway(r, viewer)) {
             if let Some(target) = visible_target(r, self.f[viewer].a.throw_choice) {
                 b = b.max(target);
             }
         }
         b
-    }
-
-    /// The deep ball's relay man (agent-models §5.7): the middle infielder whose pre-pitch spot is
-    /// nearer the relay spot for a ball fielded at `from` thrown toward base `b`.
-    fn deep_relay_man(&self, from: Vec3, b: u8) -> usize {
-        let spot = Self::relay_spot(from, b, true);
-        if (self.home[5] - spot).norm() <= (self.home[3] - spot).norm() { 5 } else { 3 }
     }
 
     /// A deep ball's relay as everyone works it out (agent-models §5.7, the double cut): the
@@ -9187,11 +9184,10 @@ impl<'a> Sim<'a> {
     fn home_cutoff_man(&self, of: usize) -> usize {
         let side = if of == 6 { 4 } else { 2 };
         let other = 6 - side;
-        let out = |j: usize| self.known_job(j).0 == Role::Relay(4);
-        if out(other) && !out(side) {
-            other
-        } else {
-            side
+        match (self.first_out(other, Some(4)), self.first_out(side, Some(4))) {
+            (Some(o), Some(s)) if o < s => other,
+            (Some(_), None) => other,
+            _ => side,
         }
     }
 
@@ -9209,8 +9205,7 @@ impl<'a> Sim<'a> {
             Ball::Held { by } => by,
             _ => self.lead().filter(|&l| l >= 6).unwrap_or_else(|| self.through_point().0),
         };
-        let side = if of == 6 { 4 } else { 2 };
-        if i != side && self.known_job(side).0 == Role::Relay(4) {
+        if self.known_job(6 - i).0 == Role::Relay(4) && self.home_cutoff_man(of) != i {
             return None;
         }
         self.cutoff_job_as(Some(i)).filter(|&(who, b, _)| who == i && b == 4).map(|(_, _, spot)| spot)
@@ -9954,7 +9949,9 @@ impl<'a> Sim<'a> {
             // On a ball to the right side with a play at third to come, the left fielder comes in
             // behind third (#939): in the line of the throw if the pitcher is needed at home,
             // else as the pitcher's help, for a throw from the infield.
-            let risp = on(2) || on(3);
+            // (A run from third that scores without a play has no throw home: `scores_anyway`, #162.)
+            let third = |r: &Runner| !r.out && !r.scored && (r.s / BASE_L + 1e-6).floor() as u8 == 3 && !self.scores_anyway(r, o);
+            let risp = on(2) || self.r.iter().any(third);
             let deep = self.deep_ball(from);
             if far_of == 6 && !risp && (on(1) || deep) && free.contains(&6) {
                 if o == 6 {
@@ -10335,6 +10332,7 @@ impl<'a> Sim<'a> {
     fn move_fielders(&mut self) {
         self.heed_first_base_call();
         self.back_to_first();
+        self.one_to_a_bag();
         self.cover_feeds();
         // Once the ball is down he sees where it is and runs flat out to it.
         if !self.ball_still_up() {
@@ -16476,6 +16474,7 @@ mod tests {
     mod carry_tests;
     mod close_in_tests;
     mod contact_play_tests;
+    mod cutoff_jobs_tests;
     mod come_in_tests;
     mod doubled_off_tests;
     mod easy_fly_tests;
