@@ -242,7 +242,7 @@ function layOver(leg, share) {
 }
 
 export function feetFirst(pose, actor, slide, t, style) {
-  const { at, end } = slide
+  const { end, at = end } = slide
   // His hips begin to sink over the foot he takes off from.
   const start = (slide.start ?? Math.min(at - 0.06, end - 0.43)) - SINK_S
   if (t <= start) return
