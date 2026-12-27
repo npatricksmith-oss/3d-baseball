@@ -45,20 +45,49 @@ impl Sim<'_> {
     }
 
     /// An infielder on the run at a ball that has nearly died uses his bare hand when he believes
-    /// that he has no time to take the ball out of his glove.
+    /// that only a hurried throw can still get an out: from his glove he would be too late at
+    /// every base with a force, and with his bare hand not at all of them. With no out left to
+    /// get, he picks the ball up with his glove.
     fn goes_bare_handed(&self, i: usize, ball: f64, speed: f64) -> bool {
         if i >= 6 || ball > BARE_BALL_MPS || speed < BARE_RUN_MPS || self.f[i].dove {
             return false;
         }
+        if self.foul_if_touched() {
+            return false;
+        }
         let fd = &self.f[i];
-        let bases = self.throw_bases(i);
-        !(1..=4u8).filter(|b| bases & 1 << b != 0).any(|b| {
+        // By how much his throw beats the runner who must go to base `b`, from his glove once he
+        // is set, and in a hurry on the run.
+        let margins = |b: u8| {
+            let runner = self
+                .r
+                .iter()
+                .find(|r| r.start + 1 == b && !r.out && !r.scored)?;
+            let there = runner_eta_to(runner.s, b, runner.v);
             let to = base_pos(b) - fd.pos;
-            let throw =
-                throwing::footwork_s(fd.vel, to, false) + to.norm() / (THROW_EFFORT * fd.a.arm);
-            self.control_deadline(fd, b)
-                .is_none_or(|by| self.t + throw <= by)
-        })
+            let flight = to.norm() / (THROW_EFFORT * fd.a.arm);
+            let set = fd.a.transfer + throwing::footwork_s(fd.vel, to, false) + flight;
+            Some((there - set, there - fd.a.transfer_quick - flight))
+        };
+        let mut chance = false;
+        for (set, hurried) in (1..=4u8)
+            .filter(|&b| self.force_pending_at(b))
+            .filter_map(margins)
+        {
+            if set >= SAFE_MARGIN_S {
+                return false;
+            }
+            chance |= hurried > -SAFE_MARGIN_S;
+        }
+        chance
+    }
+
+    /// Whether the batted ball is in foul ground and not yet fair, so that a man who touches it
+    /// there makes it foul: everybody sees the lines.
+    fn foul_if_touched(&self) -> bool {
+        let (b, _) = self.ball_at(self.t);
+        matches!(&self.st.play, PlayState::Live(lp) if lp.fair == bb_rules::FairFoul::Pending)
+            && !Field::fair(b.x, b.y)
     }
 
     /// When an outfielder's throw to base `b` must be ready to leave for him to have time in hand:
