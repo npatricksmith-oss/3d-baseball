@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { clamp, ease, lerp } from './axes.js'
 import { CARRY_S } from './bat-carry.js'
-import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
+import { batToss } from './bat-toss.js'
 import { carriedBat } from './swing.js'
 import { drawnBat } from './bat-look.js'
 import { batAt, poseAt } from './tracks.js'
@@ -102,15 +102,14 @@ export const broughtBack = ({ launch, finish, checked }, clock) =>
 
 // When the bat leaves his bottom hand, for both scene.js (loose bat) and swing.js
 // (opening hands). Returns null when the batter stays in the box.
-export function batReleaseTime(timing, track) {
+export function batReleaseTime(play, actor, timing) {
   if (!timing) return null
-  const went = leaves(track)
+  const went = leaves(actor.track)
   if (went == null) return null
-  // A hitter who took the pitch or held up his swing keeps his bat until
-  // he goes. One running out a swing takes it a step or two up the line.
+  // One running out a swing takes his bat a step or two up the line.
   // One who tried to stop has it low in front of him, and lets go there.
   if (timing.stopped && !timing.checked) return timing.finish
-  return Math.max(timing.finish, went) + (timing.take || timing.checked ? 0 : CARRY_S)
+  return batToss(play, actor, timing)?.at ?? Math.max(timing.finish, went) + CARRY_S
 }
 
 // Lowest height (world Z) across every loft station of the bat mesh.
@@ -159,15 +158,14 @@ export function batDrop(play, actor, timing, base) {
 
 function planDrop(play, actor, timing, base) {
   if (!play?.bat?.length || !timing || !actor?.track?.length) return null
-  const at = batReleaseTime(timing, actor.track)
+  const at = batReleaseTime(play, actor, timing)
   if (at == null) return null
 
-  const kind = timing.take || timing.checked ? 'walk' : 'swing'
+  const toss = batToss(play, actor, timing)
+  const kind = toss ? 'walk' : 'swing'
   const sampleAt = swingClock(timing, at)
   const boxSide = Math.sign(actor.track[0][1][0]) || -1
-  const raw = kind === 'swing' && at > timing.finish
-    ? carriedBat(play, actor, at, timing, base)
-    : applyHbpBat(batAt(drawnBat(play), sampleAt), hbpMotion(hbpInfo(play, actor, timing), at), actor, boxSide)
+  const raw = at > timing.finish ? carriedBat(play, actor, at, timing, base) : batAt(drawnBat(play), sampleAt)
 
   let startRot, startCenter
   if (validVector(raw?.position) && validQuat(raw?.rotation)) {
@@ -184,6 +182,8 @@ function planDrop(play, actor, timing, base) {
   const startLow = lowestBatPoint(startCenter, startRot)
   if (startLow < 0) startCenter.z -= startLow
 
+  if (toss) return { at, sampleAt, kind, ...tossFlight(toss, startCenter, startRot) }
+
   const startAxis = X_AXIS.clone().applyQuaternion(startRot)
   const startYaw =
     Math.hypot(startAxis.x, startAxis.y) > 1e-4
@@ -194,27 +194,12 @@ function planDrop(play, actor, timing, base) {
 
   // A hitter running out a swing opens his hand on the way to first. The bat
   // keeps most of his speed, so it falls behind him.
-  // Walks and hit-by-pitches toss gently toward the batting team's dugout
-  // (top half: visitors on third-base side -X; bottom half: home on first-base side +X).
-  let targetX, targetY, vz0, slideDuration, yawDrift
-  if (kind === 'walk') {
-    const dugoutSide = play.pitch?.before?.top === false ? 1 : play.pitch?.before?.top === true ? -1 : boxSide
-    targetX = dugoutSide * 2.15
-    // Keep the toss slightly in front of the plate so it clears the catcher and umpire.
-    targetY = 0.55
-    vz0 = 1.2
-    slideDuration = 0.24
-    yawDrift = dugoutSide * 0.45
-  } else {
-    vz0 = 0
-    slideDuration = 0.18
-    yawDrift = -boxSide * 0.4
-  }
+  const slideDuration = 0.18
+  const yawDrift = -boxSide * 0.4
 
   const dropHeight = Math.max(0, startCenter.z - REST_COM_Z)
-  const disc = Math.max(0, vz0 * vz0 + 2 * GRAVITY * dropHeight)
-  const flightDuration = dropHeight > 0 || vz0 > 0 ? (vz0 + Math.sqrt(disc)) / GRAVITY : 0
-  const impactSpeed = Math.max(0, GRAVITY * flightDuration - vz0)
+  const flightDuration = Math.sqrt((2 * dropHeight) / GRAVITY)
+  const impactSpeed = GRAVITY * flightDuration
   const skipSpeed = SKIP_FRACTION * impactSpeed
   const skipDuration = (2 * skipSpeed) / GRAVITY
   const restDuration = flightDuration + skipDuration + slideDuration
@@ -225,15 +210,13 @@ function planDrop(play, actor, timing, base) {
     flightDuration +
     BOUNCE_HORIZONTAL_SCALE * skipDuration +
     0.5 * BOUNCE_HORIZONTAL_SCALE * slideDuration
-  if (kind === 'swing') {
-    const here = poseAt(actor.track, at).position
-    const run = here.sub(poseAt(actor.track, at - 0.1).position).multiplyScalar(KEEPS / 0.1)
-    targetX = startCenter.x + run.x * travelSpan
-    targetY = startCenter.y + run.y * travelSpan
-    if (timing.stopped) {
-      targetX = startCenter.x - boxSide * TOSS
-      targetY = startCenter.y
-    }
+  const here = poseAt(actor.track, at).position
+  const run = here.sub(poseAt(actor.track, at - 0.1).position).multiplyScalar(KEEPS / 0.1)
+  let targetX = startCenter.x + run.x * travelSpan
+  let targetY = startCenter.y + run.y * travelSpan
+  if (timing.stopped) {
+    targetX = startCenter.x - boxSide * TOSS
+    targetY = startCenter.y
   }
   const vxAir = travelSpan > 1e-6 ? (targetX - startCenter.x) / travelSpan : 0
   const vyAir = travelSpan > 1e-6 ? (targetY - startCenter.y) / travelSpan : 0
@@ -253,7 +236,6 @@ function planDrop(play, actor, timing, base) {
     yawDrift,
     targetX,
     targetY,
-    vz0,
     skipSpeed,
     vxAir,
     vyAir,
@@ -262,6 +244,78 @@ function planDrop(play, actor, timing, base) {
     slideDuration,
     restDuration,
   }
+}
+
+// A tossed bat flies as it left his hand, turning end over end. One end meets the
+// dirt first, the other slaps down, and the bat slides until the dirt stops it.
+// How much of its speed is left after it lands, how fast the dirt slows it (m/s2)
+// and how high the end that slaps down comes up again (rad): estimates.
+const KEEPS_ON_DIRT = 0.55
+const DRAG = 5.5
+const HOP = 0.09
+const HOP_S = 0.16
+// How fast a bat with one end on the dirt falls over (rad/s2): a rod on its end.
+const TOPPLES = 14.5
+
+function tossFlight(toss, center, rotation) {
+  const world = (v) => new V(toss.mirror * v.x, v.y, v.z)
+  const away = world(toss.away)
+  const speed = world(toss.speed)
+  // About this axis the barrel turns up and over, away from him.
+  const axis = away.clone().cross(Z_AXIS)
+  const pitch = Math.asin(clamp(X_AXIS.clone().applyQuaternion(rotation).z, -1, 1))
+  const flight = { toss, startCenter: center, startRot: rotation, speed, axis }
+  const height = (t) => {
+    const { center, rotation } = inFlight(flight, t)
+    return lowestBatPoint(center, rotation)
+  }
+  let [low, high] = [0.05, 0.05]
+  while (height(high) > 0) high += 0.02
+  low = high - 0.02
+  for (let i = 0; i < 30; i++) {
+    const mid = (low + high) / 2
+    if (height(mid) > 0) low = mid
+    else high = mid
+  }
+  const flightDuration = low
+  // It lands with the barrel this far up, or down, and turning on.
+  const landed = pitch + toss.turns * flightDuration
+  // Past upright it falls on over, away from him.
+  const flat = landed - (landed > Math.PI / 2 ? Math.PI - REST_PITCH : REST_PITCH)
+  const way = Math.sign(flat) || 1
+  const rate = -way * toss.turns * 0.3
+  const fallS = (-rate + Math.sqrt(Math.max(0, rate * rate + 2 * TOPPLES * Math.abs(flat)))) / TOPPLES
+  const slides = Math.hypot(speed.x, speed.y) * KEEPS_ON_DIRT
+  const slideS = slides / DRAG
+  const target = inFlight(flight, flightDuration).center
+    .add(speed.clone().setZ(0).setLength((slides * slideS) / 2))
+  return {
+    ...flight, flightDuration, flat, way, rate, fallS, slides, slideS,
+    targetX: target.x, targetY: target.y, restDuration: flightDuration + Math.max(slideS, fallS + HOP_S),
+  }
+}
+
+function inFlight({ startCenter, startRot, speed, axis, toss }, dt) {
+  const center = startCenter.clone().addScaledVector(speed, dt)
+  center.z -= 0.5 * GRAVITY * dt * dt
+  return { center, rotation: new Quaternion().setFromAxisAngle(axis, toss.turns * dt).multiply(startRot) }
+}
+
+function tossedBat(drop, dt) {
+  const { flightDuration, flat, way, rate, fallS, slides, slideS, speed, axis } = drop
+  const { center, rotation } = inFlight(drop, Math.min(dt, flightDuration))
+  const since = dt - flightDuration
+  if (since > 0) {
+    // What is left between the bat and the dirt, then a small hop of the end that fell.
+    const s = Math.min(since, fallS)
+    const hop = clamp((since - fallS) / HOP_S, 0, 1)
+    const left = since < fallS ? Math.abs(flat) - rate * s - 0.5 * TOPPLES * s * s : HOP * Math.min(1, Math.abs(flat) / 0.4) * 4 * hop * (1 - hop)
+    rotation.premultiply(new Quaternion().setFromAxisAngle(axis, way * left - flat))
+    const u = Math.min(since, slideS)
+    center.add(speed.clone().setZ(0).setLength(slides * u - 0.5 * DRAG * u * u))
+    center.z -= lowestBatPoint(center, rotation)
+  }
+  return { position: center.addScaledVector(X_AXIS.clone().applyQuaternion(rotation), -BAT_COM), rotation }
 }
 
 function horizontalOffset(drop, dt) {
@@ -282,6 +336,7 @@ function horizontalOffset(drop, dt) {
 // Returns null before `drop.at`.
 export function batPose(drop, t) {
   if (!drop || t < drop.at) return null
+  if (drop.toss) return tossedBat(drop, t - drop.at)
   const dt = t - drop.at
   const { flightDuration, skipDuration, slideDuration, restDuration } = drop
 
@@ -296,7 +351,7 @@ export function batPose(drop, t) {
     center.x = drop.startCenter.x + dx
     center.y = drop.startCenter.y + dy
     if (dt <= flightDuration) {
-      center.z = drop.startCenter.z + drop.vz0 * dt - 0.5 * GRAVITY * dt * dt
+      center.z = drop.startCenter.z - 0.5 * GRAVITY * dt * dt
       const u = flightDuration > 1e-6 ? ease(dt / flightDuration, 0, 1) : 1
       rotation.slerpQuaternions(drop.startRot, drop.landRot, u)
     } else if (dt <= flightDuration + skipDuration) {

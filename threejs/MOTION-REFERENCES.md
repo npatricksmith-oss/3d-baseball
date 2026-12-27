@@ -511,8 +511,9 @@ ball until it is in the mitt. The viewer now does this (`CHECK` in
   hitter's shoulders out.
 - He steps back into his stance in 0.6 s and looks at the pitcher again.
 - On ball four the game sends him about 0.7 s after the bat stopped. He
-  stands up as he brings the bat back, and goes from there: the bat tossed
-  toward his dugout, a walking first step and an upright jog.
+  stands up and goes from there: the bottom hand takes the bat straight from
+  where it stopped to the toss ("The bat after a walk"), then a walking first
+  step and an upright jog.
 
 The way of the bat back is its recorded way in reverse.
 
@@ -982,6 +983,33 @@ forearm, and the pitcher hears it in his cap
 Not from a source: how long the sign and the nod take, how often a pitcher
 shakes his head, and which pop-ups are too short or too far to take the mask
 off.
+
+## The throw back to the pitcher
+
+Nathan saw that this throw looked wrong: the catcher stood up, turned fully side-on and
+threw with the leg kick of a throw to second base. Broadcasts mostly cut away before it.
+Two MLB clips in which the announcers talk with a guest stay on the center-field camera
+between pitches, so they show it whole:
+
+| Clip | Throws read (seconds into the clip) | How he throws |
+| --- | --- | --- |
+| [Dontrelle Willis in the booth, Miami, June 9, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/3387229d-cf1d0c93-4c3cac9d-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 70.72, 229.36 | On both knees |
+| [Bob Kendrick in the booth, Kansas City, June 26, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/26/4a6c25ab-c3431832-0ee09716-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | 80.08, 192.28 (home), 237.93 (visitors) | Home: the throwing-side knee stays up. Visitors: on both knees |
+
+Read by eye from stills around the moment the ball leaves the hand:
+
+| What he does | In the viewer (`knee-throw.js`) |
+| --- | --- |
+| The ball goes 1.3 to 2 s after the catch. | About 1.6 s |
+| He is tall on his knees 0.6 to 0.45 s before the release, chest turned away by 45 to 60 degrees. A man with a knee up turns farther. | `turn` |
+| The ball goes up close beside his ear and behind the helmet, elbow bent, and leaves above and outside his head. | `ARM` |
+| The mitt comes across in front of his chest and falls away. On two knees it hangs long beside him. With a knee up he tucks it in at his belt and lets it hang later. | `MITT`, `tuck` |
+| As he lets go his weight goes over the knee on the mitt's side and that shoulder drops. | `slide`, `lean` |
+| The arm finishes softly across his chest and is down by his side 0.6 to 0.9 s after the release. | `ARM` |
+| He stays on his knees to watch it, and only then crouches. | `RETURN.watch` |
+
+Not from a source: that half of the catchers keep a knee up. Nearly all the throws found
+were from the knees, and one was from a stand, but these are only a few catchers.
 
 ## Head first, feet first and round a tag (#239)
 
@@ -1622,8 +1650,58 @@ with a smaller step and hop, which is **an estimate**.
 | Source | What it gives | In the viewer |
 | --- | --- | --- |
 | [Alonso, 2024-06-05](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/8954961d-90a62560-a8d71d1c-csvm-diamondx64-asset_1280x720_59_4000K.mp4) and [Santana, 2024-06-13](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/13/fde4b232-33618888-7b8a80d4-csvm-diamondx64-asset_1280x720_59_4000K.mp4) | He runs with his hips over his steps, bent a little forward, with the glove in front of his ribs and the other arm swinging. He looks down at the base, steps on it with one foot and runs on for some steps | `runsWithIt`, `findsBag` in `defense.js`; `stepsOn`, `OVER_BAG` in `ease-down.js` |
+| The owner's reference film of a pitcher who covers first, not in the repository | He takes the toss at his chest, holds it there in both hands, bent forward, with his eyes down on the base. He steps on it with his right foot and walks on for some steps before he lets go of the ball with his bare hand | `tossOnTheWay` in `defense.js`; `past`, `ROUND` in `ease-down.js`; `WALKS_ON` in `defense.js` |
 
-How far he leans, how far he looks down and how he slows down after the base are **by eye**.
+How far he leans, how far he looks down and how he slows down after the base are **by eye**. That a pitcher comes
+round to the infield as he slows down is **an estimate**. In the game he can reach the base with either foot.
 
 **Still different:** Santana gets to the base in a full running stride. The recording slows our man down before the
 base, so his steps are short and his hips are low there.
+
+## The bat after a walk
+
+Until December 27 a hitter with his base let the bat fall beside the plate. Real hitters toss it to where the bat boy
+picks it up. Read frame by frame from 15 MLB walks of 2026. The time is when the bat leaves the hand in the clip.
+
+| Source | Released | What it shows |
+| --- | --- | --- |
+| [Mitchell](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/28/b2f88712-92f5613b-94d29696-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), left-handed, dugout ahead of him | 5.12 s | The bat hangs from his front hand, almost straight down. A short swing forward, and the hand floats up beside his face. The other hand stays folded at his chest. |
+| [Alonso](https://bdata-producedclips.mlb.com/2ceab86e-95ff-4165-a8f7-e68cd7e38685.mp4), right-handed, dugout behind him | 4.40 s | Both hands bring the bat down in front of his belt. The front hand tosses it from beside his thigh and stays low. |
+| [Caissie](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/20/8c834291-de74e72c-6ee7e38f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), left-handed, dugout across the plate | 1.80 s | Across his body and quick, on his first step. |
+| [Gelof](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/06/27841b4d-e246c84d-437dedce-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Contreras](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/08/76074be4-51b8d458-937c5f51-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Rafaela](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-07/01/46b576ee-ab1f8da0-97252f6f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Lewis](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/03/2c1f838e-a00c4183-cabb6c55-csvm-diamondgcp-asset-4000K.mp4) | about 2.5 s, 2.2 s, 3.6 s, 6.15 s | The same underhand toss with one hand. |
+| [Altuve](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/30/af9903e7-f9f73743-b88d5198-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Stewart](https://bdata-producedclips.mlb.com/4a9ec180-8e2f-4147-91f3-718aa95c762c.mp4), [Machado](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/22/c832eb08-7b309330-eb6a46bf-csvm-diamondgcp-asset-4000K.mp4), [Bauers](https://bdata-producedclips.mlb.com/0607d22b-2de6-4fc4-80df-98d2cb2f6a72.mp4), [Carpenter](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-04/22/f0e20d89-eae37955-f0492eb0-csvm-diamondgcp-asset-4000K.mp4), [Bleday](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/15/4448fff7-bce8febd-64436113-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Shaw](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/15/0851af72-f23dc516-3c378bae-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), [Olson](https://bdata-producedclips.mlb.com/2c566f5b-f5b7-4a97-a31d-cce95ec9845b.mp4) | not timed | The same toss, toward their own dugout. |
+
+What they have in common, and where it is in `bat-toss.js`:
+
+- The bottom hand tosses it, low, toward his own dugout. He looks that way.
+- The hand opens at about the height of his belt, with the arm on its way up (`LINE.leaves`).
+- The bat turns end over end at about 4 radians a second and lands 3 to 4.5 m away. Ours turns at 2 to 3.6 (`TURNS_AT`)
+  and lands 3.3 to 4.8 m away. These values are read **by eye** from one camera.
+- The hand stops low or beside his face (`LINE.low`, `LINE.high`). How many men do each is **an estimate**.
+
+One who runs on a foul after a held-up swing only lets the bat fall.
+
+**Still different:** some hitters carry the bat far up the line before they toss it. Most real hitters walk a few steps
+first; ours jogs at once, because the track of the game does so.
+
+## "I got it": the first baseman takes the ball to the bag himself
+
+He used to lift his free hand over his shoulder. Nathan (2026-12-27): he should hold the arm out more level, palm to the
+pitcher, "stay there, I got it". `wave-off.js` draws it.
+
+Films of four first basemen (MLB.com game highlights, not in the repository): Ildemaro Vargas in "Gerardo Carrillo escapes a
+bases-loaded jam in the 8th", Ryan Vilade in "Bryan Baker secures Rays' 4-3 victory", Jared Young in "Daniel Duarte closes out
+the Mets' 6-5 win", and Eric Wagaman in "Calvin Faucher seals the shutout win". Many other first basemen give no signal.
+
+| In the films | In the viewer |
+| --- | --- |
+| The arm is out 0.25 to 0.5 s after he has the ball, and down 0.9 to 1.6 s after it | Out 0.42 s after the call, down by 1.35 s after it (`RISE`, `DOWN`) |
+| The hand is between the shoulder and the chest, the arm nearly straight | At shoulder height or up to 8 cm lower, elbow 140 to 165 degrees (`signalOf`) |
+| The hand is open and loose, and each man does it differently | Fingers tipped 14 to 28 degrees to the pitcher; the player number gives the man's own signal. The amounts are **by eye** |
+| The ball stays in the glove, at the belt or lower | The glove comes up to the belt, elbow down (`ballToBelt`) |
+
+A left-handed thrower has his glove on the pitcher's side. He takes the arm in as he turns his back to run, which is **an
+estimate**: all four men on film throw right-handed.
+
+**Still different:** the real hand often hangs with the fingers down. Ours stays up with the palm to the pitcher, as Nathan
+asked. Real men also lean more into the run, and their glove swings lower with the stride.

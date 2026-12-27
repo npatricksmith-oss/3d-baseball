@@ -220,7 +220,7 @@ function reach(release, { after = 0, shoulder, spine, chest, side, length, soft 
 }
 
 // An arm from its four angles in degrees, on the side of the chest that `side` gives.
-function placed({ shoulder, spine, chest, side, length }, angles) {
+export function placed({ shoulder, spine, chest, side, length }, angles) {
   const [raise, ahead, laid, bend] = angles.map((a) => a * deg)
   const up = spine.clone().normalize()
   const front = forward(chest)

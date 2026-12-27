@@ -520,13 +520,16 @@ takes 0.26 s from behind the mitt and 0.38 s from behind the shin guard. Many re
 taken pitch end before that, so the viewer lets the catcher finish while
 everyone else waits.
 
-**Throw back.** After a taken pitch or a swing and a miss he stands up and
-throws the ball back to the pitcher, then goes down into his stance for the
-next pitch (`return-throw.js`, #191, #234). The pitcher steps back, takes the
+**Throw back.** After a taken pitch or a swing and a miss he comes up on his knees
+and throws the ball back to the pitcher with a short, easy arm, then goes down into his
+stance for the next pitch (`return-throw.js`, `knee-throw.js`, #191, #234). About half
+of the catchers go down on both knees. The others keep the knee on the throwing side
+up. Each man always does it his own way. The pitcher steps back, takes the
 ball and gets into his own setup. The hitter brings the bat back and steps back into his stance.
-It leaves his hand about 1.1 s after the catch at 21 m/s (47 mph) and arrives
-about 0.9 s later. No source gave these times. They are estimates, in `RETURN`
-at the top of the file. With nobody on, the next pitch waits for the throw,
+It leaves the catcher's hand about 1.6 s after the catch at 21 m/s (47 mph) and arrives
+about 0.9 s later. He stays on his knees until the pitcher has it. His motion and its
+times come from [film](./MOTION-REFERENCES.md#the-throw-back-to-the-pitcher). The speed of
+the ball and the pitcher's and hitter's times are estimates, in `RETURN` at the top of the file. With nobody on, the next pitch waits for the throw,
 about 1.5 s longer than before. With men on, it fits in the time the runners
 take to go back. He throws it back too when he lets a man steal without a
 throw. There is no throw back after a third out, a ball in the dirt or a hit
@@ -764,8 +767,11 @@ hand off once the bat has come round. The others keep both hands on it. A
 hitter who runs then lets go with his top hand, if it is still there. His bottom hand brings
 the bat down to his side for a step or two (`bat-carry.js`, 0.42 s, an
 estimate) and opens, and the bat falls behind him. On a walk or hit-by-pitch
-both hands keep the bat until he leaves the box, and he tosses it gently
-toward the batting team's dugout. On a hit-by-pitch the batter flinches,
+both hands bring the bat down in front of his belt. The top hand lets go, and
+the bottom hand swings the bat low and tosses it underhand toward his own
+dugout for the bat boy (`bat-toss.js`). It turns end over end, lands 3 to 5 m
+from him and slides to a stop. His hand stops low or floats up beside his face,
+drawn from his player ID. On a hit-by-pitch the batter flinches,
 pulls away from the plate, turns his back toward the incoming ball and
 reacts to the height of the hit (ducking on a high pitch, turning on a
 mid-body hit, glancing down on a low hit) while keeping his hands on the bat
@@ -847,6 +853,10 @@ repeats the last place of everyone, so men on the run seemed to stop for a momen
 `keepRunning` leaves that sample out (#247).
 A fielder who takes the ball to a base himself, as a first baseman does on a ground
 ball, steps on it with one foot and runs on over it for a few steps (`stepsOn`).
+A pitcher who covers first steps on the base with the ball, walks on, lets his arms come
+down and comes round to the infield (`past`, `ROUND`, `WALKS_ON`). He runs with his hips along his
+way while he takes the toss, bent over the ball with both hands at his chest, and looks
+down for the base (`tossOnTheWay`, `ON_THE_WAY`, `TOSS_BEHIND`).
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
@@ -1391,10 +1401,12 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   the pickup at 1.683 s and the touch at first at 3.783 s.
 - When the first baseman keeps a grounder and waves the pitcher off, the
   exporter records who called and when (`firstBaseCall`). `wave-off.js`
-  keeps the ball in his glove and raises his free hand, open palm to the
-  pitcher, then brings it down before he steps on the bag. The game already
-  has the pitcher pull up 0.3 s after the call. Expect about two a game: try
-  whole game 1, pitch 32. The times of the raise are estimates by eye.
+  keeps the ball in his glove at his belt and holds his free arm out level,
+  open palm to the pitcher ("stay there, I got it"), then brings it down
+  before he steps on the bag. Each man holds it a little differently. The game
+  already has the pitcher pull up 0.3 s after the call. Expect about two a
+  game: try whole game 1, pitch 32. The times come from four MLB films
+  (`MOTION-REFERENCES.md`).
 - **Receive** goes to whoever made the catch, including a pitcher covering
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
