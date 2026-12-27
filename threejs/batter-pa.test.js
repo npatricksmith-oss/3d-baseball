@@ -139,7 +139,7 @@ test('a close game lifts the home introduction, with the song under the call and
   pa.select(old, hot, walk, 4)
   const levels = { cheer: 0, applause: 0 }
   const update = (at, skip = false) => pa.update(ctx, {}, skip, at, 1, levels, .9)
-  assert.ok(update(plan.at + .2) < .6)
+  assert.equal(update(plan.at + .2), .32)
   assert.ok(levels.applause > 0)
   assert.equal(starts.length, 1)
   update(plan.at + .3)
@@ -154,6 +154,29 @@ test('a close game lifts the home introduction, with the song under the call and
   assert.equal(stops.length, 2)
 })
 
+test('intermission music can continue softly under a visiting name without a personal walk-up', async t => {
+  const { pa, starts, ctx } = await announcer(t)
+  const home = make(41, 3, 22, names[2])
+  home.pitch.before.inning = 1
+  const visitor = make(42, 4, 23, names[3], true)
+  visitor.pitch.before.inning = 2
+  const change = { duration: 29, walkUpAt: 14 }
+  let overlaps = 0
+  for (let seed = 0; seed < 10; seed++) {
+    const music = musicCues(home, visitor, change, seed)
+    assert.deepEqual(music.map(c => c.kind), ['change'])
+    const intro = batterIntro(home, visitor, change, seed)
+    const at = intro.parts.at(-1).at + .1
+    if (music[0].at + music[0].length <= at) continue
+    pa.select(home, visitor, change, seed)
+    assert.equal(pa.update(ctx, {}, false, at, 1), .32)
+    assert.equal(pa.update(ctx, {}, false, intro.end + .5, 1), 1)
+    overlaps++
+  }
+  assert.ok(overlaps > 0)
+  assert.equal(starts.length, overlaps)
+})
+
 test('a speed change cannot replay the current word or a completed introduction', async t => {
   const { pa, starts, ctx, stops } = await announcer(t)
   const visitor = make(54, 1, 4, names[0], true)
@@ -163,7 +186,7 @@ test('a speed change cannot replay the current word or a completed introduction'
   const update = (at, rate, skip = false) => pa.update(ctx, {}, skip, at, rate)
   pa.select(visitor, next, sides, 1)
   for (const part of fast.parts) update(part.at, 2)
-  const after = fast.end + .15
+  const after = Math.max(fast.end, normal.at) + .15
   assert.ok(after > normal.at && after < normal.end)
   update(after, 2)
   update(after, 1)

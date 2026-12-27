@@ -1445,7 +1445,8 @@ impl League {
     /// Everything of a regular-season day that comes before its games.
     pub(crate) fn regular_morning(&mut self) -> Vec<Job> {
         let day = self.day + 1;
-        if self.day.is_multiple_of(self.trade_cfg.week_days.max(1)) {
+        let new_week = self.day.is_multiple_of(self.trade_cfg.week_days.max(1));
+        if new_week {
             // A month before the deadline each club looks at where it stands.
             if self.plan_day() == Some(self.day) {
                 self.pick_plans();
@@ -1454,11 +1455,15 @@ impl League {
             // and all season they look at the free agents (§6.6 item 4).
             if self.trade_window_open() {
                 self.cpu_trades();
-                self.week_offer();
             }
             self.cpu_signings();
         }
         self.cpu_moves();
+        // The offer to the owner comes after every other move of the morning, so that it is still
+        // as good when he reads it.
+        if new_week && self.trade_window_open() {
+            self.week_offer();
+        }
         // The day's big-league games, then its farm games: one batch, merged in id order.
         let games: Vec<(u32, TeamId, TeamId)> = self.schedule.games_on(day).iter().chain(self.farm.schedule.games_on(day)).map(|g| (g.game_id, g.away, g.home)).collect();
         self.start_debut_clocks(&games);

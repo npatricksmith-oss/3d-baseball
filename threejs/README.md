@@ -104,6 +104,12 @@ has loaded.
     `.json` recording. A recording with more than two plays opens as a game. It also works without the launcher.
   - `saved-play.js` reads the two older files. A play that is damaged, or that has only a note and no
     recording, is refused with the reason. An old save without its own park gets the exhibition's, and says so.
+- As each hitter walks up, a card shows his name, uniform number, position and a fact from the
+  roster or the game so far. The previous hitter leaves the score box when his turn ends.
+  The new hitter takes his place when the next pitch comes up.
+  League hitters get season average, home runs and runs batted in
+  when those figures are available. Otherwise look for today's hits and at-bats, home runs,
+  runs batted in and walks. The card works with sound off and clears before the pitch.
 - Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**.
   If you skip a hitter’s whole turn, the announcer skips his name and the DJ skips his walk-up song.
   Switch back to **Every pitch** during a play to get the next hitter’s entrance.
@@ -1737,10 +1743,12 @@ as the hitter starts in and cheers when the PA announcer finishes his name.
 The first time through each lineup you’ll hear “Batting first”, “Batting
 second” and so on. Listen for “Now batting” on later trips. A pinch hitter
 gets a fresh introduction, even if the previous hitter was already announced.
-The organist can play the Can-Can after a second out and leads “Take Me Out
-to the Ball Game” at the seventh-inning stretch. Other breaks mix rock, pop,
-rap beats and reggaetón with the ballpark band.
-Some breaks stay quiet. **Music** adjusts just the music, down to silence at the left.
+The organist can play the Can-Can after a second out. Every change of sides
+gets music, including extra innings. After the top of the seventh the organist
+leads “Take Me Out to the Ball Game”. Other inning breaks mix rock, pop,
+rap beats, reggaetón and country with the ballpark band. After the top of
+the first and bottom of the fourth, the stadium announcement goes first.
+**Music** adjusts just the music, down to silence at the left.
 On a phone, tap **More** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
 for the original recordings, name coverage and listening checks.
