@@ -21498,7 +21498,8 @@ mod tests {
     // An outfielder runs down a deep fly on a direct route. On the owner's saved play (seed
     // 67906, play 10) he looped 8.45 m wide toward the wall and back, because his read put a
     // spinning ball's landing spot far from the real one. In three games, on each catch in the
-    // air after a run of 15 m or more, take how far he strays from the straight line.
+    // air after a run of 15 m or more, take how far he strays from the straight line. A ball
+    // between two men does not count: one of them first runs behind the other to back him up.
     #[test]
     fn outfielders_run_down_deep_flies_without_circling() {
         let mut strays = Vec::new();
@@ -21517,6 +21518,15 @@ mod tests {
                 let (Some(p0), Some(p1)) = (pts.first(), pts.last()) else { continue };
                 let chord = Vec3::new(p1.x - p0.x, p1.y - p0.y, 0.0);
                 if m::hypot(chord.x, chord.y) < 15.0 {
+                    continue;
+                }
+                let between = step.viz.actors.iter().any(|(id, track)| {
+                    *id != f_id
+                        && id >> 7 == f_id >> 7
+                        && (7..=9).contains(&(id & 0x7F))
+                        && track.iter().rfind(|(t, _)| *t <= t_sec).is_some_and(|(_, p)| m::hypot(p.x - p1.x, p.y - p1.y) < 12.0)
+                });
+                if between {
                     continue;
                 }
                 let u = chord.normalized();
