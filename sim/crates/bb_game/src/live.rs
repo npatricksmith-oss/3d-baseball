@@ -32521,7 +32521,7 @@ mod tests {
             "the ball in the infield: he slides into third"
         );
         let diff = sim.t - t0 - run_time_from(BASE_L, 0.0, v, tau);
-        let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) - run_time_from(BASE_L, 0.0, v, tau);
+        let planned = run_time_rounding(0.0, 3.0 * BASE_L, 0.0, v, tau, None) + come_in::slide_cost_s(v) - run_time_from(BASE_L, 0.0, v, tau);
         assert!((diff - 7.41).abs() < 0.1, "home to third less home to first {diff:.3} s (Statcast 7.41 s)");
         assert!((diff - planned).abs() < 3.0 * DT, "legs {diff:.3} s, planned {planned:.3} s");
     }
