@@ -30,7 +30,7 @@ const WAYS = 24
 const STEP_MPS = 1.35 // slower than this he keeps his face to the ball (motion.js)
 const HASTE_MPS = 2.4 // with a runner on his way in there is less time
 const BODY_M = { dive: 1.9, slide: 1.5 } // how far his body lies behind the base
-const OVER_M = 0.8 // a ball this near a runner on his stomach is taken over him
+const OVER_M = 1 // a ball this near a runner on his stomach is taken over him
 const SOON_S = 0.5 // and he waits for one that comes this soon after he would be up
 const STRAIGHT_S = 0.45 // after the ball is in his glove
 const RISING_M = 0.2 // his knees and feet swing out that much as he gets up
@@ -109,11 +109,13 @@ function stayDown(play, more = 0) {
     const [body] = lying(play, runner).filter(({ dive, from }) => dive && from === e.leave)
     const over = duties(play, null, () => true).filter(({ ball, catching: { at } }) => ball && at > e.leave && at < e.up + SOON_S &&
       alongside(body, new V(...e.to).setZ(0), ballAt(play.ball, at).setZ(0)) < OVER_M)
+    if (!over.length) return 0
     const wait = Math.max(0, ...over.map(({ catching: { at } }) => at + STRAIGHT_S - riseAt(e))) + more
-    // Unless he is off again by then, or the play is over.
+    // Never delay his next advance. Prefer to show him get up, but on
+    // a late throw he can still be on the ground when the replay ends.
     const gone = (t) => flat(runner.track, t).distanceTo(new V(...e.to).setZ(0)) > ON_BAG_M
     for (let t = e.up; t <= e.up + wait + 0.1; t += DT) if (gone(t)) return 0
-    return e.up + wait > play.duration - 0.2 ? 0 : wait
+    return !more && e.up + wait > play.duration - 0.2 ? 0 : wait
   }
   const list = play.divesBack.map((dive) => {
     const e = divesBack(play).find(({ runner, leave }) => runner === dive.runner && leave === dive.leave)
