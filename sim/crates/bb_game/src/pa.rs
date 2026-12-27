@@ -11,7 +11,7 @@ use bb_agents::count_swing::CountSwing;
 use bb_agents::runners_swing::RunnersSwing;
 use bb_agents::motor::{ReleaseNoise, SwingNoise, execute_release, execute_swing};
 use bb_agents::pitcher::{PitchDef, PitchIntent, PitcherAttrs, plan_release, plan_release_seeded};
-use bb_agents::swing::{BatterAttrs, SwingTemplate, apply_placement, plan_swing};
+use bb_agents::swing::{BatterAttrs, SwingTemplate, apply_placement, plan_swing, stop_reaction};
 use bb_math::{KeyedRng, Purpose, RngKey, Vec3, m};
 use bb_observe::{BallObs, Count, PitchType, ReleaseObs, spin_signature};
 use bb_physics::flight::{Crossing, DT_PITCH, fly};
@@ -829,7 +829,7 @@ pub fn simulate_pitch_called(
         zone,
         &mu.discipline,
         own,
-        edge,
+        edge - batter::STOP_OPTION_RUNS,
         mu.env.ball.radius,
     );
 
@@ -874,7 +874,7 @@ pub fn simulate_pitch_called(
         // Phase rate may change ±10% over the swing still to come after motor latency.
         let dt_lim = mu.template.adj_phase_frac * (t_aim - (t_commit + pc.latency)).max(0.0);
         let t_aim0 = t_aim;
-        let t_abort = swing.t_start() + mu.template.abort_time_frac * (swing.t_c - swing.t_start());
+        let stop_s = stop_reaction(&mut rng(seed, play, BATTER, Purpose::SwingStop, 0));
         let v_adj = mu.batter.adjustability;
         let mut t_last = t_commit;
         loop {
@@ -890,7 +890,7 @@ pub fn simulate_pitch_called(
             let post2 = bank.posterior();
             let dom = bank.dominant();
             // He can stop the swing only until his commit point (agent-models §3.6; owner Q107).
-            if t_now < t_abort && t_now <= t_aim - batter::CHECK_COMMIT_S {
+            if t_now + stop_s < swing.t_c {
                 // His bat has already moved toward his new estimate, so the limit counts from
                 // where it is now (approximately: the remaining budget from his commit plan).
                 let doubt2 = doubt_at(&bank, t_now, t_aim, t_commit, t_aim0);
@@ -911,7 +911,7 @@ pub fn simulate_pitch_called(
                     && call.swing != SwingCall::Always
                 {
                     // Brake after motor latency; the rules judge the result (rules-spec §4.5).
-                    swing.t_brake = Some(t_now + pc.latency);
+                    swing.brake(t_now + stop_s);
                     check = true;
                     break;
                 }
@@ -931,6 +931,7 @@ pub fn simulate_pitch_called(
             let mut s2 = apply_placement(&planner(cur, t_aim), &ex.placement);
             s2.start_no_earlier_than(t_commit);
             s2.t_brake = swing.t_brake;
+            s2.brake_s = swing.brake_s;
             swing = s2;
         }
         aim_error = truth_err(cur, t_aim);

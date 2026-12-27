@@ -290,7 +290,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
     let batter_attrs = step.viz.batter_attrs.as_ref();
     if let (Some(at), Some(ba)) = (batter_spot, batter_attrs) {
         use bb_agents::swing::{
-            BRAKE_S, PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
+            PRE_SWING_LOAD_S, TAKE_HOLD_END_S, TAKE_RETURN_S, SwingTemplate,
             default_launch_target, load_bat_pose, load_bat_state, spherical_axis_omega,
         };
         let def_launch = default_launch_target(ba, at);
@@ -299,7 +299,7 @@ pub fn encode(step: &PitchStep, st: &RulesState, rosters: &crate::roster::Roster
             use bb_physics::contact::BatPose;
             let t0 = sw.t_start();
             let t1 = match sw.t_brake {
-                Some(tb) => (tb + BRAKE_S).min(sw.t_end()),
+                Some(tb) => (tb + sw.brake_s).min(sw.t_end()),
                 None => sw.t_end(),
             };
             let t_dec = rec.t_decide.min(t0).max(0.0);
