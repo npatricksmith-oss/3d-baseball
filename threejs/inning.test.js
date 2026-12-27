@@ -444,7 +444,8 @@ function inTheDirt(play) {
 test('a pitch ending in the dirt has no invented catch, even on strike three', () => {
   for (const call of ['Ball', 'SwingingStrike']) {
     for (const { play } of matching(call + ' in the dirt',
-      (p) => p.pitch.call === call && inTheDirt(p) &&
+      // One that gets away from the catcher he runs after and picks up (loose-pitch.test.js).
+      (p) => p.pitch.call === call && inTheDirt(p) && !p.pitch.loose &&
         (call === 'Ball' || p.pitch.before.strikes === 2))) {
       if (call === 'SwingingStrike')
         assert.equal(play.pitch.after.outs, play.pitch.before.outs + 1)
