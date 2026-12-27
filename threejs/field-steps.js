@@ -139,7 +139,7 @@ function footfalls(event, sample, sooner = 0) {
     const relax = ease(prev.at - resume, 0.24, 0.72)
     const time = relax
       ? prev.at + lerp(0.225, returnBeat(event.actor.track, prev.at), relax)
-      : last.at + i * 0.225 + (i > 1 ? 0.19 * braced : 0)
+      : last.at + i * 0.225 + (i > 1 ? 0.26 * braced : 0)
     prints.push({ at: time, side: -prev.side, returning: ease(time - resume, 0.32, 0.94) })
   }
   // Previous landing for both feet before the approach blends in.
@@ -512,7 +512,7 @@ function footwork(event, pose, base, own = null) {
       land = lerp(Math.max(land, throwAt - 0.097), throwAt - ((event.actor.id & 127) === 2 ? 0.16 : 0.14 + sooner), set)
     }
     if (throwStep && i === releaseIndex + 1) {
-      land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4 + 0.05 * braced), plant)
+      land = lerp(throwAt + 0.17, throwAt + (outfield ? 0.5 : 0.4 + 0.12 * braced), plant)
       off = Math.max(off, land + 0.082)
       // It comes down later than the beat. A man who is off to somewhere else
       // by then puts it down under himself, not where he was.
@@ -533,7 +533,7 @@ function footwork(event, pose, base, own = null) {
     if (infielder && i === releaseIndex) {
       const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
       let until = off
-      while (until < throwAt + lerp(0.26, 0.47, braced) && far(until + 0.02) < 0.6 * release.stature) until += 0.01
+      while (until < throwAt + lerp(0.26, 0.54, braced) && far(until + 0.02) < 0.6 * release.stature) until += 0.01
       off = until
     }
     // Moving faster, he is on the other foot at once.
