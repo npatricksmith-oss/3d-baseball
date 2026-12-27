@@ -13,7 +13,8 @@ const MOVING_MPS = 2
 const AT_BAG_M = 0.28
 // How far before and after the base the curve may start and end, in metres.
 // The one that asks least of his legs is drawn.
-const IN_M = [2.5, 4, 6, 8, 10, 12]
+// The first two are for one who starts from close to the base.
+const IN_M = [0.8, 1.6, 2.5, 4, 6, 8, 10, 12]
 const OUT_M = [1.2, 2, 3.5, 5, 7, 9]
 // How far the curve keeps to its own way at each end, as a share of its length.
 const EASY = 1.3
