@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-26 · #986 · The metrics ledger now has the numbers for the new fielding techniques, the backups on hits and the steals of third.
 - 2026-12-26 · #980 · Fielders take ground balls in front of them, use the bare hand or throw on the run on slow ones, and back up hits; runners steal third and are thrown out at home more; hitters shorten up with two strikes; and outfielders stand deeper in Denver.
 - 2026-12-26 · #978 · Outfielders in Denver now stand about 10 feet deeper, as they do at Coors Field, so there are half as many triples there.
 - 2026-12-26 · #941 · Outfielders, the pitcher and the first baseman now back up hits and the throws that follow, as coaches teach.
