@@ -1387,7 +1387,8 @@ function screenMap() {
 }
 
 // A dark, padded backdrop behind the plate keeps white leather and the
-// hitter's silhouette readable through the centre-field lens.
+// hitter's silhouette readable through the centre-field lens. Keep the pads
+// plain: any emblem here shows up right behind the bat.
 function backstop(parent, park) {
   let texture = null
   let bumpMap = null
@@ -1475,25 +1476,6 @@ function backstop(parent, park) {
     ctx.fillRect(0, 278, 2048, 42)
     rctx.fillStyle = 'rgba(246, 246, 246, 0.45)'
     rctx.fillRect(0, 144, 1024, 16)
-
-    for (const x of [462, 1586]) {
-      ctx.save()
-      ctx.translate(x, 232)
-      ctx.rotate(Math.PI / 4)
-      ctx.strokeStyle = '#b1beb1'
-      ctx.lineWidth = 4
-      ctx.strokeRect(-28, -28, 56, 56)
-      ctx.fillStyle = '#dfb365'
-      ctx.fillRect(-15, -15, 30, 30)
-      ctx.restore()
-
-      rctx.save()
-      rctx.translate(x * 0.5, 116)
-      rctx.rotate(Math.PI / 4)
-      rctx.fillStyle = 'rgb(232,232,232)'
-      rctx.fillRect(-15, -15, 30, 30)
-      rctx.restore()
-    }
     texture = configureCanvasTexture(canvas, T.SRGBColorSpace)
     bumpMap = configureCanvasTexture(bumpCanvas, T.NoColorSpace)
     roughnessMap = configureCanvasTexture(roughCanvas, T.NoColorSpace)

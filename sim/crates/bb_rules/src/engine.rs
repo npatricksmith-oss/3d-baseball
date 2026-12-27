@@ -793,6 +793,7 @@ fn steal_touch(
     }
     if base == 1 && sp.batter_runner == Some(agent) {
         sp.batter_runner = None;
+        let cause = sp.batter_cause();
         let forced1 = st.bases[0].is_some();
         let forced2 = forced1 && st.bases[1].is_some();
         let forced3 = forced2 && st.bases[2].is_some();
@@ -804,7 +805,7 @@ fn steal_touch(
                 runner: r,
                 from: 3,
                 to: 4,
-                cause: AdvanceCause::OnPlay,
+                cause,
             });
             forced_score = Some(r);
         }
@@ -816,7 +817,7 @@ fn steal_touch(
                 runner: r,
                 from: 2,
                 to: 3,
-                cause: AdvanceCause::OnPlay,
+                cause,
             });
         }
         if forced1 {
@@ -827,7 +828,7 @@ fn steal_touch(
                 runner: r,
                 from: 1,
                 to: 2,
-                cause: AdvanceCause::OnPlay,
+                cause,
             });
         }
         st.bases[0] = Some(agent);
@@ -835,7 +836,7 @@ fn steal_touch(
             runner: agent,
             from: 0,
             to: 1,
-            cause: AdvanceCause::OnPlay,
+            cause,
         });
         if let Some(r) = forced_score {
             score_run(st, r, ev);

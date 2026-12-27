@@ -5,6 +5,8 @@ keeps a copy of the game's replay (once per game), writes a small record under
 `<saved games>/Play reports/` and files a GitHub issue labelled `play-report` for
 the agents. If GitHub can't be reached the local record still stands and says so.
 """
+import contextlib
+import fcntl
 import json
 import math
 import re
@@ -265,6 +267,26 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     return {"replay": replay, "bytes": raw_bytes, "meta": archive_meta}
 
 
+def clean_game(raw):
+    """The game a kept report was flagged in, when it is sent through a later launcher."""
+    if not isinstance(raw, dict):
+        raise FlagError("The report does not say which game it is from.")
+    seed, mode, inning, half = (raw.get(key) for key in ("seed", "mode", "inning", "half"))
+    # A saved play and the oldest saved games have no mode of their own.
+    mode = mode or ("whole" if raw.get("whole_game") else "reel" if inning is None else "inning")
+    half = half or "both"
+    commit = raw.get("commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{0,64}", commit):
+        commit = ""  # Only a help for the agents. The report goes without it.
+    if (not isinstance(seed, str) or not re.fullmatch(r"[0-9]{1,20}", seed) or mode not in ("reel", "inning", "whole")):
+        raise FlagError("The report does not say which game it is from.")
+    if mode != "inning":
+        inning = half = None
+    elif type(inning) is not int or not 1 <= inning <= 99 or half not in ("both", "top", "bottom"):
+        raise FlagError("The report does not say which game it is from.")
+    return {"seed": seed, "mode": mode, "inning": inning, "half": half, "whole_game": mode == "whole"}, commit
+
+
 def _quote(note):
     return "\n".join("> " + line if line else ">" for line in note.splitlines())
 
@@ -359,6 +381,36 @@ def write_record(folder, record):
     raise OSError("Too many play reports in one second.")
 
 
+def update_record(path, record):
+    """Replace a record in one step, so a stop in the middle leaves the old one whole."""
+    path = Path(path)
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    new.replace(path)
+
+
+def find_record(folder, report_id):
+    """The record of a report that arrived before, as (path, record), or (None, None)."""
+    for path in sorted(Path(folder).glob("*.json"), reverse=True):
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(record, dict) and record.get("report_id") == report_id:
+            return path, record
+    return None, None
+
+
+@contextlib.contextmanager
+def sending(folder):
+    """Only one report goes to GitHub at a time, from all launchers together. So none is filed twice."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".sending", "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def file_issue(issue_title, issue_body, *, root, env, run=None):
     """Return (url, None) or (None, plain-words reason)."""
     run = run or subprocess.run  # Looked up now so tests can stand in for gh.
@@ -384,21 +436,45 @@ def file_issue(issue_title, issue_body, *, root, env, run=None):
     return (url or None), (None if url else "GitHub did not return a link.")
 
 
-def send_waiting(folder, *, root, env, run=None):
-    """File every saved report that never reached GitHub. Yields (path, url, problem)."""
+def send_waiting(folder, *, root, env, run=None, add_picture=None):
+    """File every saved report that never reached GitHub, and add the pictures that are missing.
+    Yields (path, url, problem)."""
+    folder = Path(folder)
     try:
-        paths = sorted(Path(folder).glob("*.json"))
+        paths = sorted(folder.glob("*.json"))
     except OSError:
         return
     for path in paths:
         try:
-            record = json.loads(path.read_text(encoding="utf-8"))
+            if not _waits(json.loads(path.read_text(encoding="utf-8")), add_picture):
+                continue
+            with sending(folder):
+                record = json.loads(path.read_text(encoding="utf-8"))  # Another launcher may have sent it meanwhile.
+                if not _waits(record, add_picture):
+                    continue
+                send_record(path, record, root=root, env=env, run=run, add_picture=add_picture)
         except (OSError, ValueError):
             continue
-        if not isinstance(record, dict) or record.get("issue") or not record.get("issue_body"):
-            continue
+        yield path, record.get("issue"), record.get("issue_problem")
+
+
+def _waits(record, add_picture):
+    if not isinstance(record, dict) or not record.get("issue_body"):
+        return False
+    return not record.get("issue") or bool(add_picture and record.get("picture_file") and not record.get("picture_url"))
+
+
+def send_record(path, record, *, root, env, run=None, add_picture=None):
+    """Send one saved report, or the part of it that is still missing, and write down how it went."""
+    if not record.get("issue"):
         url, problem = file_issue(record["issue_title"], record["issue_body"], root=root, env=env, run=run)
-        if url:
-            record.update(issue=url, issue_problem=None)
-            path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-        yield path, url, problem
+        record.update(issue=url, issue_problem=problem)
+        update_record(path, record)  # Before the picture: a stop now must not file it twice.
+    if add_picture and record["issue"] and record.get("picture_file") and not record.get("picture_url"):
+        try:
+            picture = (Path(path).parent / Path(record["picture_file"]).name).read_bytes()
+            record["picture_url"] = add_picture(int(record["issue"].rstrip("/").rsplit("/", 1)[-1]), picture)
+            record["issue_problem"] = None
+        except (FlagError, OSError, ValueError) as error:
+            record["issue_problem"] = f"The report was sent but its picture was not. {error}"
+        update_record(path, record)

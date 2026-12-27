@@ -147,6 +147,16 @@ impl StealPlay {
             _ => AdvanceCause::Steal,
         }
     }
+
+    /// The cause to write when the batter is safe at first on an uncaught third strike, and
+    /// for the runners he forces: the pitch that got away put him there (OBR 9.13).
+    pub fn batter_cause(&self) -> AdvanceCause {
+        match self.loose {
+            Some(Loose::WildPitch) => AdvanceCause::WildPitch,
+            Some(Loose::PassedBall) => AdvanceCause::PassedBall,
+            None => AdvanceCause::OnPlay,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

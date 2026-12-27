@@ -846,6 +846,8 @@ and runners turn and walk back, or jog if they are more than four metres away. T
 route is unchanged, but for one sample. A recording that ends between two samples
 repeats the last place of everyone, so men on the run seemed to stop for a moment.
 `keepRunning` leaves that sample out (#247).
+A fielder who takes the ball to a base himself, as a first baseman does on a ground
+ball, steps on it with one foot and runs on over it for a few steps (`stepsOn`).
 
 The recording stops a man who scores on home plate. `scorer-finish.js` carries
 the viewer's copy on: he runs through the plate, brakes to a walk and goes to
