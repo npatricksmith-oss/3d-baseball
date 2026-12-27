@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1014 · Fielders taking a force out themselves now run through the base and slow down beyond it when they have no throw to make.
 - 2026-12-27 · #1016 · None. Records only.
 - 2026-12-27 · #1013 · Hitters bunt and chase some bad pitches, ground balls slow down as on MLB video, fielders choose between a soft toss and a full throw, and batters, runners and fielders behave better after fly balls, home runs and wild throws.
 - 2026-12-27 · #1015 · The metrics ledger now has the numbers for the cutoff jobs and the other game changes of PR #1012.
