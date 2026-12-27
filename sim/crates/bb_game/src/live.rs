@@ -8793,10 +8793,14 @@ impl<'a> Sim<'a> {
             let reached = (r.s / BASE_L + 1e-6).floor() as u8;
             if deep || (reached == 3 && r.direction * r.v <= moving) { reached } else { r.start }
         };
-        let on = |b: u8| self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored && !self.scores_anyway(r, viewer) && at(r) == b);
+        let counts = |r: &&Runner| !r.out && !r.scored && !self.scores_anyway(r, viewer);
+        let on = |b: u8| {
+            let mut on_base = self.r.iter().filter(counts);
+            on_base.any(|r| r.start > 0 && at(r) == b)
+        };
         let held_home = || [2, 4].iter().any(|&j| self.seen(viewer, j).0 == Role::Relay(4)) && self.r.iter().any(|r| r.start > 0 && !r.out && !r.scored);
         let mut b = if on(2) || on(3) || held_home() { 4 } else if on(1) || deep { 3 } else { 2 };
-        for r in self.r.iter().filter(|r| !r.out && !r.scored && !self.scores_anyway(r, viewer)) {
+        for r in self.r.iter().filter(counts) {
             if let Some(target) = visible_target(r, self.f[viewer].a.throw_choice) {
                 b = b.max(target);
             }
@@ -9159,18 +9163,24 @@ impl<'a> Sim<'a> {
         // partner are known to be doing since (2026-11-21: on a blooper up the middle whose side
         // changed, seed 6 play 233, each in turn saw the other out 0.3 s late and handed it back,
         // every 0.3 s for 1.9 s).
-        match (self.known_first_out(partner, 2), self.known_first_out(side, 2)) {
+        match (self.known_first_out(partner, Some(2)), self.known_first_out(side, Some(2))) {
             (Some(p), Some(o)) if p < o => partner,
             (Some(_), None) => partner,
             _ => side,
         }
     }
 
-    /// When fielder `j` was first known to be out on the cutoff toward base `b` on this ball (his
-    /// shown jobs, `CALL_HEARD_S` ago and before); `None` if he has not been.
-    fn known_first_out(&self, j: usize, b: u8) -> Option<f64> {
+    /// When fielder `j` was first known to be out on a cutoff or relay on this ball, toward base
+    /// `b` or, for `None`, toward any (his shown jobs, `CALL_HEARD_S` ago and before), whatever
+    /// he has done since; `None` if he has not been.
+    fn known_first_out(&self, j: usize, b: Option<u8>) -> Option<f64> {
         let horizon = self.t - CALL_HEARD_S + 1e-9;
-        self.f[j].shown.iter().find(|e| e.at + 1e-9 >= self.ball_since && e.at <= horizon && e.role == Role::Relay(b)).map(|e| e.at)
+        let out = |r: Role| matches!(r, Role::Relay(x) if b.is_none_or(|b| b == x));
+        let shown = self.f[j].shown.iter();
+        shown
+            .filter(|e| e.at + 1e-9 >= self.ball_since && e.at <= horizon)
+            .find(|e| out(e.role))
+            .map(|e| e.at)
     }
 
     /// The cutoff man for the throw home from outfielder `of` (agent-models §5.7, the standard
@@ -9179,8 +9189,9 @@ impl<'a> Sim<'a> {
     /// on the cutoff keeps it, so the job does not change hands when another outfielder takes
     /// the ball over (as `second_cutoff_man`). (Before 2026-11-21 the side was where the ball
     /// was being fielded, x < −15 m; on a ball the centre fielder fielded near that line the
-    /// job changed hands every 0.3 s.) Once that man too is known to be out, the job is his.
-    /// All from what everyone has seen; a man out on the job keeps it by `stays_home`.
+    /// job changed hands every 0.3 s.) When both are known to be out, the one who went first
+    /// has it (#161). All from what everyone has seen; a man out on the job keeps it by
+    /// `stays_home`.
     fn home_cutoff_man(&self, of: usize) -> usize {
         let side = if of == 6 { 4 } else { 2 };
         let other = 6 - side;
@@ -9193,8 +9204,8 @@ impl<'a> Sim<'a> {
 
     /// Whether corner man `i`, out on the cutoff home, stays out by his own judgment, and his
     /// spot: the job would be his (`cutoff_job_as`), and he does not know the other corner man to
-    /// be out too; if he does, the man for the fielding outfielder (`home_cutoff_man`) stays and
-    /// the other goes in. (Until 2026-12-25 each went in for the other's call of 0.3 s before,
+    /// be out too; if he does, the man whose job it is by `home_cutoff_man` stays and the other
+    /// goes in. (Until 2026-12-25 each went in for the other's call of 0.3 s before,
     /// and the two traded the job every 0.3 s after a third baseman's missed dive at a ball that
     /// the centre fielder took: play 102 turned 28°.)
     fn stays_home(&self, i: usize) -> Option<Vec3> {
@@ -9950,8 +9961,10 @@ impl<'a> Sim<'a> {
             // behind third (#939): in the line of the throw if the pitcher is needed at home,
             // else as the pitcher's help, for a throw from the infield.
             // (A run from third that scores without a play has no throw home: `scores_anyway`, #162.)
-            let third = |r: &Runner| !r.out && !r.scored && (r.s / BASE_L + 1e-6).floor() as u8 == 3 && !self.scores_anyway(r, o);
-            let risp = on(2) || self.r.iter().any(third);
+            let past_third = |r: &Runner| (r.s / BASE_L + 1e-6).floor() as u8 == 3;
+            let no_play = |r: &Runner| r.out || r.scored || self.scores_anyway(r, o);
+            let on_third = self.r.iter().any(|r| past_third(r) && !no_play(r));
+            let risp = on(2) || on_third;
             let deep = self.deep_ball(from);
             if far_of == 6 && !risp && (on(1) || deep) && free.contains(&6) {
                 if o == 6 {

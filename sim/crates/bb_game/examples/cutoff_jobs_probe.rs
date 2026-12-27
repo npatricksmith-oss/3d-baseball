@@ -1,7 +1,7 @@
 //! Measuring only: the cutoff and relay jobs on balls to the outfield (#161, #162, #163,
 //! agent-models §5.7): jobs that change hands, two men on one bag, the pitcher's backups, and
 //! where the throw and the cutoff man go with a runner on third.
-//! `-- [games=100] [first_seed=0] [list]`.
+//! `-- [games=100] [first_seed=0] [list]`. `PLAY=seed:play` prints every man's job on one play.
 use bb_game::live::job_trace::{self, Tick};
 use bb_rules::Input;
 use std::collections::BTreeMap;
@@ -100,15 +100,29 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
             && want == format!("{seed}:{}", step.play)
         {
             let mut last = [255u8; 9];
-            println!("== {want} {on} got {got:?} bounce {:?}", path.bounces.first());
+            println!(
+                "== {want} {on} got {got:?} bounce {:?}",
+                path.bounces.first()
+            );
             for w in &ticks {
                 let mut key = w.job;
                 key[8] = key[8].wrapping_add(w.throw.map_or(0, |x| 100 + x.0));
                 if key != last {
                     let j: Vec<String> = (0..9)
-                        .map(|i| format!("{}:{}@{:.0},{:.0}", NAMES[i], w.job[i], w.pos[i].x, w.pos[i].y))
+                        .map(|i| {
+                            format!(
+                                "{}:{}@{:.0},{:.0}",
+                                NAMES[i], w.job[i], w.pos[i].x, w.pos[i].y
+                            )
+                        })
                         .collect();
-                    println!("{:.2} hold {:?} throw {:?} {}", w.t - t0, w.holder.map(|h| NAMES[h]), w.throw.map(|x| (x.0, NAMES[x.1], x.2)), j.join(" "));
+                    println!(
+                        "{:.2} hold {:?} throw {:?} {}",
+                        w.t - t0,
+                        w.holder.map(|h| NAMES[h]),
+                        w.throw.map(|x| (x.0, NAMES[x.1], x.2)),
+                        j.join(" ")
+                    );
                     last = key;
                 }
             }
@@ -127,7 +141,11 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                         hands.push((w.t - t0, i, b));
                         let ran = (w.pos[l] - ticks[0].pos[l]).norm();
                         if ran > 5.0 {
-                            add(n, format!("1 {what}: hands over after a run of 5 m and more, m"), ran);
+                            add(
+                                n,
+                                format!("1 {what}: hands over after a run of 5 m and more, m"),
+                                ran,
+                            );
                         }
                     }
                     last = Some(i);
@@ -136,7 +154,11 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
             if last.is_some() {
                 add(n, format!("1 {what} infielder out on a cutoff"), 1.0);
                 if !hands.is_empty() {
-                    add(n, format!("1 {what}: job changed hands {} times", hands.len()), 1.0);
+                    add(
+                        n,
+                        format!("1 {what}: job changed hands {} times", hands.len()),
+                        1.0,
+                    );
                     let s: Vec<String> = hands
                         .iter()
                         .map(|h| format!("{:.2} s {} to {}", h.0, NAMES[h.1], h.2))
@@ -162,8 +184,15 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
                     if s > DOUBLED_S {
                         add(n, format!("2 two men on base {b}, seconds"), s);
                         let v = &ticks[k - 1];
-                        let who: Vec<&str> = (0..9).filter(|&i| v.job[i] == 10 + b).map(|i| NAMES[i]).collect();
-                        say(format!("two on {b}: {} for {s:.2} s to {:.2}", who.join(" "), w.t - t0));
+                        let who: Vec<&str> = (0..9)
+                            .filter(|&i| v.job[i] == 10 + b)
+                            .map(|i| NAMES[i])
+                            .collect();
+                        say(format!(
+                            "two on {b}: {} for {s:.2} s to {:.2}",
+                            who.join(" "),
+                            w.t - t0
+                        ));
                     }
                     run = 0;
                 }
@@ -184,14 +213,21 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
         if last != 0 {
             add(n, "3 pitcher backs a base".into(), 1.0);
             if !turns.is_empty() {
-                add(n, format!("3 pitcher changes base {} times", turns.len()), 1.0);
+                add(
+                    n,
+                    format!("3 pitcher changes base {} times", turns.len()),
+                    1.0,
+                );
                 say(format!("pitcher turns {turns:.2?}"));
             }
         }
         // 4. With a runner on third, a hit to the outfield: the first throw.
         if to_of && hit {
             let (t_got, by) = got.unwrap();
-            let far = ticks.iter().find(|w| w.t >= t_got).map_or(0.0, |w| w.pos[by].norm());
+            let far = ticks
+                .iter()
+                .find(|w| w.t >= t_got)
+                .map_or(0.0, |w| w.pos[by].norm());
             let deep = if far > 85.0 { "deep" } else { "single" };
             let Some(k) = ticks.iter().position(|w| w.t > t_got && w.throw.is_some()) else {
                 add(n, format!("4 {on} {deep}: no throw"), 1.0);
@@ -199,16 +235,44 @@ fn one_game(seed: u64, list: bool, n: &mut Sums) {
             };
             let w = &ticks[k];
             let (base, to, relay, _) = w.throw.unwrap();
-            let c: Vec<String> = cutoff(w, &[2, 3, 4, 5]).iter().map(|c| format!("{} to {}", NAMES[c.0], c.1)).collect();
-            add(n, format!("4 {on} {deep}: throw to base {base}{}", if relay { " by the cutoff man" } else { "" }), 1.0);
-            add(n, format!("5 {on} {deep}: cutoff men at the release: {}", c.join(", ")), 1.0);
+            let c: Vec<String> = cutoff(w, &[2, 3, 4, 5])
+                .iter()
+                .map(|c| format!("{} to {}", NAMES[c.0], c.1))
+                .collect();
+            add(
+                n,
+                format!(
+                    "4 {on} {deep}: throw to base {base}{}",
+                    if relay { " by the cutoff man" } else { "" }
+                ),
+                1.0,
+            );
+            add(
+                n,
+                format!("5 {on} {deep}: cutoff men at the release: {}", c.join(", ")),
+                1.0,
+            );
             if let Some(&(i, _)) = cutoff(w, &[3, 5]).first().filter(|_| deep == "deep") {
-                add(n, "7 deep: relay man from his spot at the release, m".into(), (w.pos[i] - w.target[i]).norm());
+                add(
+                    n,
+                    "7 deep: relay man from his spot at the release, m".into(),
+                    (w.pos[i] - w.target[i]).norm(),
+                );
             }
             let third = (0..9).any(|i| (w.pos[i] - bases[3]).norm() < 4.0);
-            add(n, format!("6 {on} {deep}: a man at third at the release (share)"), f64::from(u8::from(third)));
+            add(
+                n,
+                format!("6 {on} {deep}: a man at third at the release (share)"),
+                f64::from(u8::from(third)),
+            );
             if on.ends_with('3') {
-                say(format!("{on} {deep} by {} t {:.2} throw {base} to {} relay {relay}; {}", NAMES[by], w.t - t0, NAMES[to], c.join(", ")));
+                say(format!(
+                    "{on} {deep} by {} t {:.2} throw {base} to {} relay {relay}; {}",
+                    NAMES[by],
+                    w.t - t0,
+                    NAMES[to],
+                    c.join(", ")
+                ));
             }
         }
     }
