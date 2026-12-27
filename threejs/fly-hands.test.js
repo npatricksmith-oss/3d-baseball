@@ -26,7 +26,9 @@ const kinds = {
   over: ({ plan }) => plan?.over && !plan.throws,
   low: ({ plan }) => plan?.low > 0.9 && !plan.throws,
   high: ({ plan }) => plan?.high > 0.9 && !plan.over && !plan.throws,
-  dive: ({ event }) => event.diving && (event.actor.id & 127) >= 7,
+  // On the run, not a man who is on the ground already and reaches for a ball that got away.
+  dive: ({ play, event }) => event.diving && (event.actor.id & 127) >= 7 &&
+    divesFor(play, event.actor, review(play).events)[0]?.speed > 1,
 }
 const games = await gamesUntil([3, 5, 11], Object.values(kinds).map((is) => (game) => catches(game).some(is)))
 const all = games.flatMap(catches)
