@@ -194,7 +194,7 @@ function visible({ play, events, timing, park }, index, t, expectedMode) {
 const highFly = (e) => e.caughtInAir && e.height > 2.79
 checkEvents('Broadcast leaves room above a high fly at 16:9', highFly, (e, game, index) => {
   visible(game, index, e.at)
-})
+}, () => fullGames(26))
 
 checkEvents('a high catch lifts the lead knee and bends into the landing', highFly, (e, { pose }) => {
   const caught = pose(e, e.at)
@@ -223,7 +223,7 @@ checkEvents('a high catch lifts the lead knee and bends into the landing', highF
     if (previous) assert.ok(forearm.angleTo(previous) < 0.46)
     previous = forearm
   }
-})
+}, () => fullGames(26))
 
 test('the home run trot plants on second without a sudden drop off the edge', (ctx) => {
   let checked = 0
@@ -260,7 +260,7 @@ test('the home run trot plants on second without a sudden drop off the edge', (c
         previous[i] = ankle
       }
     }
-    assert.ok(longest >= 80, 'one print on second for at least 80 ms')
+    assert.ok(longest >= 80, `one print on second for at least 80 ms, play ${play.index} (${play.summary}): ${longest} ms`)
     checked++
   }
   assert.ok(checked, 'no home run trots')

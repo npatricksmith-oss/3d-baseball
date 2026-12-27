@@ -58,6 +58,22 @@ fn he_throws_low_only_where_the_runner_must_be_tagged() {
 }
 
 #[test]
+fn a_runner_who_tagged_up_and_left_must_be_tagged_at_his_base() {
+    // The runner from third is 8 m off it after a caught fly, and the ball goes there.
+    for left_early in [false, true] {
+        let fx = fixture(&[(R, 3)]);
+        let inp = input(&fx, men(&fx, 3));
+        let mut st = fx.st.clone();
+        let mut sim = on_his_way(&inp, &mut st, BASE_L - 8.0, true);
+        sim.caught_at = Some(3.0);
+        let k = sim.r.iter().position(|r| r.start == 3).unwrap();
+        sim.r[k].off_base_at_catch = left_early;
+        // Off it at the catch he is out when the base is touched: the ball goes to the chest.
+        assert_eq!(sim.tag_play_at(3), !left_early, "left early: {left_early}");
+    }
+}
+
+#[test]
 fn the_throw_comes_in_at_the_height_he_means() {
     // How high the same throw from 45 m passes third base with the runner `short` m away. (Its
     // speed is never quite the one he means, and that moves both alike.)

@@ -6,6 +6,7 @@
 //! The other club is not told: a batter who is pitched around does not know it.
 
 use crate::game::Game;
+use bb_agents::runners_swing::Situation;
 use bb_agents::running::AdvanceParams;
 use bb_math::Vec3;
 use bb_observe::{Count, Hand};
@@ -86,11 +87,12 @@ impl SwingCall {
     }
 }
 
-/// What the battery's and the batter's managers want on one pitch.
+/// What the battery's and the batter's managers want on one pitch, and the runners and outs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PitchCall {
     pub pitching: Pitching,
     pub swing: SwingCall,
+    pub situation: Situation,
 }
 
 /// Where the infield stands.
@@ -399,6 +401,10 @@ impl Game {
         PitchCall {
             pitching: self.board.sides[1 - batting].pitching,
             swing,
+            situation: Situation {
+                on: self.st.bases.map(|r| r.is_some()),
+                outs: self.st.outs,
+            },
         }
     }
 }

@@ -92,6 +92,7 @@ key = (game_seed: u64, play_index: u32, agent_id: u16, purpose: u16, sub_index: 
 | `GmPersonality` | 266 | Each CPU club's GM personality (league-spec L28) |
 | `Chronicle` | 267 | The made-up hundred years before Season 1 ([league-history](league-history.md)). The subject is the year |
 | `ManagerStyle` | 268 | The clubs' field managers (league-spec §7.3 item 5). Facet 0: a club's first style. Facet 1: a man's age, style and name (the subject is his number). Facets 2 and 3: if a club's manager goes in a winter, and if the next one has managed before (the subject is the club, the draw is the season) |
+| `DayOff` | 269 | If a regular hitter has the day off (league-spec §3.3 item 6). The subject is the player, the play index is the league day, in the season's stream |
 
 **`derive(parent, child) → u64`** (`bb_math::rng::derive`): one Philox block with key `parent` and counter `[child low 32 bits, child high 32 bits, 0x44455249, 0]`; the result is output word 1 in the high half and word 0 in the low half. `stream_seed = derive(league_seed, 0x4C454147)`, `season_seed = derive(league_seed, season)`, `game_seed = derive(season_seed, game_id)`.
 

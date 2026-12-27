@@ -15,6 +15,8 @@ const point = (track, t, along) => {
 // His hands, and near the end of the barrel (m from the knob).
 const HANDS = 0.095
 const BARREL = 0.8
+// His hands have left the place where he waits this long after the start (s).
+const LEFT = 0.06
 
 function quickest(track, times, along) {
   const at = times.map((t) => point(track, t, along))
@@ -27,14 +29,14 @@ const swings = [...exportReplay(1).plays, ...checkedSwings].filter((play) => {
   return batting && !batting.take && play.bat?.length > 1
 })
 
-test('around contact the drawn bat is the bat of the game', () => {
+test('from the start of the swing to well after contact the drawn bat is the bat of the game', () => {
   let seen = 0
   for (const play of swings) {
-    const { contact } = review(play).batting
+    const { launch, contact } = review(play).batting
     // One who holds up stops his bat before it is there.
     if (play.bat.at(-1)[0] < contact) continue
     seen++
-    for (let dt = -0.025; dt < 0.085; dt += 1 / HZ)
+    for (let dt = launch + LEFT - contact; dt < 0.085; dt += 1 / HZ)
       for (const along of [0, BARREL]) {
         const apart = point(drawnBat(play), contact + dt, along).distanceTo(point(play.bat, contact + dt, along))
         assert.ok(apart < 1e-6, `play ${play.index}: ${(1000 * apart).toFixed(1)} mm apart ${dt.toFixed(3)} s from contact`)

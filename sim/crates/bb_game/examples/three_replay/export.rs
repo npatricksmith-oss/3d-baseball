@@ -304,6 +304,9 @@ pub fn pitch_catches(step: &PitchStep) -> Vec<Value> {
         if step.viz.bare_hands.contains(&(at, id)) {
             catch["bare"] = json!(true);
         }
+        if release.is_some_and(|(_, r)| step.viz.jump_throws.contains(&(r.0, id))) {
+            catch["jump"] = json!(true);
+        }
         catches.push(catch);
     }
     catches

@@ -2042,9 +2042,12 @@ pub(crate) mod tests {
             assert!(surplus <= l.trade_cfg.plain_floor * moved + 1e-6);
             gained += surplus / leagues.clone().count() as f64;
         }
-        // Less than $1.5M of worth in all for a league (a club's cap is $100M).
+        // Less than $5M of worth in all for a league (a club's cap is $100M). Straight from a
+        // draft it was $0.6M. After the winters the clubs need different things (#966), and it is
+        // $3.7M. Only a trader who sees every true skill, in a league with no scouting mistakes,
+        // gets this, and the Hub has no such league: the next test has the real one.
         assert!(
-            gained < 1.5 * crate::money::MILLION as f64,
+            gained < 5.0 * crate::money::MILLION as f64,
             "the greedy trader gained {:.2}M a league",
             gained / 100.0
         );
@@ -2267,7 +2270,8 @@ pub(crate) mod tests {
     /// (never a pick for a pick), and for one of that club's ten best players, two players or a
     /// player and a pick (the "two good players for a star" trick), or one of his players for
     /// one of them and a pick. Returns his trades, his surplus (true worth got less true worth
-    /// sent) and the true worth he got.
+    /// sent) and how much true worth he got. (A player with a bad contract is worth less than
+    /// nothing. He counts here with the size of it.)
     fn greedy_weeks(l: &mut League, weeks: usize, knows_truth: bool) -> (usize, f64, f64) {
         greedy_trades(l, weeks, knows_truth, true)
     }
@@ -2340,7 +2344,7 @@ pub(crate) mod tests {
                 if let Some((_, o, real, got)) = best
                     && l.trade(&o).is_ok()
                 {
-                    moved += got;
+                    moved += got.abs();
                     trades += 1;
                     surplus += real;
                 }

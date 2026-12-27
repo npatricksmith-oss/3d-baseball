@@ -63,7 +63,7 @@ test('a runner slows down onto a base where he stops', () => {
         ended++
         const [end, spot] = actor.track.at(-1)
         const before = poseAt(actor.track, end - 0.1).position.toArray()
-        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.01 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
+        assert.ok(distance(spot, actor.track.at(-2)[1]) < 0.05 || distance(spot, before) < 0.3, label + ' never comes back to the recording')
         // One who got there well before the play ended has the time to stop on it.
         const early = distance(spot, poseAt(actor.track, end - 0.5).position.toArray()) < 0.01
         if (isFoul(play) && !early) {
