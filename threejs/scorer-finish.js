@@ -143,11 +143,13 @@ function umpireAt(play, base, role) {
   }
 }
 
-// The first way to his dugout that keeps clear of everyone, or the clearest.
-function clearRoute(actors, actor, start, to, straights, end, umpires, { veers = VEER, wide = 0 } = {}) {
+// The first way to his dugout that keeps clear of everyone, or the clearest. All of it
+// must lie `within` where he may go.
+function clearRoute(actors, actor, start, to, straights, end, umpires, { veers = VEER, wide = 0, within = () => true } = {}) {
   let best = null
   for (const veer of veers) for (const runOn of RUN_ON) for (const radius of RADIUS) for (const straight of straights) {
     const knots = route(start, to, straight, radius, runOn, veer, end)
+    if (!knots.every(([, xyz]) => within(xyz))) continue
     let room = Infinity
     for (const [t, xyz] of knots) {
       const p = new V(...xyz)
@@ -161,7 +163,7 @@ function clearRoute(actors, actor, start, to, straights, end, umpires, { veers =
     if (!best || room > best.room) best = { knots, room }
     if (room >= SCORER_ROOM_M) return best
   }
-  return best
+  return best ?? { knots: [], room: -Infinity }
 }
 
 // A man who is out on the bases goes to his dugout from where he got up or slowed down.
