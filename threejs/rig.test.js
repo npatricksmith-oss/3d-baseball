@@ -554,7 +554,9 @@ test('field throws brace the front cleat, lead with the elbow and tuck the glove
       assert.ok(outfielder ? load.separation > (hurry > 0.9 ? 0.55 : 0.65) : load.separation < lift.separation)
       // The hand lies back behind the elbow until the last few hundredths.
       assert.ok(sample(-0.045).ahead < -0.14 && release.ahead > -0.02)
-      assert.ok(lift.bend > 80 && lift.bend < 122)
+      // Turning two he keeps the ball by his ear with the arm folded, as a catcher does.
+      const turningTwo = event.bag && throwAt - event.at < 0.5
+      assert.ok(lift.bend > 80 && lift.bend < (turningTwo ? 130 : 122))
       // From a low arm an infielder's elbow is bent a little more as he lets go.
       const low = !outfielder && ballAt(play.ball, throwAt).z < 1.6
       assert.ok(release.bend > 14 && release.bend < (low ? 55 : 48))
