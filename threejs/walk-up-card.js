@@ -17,7 +17,7 @@ export function walkUpIndex(plays, index, t, duration, opening, change, rate) {
   if (opening && t >= opening.at && t < -.4) return index
   const depart = change?.walkUp?.depart ?? change?.walkUpAt
   if (depart == null || t <= duration || t >= duration + change.duration) return null
-  const start = change.walkUp && !change.pitchers ? depart
+  const start = change.walkUp ? depart
     : Math.max(depart, change.duration - 8.2 * Math.max(1, Math.min(2, rate)))
   if (t < duration + start || !batterChanged(plays[index], plays[index + 1])) return null
   return index + 1

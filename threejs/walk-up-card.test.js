@@ -27,6 +27,11 @@ test('opening, ordinary and leadoff cards follow the walk and clear before the d
   assert.equal(at(5, ordinary), null)
   assert.equal(at(6, ordinary), 1)
   assert.equal(at(16, ordinary), null)
+  // The announcement can start immediately when a new hitter walks
+  // during a pitching change, even at half speed.
+  const relief = { walkUp: { depart: 17 }, duration: 27, pitchers: {} }
+  assert.equal(at(20, relief, .5), null)
+  assert.equal(at(21.25, relief, .5), 1)
   plays[1] = batter(21, false)
   assert.equal(at(15, sides), null)
   assert.equal(at(28, sides), 1)
