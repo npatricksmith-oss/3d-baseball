@@ -4,7 +4,6 @@ import { curve } from './kinetics.js'
 import { HIP_HALF, soleHeight, studShift } from './legs.js'
 import { highArm, sideArm, slotOf } from './throw-arm.js'
 import { BELT, flight, HANG, HANG_TOES, highest, jumps, KICK, KICK_OUT, KICK_TOES, PLANT as TAKE_OFF } from './jump-throw.js'
-import { STEP } from './flip-throw.js'
 import { FOLD, onTheRun, PLANT, stepsTo, SWING, TOES } from './run-throw.js'
 import { swingShoe } from './stride.js'
 import { steadyBeat } from './gait.js'
@@ -239,18 +238,19 @@ function plan(event, pose, base) {
   const ownSlot = release && [1, 3, 4, 5, 6].includes(event.actor.id & 127) ? Math.max(...slots) : 0
   // How much sooner that front foot goes, when he has the time.
   const sooner = 0.028 * ownSlot * ease(throwAt - event.at, 0.65, 0.9)
-  const throwStep = release !== null && !release.flip && releaseIndex < Infinity
+  const throwStep = release !== null && !release.flip && !release.steps && releaseIndex < Infinity
   // With time he plants his front foot, and the hips ride over it. Hurried or
   // on the run he takes the short step that comes next.
   const planted = throwStep ? release.strides ?? release.planted ?? 0 : 0
   // For an underhand toss he steps at the target too, short and low, and
   // follows the ball. At a full run, or going across the toss or away from it,
   // he tosses it in stride. How far his hips go at the target in the step:
-  const tossed = release?.swung ? -STEP.land : TOSS_STEP
-  const gained = release?.flip
+  const way = release?.steps
+  const tossed = way ? -way.land : TOSS_STEP
+  const gained = release?.flip || way
     ? release.pelvis.clone().sub(sample(throwAt - tossed).pelvis).dot(forward(angle(event.target))) : 0
-  const tossStep = release?.flip
-    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / tossed, 1.5, release.swung ? 5 : 4)) : 0
+  const tossStep = release?.flip || way
+    ? (1 - ease(release.speed, 3.8, 6.5)) * (1 - ease(release.speed - gained / tossed, 1.5, way ? 5 : 4)) : 0
   const plant = throwStep
     ? Math.max(planted, 1 - ease(release.speed, 0.75, 3.92)) : 0
   const steps = [[], []]
@@ -351,24 +351,26 @@ function plan(event, pose, base) {
     if (tossStep && !anchor && i === releaseIndex) {
       // Moving at the target he lands on a bent knee, not on a long straight leg.
       const aim = angle(event.target)
-      const ahead = point(pelvis, aim, side * 0.15, release.swung ? STEP.ahead * release.stature : clamp(0.44 - gained, 0, 0.3), 0)
+      const ahead = point(pelvis, aim, side * 0.15, way ? way.ahead * release.stature : clamp(0.44 - gained, 0, 0.3), 0)
       ankle.lerp(ahead.setZ(0.092), tossStep)
       toe = turn(toe, aim + side * 0.2, tossStep)
       land = lerp(land, throwAt - tossed, tossStep)
       const far = (at) => sample(at).pelvis.distanceTo(ankle.clone().setZ(pelvis.z))
       let until = throwAt + 0.06
-      while (until < throwAt + 0.24 && far(until + 0.03) < 0.42) until += 0.03
+      // Walking on, he keeps it down until the other one is.
+      const [last, most] = way ? [way.through + 0.05, 0.5] : [0.24, 0.42]
+      while (until < throwAt + last && far(until + 0.03) < most) until += 0.03
       off = lerp(off, until, tossStep)
     }
-    if (release?.swung && !anchor && i === releaseIndex - 1) {
+    if (way && !anchor && i === releaseIndex - 1) {
       const aim = angle(event.target)
-      ankle.lerp(point(release.pelvis, aim, side * 0.13, -STEP.behind * release.stature, 0).setZ(0.092), tossStep)
+      ankle.lerp(point(release.pelvis, aim, side * 0.13, -way.behind * release.stature, 0).setZ(0.092), tossStep)
       toe = turn(toe, aim + side * 0.5, tossStep)
       land = lerp(land, Math.min(land, throwAt - 0.34), tossStep)
-      off = lerp(off, throwAt + STEP.leaves, tossStep)
+      off = lerp(off, throwAt + way.leaves, tossStep)
     }
-    if (release?.swung && !anchor && i === releaseIndex + 1) {
-      land = lerp(land, throwAt + STEP.through, tossStep)
+    if (way && !anchor && i === releaseIndex + 1) {
+      land = lerp(land, throwAt + way.through, tossStep)
       off = Math.max(off, land + 0.08)
       ankle.add(sample((land + off) / 2).pelvis.sub(pelvis).setZ(0).multiplyScalar(tossStep))
     }
