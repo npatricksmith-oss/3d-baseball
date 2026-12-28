@@ -31,15 +31,15 @@ export const musicBank = {
   roll: [176190, 25280],
   pedal: [201570, 22690],
   shuffle: [224360, 9420],
-  stretch: [233880, 19970],
-  garage: [253950, 22470],
-  pop: [276520, 23440],
-  hipHop: [300060, 25820],
-  reggaeton: [325980, 25350],
-  boardwalk: [351430, 20470],
-  galop: [372000, 3500],
-  country: [375600, 24540],
-  countryPop: [400240, 7460],
+  stretch: [233880, 31970],
+  garage: [265950, 22470],
+  pop: [288520, 23440],
+  hipHop: [312060, 25820],
+  reggaeton: [337980, 25350],
+  boardwalk: [363430, 20470],
+  galop: [384000, 3500],
+  country: [387600, 24540],
+  countryPop: [412240, 7460],
 }
 
 const organ = ['skip', 'answer', 'flutter', 'slide', 'sweep', 'hop', 'run', 'jab', 'swell']
@@ -54,8 +54,8 @@ const starts = {
   relay: [1.89, 3.8, 5.7, 7.61, 9.5, 11.42], rock: [1.74, 3.58, 5.39, 7.21, 9.03, 10.84],
   latin: [1.88, 3.82, 5.74, 7.69, 9.62, 11.56],
   roll: [3.29, 6.63, 9.96, 13.29], pedal: [3.56, 7.18, 10.8], boardwalk: [1.62, 3.28, 6.56, 9.85],
-  // Drop the prelude, then the first pass through the refrain.
-  stretch: [3.91, 11.74],
+  // Chorus bars 9, 17 (with grace notes) and 25, always to ending 2.
+  stretch: [8.028, 15.639, 23.626],
   garage: [1.79, 3.62, 5.43, 7.26, 9.06, 10.89], pop: [1.97, 3.9, 5.83, 7.78, 9.71, 11.65],
   hipHop: [2.5, 5.05, 7.6, 10.15, 12.7],
   reggaeton: [2.36, 4.79, 7.21, 9.64, 12.06],
@@ -138,9 +138,9 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
     // Every change of sides has music. Give the crowd a little longer
     // after a run or a close escape. Both park notices play at real speed.
     const stretch = half === 13
-    const pause = stretch ? (close ? 5 : 3.5) : (scored || close || runners(before) ? 4.55 : 2.7)
+    const pause = stretch ? (close ? 2.5 : 1.8) : (scored || close || runners(before) ? 4.55 : 2.7)
     const afterNotice = noticeIndex(play.pitch) < 0 ? 0 : noticeDelay + (fieldBank.pa[1] / 1000 + .45) * rate
-    // Protect a complete refrain at the stretch, even at double speed.
+    // Reserve at least the closing phrase at double speed.
     // In a tight window shorten the pause, then the home entrance.
     const minimum = shortest(stretch ? 'stretch' : 'skip') * rate
     const delay = Math.max(afterNotice, 1.35 * rate, Math.min(pause * rate, end - minimum))
@@ -171,7 +171,7 @@ export function musicCue(play, nextPlay, change, gameSeed, rate = 1) {
   return first ?? null
 }
 
-// Decode to a single mono buffer at its native rate (about 39 MB). The
+// Decode to a single mono buffer at its native rate (about 40 MB). The
 // original takes keep their pitch and tempo at every replay speed.
 async function loadMusic() {
   if (!window.OfflineAudioContext) return null
@@ -184,7 +184,7 @@ async function loadMusic() {
 }
 
 export function stadiumMusic(volume) {
-  let recording, plan, speed, cues, playing, previous, finish, prompt
+  let recording, plan, speed, cues, playing, previous, playEnd, finish, prompt
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
     if (!playing) return
@@ -209,7 +209,8 @@ export function stadiumMusic(volume) {
       prompt = { at: lead.at, offset: ms / 1000, length: duration / 1000 }
     }
     plan = (change || prompt) && (rate => musicCues(play, nextPlay, change, seed, rate))
-    finish = play.duration + (change?.duration ?? 0)
+    playEnd = play.duration
+    finish = playEnd + (change?.duration ?? 0)
     speed = cues = previous = null
   }
   function update(context, master, skip, elapsed, rate, duck = 1) {
@@ -249,10 +250,15 @@ export function stadiumMusic(volume) {
       }
       speed = rate
     }
-    // Like the section's answering claps, book the pre-pitch organ on
-    // the audio clock before the next frame. Break music still waits.
+    // Book the pre-pitch organ and the stretch on the audio clock. A
+    // slow frame at the downbeat would otherwise lose the grace notes.
     const cue = rate === 1 && prompt && elapsed < prompt.at + prompt.length
-      ? prompt : cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
+      ? prompt : cues.find(c => elapsed >= (c.track === 'stretch' ? playEnd : c.at) &&
+        elapsed < c.at + c.length)
+    // The audio clock can lag the frame clock. Let the organ release in
+    // the gap, never across a walk-up, a seek or the next pitch.
+    if (!cue && playing?.cue.track === 'stretch' && cues.includes(playing.cue) &&
+        context.currentTime < playing.endsAt && elapsed < finish - .55 * rate) return true
     if (playing && playing.cue !== cue) stop()
     if (!cue || !recording) {
       stop()
@@ -271,7 +277,7 @@ export function stadiumMusic(volume) {
       source.connect(gain).connect(master)
       const when = cue.at > elapsed ? context.currentTime + (cue.at - elapsed) / rate : 0
       source.start(when, cue.offset + age, remaining)
-      playing = { context, source, level: gain.gain, cue }
+      playing = { context, source, level: gain.gain, cue, endsAt: (when || context.currentTime) + remaining }
     }
     if (elapsed < cue.at + cue.length - .035 * rate)
       playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)

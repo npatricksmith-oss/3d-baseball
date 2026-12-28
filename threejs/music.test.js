@@ -28,7 +28,7 @@ test('the music file has one bounded slot per cut and a quiet gap between them',
 test('whole games leave the PA and live action clear at normal and double speed', () => {
   const counts = { change: 0, walkUp: 0, rally: 0, organ: 0, quiet: 0, pa: 0, shortened: 0 }
   const tracks = new Set()
-  let handoffs = 0
+  let handoffs = 0, choruses = 0
   for (const seed of [1, 2]) {
     const { plays, park } = wholeGame(seed)
     for (const [i, raw] of plays.entries()) {
@@ -53,6 +53,13 @@ test('whole games leave the PA and live action clear at normal and double speed'
           assert.equal(main?.kind, 'change')
           const before = play.pitch.before
           assert.equal(main.track === 'stretch', before.top && before.inning === 7)
+          if (main.track === 'stretch' && rate === 1) {
+            choruses++
+            assert.equal(main.offset, musicBank.stretch[0] / 1000)
+            assert.equal(main.seconds, musicBank.stretch[1] / 1000)
+            assert.equal(cues[1]?.kind, 'walkUp')
+            assert.ok(cues[1].at >= main.at + main.length + .44)
+          }
         }
         if (cues.length > 1) handoffs++
         let last = play.duration
@@ -76,6 +83,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
   }
   for (const [kind, n] of Object.entries(counts)) assert.ok(n > 0, kind)
   assert.ok(handoffs > 0)
+  assert.ok(choruses > 0)
   assert.ok(tracks.size > 1)
   assert.ok(genreTracks.some(track => tracks.has(track)))
 })
@@ -510,21 +518,98 @@ test('an inning song yields to the walk-up, which dips for the announcer and rec
   assert.equal(sources.length, 2)
 })
 
-test('the stretch skips the prelude in a shorter break and preserves the ending before the next song', () => {
+test('the stretch keeps its pickup across a slow frame and cancels a pending start on skip', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7 }
+  const last = { ...play, pitch: { before } }
+  const first = { ...next, pitch: { before: { ...before, top: false } } }
+  const plan = { duration: 43, walkUpAt: 26 }
+  for (const rate of [1, 2]) {
+    const cue = musicCue(last, first, plan, 1, rate)
+    music.select(last, first, plan, 1)
+    const tick = (age, skip = false) => music.update(context, {}, skip, cue.at + age * rate, rate)
+    assert.equal(tick(-2.51), false)
+    assert.ok(tick(-2.5))
+    const pending = sources.at(-1)
+    assert.deepEqual(pending.startArgs, [context.currentTime + 2.5, cue.offset, cue.seconds])
+    assert.equal(tick(-2.25, true), false)
+    assert.ok(pending.stopAt < pending.startArgs[0])
+    assert.ok(tick(-2))
+    const source = sources.at(-1)
+    assert.notEqual(source, pending)
+    assert.deepEqual(source.startArgs, [context.currentTime + 2, cue.offset, cue.seconds])
+    context.currentTime += 2.35
+    assert.ok(tick(.35))
+    assert.equal(sources.at(-1), source)
+    assert.equal(source.stopAt, undefined)
+  }
+})
+
+test('the final chord can release in the gap if the audio clock lags, but stops at the walk-up', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7 }
+  const last = { ...play, pitch: { before } }
+  const first = { batter: 257, pitch: { before: { ...before, top: false } } }
+  const plan = { duration: 43, walkUpAt: 26 }
+  const [organ, song] = musicCues(last, first, plan, 0)
+  music.select(last, first, plan, 0)
+  const tick = at => music.update(context, {}, false, at, 1)
+  assert.ok(tick(organ.at))
+  const source = sources.at(-1)
+  context.currentTime += organ.seconds - .75
+  assert.ok(tick(organ.at + organ.length + .05))
+  assert.equal(source.stopAt, undefined)
+  assert.ok(tick(song.at))
+  assert.equal(source.level.value, 0)
+  assert.equal(sources.length, 2)
+  assert.equal(sources.at(-1).startArgs[1], song.offset)
+})
+
+test('the stretch starts once through speed changes and a deliberate replay starts it again', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7, top: true }
+  const last = { ...play, pitch: { before, lineScore: {} } }
+  const home = { ...next, pitch: { before: { ...before, top: false, outs: 0 } } }
+  const [start, length] = musicBank.stretch
+  const selected = () => sources.filter(({ startArgs: [, offset] }) =>
+    offset >= start / 1000 && offset < (start + length) / 1000)
+  const plan = { ...change, duration: length / 1000 + 18 }
+  const [chorus, walk] = musicCues(last, home, plan, 1)
+  assert.equal(chorus.track, 'stretch')
+  assert.equal(chorus.offset, start / 1000)
+  assert.equal(walk.kind, 'walkUp')
+  music.select(last, home, plan, 1)
+  const tick = (time, rate = 1, skip = false) => music.update(context, {}, skip, time, rate)
+  assert.ok(tick(chorus.at))
+  assert.ok(tick(chorus.at + .3))
+  assert.ok(tick(chorus.at + .4, 2))
+  assert.ok(tick(chorus.at + .6))
+  assert.equal(selected().length, 1)
+  assert.ok(tick(walk.at + .1))
+  assert.equal(sources.length, 2)
+  assert.equal(selected().length, 1)
+  tick(chorus.at, 1, true)
+  assert.ok(tick(chorus.at))
+  assert.equal(selected().length, 2)
+  assert.deepEqual(selected()[1].startArgs, selected()[0].startArgs)
+})
+
+test('shorter stretches enter on a phrase and keep the printed ending before the home song', () => {
   const before = { ...state, inning: 7, top: true, score: [1, 1], bases: [] }
   const last = { ...play, pitch: { before, lineScore: {} } }
   const first = { batter: 258, pitch: { before: { ...before, top: false, outs: 0 } } }
-  const versions = new Set()
-  for (const duration of [21, 28, 35]) {
+  for (const [duration, entry] of [[21, 23.626], [28, 15.639], [35, 8.028], [43, 0]]) {
     const [organ, song] = musicCues(last, first, { duration, walkUpAt: 9 }, 0)
     assert.equal(organ.track, 'stretch')
     const [start, length] = musicBank.stretch
     assert.ok(Math.abs(organ.offset + organ.seconds - (start + length) / 1000) < 1e-6)
     assert.equal(song.kind, 'walkUp')
     assert.ok(organ.at + organ.length < song.at)
-    versions.add(organ.offset)
+    assert.equal(organ.offset, start / 1000 + entry)
   }
-  assert.equal(versions.size, 3)
 })
 
 test('the Can-Can answers a second out at most once during a game', () => {
