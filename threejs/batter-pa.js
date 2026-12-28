@@ -82,7 +82,8 @@ function introduction(play, pinch, first, entrance, preferred, until, rate, earl
       return part
     })
     end = parts.at(-1).end
-    return { parts, at, end, entrance: Math.min(entrance, at), support: before.top ? 0 : 1 + pressure }
+    return { parts, at, end, entrance: Math.min(entrance, at),
+      visiting: before.top === true, support: before.top ? 0 : 1 + pressure }
   }
   return null
 }
@@ -140,16 +141,22 @@ async function loadBank(url) {
 }
 
 async function loadCalls() {
-  const [original, names] = await Promise.all([
+  const [original, names, visitingCalls, visitingNames] = await Promise.all([
     loadBank(new URL('./audio/introductions.mp3', import.meta.url)),
     loadBank(new URL('./audio/roster-names.mp3', import.meta.url)),
+    loadBank(new URL('./audio/visiting-introductions.mp3', import.meta.url)),
+    loadBank(new URL('./audio/visiting-roster-names.mp3', import.meta.url)),
   ])
-  return original && { original, names }
+  // The visiting takes use exactly the original offsets. Fall back for
+  // the entire introduction so a missing file can't change voices halfway.
+  const home = { original, names }
+  const visiting = visitingCalls && visitingNames ? { original: visitingCalls, names: visitingNames } : home
+  return { home, visiting }
 }
 
 export function stadiumIntroductions() {
-  let recording, plan, speed, intro, active, previous, finish
-  const ready = loadCalls().then(buffer => { recording = buffer })
+  let banks, plan, speed, intro, active, previous, finish
+  const ready = loadCalls().then(loaded => { banks = loaded })
   function stop() {
     if (!active) return
     const { context, source, gain } = active
@@ -219,7 +226,10 @@ export function stadiumIntroductions() {
       levels.applause = Math.max(levels.applause, size * (.215 * walk + .27 * response))
       levels.cheer = Math.max(levels.cheer, size * (.11 * walk + .31 * response))
     }
-    if (!recording || (part?.pair && !recording.names)) return 1
+    // Use the incoming batter's half of the inning, including after a
+    // change of sides. The managed club and replay speed are irrelevant.
+    const recording = call.visiting ? banks?.visiting : banks?.home
+    if (!recording?.original || (part?.pair && !recording.names)) return 1
     if (part && !active) {
       const source = context.createBufferSource()
       source.buffer = part.pair ? joinName(context, recording.names, part.pair) : recording.original
