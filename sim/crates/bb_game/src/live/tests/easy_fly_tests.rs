@@ -125,6 +125,9 @@ fn he_takes_a_high_fly_over_his_cap() {
         .iter()
         .fold((f64::INFINITY, 0.0_f64), |(a, b), &z| (a.min(z), b.max(z)));
     eprintln!("{low:.2} to {high:.2} m, mean {middle:.2} m");
-    assert!(middle > PLAN_CATCH_Z + 0.15 && middle < 2.1, "{middle:.2} m");
+    assert!(
+        middle > PLAN_CATCH_Z + 0.15 && middle < 2.1,
+        "{middle:.2} m"
+    );
     assert!(low > 1.6 && high < CATCH_MAX_Z, "{low:.2} to {high:.2} m");
 }
