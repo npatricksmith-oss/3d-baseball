@@ -97,7 +97,14 @@ in `threejs/` after setting up the viewer. Listen to a mix of situations.
    room for the mitt. With the visitors batting and a runner on second,
    a strikeout should bring the home fans to their feet. Compare that
    release with a walk-off, which should carry to the final card.
-6. At 1×, listen between pitches in a close game. On some two-strike
-   counts the home fans start chanting for a strikeout. With runners
-   on, there's time for a second call. Check that the handclaps finish
-   before release. Switch to 2× during a chant to stop the voices.
+6. At 1×, listen for “Let's go!” as home hitters work the count and
+   “Bring him home!” with a runner in scoring position. With two strikes
+   on a visitor, the section can call for a strikeout. A full count or
+   close finish brings more sections in. A runaway game stays quieter.
+   The section leaves at least one pitch between turns and starts chants
+   at least five pitches apart, even on repeated two-strike fouls.
+7. With a home runner on, listen for two claps answering a short organ
+   phrase. Other turns feature a chant and its answer, or six handclaps
+   that speed up. The hands finish before release. Switch to 2× to stop
+   the section, then replay at 1× to hear the same cue. A substitute's
+   announcement takes precedence over the section.

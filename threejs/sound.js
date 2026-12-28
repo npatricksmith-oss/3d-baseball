@@ -45,7 +45,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
-  let chant
+  const section = new Set()
   const defaults = new Map()
   let local = new Map(), kit = defaults
   let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
@@ -73,6 +73,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   function stopEffects() {
     for (const source of sources) source.stop()
     sources.clear()
+    section.clear()
   }
   function needsResume() {
     return context.state === 'suspended' || context.state === 'interrupted'
@@ -106,6 +107,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     // (for example, while writing a play report). Keep the kit and cue clock.
     if (!context || context.state === 'closed') {
       sources.clear()
+      section.clear()
       layers.clear()
       lastTick = undefined
       pendingResume = null
@@ -166,15 +168,20 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     kitButton.disabled = false
     files.value = ''
   }
-  function track(source) {
+  function track(source, coordinated = false) {
     if (!source) return
     if (sources.size >= 48) {
       const oldest = sources.values().next().value
       oldest.stop()
       sources.delete(oldest)
+      section.delete(oldest)
     }
     sources.add(source)
-    source.onended = () => sources.delete(source)
+    if (coordinated) section.add(source)
+    source.onended = () => {
+      sources.delete(source)
+      section.delete(source)
+    }
   }
 
   // Count real seconds heard, independent of the speed of the replay.
@@ -196,7 +203,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     }
   }
   function planMusic(play, nextPlay, change, gameSeed, introductionsForPlay) {
-    music?.select(play, nextPlay, change, gameSeed)
+    music?.select(play, nextPlay, change, gameSeed, introductionsForPlay?.opening)
     introductions?.select(play, nextPlay, change, gameSeed, introductionsForPlay)
   }
   return {
@@ -234,7 +241,13 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       if (audible && (context.state === 'closed' ||
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
-      if (rate !== 1 && sources.delete(chant)) chant.stop()
+      if (rate !== 1 && section.size) {
+        for (const source of section) {
+          source.stop()
+          sources.delete(source)
+        }
+        section.clear()
+      }
       // A slow draw advances the replay by the same amount as its frame
       // clock. Only an unexplained jump should interrupt the band and PA.
       const step = elapsed - from
@@ -259,8 +272,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
           track(announcement)
         } else if (cue.level != null) {
           const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key)
-          if (cue.kind === 'chant') chant = source
-          track(source)
+          track(source, cue.coordinated)
         } else {
           track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
         }
