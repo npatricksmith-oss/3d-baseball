@@ -84,7 +84,7 @@ def walkthrough(page, session, errors):
             expect(rows).to_have_count(len(recorded) + 1)
         row = rows.nth(number)
         about, row_note = row.locator("small").inner_text(), row.locator("span").inner_text()
-        row.click()
+        row.click(timeout=90000)  # Loading the park can take several seconds in software.
         expect(window).to_be_hidden(timeout=30000)
         expect(where).to_have_text("Saved play")
         assert note.locator("#saved-about").inner_text().split(" · ")[:2] == about.split(" · ")[:2]
@@ -105,8 +105,27 @@ def walkthrough(page, session, errors):
         page.locator("#toggle").click()
     expect(page.locator("#toggle")).to_have_text("Replay", timeout=60000)
     screenshot("end")
-    page.locator("#toggle").click()
-    expect(page.locator("#toggle")).to_have_text("Pause")
+    # At 10× the play can finish before the browser returns from the click.
+    # Observe the actual transition, then check that playback stops again.
+    toggle = page.locator("#toggle")
+    started = toggle.evaluate_handle("""button => {
+        const state = {}
+        button.addEventListener('click', () => {
+            state.label = button.textContent
+            state.playback = button.dataset.state
+        }, { once: true })
+        return state
+    }""")
+    toggle.click()
+    assert started.json_value() == {"label": "Pause", "playback": "playing"}
+    expect(toggle).to_have_text("Replay", timeout=60000)
+    # Replay at normal speed too. The clock must move away from the end.
+    toggle.press("1")
+    expect(page.locator("#speed")).to_have_value("1")
+    end = page.locator("#clock").inner_text()
+    toggle.click()
+    expect(toggle).to_have_text("Pause")
+    expect(page.locator("#clock")).not_to_have_text(end)
 
     # The flagged play goes to the moment and the camera of the flag.
     open_window()
