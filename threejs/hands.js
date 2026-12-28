@@ -94,6 +94,16 @@ function sew(cut, team, far) {
     [-16, 92, 32, first ? -49 : -26, 44], [12, 98, 32, first ? -45 : -24, 40], [thumbTop * 0.55, 104, 26, first ? -37 : -19, 35],
     [thumbTop - 15, 101, 22, first ? -28 : -10, 29], [thumbTop - 4, 99, 15, -6, 24], [thumbTop, 98, 5, 3, 17],
   ]
+  // The rolled thumb pad is the edge that sweeps across a sliding
+  // runner's sleeve. Keep it proud of the laces on the shallow glove.
+  if (cut === 'infield') {
+    const pad = [[14, 91, -51], [-30, 111, -31], [-43, 117, -12],
+      [-45, 118, 10], [-40, 118, 34], [-36, 112, 59], [-14, 101, 74]]
+    cord(hide, 13, pad, 10)
+    for (const [x, y, z] of pad.slice(1, -1))
+      cord(lace, 2.6, [[x + 2, y - 8, z], [x - 14, y - 5, z],
+        [x - 14, y + 6, z + 1], [x, y + 15, z + 3], [x + 24, y + 6, z + 3]])
+  }
   if (first) thumbRoll(hide)
   panel(thumb, hide, 16)
   for (const s of [-0.52, 0.57])
