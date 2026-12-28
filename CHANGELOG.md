@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1036 · Fielders move more like real ones after the last out at first, on a backhand and on a tag at home.
 - 2026-12-28 · #1038 · Recorded the numbers of the corrected runner play in the metrics ledger.
 - 2026-12-28 · #1034 · On a fly ball, a runner now waits for the man ahead who goes back to tag up, and no longer runs past him and is called out. The first baseman steps to a wide pickoff throw.
 - 2026-12-28 · #1035 · Fielders step clear of a runner who gets up after a steal, and an infielder who tries for a slow ball with his bare hand and misses it is now shown doing so.
