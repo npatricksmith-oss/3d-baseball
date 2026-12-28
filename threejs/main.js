@@ -593,6 +593,8 @@ async function start(initial = null) {
     startTime,
     maxTime,
     sideChange = null,
+    // The live play that is still on while the first pitch of the next half is known.
+    goingIn = null,
     deck = null,
     breakBanner = null,
     homer = null,
@@ -656,7 +658,7 @@ async function start(initial = null) {
     const moment = live.takenBack ? 'before' : managerMoment(data.plays[newest], seen)
     if (!moment || (moment === 'after' && live.over)) return false
     // Show the moment he manages: the setup of the pitch, the change of sides before it or the end of the play.
-    const changing = moment === 'before' && list.selectedIndex === newest - 1 && sideChange && t >= play.duration
+    const changing = moment === 'before' && list.selectedIndex === newest - 1 && sideChange && (t >= play.duration || goingIn === play)
     if (list.selectedIndex !== newest && !changing) {
       list.selectedIndex = newest
       select()
@@ -760,9 +762,9 @@ async function start(initial = null) {
       if (replaced && sideChange && !substitute && !relieved && from === newest - 1 &&
           replaced.actors.every(a => data.plays[newest].actors.some(b => a.id === b.id && a.playerId === b.playerId))) return
       // The next hitter sets off from here. The others start with their break.
-      const since = Math.max(0, t - play.duration)
+      const now = t - play.duration
       sideChange = from === newest - 1
-        ? breakAfter(data.plays, from, play, data.park, { hitters: everyPitch(), since }) : null
+        ? breakAfter(data.plays, from, play, data.park, { hitters: everyPitch(), since: Math.max(0, now), now }) : null
       if (!sideChange) {
         const on = running
         list.selectedIndex = newest
@@ -776,11 +778,12 @@ async function start(initial = null) {
       sound.planMusic(play, data.plays[newest], planEntrance(), data.seed, {
         pinch: substitute || entersToHit(data.plays, newest), first: firstTrip(data.plays, newest),
       })
+      if (now < 0) goingIn = play
       maxTime = play.duration + sideChange.duration
       time.max = maxTime
       if (sideChange.walkUp && !sideChange.pitchers) elapsed = t
       // An order during the break does not start it again, unless it brought in another pitcher.
-      else if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = play.duration
+      else if (!replaced || relieved && isPitchingChange(replaced, data.plays[newest])) elapsed = t = Math.min(t, play.duration)
       // A late order during a side change needs just the entrance again.
       else if (substitute) elapsed = t = Math.min(t, maxTime - 7.9)
       last = performance.now()
@@ -944,6 +947,7 @@ async function start(initial = null) {
       : sideChange && !sideChange.walkUp ? bannerFor(data.plays, at, gameNames, weather?.firstPitch ?? FIRST_PITCH_MIN[lighting.value === 'night' ? 'night' : 'day'], data.batting) : null
   }
   function select({ substitute = false, takenBack = false, continuous = false } = {}) {
+    goingIn = null
     card.hide()
     cardDone = -1
     // Another play, chosen by hand, ends the highlights.
@@ -1026,7 +1030,12 @@ async function start(initial = null) {
         } else if (atLiveEnd()) {
           // One slow frame may reach the end of the play and of the wait after it.
           seen = Math.max(seen, t)
-          if (elapsed >= Math.max(play.duration, (play.recordedEnd ?? play.duration) + nextWait(play)) && !(manager.stops() && openManager())) nextLivePitch(true)
+          const end = play.recordedEnd ?? play.duration
+          // After the last out the fielders go in at once, and the man with the ball does not
+          // stand there. The viewer needs the first pitch of the next half for that.
+          const done = play.pitch?.after?.outs === 3 && !manager.stops() ? end
+            : Math.max(play.duration, end + nextWait(play))
+          if (elapsed >= done && !(manager.stops() && openManager())) nextLivePitch(true)
         } else if (sideChange) {
           if (elapsed >= maxTime) goOn(index, true)
         } else {
@@ -1122,7 +1131,7 @@ async function start(initial = null) {
     mphEl.hidden = !mphEl.textContent
     updateBoards(boardTime)
     replayTag.hidden = !isReplay({
-      again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: data.plays.length - 1,
+      again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: goingIn === play ? list.selectedIndex : data.plays.length - 1,
     })
     const cheering = reaction(play, t, info, signals)
     sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate, dt)

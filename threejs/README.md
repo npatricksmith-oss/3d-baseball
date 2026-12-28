@@ -613,7 +613,7 @@ stays low for his first steps (`jump` in `gait.js`). The base umpire calls him
 safe or out just after the touch and the tag, not before. Then the play goes on
 until the runner is on his feet (`steal-finish.js`). The man who made the tag
 throws the ball to the pitcher, who has turned around for it. A runner who is
-out walks toward his dugout. After the third out both teams go in at once. The
+out walks toward his dugout. After the third out both teams go in at once, in a live game too. The
 next pitch waits for all this, about 3 s after most steals. If nobody throws
 (defensive indifference) the runner slows down and goes in standing up. The
 times after the tag are estimates, in `TOSS` at the top of the file.
@@ -690,7 +690,8 @@ The hold and the lift are the viewer's; the recording has only the time of the
 tag.
 If the runner slides and the throw is low, or there is time, the fielder goes down on his
 glove-side knee for it (`low-tag.js`). The glove rides up the leg that slides in under it, and the
-runner takes him along, up on both knees with an arm round him. On a steal he goes down on the other one.
+runner takes him along, up on both knees with an arm round him. If the throw takes him away from
+the runner's way, he steps out to it low and comes down on that knee with the tag. On a steal he goes down on the other one.
 
 The game lets the two men run through each other, because it only knows how near
 they are. In the viewer's copy the fielder steps out of the runner's lane as he
@@ -1157,7 +1158,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | One hand | Moving faster than that, or the ball is wider, over 2 m up, or more than 1.1 m from the bag he is on. |
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
-| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
+| Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, his arm stays long until the hands meet low under his chest, and he looks at the ball until he has it in his hand. He comes up as he sets his foot to throw. |
 | Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
@@ -1652,11 +1653,12 @@ A new `*.test.js` file is included without a change to the workflow.
   (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
   He goes up from the foot on his glove side, the other leg kicks out behind him, both feet
   are off the ground as the ball leaves his hand, and nothing jumps. It checks a left-hander too.
-- `low-tag.test.js` follows three saved tags on runners who slide after a throw
+- `low-tag.test.js` follows five saved tags on runners who slide after a throw
   (`fixtures/low-tags.json.br`). He is down on his glove-side knee beside the runner's
   way, the glove stays low from the catch to the tag with both hands at it, it stays on the
   runner as he slides on, and nobody jumps. Few games have such a play, so these are kept:
-  play 92 of whole game 14, play 50 of game 113 and play 162 of game 9.
+  play 92 of whole game 14, play 50 of game 113 and play 162 of game 9, and two where he steps out
+  to the runner first, play 294 of game 216 and play 128 of game 257.
 - `checked-swing.test.js` follows eight saved swings the hitter started
   and held up (`fixtures/checked-swings-ffaa28ec.json.br`), from both
   boxes: four where he stays at the plate and four where the pitch is ball

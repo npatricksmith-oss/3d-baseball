@@ -356,7 +356,7 @@ test('the glove-side leg strides out while the other stays on first', () => {
       poseAt(e.actor.track, e.at + 0.6).position.distanceTo(e.bag) < 0.9
     if (stepsOff) steps++
     const toward = e.facing.clone().setZ(0).normalize()
-    for (let i = -29; i <= (stepsOff ? 66 : 36); i++) {
+    for (let i = -29; i <= (stepsOff ? 72 : 36); i++) {
       const f = pose(i / 120)
       const held = f.legs[1 - g]
       assert.ok(f.neck.distanceTo(f.pelvis) < 0.6 * stature)
@@ -364,9 +364,12 @@ test('the glove-side leg strides out while the other stays on first', () => {
       if (stepsOff && i >= 0) {
         assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
         assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.015)
-        if (i === 32) assert.ok(held.ankle.z > 0.23)
-        if (i >= 60) {
-          assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.8)
+        // On film he is up after about 0.7 s, with his feet still well apart.
+        if (i === 41) assert.ok(held.ankle.z > 0.2)
+        if (i >= 70) {
+          assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.5)
+          const apart = held.ankle.distanceTo(f.legs[g].ankle)
+          assert.ok(apart > 0.45 && apart < 0.8, `his feet are ${apart.toFixed(2)} m apart`)
           assert.ok(held.ankle.z < 0.1)
           assert.ok(f.pelvis.clone().sub(e.bag).dot(toward) > 0.9)
         }

@@ -411,7 +411,9 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
   const gather = Math.max(low, lerp(low, lerp(GATHER, 0.77, setting) * stature, ease(time, 0.35, (event.actor.id & 127) === 2 ? 0.55 : 0.75)))
   // With nobody to throw to yet, or all the time he wants, he does not stay down
   // over his feet. He stands up with the ball and looks where it will go.
-  const waits = infield ? ease(time, 1, 1.45) * (1 - runs) : 0
+  // One who stops himself after a backhand comes up only as he sets that foot to throw.
+  const stopping = far * ease(pace, 2, 4) * (1 - ease(time, 1.7, 2.3))
+  const waits = infield ? ease(time, 1, 1.45) * (1 - runs) * (1 - 0.85 * stopping) : 0
   const stood = [at + 0.62, throwAt - 0.62].filter((s, i, [from]) => i ? s > from + 0.12 : throwAt - s > 0.44)
   const striding = throwAt - Math.min(infield ? 0.42 : 0.37, 0.44 * time)
   heights.push(
@@ -436,8 +438,8 @@ function plan(event, { stature, contact, side, throws, sample, effort, ball, tra
     ...setting > 0.05 && time > 0.55 ? [[at + 0.17, lerp(lean(0.85), ahead, setting), lerp(0.7, 0.98, setting) * aside]] : [],
     // Over that foot until the ball is out of the glove.
     [after(0.27, 0.36), lerp(lerp(lerp(0.6, 0.84, setting), 0.98, folded), ahead, 0.4), lerp(0.3, 0.9, setting) * aside],
-    ...waits ? stood.map((s) => [s, lerp(0.6, 0.2, waits), 0]) : [],
-    [before(0.36, 0.38), infield ? lerp(lerp(lerp(0.52, 0.76, setting), 0.88, folded), 0.22, waits) : 0.3, 0],
+    ...waits ? stood.map((s) => [s, lerp(lerp(0.6, 0.2, waits), 0.8, stopping), 0]) : [],
+    [before(0.36, 0.38), infield ? lerp(lerp(lerp(lerp(0.52, 0.76, setting), 0.88, folded), 0.22, waits), 0.72, stopping * ease(time, 0.9, 1.2)) : 0.3, 0],
   )
   return { start, end: throwAt + 0.95, offsets, heights, trunk, long, past, quick, throwAt, aim, size, time, rush, hurries, tilt, line, sideArmed: beside, beside: setting, pocket: caught.pocket, stays: infield ? folded * (1 - runs) * (1 - beside) : 0,
     deeper: infield && !leaps && (event.actor.id & 127) !== 2 ? DEEPER * effort * (1 - runs) * (1 - hurries) : 0 }

@@ -119,6 +119,9 @@ const PIVOT_MIN_S = 0.26
 // as he lets go or right after it, in metres. The recording often takes him off
 // it with the throw. One who comes across it on the run can be back on it by then.
 const PIVOT_M = [0.15, 0.3]
+// How long after the catch he comes up from his stretch and off the bag. On film a man is
+// upright after about 0.7 s, and his feet are still well apart (MOTION-REFERENCES.md).
+export const COMES_UP_S = [0.1, 0.58]
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -251,10 +254,12 @@ export function receivingStance(event) {
     // pinned under the next step would cross the ankles.
     anchor(side, dt) {
       if (stepThrough) {
-        const u = ease(dt, 0.08, 0.46)
+        const u = ease(dt, ...COMES_UP_S)
         const ankle = point(bag, incoming, side * 0.063, edge, 0.092)
-        ankle.lerp(clearOf(point(bag, stepHeading, side * 0.19, strideLength - 0.09, 0.092).add(under)), u)
-        ankle.z += 0.19 * Math.sin(Math.PI * u)
+        // He stops with his feet still apart. The longer the stretch, the farther behind.
+        const behind = lerp(0.09, 0.42, ease(strideLength, 0.7, 1.2))
+        ankle.lerp(clearOf(point(bag, stepHeading, side * 0.2, strideLength - behind, 0.092).add(under)), u)
+        ankle.z += 0.14 * Math.sin(Math.PI * u)
         return ankle
       }
       const step = carry * ease(dt, 0.324, 0.543)

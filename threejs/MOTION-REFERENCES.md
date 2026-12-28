@@ -1742,3 +1742,18 @@ in the films. The real hitters differ from each other as much as that.
 
 `bunt.test.js` checks 14 bunts of the game (`fixtures/bunts-d3b920c7.json.br`): the hands stay on the bat, he faces the
 pitcher and sits, and nothing jumps.
+
+## After the last out, up from a backhand, out to the runner at home (December 28)
+
+Seen beside ours from the same camera angle and moment. All angles, distances and times are **by eye**. The first two
+films are the owner's reference films and are not in the repository.
+
+| What the films show | In the viewer |
+| --- | --- |
+| Votto after a stretch: he pushes back from the front foot and is upright in about 0.7 s, with his feet still well apart. Then he brings them together and walks off, with loose arms. | `COMES_UP_S` and `anchor` in `footwork.js`; the fielders of a live game go in at the last out (`main.js`) |
+| A third baseman takes a backhand on the run: he stays folded over his legs for about three steps with his face to the glove, and comes up only as he sets the foot to throw. | `stopping` in `fielding-body.js`, `facesHand` in `defense.js` |
+| Rafaela's throw home (above): the catcher stays low all the way from the ball to the runner, with long arms, his face to the glove and the glove near the dirt. | `far`, `PACE`, `ARM` in `low-tag.js` |
+
+What fresh checkers still named, after two rounds: Votto swings his free arm wide and brings his hands together at his
+chest, ours lets both arms hang; the real third baseman reaches farther out and his free arm goes higher behind him; the
+real catcher is on his knee before the ball comes, ours often has to take the throw first and then go to the runner.
