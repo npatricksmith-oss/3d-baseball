@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1039 · Players' backs are now round as on film, standing and bent, and the first baseman keeps his balance in his longest stretches.
 - 2026-12-28 · #1037 · The score and playback controls are easier to read, and Manager, Team and League share a clearer way to find decisions, players and games.
 - 2026-12-28 · #1036 · Fielders move more like real ones after the last out at first, on a backhand and on a tag at home.
 - 2026-12-28 · #1038 · Recorded the numbers of the corrected runner play in the metrics ledger.
