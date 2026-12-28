@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { segmentDistance } from './arms.js'
+import { bodyCapsules } from './body-tag.js'
 import { readPitch } from './catcher.js'
 import { stealSlide } from './field-slide.js'
 import { impacts } from './impacts.js'
@@ -113,6 +115,27 @@ test('the runner is on his feet before the next pitch, and on his bag if he is s
     const pose = at(play.duration).poseOf(runner)
     assert.ok(pose.pelvis.z > 0.8 * profile(runner).stature, `${name}: still down`)
     if (!out) assert.deepEqual(play.actors.find((a) => a.id === runner.id).track, raw.actors.find((a) => a.id === runner.id).track, name)
+  }
+})
+
+// The capsules are a little wider than the drawn bodies. Just after a tag the two men can still
+// brush past each other (#1024).
+test('once the tag is made, or there is none, the man at the bag keeps clear of the runner', () => {
+  for (const { play, at, runner, slide, tag, name } of some((s) => s.slide && !s.free)) {
+    let touching = 0
+    for (let t = tag ? tag.at + 0.3 : slide.end - 0.3; t <= play.duration; t += 0.04) {
+      const near = play.actors.filter((a) => a.fielding && (a.id & 127) !== 2 &&
+        poseAt(a.track, t).position.distanceTo(poseAt(runner.track, t).position) < 2)
+      if (!near.length) continue
+      const { poseOf } = at(t)
+      const his = bodyCapsules(poseOf(runner))
+      for (const man of near) {
+        const gap = Math.min(...bodyCapsules(poseOf(man)).flatMap(([p, q, r]) => his.map(([u, v, s]) => segmentDistance(p, q, u, v) - r - s)))
+        assert.ok(gap > -0.18, `${name}: man ${man.id} is ${(-gap).toFixed(2)} m inside him at ${t.toFixed(2)}`)
+        if (gap < -0.08) touching += 0.04
+      }
+    }
+    assert.ok(touching < 0.21, `${name}: inside each other for ${touching.toFixed(2)} s`)
   }
 })
 

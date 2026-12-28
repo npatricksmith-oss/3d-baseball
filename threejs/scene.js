@@ -17,9 +17,12 @@ import { drawPenGates } from './pen-gate.js'
 import { gateOpen } from './pitching-change.js'
 import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
+import { baseCameras } from './base-cameras.js'
+import { broadcastPanels, PANEL_VIEW, runnersAboard } from './broadcast-panels.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
 import { routeLines } from './overhead.js'
+import { trackingLines } from './tracking-lines.js'
 import { ballShadow } from './ball-shadow.js'
 import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
@@ -33,7 +36,7 @@ import { skyline } from './skyline.js'
 import { createStrikeZone, strikeZoneVisible } from './strike-zone.js'
 import { createPitchMarker, markAt } from './pitch-marker.js'
 
-// Both lenses use the same sim-to-render transform and posed players.
+// All lenses use the same sim-to-render transform and posed players.
 function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up }, aspect) {
   camera.position.set(position.x, position.z, -position.y)
   // Straight down has no upright of its own: `up` is what lies at the top of the picture.
@@ -51,6 +54,11 @@ function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up
   )
   return 2 * Math.tan((fov * Math.PI) / 360)
 }
+
+// How wide the routes are on the grass when the camera is not straight above, as the size of a pixel.
+const ROUTE_PIXEL_M = 0.045
+// Close to the men the lines would hide their feet.
+const ROUTE_SHOTS = /^(action|broadcast-high|stands-|birds-eye)/
 
 export function createViewer(canvas, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
@@ -72,10 +80,11 @@ export function createViewer(canvas, athlete) {
 
 function createScene(renderer, canvas, data, athlete) {
   const camera = new T.PerspectiveCamera(43, 1, 0.1, 500)
-  const closeup = camera.clone()
-  const insetFrame = document.getElementById('runner-inset')
+  const closeups = baseCameras(aim, [
+    document.getElementById('runner-inset'), document.getElementById('runner-third'),
+  ])
   const scoreboard = document.getElementById('scoreboard')
-  const panels = ['saved-note', 'ratings', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
+  const panels = ['saved-note', 'ratings', 'tracking', 'manager'].map((id) => document.getElementById(id)).filter(Boolean)
   // Where they are in the picture. A hidden one has no size.
   const panelBoxes = () => {
     const view = renderer.domElement.getBoundingClientRect()
@@ -118,6 +127,7 @@ function createScene(renderer, canvas, data, athlete) {
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
   const drawRoutes = routeLines(world)
+  const drawTracking = trackingLines(world)
   const drawBounce = bounceEffects(world, data.park)
   ball.material.fog = false
   ball.material.emissive.setHex(0x48453c)
@@ -214,7 +224,6 @@ function createScene(renderer, canvas, data, athlete) {
   const shadows = contactShadows(world, count + 3 + crew.length)
   const frustum = new T.Frustum()
   const bounds = new T.Sphere(new T.Vector3(), 2.56)
-  const closeFrustum = new T.Frustum()
   const maxRatio = renderer.getPixelRatio()
   let motionRatio = Math.min(maxRatio, devicePixelRatio),
     slowFrames = 0
@@ -283,17 +292,22 @@ function createScene(renderer, canvas, data, athlete) {
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
-    const main = framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
-      base: data.park.base, park: data.park, orbit: extra?.orbit,
-    })
-    const { target, fov } = main
-    const fovScale = aim(camera, frustum, main, width / height)
+    const threePanel = view === PANEL_VIEW && !changing && shot.mode === 'broadcast-pitch' && runnersAboard(play)
+    canvas.classList.toggle('panel-pitch', threePanel)
     const scoreBottom = scoreboard && !scoreboard.hidden
       ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
       : 0
-    const inset = changing ? null
+    const layout = threePanel && broadcastPanels(play, fieldTime, data.park.base, width, height, scoreBottom, panelBoxes())
+    const bottom = layout ? layout.bottom : 0
+    const mainHeight = height - bottom
+    const main = layout ? layout.main : framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
+      base: data.park.base, park: data.park, orbit: extra?.orbit,
+    })
+    const { target, fov } = main
+    const fovScale = aim(camera, frustum, main, width / mainHeight)
+    const inset = changing || layout ? null
       : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
-    const closeScale = inset && aim(closeup, closeFrustum, inset, inset.w / inset.h)
+    closeups.prepare(layout ? layout.insets : inset ? [inset] : [])
     const fromAbove = shot.mode === 'birds-eye' || shot.mode === 'overhead'
     const wideView =
       fromAbove ||
@@ -307,9 +321,13 @@ function createScene(renderer, canvas, data, athlete) {
     // Straight down, the camera is hundreds of metres up: no haze at all.
     scene.fog.near = shot.mode === 'overhead' ? main.far : wideView ? 140 : 68
     scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
-    drawRoutes(shot.mode === 'overhead' && !changing ? play : null, playTime, data.park, main.height / height)
+    // With Tracking on, a ball in play has its routes in every wide view too.
+    const routes = !changing && (shot.mode === 'overhead' || extra?.tracking &&
+      play.pitch?.call === 'InPlay' && playTime > timing?.contact && ROUTE_SHOTS.test(shot.mode))
+    drawRoutes(routes ? play : null, playTime, data.park, main.height ? main.height / height : ROUTE_PIXEL_M)
+    drawTracking(extra?.tracking && !changing ? play : null, playTime, main.position, fovScale / mainHeight, extra?.tracking?.previous)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
-    const ballHeight = ballReferenceHeight(width, height, ratio, fromAbove)
+    const ballHeight = ballReferenceHeight(width, mainHeight, ratio, fromAbove)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
       const span = Math.min(TRAIL_SPAN, playTime - Math.max(flight.start, wall ?? -Infinity))
@@ -347,8 +365,8 @@ function createScene(renderer, canvas, data, athlete) {
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z + pose.moundLift, -hip.y)
       const inMain = frustum.intersectsSphere(bounds)
-      const inCloseup = inset && closeFrustum.intersectsSphere(bounds)
-      if (!inMain && !inCloseup) return
+      const detail = closeups.detail(bounds)
+      if (!inMain && !detail) return
       const inDugout = Boolean(actor.bench || actor.manager)
       if (!inDugout) {
         for (const leg of pose.legs) fitToBase(leg, data.park.base)
@@ -357,15 +375,18 @@ function createScene(renderer, canvas, data, athlete) {
       // At roughly a tenth of frame height, switch to the lighter
       // silhouette with the same joints. Keep detail stable across seeks.
       const span = inMain ? camera.position.distanceTo(bounds.center) * fovScale : Infinity
-      const closeSpan = inCloseup ? closeup.position.distanceTo(bounds.center) * closeScale : Infinity
-      const far = Math.min(span, closeSpan) > 16.5
+      // Keep the detailed runners. Peripheral coaches and fielders can
+      // use the single-draw field mesh in the small corner windows.
+      const peripheral = !inMain && (actor.coach || actor.umpire || actor.fielding)
+      const far = Math.min(span, detail?.span ?? Infinity) > 16.5 ||
+        (threePanel && (peripheral || inDugout || actor.umpireRole === 2))
       const roleTag = actor.bench ? 'b' : actor.manager ? 'm' : actor.coach ? 'c' : 'p'
       const key = [actor.id, actor.playerId, roleTag, pose.mirror, pose.gloveArm, far].join('/')
       if (!rigs.has(key))
         rigs.set(key, playerRig(world, athlete, actor, pose.mirror, pose.gloveArm, far, uniforms))
       const move = rigs.get(key)
       visible.add(move)
-      const pixels = Math.max(height / span, inCloseup ? inset.h / closeSpan : 0)
+      const pixels = Math.max(mainHeight / span, detail?.pixels ?? 0)
       // A pause changes render resolution, not the camera. Keep facial
       // features and fingers at the same LOD while playing and scrubbing.
       move(pose, t, pixels * maxRatio)
@@ -432,7 +453,9 @@ function createScene(renderer, canvas, data, athlete) {
         'birds-eye': 78,
         overhead: Math.max(40, (main.height ?? 0) / 2 + 8),
       }[shot.mode] ?? 16
-    lighting.focus(ratio < 0.9, target, radius)
+    // One shadow map covers all three bases and home in the experimental view.
+    lighting.focus(ratio < 0.9, target, threePanel ? 28 : radius)
+    if (bottom) renderer.setViewport(0, bottom, width, mainHeight)
     {
       renderer.clear()
       far.camera.position.copy(camera.position)
@@ -447,25 +470,11 @@ function createScene(renderer, canvas, data, athlete) {
     renderer.render(scene, camera)
 
     if (extra?.spinCloseup && spinning && flight && ball.visible)
-      spin.draw(renderer, camera, width, height, inset)
-    insetFrame.hidden = !inset
-    if (!inset) return
-    const { x, y, w, h, start } = inset
-    insetFrame.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][start] + ' base')
-    Object.assign(insetFrame.style, {
-      width: w + 'px', height: h + 'px', marginLeft: x + 'px', marginBottom: y + 'px',
+      spin.draw(renderer, camera, width, height, inset, bottom > 0)
+    closeups.draw(renderer, scene, width, height, threePanel, (box, scale) => {
+      if (!threePanel) lighting.focus(true, box.target, 6)
+      drawBallShadow(ball, flight, timing, box.position, scale, box.h)
     })
-    // Draw into the same canvas so captured play reports include the runner.
-    // The pitch shadow map is centred on home and doesn't reach second.
-    lighting.focus(true, inset.target, 6)
-    renderer.setViewport(x, y, w, h)
-    renderer.setScissor(x, y, w, h)
-    renderer.setScissorTest(true)
-    renderer.clearDepth()
-    drawBallShadow(ball, flight, timing, inset.position, closeScale, h)
-    renderer.render(scene, closeup)
-    renderer.setScissorTest(false)
-    renderer.setViewport(0, 0, width, height)
   }
   draw.dispose = () => {
     // Rigs own skeletons but share the loaded athlete. Detach them before

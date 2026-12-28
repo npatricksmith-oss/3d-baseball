@@ -5,7 +5,7 @@ import { fieldingEvents } from './events.js'
 import { playStart, swingTiming } from './swing.js'
 
 // A bat at rest this soon after the moment it was timed to meet the ball was stopped, s.
-const STOPPED_S = 0.12
+export const STOPPED_S = 0.12
 
 // Combine recorded play events with the animated setup and first step.
 export function review(play) {

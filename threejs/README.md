@@ -86,6 +86,28 @@ has loaded.
   remembers whether you left them on. League and practice games have no button, because a club knows its
   players only through its scouts ([league spec](../docs/league-spec.md) §8). Recordings saved before
   ratings existed have none either.
+- **Tracking** (or the **S** key) shows the measurements of each pitch, in the way of MLB's Statcast (`tracking.js`,
+  `tracking-panel.js`, `tracking-lines.js`). Each number appears when it is known, the newest on top, and stays until the
+  next pitch gets to the plate. It works in inning and whole-game recordings, live games and saved plays.
+  The short exhibition reel has no pitch data for Tracking. On a phone it is under **More**, and the field makes room for it.
+  - **The pitch.** Its speed from the hand and at the plate, its spin, and the part of the spin that moves it (active spin).
+    The spin axis is a clock as the pitcher sees it: 12:00 is pure backspin, 6:00 pure topspin. The chart shows how far the
+    spin moved each of this pitcher's pitches so far, against the same pitch with no spin, as the catcher sees it. That is
+    over the whole flight ([physics spec](../docs/physics-spec.md) §12), so it is not exactly Savant's figure. The gold dot is this pitch.
+  - **Against the last pitch** to the same hitter in this turn at bat: how far the two went before they looked a ball's
+    width apart to him, and how far apart they were when he had to decide and at the plate. He has to decide about 150 ms
+    before the plate ([Baseball Prospectus](https://www.baseballprospectus.com/?p=37436)). On the field this pitch is gold,
+    the last one is blue beside it, and the white ring is where they stopped looking the same.
+  - **The swing.** Bat speed 6 in from the end of the bat, the angle the barrel goes up or down at the ball, and how far
+    the end of the bat traveled. That last one starts with the swing, earlier than Statcast's, so it is longer than MLB's 7 ft.
+    The white area is what the barrel swept. On a miss they are taken where the bat came nearest to the ball.
+  - **The ball in play.** Exit speed, launch angle, where it came down or was caught, its highest point and its time in the
+    air. The first man to the ball: how far he ran, how straight, and his top speed. Each throw's speed and length. When the
+    play is over, each runner's top speed. Top speed is a man's fastest second, as in Statcast: 27 ft/s is average there.
+    The routes are drawn as in **Straight down, with routes**, in every wide view.
+  - **Older recordings.** Without contact measurements, the first recorded velocity can understate the speed of a hard
+    grounder. Without spin data, the panel leaves out spin figures. For hits with no recorded flight segment it uses
+    a marked catch in the air or estimates the first bounce from changes in the ball's velocity.
 - **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
   it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
   batter, substitute and pitcher up to the moment on screen, so it never gives away the play being
@@ -133,7 +155,7 @@ has loaded.
   A pickoff starts at **Step** and the ball leaves the hand at **Throw**. **Contact**
   uses the precise recorded collision, even when the displayed clock rounds
   to milliseconds. **Replay** starts again from setup.
-- Choose from four camera angles in the **Camera** menu (with **Broadcast** as the default):
+- Use the **Camera** menu to change angles. **Broadcast** is the default.
   - **Broadcast** mimics MLB television coverage, switching dynamically between real ballpark camera positions as the play unfolds: one fixed center-field camera during the pitch and contact (laid out on a World Baseball Classic broadcast picture: about 130 m from the plate, 11.7 m up and slightly to the left-field side, on a very long lens, so the batter, catcher and umpire stand nearly as large as the pitcher and his whole mound is in view), a fixed high-home press-box camera that pans and zooms smoothly across the field after contact (angled downward on the players, zoomed in after the hit, opening a little for hits and baserunning action, turning quickly to the lead runner on a hit to the outfield with men on base, pulling back to one still, wide shot of the ball, the batter and every runner on his way as an outfielder throws the ball in (or as any throw gets away), settling on the fielder about to make the play, staying on the one who called for a high fair or foul pop fly instead of tilting up into empty sky, and lingering past the wall on home runs; it stops turning 20° either side of second base, so a ball hit toward a corner moves to the side of the picture instead of staying in the center; a narrow window, such as a phone held upright, turns 5° to 8° farther to show the same corner; only an uncaught foul ball or a throw that gets away is followed farther, up to 65°, into the side seats), base/line cameras for decisive throws, double-play pivots, steals, pickoffs, and tags (each stays on one side of the bag for the whole shot; using a low third-base-side camera looking across the diamond for plays at first base so the first baseman's front and glove stay clear of the first-base coach), and brief cuts to the third-base coach's signal.
     Each change of sides uses the next of four cameras: high behind home, the third-base side,
     center field, the first-base side (`CHANGE_CAMERAS`). A camera you picked yourself stays.
@@ -168,6 +190,7 @@ has loaded.
     next pitch. A pitch hit or stopped in front of the plate is
     marked where its line would have crossed. **Zone** and **Z** hide it too
     (`pitch-marker.js`).
+  - **Broadcast · 3 Panel** (experimental) keeps the normal pitch picture with nobody on. With runners aboard, it includes second base in the pitch picture and shows first on the left and third on the right. In portrait the bags sit below the picture. Normal Broadcast cuts take over the full screen for fielding and tags. [Camera comparisons and limitations](../docs/broadcast-panels.md).
   - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
@@ -675,7 +698,7 @@ reaches for him, by up to a metre, so that their bodies pass side by side and do
 not end inside each other (`tag-room.js`, #244). He is on his recorded spot when he
 takes the ball, throws it or touches a base. With less than about 0.4 s between the
 catch and the tag there is no time for all of the step, and they can still brush.
-Steals keep the straddle of the bag, and dives back their own step (`bag-room.js`).
+A man who tags a base stealer keeps the straddle of the bag and then steps off (`steal-cover.js`), and dives back have their own step (`bag-room.js`).
 
 A fielder who runs after a runner caught between two bases, and then throws, holds
 the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
@@ -844,6 +867,12 @@ A runner who dives back to his base on a ball in play is recorded in
 hand on the bag, then up over it.
 The hitter dives and slides like any other runner (`hitterIntoBase` in
 `defense.js`), also after his own hit.
+
+After a steal the runner gets up on the base, where the recording has the fielder too (#1024).
+The man who tagged him steps back off the runner's path as soon as the tag is made, to the
+side he has his back to (`OFF_PATH` in `steal-cover.js`). With no tag he steps to an open side
+of the base, like the man at a dive back below. A man without the ball who waits beside a base
+stands 0.95 m from a runner who stops there (`restsNear` in `footwork.js`).
 
 The recording puts the man who covers the base and the runner on the same spot.
 In the viewer's copy the fielder leaves the bag to a runner who dives back
@@ -1135,7 +1164,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
 | Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
-| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). When his hand does not hold the ball, there is no catch: `missedBareHands` lists the man and the moment. His hand goes down to the ball, stays there for a moment, and he goes after it (#1027). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -1624,7 +1653,9 @@ A new `*.test.js` file is included without a change to the workflow.
 - `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
   his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
   game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
-  side, the ball stays in that hand, and nothing jumps.
+  side, the ball stays in that hand, and nothing jumps. It also
+  reads whole games until some have a bare hand that does not hold the ball, and checks
+  each of those: his hand is at the ball, and he comes out of the try without a jump.
 - `jump-throw.test.js` follows two saved throws in the air from deep in the hole
   (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
   He goes up from the foot on his glove side, the other leg kicks out behind him, both feet

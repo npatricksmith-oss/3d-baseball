@@ -2,6 +2,9 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1035 · Fielders step clear of a runner who gets up after a steal, and an infielder who tries for a slow ball with his bare hand and misses it is now shown doing so.
+- 2026-12-27 · #1033 · An experimental Broadcast view shows first and third in live side panels and keeps a runner at second in the main picture during pitches.
+- 2026-12-27 · #922 · The viewer has a Tracking view with pitch movement, spin, the swing path, fielders' routes, speeds and distances.
 - 2026-12-27 · #1023 · Both dugouts now have bat racks, helmet cubbies, water coolers and more detailed benches.
 - 2026-12-27 · #1022 · The field now has chalk boxes for both base coaches and a running-lane stripe on the way to first base.
 - 2026-12-27 · #1021 · The catcher wears a ribbed helmet, wire mask, padded chest protector and leg guards that stay visible as the camera pulls back.

@@ -84,13 +84,13 @@ export function spinInset(ball) {
   scene.add(detail, rim, key, new T.AmbientLight(0xffffff, 1.1))
   return {
     scene,
-    draw(renderer, camera, width, height, runner) {
+    draw(renderer, camera, width, height, runner, above = false) {
       const size = Math.floor(Math.min(150, width * .23, height * .3))
       const right = width - size - 12
       const x = runner && runner.y < size + 12 && runner.x > width / 2 ? 12 : right
       ball.getWorldQuaternion(detail.quaternion)
       detail.quaternion.premultiply(turn.copy(camera.quaternion).invert())
-      renderer.setViewport(x, 12, size, size)
+      renderer.setViewport(x, above ? height - size - 12 : 12, size, size)
       renderer.clearDepth()
       renderer.render(scene, lens)
       renderer.setViewport(0, 0, width, height)

@@ -345,6 +345,12 @@ fn pitch_replay(
         "contact": rec.contact_state.map(|c| c.0 as f32),
         "pitchType": format!("{:?}", rec.ty)
     });
+    // The live track holds the ball's position every 1/30 s, so a ball beaten into the ground right
+    // away has bounced before its next point. These are the figures as it left the bat.
+    if let Some((speed, angle, _)) = rec.batted {
+        p["pitch"]["exitSpeed"] = json!(speed as f32);
+        p["pitch"]["launchAngle"] = json!(angle as f32);
+    }
     // The pitch got away from the catcher: when it left him, and when he went after it.
     if let Some(l) = &step.viz.loose {
         p["pitch"]["loose"] =
@@ -364,7 +370,7 @@ fn pitch_replay(
         // Where it would come down at field level with nothing in its way (physics-spec §12).
         p["pitch"]["projectedDistanceM"] = json!(rec.projected_distance_m);
     }
-    add_dives(&mut p, step);
+    add_tries(&mut p, step);
     // The first baseman waves the pitcher off: he takes the ball to the bag himself.
     if let Some((at, id, _)) = step.viz.first_base_call {
         p["firstBaseCall"] = json!({"at": at as f32, "id": id});

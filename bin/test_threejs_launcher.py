@@ -1547,6 +1547,13 @@ class SavedPlays(unittest.TestCase):
         self.write("spin.json", self.make_record(speed=fields["speed"]))
         self.assertEqual([p["name"] for p in app.list_saved_plays(self.saves)], ["spin.json"])
 
+    def test_every_camera_in_the_view_menu_is_kept_with_a_report(self):
+        page = (app.ROOT / "threejs/index.html").read_text(encoding="utf-8")
+        menu = re.findall(r'value="([^"]+)"', page.split('<select id="view"', 1)[1].split("</select>", 1)[0])
+        self.assertTrue(menu)
+        for camera in menu:
+            self.assertEqual(app.threejs_flags.clean(self.make_record(camera=camera))["camera"], camera)
+
     def test_every_speed_of_the_viewer_is_kept_with_a_report(self):
         page = (app.ROOT / "threejs/index.html").read_text(encoding="utf-8")
         menu = re.findall(r'value="([^"]+)"', page.split('<select id="speed"', 1)[1].split("</select>", 1)[0])

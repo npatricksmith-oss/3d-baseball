@@ -16,6 +16,7 @@ const boxAspect = 1.28
 // Map older play-report / saved-link camera names onto the 4 core angles.
 const LEGACY_VIEWS = {
   broadcast: 'broadcast',
+  'broadcast-panels': 'broadcast-panels',
   action: 'action',
   game: 'action',
   box: 'action',

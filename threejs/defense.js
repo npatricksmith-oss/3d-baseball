@@ -44,7 +44,7 @@ import { diveBack, divesBack, feetFirst, goesDown, headFirst, slideIn, stealSlid
 import { pickupSteps } from './field-steps.js'
 import { HOME_S, delivery, freeLeg, holdSet, setBody } from './delivery.js'
 import { playStart } from './swing.js'
-import { fieldingEvents, poppedCatches, reachesFor } from './events.js'
+import { bareMisses, fieldingEvents, poppedCatches, reachesFor } from './events.js'
 import { diveAt, divesFor, drawDive, eventsAt, leaves, stands } from './fielder-dive.js'
 import { HOP_RISE } from './crow-hop.js'
 import { fieldingBody, fieldsFreely, staysBent } from './fielding-body.js'
@@ -596,11 +596,15 @@ export function gloveRoll(catcher, hold) {
   return -0.47 + 1.71 * catcher + 0.31 * hold
 }
 
+// How long his bare hand stays down after a ball that it did not hold, s [E].
+const FUMBLE_S = 0.12
 // The ball is off his glove at once. His hands go with it to the second catch.
 function afterPop(event, events) {
-  const next = (event?.popped || event?.reached) && events.find((e) => e.actor === event.actor && e.at > event.at)
+  const next = (event?.popped || event?.reached || event?.fumbled) && events.find((e) => e.actor === event.actor && e.at > event.at)
   // With nothing in the glove he turns after the throw.
   if (event?.reached) return { next, start: event.at + 0.1, end: Math.min(event.at + REACH_ENDS_S, (next?.at ?? Infinity) - 0.03) }
+  // His hand was at the ball: he straightens up and looks for it first.
+  if (event?.fumbled) return { next: next || null, start: event.at + FUMBLE_S, end: Math.min(event.at + FUMBLE_S + 0.45, (next?.at ?? Infinity) - 0.03) }
   return next ? { next, start: event.at + 0.02, end: Math.min(event.at + 0.4, next.at - 0.03) } : null
 }
 
@@ -883,8 +887,9 @@ export function playerPose(play, actor, t, contact, events, base) {
 
 function upright(play, actor, t, contact, events, base) {
   // The first touch of a fly that popped off his glove joins his own catches
-  // in the order they happen. So does a throw he reached for and did not get.
-  const popped = [...poppedCatches(play), ...reachesFor(play)].filter((e) => e.actor === actor)
+  // in the order they happen. So does a throw he reached for and did not get, and a
+  // ball that his bare hand did not hold.
+  const popped = [...poppedCatches(play), ...reachesFor(play), ...bareMisses(play)].filter((e) => e.actor === actor)
   if (popped.length && Array.isArray(events))
     events = [...events, ...popped].sort((a, b) => a.at - b.at)
   // The first baseman who holds the runner has his own way off the bag.

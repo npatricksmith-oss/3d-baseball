@@ -15,7 +15,10 @@ const REACH = { glove: 0.55, bare: 0.3, ahead: 0.3, behind: 0.08 } // taken with
 const FRONT_EDGE = 0.24 // from the middle of the bag toward the runner
 // For a low throw, or with time in hand, he goes down on the knee of his throwing
 // side, and stays there until he has shown the ball (see MOTION-REFERENCES.md).
-const KNEEL = { low: 0.9, time: 0.3, hips: 0.5, lean: 0.9, out: 0.27, foot: -0.42, side: 0.3, ankle: 0.207, heel: 1.42, up: 0.3 }
+// Once he has made the tag he steps back off the runner's path, to the side he already
+// has his back to: the runner slides on past the bag there and then gets up on it (#1024).
+const OFF_PATH = { far: 0.8, from: 0.05, step: 0.26, next: 0.15, knee: 0.1 }
+const KNEEL = { low: 0.9, time: 0.3, hips: 0.5, lean: 0.9, out: 0.27, foot: -0.42, side: 0.3, ankle: 0.207, heel: 1.42 }
 const READ = 0.22 // s after the catcher lets go that he can move with the throw
 const LAG = 0.2 // how far the back foot stays behind on a step out to a throw
 
@@ -68,6 +71,8 @@ function layOut(play, actor, event, slide, base) {
   const face = back + Math.sign(turn(0, angle(bag.clone().negate()) - back, 1)) * Math.PI / 4
   const out = forward(face)
   const right = across(face)
+  const path = forward(lane)
+  const aside = path.clone().multiplyScalar(out.dot(path)).sub(out).normalize()
   const glove = (event.throwingSide ?? 1) > 0 ? -1 : 1
 
   // The recorded run stops dead at full speed. Start to brake before it
@@ -114,7 +119,7 @@ function layOut(play, actor, event, slide, base) {
   const kneels = step.length() < 0.3 && (low || tag - at > KNEEL.time)
   const kneelAt = low ? at - 0.26 : at
   return {
-    kneels, kneelAt, slide, bag, face, out, right, glove, at, tag, rest, brake, plate, brace, facing, center, leave,
+    kneels, kneelAt, slide, bag, face, out, right, aside, glove, at, tag, rest, brake, plate, brace, facing, center, leave,
     point: event.point, start, height: event.height, step, lead,
     near: Math.sign(from.clone().sub(bag).dot(right)) || 1,
     // The runner may be standing on the bag by a late tag. Give him room.
@@ -137,7 +142,7 @@ function shuffleHands(pose, { start, plate }, t, scale) {
 
 // Set the whole body over the bag. `plan` comes from stealCover.
 export function straddle(pose, plan, t, style) {
-  const { bag, face, out, right, at, tag, rest, step, lead, leave, room } = plan
+  const { bag, face, out, right, aside, at, tag, rest, step, lead, leave, room } = plan
   const scale = style.stature
   shuffleHands(pose, plan, t, scale)
   const from = rest - 0.42
@@ -150,15 +155,17 @@ export function straddle(pose, plan, t, style) {
   const going = clamp((t - leave) / (at - 0.02 - leave), 0, 1)
   const coming = clamp((t - back) / (until - back), 0, 1)
   const down = ease(coming, 0, 1)
-  const longer = plan.kneels ? KNEEL.up : 0
-  const clear = ease(t, tag + 0.05 + longer, tag + 0.46 + 1.5 * longer)
+  const longer = plan.kneels ? OFF_PATH.knee : 0
+  const goes = tag + OFF_PATH.from + longer
+  const clear = ease(t, goes, goes + OFF_PATH.step + OFF_PATH.next + 0.5 * longer)
   const knee = plan.kneels ? smooth(t, plan.kneelAt, 0.28) * (1 - clear) : 0
   const taking = ease(t, at - 0.34, at - 0.04) * (1 - down)
   const high = ease(plan.height / scale, 0.3, 1.5)
   const over = ease(plan.height / scale, 1.5, 2.1)
 
   const hips = bag.clone()
-    .addScaledVector(out, STANCE.hips * scale - room * down - 0.3 * clear)
+    .addScaledVector(out, STANCE.hips * scale - room * down)
+    .addScaledVector(aside, OFF_PATH.far * clear)
     .addScaledVector(step, ease(going, 0, 1) * (1 - down))
   // On his knee he slides his weight out toward the runner.
   hips.addScaledVector(forward(plan.slide.heading), -KNEEL.out * knee * down)
@@ -188,8 +195,10 @@ export function straddle(pose, plan, t, style) {
     const away = shuffle(going, distance, leads)
     const again = shuffle(coming, distance, !leads)
     const far = step.clone().multiplyScalar(leads ? 1 : Math.max(0, 1 - LAG / Math.max(distance, 0.01)))
-    const off = first ? ease(t, tag + 0.2 + longer, tag + 0.46 + 1.5 * longer) : ease(t, tag + 0.05 + longer, tag + 0.31 + 1.5 * longer)
-    print.addScaledVector(far, away.done * (1 - again.done)).addScaledVector(out, -room * again.done - 0.32 * off)
+    // The foot on that side goes first, so that his feet do not cross.
+    const begins = goes + (side * aside.dot(right) > 0 ? 0 : OFF_PATH.next)
+    const off = ease(t, begins, begins + OFF_PATH.step + 0.5 * longer)
+    print.addScaledVector(far, away.done * (1 - again.done)).addScaledVector(out, -room * again.done).addScaledVector(aside, OFF_PATH.far * off)
     const leg = pose.legs[i]
     const gap = Math.hypot(leg.print.x - print.x, leg.print.y - print.y)
     const ankle = leg.print.clone().lerp(print.setZ(0.092), plant)
