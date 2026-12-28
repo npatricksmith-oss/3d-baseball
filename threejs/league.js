@@ -799,7 +799,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let managed = null // The live game on screen: a practice game or My club's league game.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
-  let openPlayer = null
+  let rosterGroup = ''
+  let openPlayer = null, playerOrigin = null
   let draft = null
   let screen = 'Leagues'
   let sheet = null // An older box score, opened from the calendar.
@@ -895,7 +896,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
       search = {}
     }
     if (isNews(past.key)) past.old = true // Another day can add to it.
-    if (previous?.name !== view.name || previous.myClub !== view.myClub) front.reset()
+    if (previous?.name !== view.name || previous.myClub !== view.myClub) {
+      rosterGroup = ''
+      front.reset()
+    }
     // New orders for the front office change no player and no result, so what was read still holds.
     // Another level of scouting changes every report.
     if (orders && previous.office.scouting === view.office.scouting)
@@ -1356,7 +1360,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const bar = node('div')
     bar.className = 'hub-bar'
     bar.append(node('h2', club ? club.name + ' · ' + club.w + '–' + club.l : 'Choose a club to follow'))
-    bar.append(button(club ? 'Change club' : 'Choose My club', () => show('My club')))
+    bar.append(button(club ? 'Change club' : 'Choose My club', () => {
+      show('My club')
+      const picker = content.querySelector('.club-choice')
+      if (picker) picker.open = true
+      content.querySelector('form select')?.focus()
+    }))
     content.append(bar)
     if (club) content.append(node('div', [club.league, club.division, view.capRoom + ' cap room'].join(' · ')))
     if (view.alerts.length) {
@@ -1403,11 +1412,44 @@ export function leagueMenu(pause, watch, backToExhibition) {
   // A name that opens the player's card. `text` may say more than the name.
   const nameButton = ({ id, name }, text = name) => button(text, () => showPlayer({ id, name }))
 
+  // Read the team from the saved orders. Opening a player or a section
+  // never submits the separate form for switching clubs.
+  function teamOverview() {
+    const section = node('section')
+    section.className = 'team-overview'
+    const label = node('small', club.league + ' · ' + club.division)
+    section.append(label, node('h2', club.name))
+    const ledger = node('dl')
+    for (const [title, value] of [
+      ['Record', club.w + '–' + club.l], ['Cap room', view.capRoom],
+      ['Active', view.roster.active.length], ['Farm', view.roster.farm.length],
+    ]) {
+      const stat = node('div')
+      stat.append(node('dt', title), node('dd', value))
+      ledger.append(stat)
+    }
+    section.append(ledger)
+    const { rotation, bullpen } = view.pitching
+    const next = nextStarter(view.pitching, rotation.map((p) => p.id))
+    const staff = node('div')
+    staff.className = 'team-staff'
+    for (const [title, player] of [
+      ['Next starter', !view.complete && rotation.find((p) => p.id === next)],
+      ['Closer', bullpen.find((p) => p.role === 'Closer')],
+    ]) {
+      if (!player) continue
+      const row = node('div')
+      row.append(node('small', title), nameButton(player), node('span', conditionOf(player)))
+      staff.append(row)
+    }
+    section.append(staff)
+    content.append(section)
+  }
+
   function myClub() {
     openCard()
     const form = node('form')
-    form.append(node('h2', club?.name ?? 'Pick your club'))
-    if (club) form.append(node('div', [club.league, club.division, club.w + ' wins', club.l + ' losses'].join(' · ')))
+    if (!club) form.append(node('h2', 'Pick your club'))
     const select = field(form, 'My club', node('select'))
     for (const c of view.clubs) select.add(new Option(c.name, c.id, false, c.id === view.myClub))
     submit(form, 'Save club', () => {
@@ -1415,9 +1457,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
       if (confirm('Make ' + teams.get(id).name + ' your club in ' + view.name + '?'))
         load('club', { name: view.name, revision: view.revision, club: id })
     })
-    content.append(form)
-    if (club) gameDay()
-    if (club) winter()
+    if (!club) return content.append(form)
+    teamOverview()
+    const change = node('details')
+    change.className = 'club-choice'
+    change.append(node('summary', 'Change club'), form)
+    content.append(change)
+    gameDay()
+    winter()
   }
 
   function winter() {
@@ -1592,6 +1639,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
     bar.append(head, button('Close', () => {
       openPlayer = page = null
       card.remove()
+      if (playerOrigin?.button.isConnected) {
+        content.scrollTop = playerOrigin.scroll
+        playerOrigin.button.focus({ preventScroll: true })
+      }
+      playerOrigin = null
     }))
     card.append(bar)
     const meta = prospect ? ['Draft prospect', ...stats.playerFacts({ ...prospect, club: null, retired: null })].filter((fact) => fact !== 'Free agent')
@@ -1745,8 +1797,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const existing = content.querySelector('[data-player-card]')
     const card = renderPlayerCard()
     if (!card) existing?.remove()
-    else if (existing) existing.replaceWith(card)
-    else content.prepend(card)
+    else if (existing) {
+      const hadFocus = existing.contains(document.activeElement)
+      existing.replaceWith(card)
+      if (hadFocus) card.querySelector('button').focus({ preventScroll: true })
+    } else {
+      content.prepend(card)
+      card.querySelector('button').focus({ preventScroll: true })
+    }
   }
 
   async function readPlayer(season, level) {
@@ -1762,6 +1820,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function showPlayer(ref) {
+    if (!content.querySelector('[data-player-card]')) {
+      playerOrigin = { button: document.activeElement, scroll: content.scrollTop }
+    }
     openPlayer = ref
     page = null
     drawPlayer()
@@ -1832,6 +1893,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
     wrap.append(tbl)
     section.append(wrap)
+    section.className = 'stat-table'
     renderBody()
     return section
   }
@@ -2334,6 +2396,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function roster() {
     openCard()
     const { active, farm } = view.roster
+    const toolbar = node('div')
+    toolbar.className = 'hub-actions roster-filter'
+    const filter = field(toolbar, 'Show players', node('select'))
+    filter.add(new Option('All groups', ''))
+    content.append(toolbar)
+    let moveForm
     const jobs = new Map([
       ...view.lineup.bench.map((p) => [p.id, 'Bench']), ...view.lineup.vsRight.map((p) => [p.id, p.position]),
       ...view.pitching.rotation.map((p, i) => [p.id, 'Starter ' + (i + 1)]), ...view.pitching.bullpen.map((p) => [p.id, p.role]),
@@ -2370,7 +2438,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
           (a.rookie ? ' The first contract of ' + a.name + ' starts with the first big-league game day.' : '')
       }
       form.onchange()
-      content.append(form)
+      moveForm = form
+      moveForm.className = 'club-move'
+      toolbar.append(button('Call up a player', () => {
+        moveForm.scrollIntoView({ block: 'nearest' })
+        moveForm.querySelector('select').focus()
+      }))
     }
     const groups = [
       ['Active hitters', active, false], ['Active pitchers', active, true],
@@ -2394,10 +2467,22 @@ export function leagueMenu(pause, watch, backToExhibition) {
         defaultDirs: ['asc', 'asc', 'asc', 'asc', 'desc', 'desc', ...stats.map((name) => name === 'ERA' ? 'asc' : 'desc')],
         csvName: safeFilePart(view.name) + '-s' + view.season + '-' + safeFilePart(title) + '.csv',
       })
+      filter.add(new Option(title, title, false, title === rosterGroup))
+      const group = node('section')
+      group.dataset.roster = title
+      group.hidden = !!rosterGroup && rosterGroup !== title
       shown.className = 'stat-table'
-      content.append(node('h2', title + ' (' + players.length + ')'), shown)
+      group.append(node('h2', title + ' (' + players.length + ')'), shown)
+      content.append(group)
+    }
+    filter.onchange = () => {
+      rosterGroup = filter.value
+      for (const group of content.querySelectorAll('[data-roster]')) {
+        group.hidden = !!rosterGroup && rosterGroup !== group.dataset.roster
+      }
     }
     content.append(caption('The statistics are this season’s, at the level where the player is now. Overall and Potential are your scouts’ grades: 50 is an average big leaguer, and the range is where the truth is. Press a name for the whole report.'))
+    if (moveForm) content.append(moveForm)
   }
 
   function safeFilePart(value) {
