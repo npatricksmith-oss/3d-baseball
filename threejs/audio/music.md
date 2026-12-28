@@ -51,8 +51,9 @@ press **Play**.
 - In the **middle of the seventh**, listen for “Take Me Out to the Ball
   Game” as the visitors leave the plate. At 1× the organist plays the
   whole chorus once, including the final chord. The viewer schedules
-  the organ up to one second ahead on the audio clock so a slow frame
-  won't swallow the opening grace notes. The home leadoff hitter
+  the organ on the audio clock as the change of sides begins so a slow
+  frame won't swallow the opening grace notes. The final chord can ring
+  out in the gap before the walk-up. The home leadoff hitter
   waits longer in the dugout during this break. Allow at least 43 seconds
   for the crowd, the chorus and his walk-up, even with sound muted.
   Skip the break as usual to go straight to the next pitch. At faster

@@ -529,21 +529,42 @@ test('the stretch keeps its pickup across a slow frame and cancels a pending sta
     const cue = musicCue(last, first, plan, 1, rate)
     music.select(last, first, plan, 1)
     const tick = (age, skip = false) => music.update(context, {}, skip, cue.at + age * rate, rate)
-    assert.equal(tick(-1.1), false)
-    assert.ok(tick(-.75))
+    assert.equal(tick(-2.51), false)
+    assert.ok(tick(-2.5))
     const pending = sources.at(-1)
-    assert.deepEqual(pending.startArgs, [context.currentTime + .75, cue.offset, cue.seconds])
-    assert.equal(tick(-.5, true), false)
+    assert.deepEqual(pending.startArgs, [context.currentTime + 2.5, cue.offset, cue.seconds])
+    assert.equal(tick(-2.25, true), false)
     assert.ok(pending.stopAt < pending.startArgs[0])
-    assert.ok(tick(-.25))
+    assert.ok(tick(-2))
     const source = sources.at(-1)
     assert.notEqual(source, pending)
-    assert.deepEqual(source.startArgs, [context.currentTime + .25, cue.offset, cue.seconds])
-    context.currentTime += .6
+    assert.deepEqual(source.startArgs, [context.currentTime + 2, cue.offset, cue.seconds])
+    context.currentTime += 2.35
     assert.ok(tick(.35))
     assert.equal(sources.at(-1), source)
     assert.equal(source.stopAt, undefined)
   }
+})
+
+test('the final chord can release in the gap if the audio clock lags, but stops at the walk-up', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7 }
+  const last = { ...play, pitch: { before } }
+  const first = { batter: 257, pitch: { before: { ...before, top: false } } }
+  const plan = { duration: 43, walkUpAt: 26 }
+  const [organ, song] = musicCues(last, first, plan, 0)
+  music.select(last, first, plan, 0)
+  const tick = at => music.update(context, {}, false, at, 1)
+  assert.ok(tick(organ.at))
+  const source = sources.at(-1)
+  context.currentTime += organ.seconds - .75
+  assert.ok(tick(organ.at + organ.length + .05))
+  assert.equal(source.stopAt, undefined)
+  assert.ok(tick(song.at))
+  assert.equal(source.level.value, 0)
+  assert.equal(sources.length, 2)
+  assert.equal(sources.at(-1).startArgs[1], song.offset)
 })
 
 test('the stretch starts once through speed changes and a deliberate replay starts it again', async t => {

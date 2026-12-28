@@ -184,7 +184,7 @@ async function loadMusic() {
 }
 
 export function stadiumMusic(volume) {
-  let recording, plan, speed, cues, playing, previous, finish, prompt
+  let recording, plan, speed, cues, playing, previous, playEnd, finish, prompt
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
     if (!playing) return
@@ -209,7 +209,8 @@ export function stadiumMusic(volume) {
       prompt = { at: lead.at, offset: ms / 1000, length: duration / 1000 }
     }
     plan = (change || prompt) && (rate => musicCues(play, nextPlay, change, seed, rate))
-    finish = play.duration + (change?.duration ?? 0)
+    playEnd = play.duration
+    finish = playEnd + (change?.duration ?? 0)
     speed = cues = previous = null
   }
   function update(context, master, skip, elapsed, rate, duck = 1) {
@@ -252,8 +253,12 @@ export function stadiumMusic(volume) {
     // Book the pre-pitch organ and the stretch on the audio clock. A
     // slow frame at the downbeat would otherwise lose the grace notes.
     const cue = rate === 1 && prompt && elapsed < prompt.at + prompt.length
-      ? prompt : cues.find(c => elapsed >= c.at - (c.track === 'stretch' ? rate : 0) &&
+      ? prompt : cues.find(c => elapsed >= (c.track === 'stretch' ? playEnd : c.at) &&
         elapsed < c.at + c.length)
+    // The audio clock can lag the frame clock. Let the organ release in
+    // the gap, never across a walk-up, a seek or the next pitch.
+    if (!cue && playing?.cue.track === 'stretch' && cues.includes(playing.cue) &&
+        context.currentTime < playing.endsAt && elapsed < finish - .55 * rate) return true
     if (playing && playing.cue !== cue) stop()
     if (!cue || !recording) {
       stop()
@@ -272,7 +277,7 @@ export function stadiumMusic(volume) {
       source.connect(gain).connect(master)
       const when = cue.at > elapsed ? context.currentTime + (cue.at - elapsed) / rate : 0
       source.start(when, cue.offset + age, remaining)
-      playing = { context, source, level: gain.gain, cue }
+      playing = { context, source, level: gain.gain, cue, endsAt: (when || context.currentTime) + remaining }
     }
     if (elapsed < cue.at + cue.length - .035 * rate)
       playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)
