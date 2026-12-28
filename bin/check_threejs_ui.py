@@ -42,6 +42,37 @@ def walkthrough(page):
             return range.getBoundingClientRect().left
         }""")
 
+    def fits_vertically(*selectors):
+        for selector in selectors:
+            ok, detail = find(selector).evaluate("""element => {
+                const style = getComputedStyle(element)
+                const text = element.textContent?.trim() ?? ''
+                if (style.display === 'none' || style.visibility === 'hidden' || !text) {
+                    return [true, 'empty/hidden']
+                }
+                const box = element.getBoundingClientRect()
+                const range = document.createRange()
+                range.selectNodeContents(element)
+                const rect = range.getBoundingClientRect()
+                const fontSize = parseFloat(style.fontSize) || 0
+                const trim = style.textBoxTrim || 'none'
+                const issues = []
+                if (element.scrollHeight > element.clientHeight + 0.5) {
+                    issues.push(`scrollHeight ${element.scrollHeight} > clientHeight ${element.clientHeight}`)
+                }
+                if (trim !== 'none') {
+                    issues.push(`textBoxTrim=${trim}`)
+                }
+                if (box.height < fontSize * 1.15) {
+                    issues.push(`height ${box.height.toFixed(1)} < 1.15*fontSize ${(fontSize * 1.15).toFixed(1)}`)
+                }
+                if (rect.bottom > box.bottom + 0.5 || rect.top < box.top - 0.5) {
+                    issues.push(`text [${rect.top.toFixed(1)}, ${rect.bottom.toFixed(1)}] outside [${box.top.toFixed(1)}, ${box.bottom.toFixed(1)}]`)
+                }
+                return [issues.length === 0, issues.join('; ')]
+            }""")
+            assert ok, f"{selector}: {detail}"
+
     page.on("dialog", confirm)
     expect(find("#league")).to_be_visible()
     find("#view").select_option("birds-eye")
@@ -145,6 +176,9 @@ def walkthrough(page):
     page.evaluate("document.fonts.ready")
     fits(".bug-footer div:first-child .role", ".bug-footer div:last-child .role",
          ".bug-batter-about", ".bug-pitcher-count")
+    fits_vertically(".bug-footer div:first-child .role", ".bug-footer div:last-child .role",
+                    ".bug-batter", ".bug-pitcher", ".bug-batter-about", ".bug-batter-day",
+                    ".bug-pitcher-count", ".bug-velocity", ".bug-pitch-type")
     assert abs(left(".bug-batter-about") - left(".bug-pitcher-count")) < 0.5
     expect(find(".bug-pitches")).to_have_text("P: 0")
     page.set_viewport_size({"width": 844, "height": 390})
