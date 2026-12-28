@@ -313,7 +313,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const hips = pelvisTurn(p)
     const wrists = applyPose(p, pivot, caps, cuffs, hips)
     if (wear) {
-      detail?.(t, pixelsPerMetre)
+      detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t)
     }
   }

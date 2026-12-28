@@ -101,23 +101,28 @@ function fingers(bones, rest, side, suffix) {
   })
   const bind = neutral.transpose()
   return (arm, cuff) => {
-    const { release = 0, open = 0.35, ballGrip = 0 } = arm
+    const { release = 0, open = 0.35, ballGrip = 0, fingers: digitPose = null } = arm
     const hold = arm.grip || arm.finishGrip ? 1 - (arm.empty ?? release) : 0
     // A fist closes further than a relaxed hand and folds the thumb under.
     const { fist = 0 } = arm
     // Fingers that let go open from where they were on the handle.
     const slide = arm.slide ?? arm.finishGrip?.slide ?? 0
-    const amount = 0.73 - 0.78 * open + 0.3 * fist
+    const baseAmount = 0.73 - 0.78 * open + 0.3 * fist
     for (const [i, { chain, curl, slid, pitch }] of digits.entries()) {
+      const d = digitPose?.[i]
+      const dFist = d ? d.fist : fist
+      const amount = d ? 0.73 - 0.78 * d.open + 0.3 * dFist : baseAmount
       if (!i) {
         chain[0].quaternion.setFromAxisAngle(thumbAxis, -0.66 * amount)
         chain[1].quaternion.setFromAxisAngle(thumbAxis, -0.7 * amount)
         chain[2].quaternion.setFromAxisAngle(curlAxis, -side * 0.48 * amount)
-        if (fist) chain[0].quaternion.premultiply(new Quaternion().setFromAxisAngle(curlAxis, -side * 0.75 * fist))
+        if (dFist) chain[0].quaternion.premultiply(new Quaternion().setFromAxisAngle(curlAxis, -side * 0.75 * dFist))
       } else {
         chain[0].quaternion.setFromAxisAngle(curlAxis, side * amount * (0.98 + 0.05 * i))
         chain[1].quaternion.setFromAxisAngle(curlAxis, side * amount * 1.31)
         chain[2].quaternion.setFromAxisAngle(curlAxis, side * amount * 0.83)
+        if (d?.splay)
+          chain[0].quaternion.multiply(new Quaternion().setFromAxisAngle(thumbAxis, d.splay))
       }
       if (ballGrip) chain.forEach((joint, j) => joint.quaternion.slerp(pitch[j], ballGrip))
       if (!i && arm.thumbLift)
