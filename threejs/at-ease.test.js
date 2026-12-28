@@ -39,6 +39,24 @@ test('after the play a fielder stands up with his arms down', () => {
   assert.ok(men > 200, `${men} men`)
 })
 
+test('a fielder who stands after the play has his legs almost straight below him', () => {
+  // Owner, 2026-12-28: "Thighs -- they are too far protruding". A man who waits does not sit
+  // in a half squat: his thighs do not lean far out in front of his belt.
+  const V = (a, b) => b.clone().sub(a)
+  const bends = []
+  for (const { play, info } of hits) for (const actor of play.actors) {
+    const from = restsFrom(play, actor, info.events)
+    if (from == null) continue
+    const pose = momentAt(play, from + EASE_S + 1, info, park).poseOf(actor)
+    if (pose.prone) continue
+    for (const leg of pose.legs) bends.push(V(leg.hip, leg.knee).angleTo(V(leg.knee, leg.ankle)) * 180 / Math.PI)
+  }
+  bends.sort((a, b) => a - b)
+  assert.ok(bends.length > 200, `${bends.length} legs`)
+  const middle = bends[bends.length >> 1]
+  assert.ok(middle > 4 && middle < 20, `the knees of a man who stands are bent ${middle.toFixed(0)} degrees`)
+})
+
 test('fielders go on from their bodies in the play when they set off', () => {
   let men = 0
   let early = 0

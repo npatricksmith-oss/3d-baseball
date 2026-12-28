@@ -510,7 +510,7 @@ an ordinary run.
 
 A misplay that is ordinary and lets any runner (including the batter-runner after reaching) advance one or more bases that the reference play would have prevented, by ≥ `m_err`, is an error. A wild throw that does not change any outcome is not an error [S: OBR 9.12(d) on mental mistakes and no-effect misplays].
 
-**Putouts and assists (9.09, 9.10; built 2026-12-25).** The putout goes to the man with the ball when the out is made; on a strikeout to the catcher. An out with the ball in nobody's hands goes to the nearest man. An assist goes once to each man who threw the ball, or turned it with his glove, since the out before. The log carries both in `RunnerOut`.
+**Putouts and assists (9.09, 9.10; built 2026-12-25).** The putout goes to the man with the ball when the out is made; on a strikeout to the catcher, also when the third strike is a bunt that goes foul (9.09(b)(2)). An out with the ball in nobody's hands goes to the nearest man, in a game that keeps no tracks of the fielders too (corrected 2026-12-28: such a game named nobody). An assist goes once to each man who threw the ball, or turned it with his glove, since the out before. The log carries both in `RunnerOut`.
 
 ### 10.4 Pitching and baserunning plays [S: OBR 9.07, 9.13]
 

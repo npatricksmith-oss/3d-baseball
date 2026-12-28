@@ -194,10 +194,35 @@ test('the undershirt fills the collar and ends at the piping on both sides', () 
     }
     check([-1, 0, 0.463], kit.dark)
     for (const side of [-1, 1]) {
-      check([-1, side * 0.035, 0.488], kit.dark)
-      check([-1, side * 0.062, 0.488], kit.cut === 'yoke' ? kit.trim : kit.primary)
-      check([-1, side * 0.055, 0.528], kit.dark)
-      check([-0.04, side * 0.07, 1], kit.dark, [0, 0, -1])
+      check([-1, side * 0.02, 0.488], kit.dark)
+      check([-1, side * 0.045, 0.488], kit.cut === 'yoke' ? kit.trim : kit.primary)
+      check([-1, side * 0.045, 0.528], kit.dark)
+      check([-0.04, side * 0.06, 1], kit.dark, [0, 0, -1])
+    }
+    move.dispose()
+  }
+})
+
+test('the seat of the trousers is one piece of cloth, with no split between the buttocks', () => {
+  // Owner, 2026-12-28: "we don't need to see the split between their butt cheeks".
+  for (const kit of kits) {
+    const { world, move } = dress([kit, kit])
+    const legs = []
+    world.traverse((part) => { if (part.name === 'trousers') legs.push(part) })
+    assert.equal(legs.length, 2)
+    for (const leg of legs) {
+      // The back of one trouser leg in its rest pose, between the belt and where the legs part.
+      const { position } = leg.geometry.attributes
+      const rear = []
+      for (let i = 0; i < position.count; i++) {
+        const v = new Vector3().fromBufferAttribute(position, i)
+        if (v.z > 0.34 && v.z < 0.38 && v.x > 0.06) rear.push(v)
+      }
+      const depthAt = (y) => Math.max(...rear.filter((v) => Math.abs(v.y - y) < 0.012).map((v) => v.x))
+      const deepest = Math.max(...rear.map((v) => v.x))
+      // One edge of this strip is the middle of the seat. The cloth is as far back there as anywhere.
+      const middle = Math.max(depthAt(Math.min(...rear.map((v) => v.y))), depthAt(Math.max(...rear.map((v) => v.y))))
+      assert.ok(deepest - middle < 0.01, `the middle of the seat is ${((deepest - middle) * 100).toFixed(1)} cm in`)
     }
     move.dispose()
   }
