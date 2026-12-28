@@ -1598,7 +1598,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // The eyes pick up the mound while the back foot is still airborne.
   // Follow with the sternum, then settle the hips between the prints.
   const reset = split?.stepThrough ? clamp(turn(incoming, split.mound, 1) - incoming, -1.1, 1.1) : 0
-  const extend = event?.bag ? throwingSide * stretch * (1 - recover) : 0
+  // After a long one his chest stays turned with his hips until the back foot comes in.
+  const turnedOut = up && dt > 0 ? lerp(stretch, ease(event.stretchDistance, 1.1, 2.1), up.long) : stretch
+  const extend = event?.bag ? throwingSide * turnedOut * (1 - recover) : 0
   // His hips stay open to the bag for as long as his back foot is on it.
   const open = split?.stepThrough && dt > 0
     ? throwingSide * ease(event.stretchDistance, 1.1, 2.1) * (1 - recover)
@@ -1641,7 +1643,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const reaches = 0.55 * (event?.form?.backhand ?? 0) * ease(dt, -0.34, -0.06) * (1 - ease(dt, 0.08, 0.36)) * (1 - throwMove)
   const upperTurn = (delay) =>
     heading + gazing + backward - 0.058 * sway + (watching && back.chest * watching) +
-    1.145 * extend + 0.67 * reset * ease(dt, 0.21, 0.55) +
+    1.145 * extend + 0.67 * reset * ease(dt - (up?.late ?? 0), 0.21, 0.55) +
     run.body.chest * rotation +
     (!actor.fielding ? run.bank * 0.42 * (1 - shuffle) : 0) +
     throwingSide * (throwMove - 0.62 * toss) * coilAt(delay) + throwingSide * reaches
