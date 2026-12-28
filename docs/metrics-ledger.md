@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-28, flies are caught over the cap (PR #1067, `5534d00`, #1049).** [Note](calibration/2026-12-28-fly-above-the-eyes.md). Runs per team-game 4.38 → 4.38 [4.39 → 4.38], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1% → 32.0%], GB hit .247 [.240] (MLB .242), LD hit .651 [.668], FB hit .104 [.102] (MLB .129), PU hit .002 [.001], PA/team-game 39.0 [38.7], pitches/game 280 [278]. Nothing moves beyond chance. No rules warnings. See §3.
+
 **2026-12-28, league only.** In a new league some clubs develop young players better than others (PR #1042, #966), so clubs are farther apart. No single game changes. A season on `e8a8117c`, before this change, had 4.16 runs a team-game, a strikeout rate of 23.8%, a walk rate of 7.2% and a spread of .049 in winning percentage. No season has been played with it.
 
 **2026-12-28, a runner waits for the man ahead who tags up (PR #1034, `119b87f`).** Runs per team-game 4.38 → 4.38 [4.40 → 4.39], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1%], GB hit .247 [.240] (MLB .242), FB hit .104 [.102] (MLB .129). Nothing moves beyond chance. No rules warnings. See §3.
@@ -441,6 +443,26 @@ A full season **before** the change (`e8a8117c`, league seed 2026):
 | HR/team-game | 1.23 | 1.10 |
 
 Open: no full season has been played with the change. League walks and runs are low; the cause is not known. For this season `stats league` shows "NaN" for errors a team-game and for the fielding percentage (the season of 2026-12-26 showed 0.909 and .975). Explained and corrected 2026-12-28 (PR #1066): a bunt that went foul for the third strike was logged with no putout, and one such out hid the fielding numbers of the whole season. Play was not affected. This season was not played again.
+
+### 2026-12-28 (flies are caught over the cap, PR #1067)
+
+A man under a fly takes it in the glove that he holds up over his cap, at 1.12 of his height, and not at the height of his eyes ([note](calibration/2026-12-28-fly-above-the-eyes.md), [agent models §5.4](agent-models.md)). Before is the row of PR #1034 below (the same game code as main at `fb0ea18`); after is `fb0ea18` with this change. The scoring change of PR #1066 (a putout for every out) merged between the measurement and the merge and is not in these games. 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.38 → 4.38 | 4.39 → 4.38 |
+| K% | 19.8 → 19.8 | 19.4 → 19.4 |
+| BB% | 9.9 → 9.9 | 9.8 → 9.8 |
+| HR/PA | 2.57 → 2.57 | 2.54 → 2.54 |
+| Reached on BIP | 32.4 → 32.4 | 32.1 → 32.0 |
+| GB hit | .247 → .247 | .240 → .240 |
+| LD hit | .651 → .651 | .668 → .668 |
+| FB hit | .104 → .104 | .102 → .102 |
+| PU hit | .002 → .002 | .001 → .001 |
+| PA/team-game | 39.0 | 38.7 |
+| Pitches/game | 280 | 278 |
+
+Height of the catch (`fly_catch_probe`, 100 games): outfielders who stand 1.63 → 1.93 m, infielders who stand under steeper balls 1.67 → 2.03 m.
 
 ### 2026-12-28 (a runner waits for the man ahead who tags up, PR #1034)
 
