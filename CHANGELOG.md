@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1029 · Players now sit and lean at open dugouts with two sets of stairs, wooden benches and front-row fans along both foul lines in every ballpark.
 - 2026-12-28 · #1065 · The stadium organ plays the full chorus of “Take Me Out to the Ball Game” during the seventh-inning stretch at normal speed.
 - 2026-12-28 · #1063 · Added a Last AB line to the scoreboard HUD showing what the current batter did in their previous plate appearance.
 - 2026-12-28 · #1061 · Fixed the scoreboard HUD clipping the bottoms of lowercase letters in the batter and pitcher rows.
