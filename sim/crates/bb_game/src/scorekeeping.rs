@@ -141,7 +141,7 @@ impl Scorekeeper<'_> {
         let mut helped: Vec<AgentId> = Vec::new();
         let mut deflected: Vec<AgentId> = Vec::new();
         let mut credits = Vec::new();
-        for call in &self.out.calls {
+        for (k, call) in self.out.calls.iter().enumerate() {
             // A throw let go at the very moment of the out belongs to the next play.
             while let Some((t, id, how)) = handled.get(next)
                 && (*t < call.t_out || (*t == call.t_out && !matches!(how, Handling::Threw)))
@@ -157,10 +157,23 @@ impl Scorekeeper<'_> {
                 }
                 next += 1;
             }
+            // A bunt that goes foul for the third strike: the catcher has the putout, whoever
+            // went for the ball (9.09(b)(2)).
+            if self.struck_out(call.runner) {
+                helped.clear();
+                deflected.clear();
+                credits.push(OutCredit {
+                    runner: call.runner,
+                    t: call.t_out,
+                    putout: self.catcher(k),
+                    assists: Vec::new(),
+                });
+                continue;
+            }
             let putout = if holder != 0 {
                 holder
             } else {
-                self.nearest(call.t_out, call.at)
+                self.nearest(k, call.at)
             };
             // An infield fly nobody caught: the man who could have caught it has the putout, and
             // there is no assist (9.09(b)(1)).
@@ -172,7 +185,7 @@ impl Scorekeeper<'_> {
                 credits.push(OutCredit {
                     runner: call.runner,
                     t: call.t_out,
-                    putout: tried.unwrap_or_else(|| self.nearest(call.t_out, down)),
+                    putout: tried.unwrap_or_else(|| self.nearest(k, down)),
                     assists: Vec::new(),
                 });
                 continue;
@@ -199,22 +212,29 @@ impl Scorekeeper<'_> {
         })
     }
 
+    fn struck_out(&self, runner: AgentId) -> bool {
+        self.out.events.iter().any(|e| {
+            matches!(e, Event::RunnerOut { runner: r, kind: OutKind::Strikeout, .. } if *r == runner)
+        })
+    }
+
+    /// The catcher when out number `k` of the play was made (fielders are in position order).
+    fn catcher(&self, k: usize) -> AgentId {
+        let men = self.out.fielders_at_calls.get(k);
+        men.and_then(|men| men.get(1)).map_or(0, |man| man.0)
+    }
+
     /// An out with the ball in nobody's hands (a runner who passes another): the man nearest to
-    /// it has the putout.
-    fn nearest(&self, t: f64, at: Vec3) -> AgentId {
-        let spot = |track: &[(f64, Vec3)]| {
-            track
-                .iter()
-                .rev()
-                .find(|k| k.0 <= t)
-                .or(track.first())
-                .map(|k| k.1)
-        };
+    /// `at` when out number `k` of the play was made has the putout. From where the fielders
+    /// stood at that moment and not from their tracks, which only a recorded play keeps: the
+    /// log names the same man whether the play is recorded or not.
+    pub(crate) fn nearest(&self, k: usize, at: Vec3) -> AgentId {
         self.out
-            .actors
-            .iter()
-            .filter(|(id, _)| id & 0x80 != 0)
-            .filter_map(|(id, track)| Some((*id, apart(spot(track)?, at))))
+            .fielders_at_calls
+            .get(k)
+            .into_iter()
+            .flatten()
+            .map(|&(id, spot)| (id, apart(spot, at)))
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map_or(0, |x| x.0)
     }

@@ -3427,6 +3427,9 @@ pub struct LiveOutput {
     pub runner_stops: Vec<(f64, AgentId, u8)>,
     /// Every out, with how close the play was, in time order (the umpire's calls).
     pub calls: Vec<crate::umpire::OutCall>,
+    /// Where each fielder stood at each of `calls`, for the putout of an out that nobody made
+    /// with the ball (`scorekeeping`). Kept in every play: the tracks of `actors` are not.
+    pub fielders_at_calls: Vec<Vec<(AgentId, Vec3)>>,
 }
 
 /// Profiling counters (BB_PROF=1): nanoseconds and calls for predict / intercept / ticks.
@@ -6013,6 +6016,9 @@ impl<'a> Sim<'a> {
                     };
                     let at = self.runner_pos(r);
                     self.out.calls.push(crate::umpire::OutCall { t_out: t_fact, runner: *runner, base: *base, margin_s, at });
+                    let places = self.f.iter().map(|fd| fd.pos);
+                    let fielders = self.inp.fielders.iter().copied().zip(places);
+                    self.out.fielders_at_calls.push(fielders.collect());
                     if *base == 2 && *kind == OutKind::Force {
                         self.note_pivot_slide(k, t_fact, at);
                     }
@@ -16324,6 +16330,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             runner_slides: Vec::new(),
             runner_stops: Vec::new(),
             calls: Vec::new(),
+            fielders_at_calls: Vec::new(),
         },
         bounce_k: 1000,
         hop: None,
@@ -16434,6 +16441,7 @@ impl<'a> Sim<'a> {
                     runner_slides: o.runner_slides.clone(),
                     runner_stops: o.runner_stops.clone(),
                     calls: o.calls.clone(),
+                    fielders_at_calls: o.fielders_at_calls.clone(),
                 }
             },
             bounce_k: self.bounce_k,
@@ -29672,6 +29680,12 @@ mod tests {
                 };
                 assert_eq!(credit.putout, out.scorer_muffs[0].fielder);
                 assert!(credit.assists.is_empty());
+                // With the ball in nobody's hands the nearest man has the putout. The play
+                // says who that is, though it keeps no tracks of the fielders.
+                let tracks = out.actors.iter().any(|a| !a.1.is_empty());
+                assert!(!tracks, "fixture: the play keeps no tracks");
+                let near = book.nearest(0, out.calls[0].at);
+                assert!(near & 0x80 != 0, "nobody is nearest: {near:#x}");
                 let warning = |e: &Event| matches!(e, Event::RulesWarning { .. });
                 assert!(!out.events.iter().any(warning), "{:?}", out.events);
             }

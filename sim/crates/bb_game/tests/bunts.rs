@@ -12,6 +12,8 @@ struct Tally {
     missed: usize,
     moved_up: usize,
     batter_out: usize,
+    /// Bunts that went foul for the third strike.
+    struck_out: usize,
 }
 
 impl Tally {
@@ -49,6 +51,10 @@ impl Tally {
                     !two_strikes || g.st.batter != batter,
                     "a foul bunt with two strikes is a strikeout"
                 );
+                if two_strikes {
+                    self.struck_out += 1;
+                    catcher_has_the_putout(&g, side, batter);
+                }
                 continue;
             }
             if called(PitchCall::MissedBunt) {
@@ -67,6 +73,34 @@ impl Tally {
             );
             return;
         }
+    }
+}
+
+/// The batter's last out in the log is the catcher's putout (OBR 9.09(b)(2)), and each side has
+/// one putout for each out. These games keep no tracks of the fielders.
+fn catcher_has_the_putout(g: &Game, side: usize, batter: u16) {
+    let log = g.log_through(u32::MAX);
+    let plays = bb_schema::log::read(&log).unwrap().plays;
+    let putouts = plays.iter().rev().flat_map(|play| {
+        let outs = play
+            .events()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e.body_as_runner_out());
+        outs.filter(|o| o.runner() == batter)
+            .map(|o| o.putout())
+            .collect::<Vec<_>>()
+    });
+    let catcher = ((1 - side as u16) << 8) | 0x82;
+    assert_eq!(
+        putouts.into_iter().next(),
+        Some(catcher),
+        "the putout of a foul bunt for strike three"
+    );
+    for side in &bb_stats::game::game_book(&log).unwrap().sides {
+        let outs: u32 = side.pitchers.iter().map(|p| p.lines[0].outs).sum();
+        let putouts: u32 = side.fielders.iter().map(|f| f.line.putouts).sum();
+        assert_eq!(outs, putouts, "each out has one putout");
     }
 }
 
@@ -104,6 +138,7 @@ fn a_sacrifice_moves_the_runner_up_and_costs_the_batter() {
             t.missed += p.missed;
             t.moved_up += p.moved_up;
             t.batter_out += p.batter_out;
+            t.struck_out += p.struck_out;
         }
         seed += 4;
         assert!(seed < 60, "too few bunts in play: {}", t.speeds.len());
@@ -124,6 +159,7 @@ fn a_sacrifice_moves_the_runner_up_and_costs_the_batter() {
     let foul = t.foul as f64 / (n + t.foul + t.missed) as f64;
     assert!((0.25..0.60).contains(&foul), "{:.0}% foul", 100.0 * foul);
     assert!(t.missed * 4 < n + t.foul + t.missed, "{} missed", t.missed);
+    assert!(t.struck_out > 0, "no bunt went foul for the third strike");
     assert!(moved > 0.65, "the runner moves up in {:.0}%", 100.0 * moved);
     assert!(
         (0.60..0.97).contains(&out),

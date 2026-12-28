@@ -460,11 +460,13 @@ pub fn league_text(l: &League, season: i32, level: Level) -> String {
         } else {
             1
         };
-        let _ = writeln!(
-            out,
-            "{:<32}{:>9.*}{:>12.*}",
-            name, digits, ours, digits, mlb
-        );
+        // A season from before the log named who made each out has no errors to show.
+        let ours = if ours.is_nan() {
+            "-".to_string()
+        } else {
+            format!("{ours:.digits$}")
+        };
+        let _ = writeln!(out, "{name:<32}{ours:>9}{mlb:>12.digits$}");
     }
     let _ = writeln!(
         out,
@@ -789,6 +791,7 @@ mod tests {
         assert!(teams.contains(&l.teams[0].name()) && teams.contains("club batting") && teams.contains("WHIP"), "{teams}");
         let page = league_text(&l, season, level);
         assert!(page.contains("recent MLB") && page.contains("run expectancy") && page.contains(&format!("{} games", book.games)), "{page}");
+        assert!(!page.contains("NaN"), "{page}");
         let hitter = l.lineups[0].order[0];
         let text = player_text(&l, hitter, Some((season, book)));
         assert!(text.contains(&l.name_of(hitter)) && text.contains("Batting, regular season") && text.contains("Batting splits") && text.contains("Fielding, regular season"), "{text}");

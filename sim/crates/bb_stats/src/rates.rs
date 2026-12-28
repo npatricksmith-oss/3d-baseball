@@ -246,10 +246,16 @@ pub struct Constants {
     /// designated hitter do not sum to zero). 0 until the caller sets it from the league's
     /// players ([`league_adjustment`]).
     pub league_adj_pa: f64,
-    /// Every out of these games names who made it, so putouts, assists and errors count. Games
-    /// from before the log had that do not.
+    /// The outs of these games name who made them ([`CREDITED_SHARE`]), so putouts, assists and
+    /// errors count. Games from before the log had that do not.
     pub credited: bool,
 }
+
+/// The share of a league's outs that must name who made them for its putouts, assists and errors
+/// to count. Games from before the log named him name nobody for most outs. Not every out:
+/// the games of 27 and 28 December 2026 named nobody for a bunt that went foul for the third
+/// strike (a few outs a season), and one such out must not cost a season its fielding numbers.
+pub const CREDITED_SHARE: f64 = 0.999;
 
 fn div(a: f64, b: f64) -> f64 {
     if b > 0.0 { a / b } else { 0.0 }
@@ -299,7 +305,8 @@ impl Constants {
         // Replacement level [S: FanGraphs]: the league's wins above replacement, shared by
         // playing time. A game has `PA_PER_GAME` plate appearances and 54 outs.
         let repl_pa = WAR_PER_GAME * WAR_HITTER_SHARE / PA_PER_GAME * rpw;
-        let credited = pit.outs > 0 && fld.iter().map(|f| f.putouts).sum::<u32>() == pit.outs;
+        let putouts = f64::from(fld.iter().map(|f| f.putouts).sum::<u32>());
+        let credited = pit.outs > 0 && putouts <= outs && putouts >= CREDITED_SHARE * outs;
         let repl_out = WAR_PER_GAME * (1.0 - WAR_HITTER_SHARE) / 54.0 * rpw;
         Constants {
             bat: *bat,
@@ -623,6 +630,28 @@ pub fn pitcher_fip_war(p: &PitLine, c: &Constants) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A season keeps its putouts, assists and errors when a few outs of many name nobody, and
+    /// a season from before the log named him has none to show.
+    #[test]
+    fn a_few_outs_with_no_putout_do_not_cost_a_season_its_fielding() {
+        let credited = |outs: u32, putouts: u32| {
+            let pit = PitLine {
+                outs,
+                ..Default::default()
+            };
+            let mut fld = [FldLine::default(); 10];
+            fld[2].putouts = putouts;
+            Constants::new(&RunEnv::default(), &BatLine::default(), &pit, &fld).credited
+        };
+        // A full season of 30 clubs: 2,430 games.
+        let season = 2430 * 54;
+        assert!(credited(season, season) && credited(season, season - 20));
+        // Before the log named him, only a strikeout and a tag had a man: under half the outs.
+        assert!(!credited(season, season / 2) && !credited(season, 0) && !credited(0, 0));
+        // More putouts than outs is a fault, and one game is too few to forgive an out.
+        assert!(!credited(season, season + 1) && !credited(54, 53));
+    }
 
     fn close(a: f64, b: f64, tol: f64) -> bool {
         (a - b).abs() <= tol
