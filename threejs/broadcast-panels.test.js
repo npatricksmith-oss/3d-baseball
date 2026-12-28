@@ -14,8 +14,8 @@ import { umpires, umpirePose } from './umpires.js'
 
 const sizes = [[1280, 484, 190], [1600, 920, 210], [844, 280, 0], [390, 664, 0], [768, 730, 170]]
 
-function lens({ position, target, fov, near = .1 }, aspect) {
-  const camera = new PerspectiveCamera(fov, aspect, near, 500)
+function lens({ position, target, fov, near = .1, far = 500 }, aspect) {
+  const camera = new PerspectiveCamera(fov, aspect, near, far)
   camera.up.set(0, 0, 1)
   camera.position.copy(position)
   camera.lookAt(target)
@@ -43,11 +43,29 @@ function check(camera, points, message, clear = () => true) {
 
 const ends = b => [b.head, b.neck, b.hip, ...b.feet]
 
+function checkOcclusion(camera, man, arm, blockers, place) {
+  // A runner in front of the mound must not mask the pitcher's
+  // torso. Check other bodies nearer the lens against his, too.
+  const top = man.head.clone().project(camera)
+  const hip = arm.hip.clone().project(camera)
+  assert.ok(top.y < hip.y || Math.abs(top.x - hip.x) > .1, place + ' covers pitcher')
+  const mid = man.hip.clone().lerp(man.neck, .5).project(camera)
+  for (const other of blockers) {
+    const near = other.hip.clone().project(camera)
+    if (near.z < -1 || near.z >= mid.z) continue
+    const span = other.head.clone().project(camera).y - near.y
+    assert.ok(Math.abs(near.x - mid.x) * camera.aspect > .45 * span ||
+      Math.abs(near.y - mid.y) > span, place + ' runner obscured')
+  }
+}
+
 test('pitch framing keeps the lead and both bags clear across parks, hands and screens', t => {
   let seconds = 0, frames = 0, corners = 0, loaded = 0, empty = 0, pickoffs = 0, steals = 0, hits = 0
   const hands = new Set()
   const crew = umpires()
-  for (const [seed, site] of [[243, null], [4, 11]]) {
+  // If a changed game loses a rare play, keep searching instead of relying on
+  // any one game's result. Check every pitch in each game we draw.
+  for (const [seed, site] of [[243, null], [4, 11], [7, 3], [8, 15], [11, 28], [13, 2]]) {
     const { plays, park } = exportReplay(seed, null, site, true)
     const d = park.base / Math.SQRT2
     for (const [i, raw] of plays.entries()) {
@@ -80,7 +98,7 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
       const times = [start, 0, end]
       if (hasSecond) {
         hands.add(Math.sign(hitter.track[0][1][0]))
-        for (let time = start; time < end; time += .15) times.push(time)
+        for (let time = start + .15; time < end; time += .15) times.push(time)
       }
       for (const time of times) {
         if (shot(time).mode !== 'broadcast-pitch') continue
@@ -97,38 +115,29 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
           const { bottom, main, insets } = broadcastPanels(play, time, park.base, w, h, score)
           const camera = lens(main, w / (h - bottom))
           const place = where + '/' + w
+          assert.equal(insets.length, 2)
           const clear = p => {
             const x = (1 + p.x) * w / 2, y = (1 + p.y) * (h - bottom) / 2 + bottom
+            if (score && x < .34 * w && h - y < score) return false
             return !insets.some(box => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
           }
-          check(camera, [new V(), new V(0, 2*d, 0), ...ends(arm), ...ends(bat)], place + ' duel', clear)
+          check(camera, [new V(), new V(0, 2 * d, 0), ...ends(arm), ...ends(bat)], place + ' duel', clear)
           if (hasSecond) {
             const man = men[1]
             check(camera, ends(man), place + ' second', clear)
-            // A runner in front of the mound must not mask the pitcher's
-            // torso. Check other bodies nearer the lens against his, too.
-            const top = man.head.clone().project(camera)
-            const hip = arm.hip.clone().project(camera)
-            assert.ok(top.y < hip.y || Math.abs(top.x - hip.x) > .1, place + ' covers pitcher')
-            for (const other of blockers) {
-              const near = other.hip.clone().project(camera)
-              const mid = man.hip.clone().lerp(man.neck, .5).project(camera)
-              if (near.z < -1 || near.z >= mid.z) continue
-              const span = other.head.clone().project(camera).y - near.y
-              assert.ok(Math.abs(near.x - mid.x) * camera.aspect > .45 * span ||
-                Math.abs(near.y - mid.y) > span, place + ' runner obscured')
-            }
+            checkOcclusion(camera, man, arm, blockers, place)
             frames++
           }
           for (const box of insets) {
             const man = men[box.start - 1]
             check(lens(box, box.w / box.h),
-              [new V((2 - box.start) * d, d, 0), ...man ? ends(man) : []], place + ' base ' + box.start)
+              [new V((2 - box.start) * d, d, 0), ...(man ? ends(man) : [])], place + ' base ' + box.start)
             corners++
           }
         }
       }
     }
+    if (site != null && loaded && steals && pickoffs && hands.size === 2) break
   }
   t.diagnostic(JSON.stringify({ seconds, frames, corners, loaded, empty, pickoffs, steals, hits }))
   assert.equal(hands.size, 2)
