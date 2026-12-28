@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 as V } from 'three'
+import { across, turn } from './axes.js'
+import { asDrawn } from './bat-hold.js'
+import { soleHeight } from './legs.js'
 import { framing, shotAt } from './camera.js'
 import { moverMotion } from './change-steps.js'
 import { onDeckCircle } from './dugouts.js'
@@ -60,6 +63,37 @@ test('a new hitter walks from the on-deck circle to his box with the bat in his 
     assert.equal(breakPlan(play, next, park), null, 'only a viewer that shows every pitch has the walk')
   }
   t.diagnostic(`${walks.length} hitters, ${(walks.reduce((s, w) => s + w.plan.duration, 0) / walks.length).toFixed(1)} s on average`)
+})
+
+test('the belt stays level enough and the shoes have room as he walks up with the bat', ctx => {
+  let checked = 0
+  for (const { plan } of walks) {
+    const mover = plan.walkUp
+    const shift = [], yaw = [], roll = [], lanes = []
+    // Leave the turn out of the circle and the turn into his stance out
+    // of the belt swing. Measure across his route, even on a bend.
+    for (let t = mover.depart + 1; t < mover.arrive - 1; t += 1 / 60) {
+      const { position, course } = moverMotion(mover, t)
+      const { pelvis, hips, legs } = asDrawn(breakPose(mover, t, plan))
+      const belt = legs[1].hip.clone().sub(legs[0].hip)
+      shift.push(pelvis.clone().sub(position).dot(across(course)))
+      yaw.push(turn(course, hips, 1) - course)
+      roll.push(Math.atan2(belt.z, Math.hypot(belt.x, belt.y)))
+      for (const { ankle, toe, heel } of legs)
+        if (ankle.z - soleHeight(heel) < 1e-6)
+          lanes.push(Math.abs(ankle.clone().sub(position).dot(across(toe))))
+    }
+    if (shift.length < 90) continue
+    const span = values => Math.max(...values) - Math.min(...values)
+    assert.ok(span(shift) > 0.025 && span(shift) < 0.05)
+    assert.ok(span(yaw) > 0.04 && span(yaw) < 0.18)
+    assert.ok(span(roll) > 0.1 && span(roll) < 0.23)
+    const lane = lanes.sort((a, b) => a - b)[Math.floor(lanes.length / 2)]
+    assert.ok(lane > 0.063 && lane < 0.09)
+    checked++
+  }
+  assert.ok(checked)
+  ctx.diagnostic(`${checked} walks to the plate`)
 })
 
 test('the bat stays clear of his legs and of the catcher, and moves without a jump', () => {

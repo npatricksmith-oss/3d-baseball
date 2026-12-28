@@ -2385,7 +2385,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       if (route) {
         // Unwrap the footprint and the hips on the same side of a turn.
         toe = lerp(toe, start + opening + step.toe - route.first, approach)
-        if (!cover) {
+        // In open grass the print already has a fixed toe direction and
+        // matching stud roll. Turning it with his slowing hips skates the toe.
+        if (!cover && (event || role < 7)) {
           // On the run a shoe keeps its direction while it is on the ground.
           const held = step.faces == null ? 0 : ease(speed, 1, 2)
           const kept = held

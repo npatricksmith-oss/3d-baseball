@@ -1773,3 +1773,25 @@ and moment. All angles, distances and times are **by eye**.
 
 What fresh checkers still named, after three rounds: his hips are lower at the catch, almost at the height of his front
 knee; his arm reaches farther out; his front foot is on its heel with the toes up, ours is flat.
+
+## Stopping after a fly and walking to the plate (#1051, #1053)
+
+* [Baltimore takes the last out](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/20/8989b5da-7d0a5af6-39690f5d-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  0:04–0:07, and [Caratini’s sacrifice fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/10/72f78909-936110d7-ee963f72-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  0:04–0:06. One outfielder walks through an easy catch. The other shortens his steps
+  and bends his knees to throw. The shoes come clear in turn. Where the replay has
+  him stop with the ball, `field-steps.js` places his final two prints under his
+  hips, allowing time to recover from leaning back. Turning above them no longer
+  sends his feet through more strides. A throw or dive keeps its own steps.
+* [Tylor Megill walks off the mound](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/03/17bdf227-6f24df95-9cf2b2bd-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  0:01–0:08. The arms swing freely and the belt stays fairly level as
+  weight goes from one foot to the other. At an ordinary walk, including the
+  hitter approaching the plate, `change-steps.js` puts the centres of the shoes
+  about 15 cm apart and moves the belt about 4 cm side to side over the stride.
+  `stride.js` keeps the turn of the belt smaller than the counter-turn of the chest.
+  These are visual estimates. The footage does not give measured joint angles.
+
+`braking.test.js` measures how far the studs travel on the ground and within
+1 cm of it separately, allowing for the ankle rolling over the heel and toe.
+`hitter-walk.test.js` measures the belt and foot placement across the hitter’s
+path, so a bend in his walk does not count as sway.
