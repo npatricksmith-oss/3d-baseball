@@ -1,7 +1,7 @@
 import { BufferGeometry, Color, Group, PlaneGeometry, SRGBColorSpace, Vector3 } from 'three'
 import { chestProtector } from './catcher-gear.js'
 import { layout, onCloth, pinstripes, ribbon, sew } from './lettering.js'
-import { ease } from './motion.js'
+import { ease, lerp } from './motion.js'
 import { garment, part } from './shapes.js'
 
 export const kits = [
@@ -69,6 +69,8 @@ export function cloth(color, hem, top) {
 // fabric gathers above the cuff and on the inside of a bent knee.
 // A waist is an oval, wider than it is deep.
 export const BELT = { deep: 0.95, wide: 0.97 }
+// Where the middle of the body is for one leg, from that leg's own middle.
+const MIDDLE = 0.102 / BELT.wide
 
 export function trousers(parent, style, kit, side) {
   const hem = style.socks ? -0.144 : -0.378
@@ -124,28 +126,32 @@ export function trousers(parent, style, kit, side) {
       const ankle = ease(-z, 0.20, 0.34)
       // The folded cloth used to add a second layer of bulk over
       // the quads. Taper both dimensions into a snug knee and cuff.
-      row[1] *= 0.94 + (thigh - 0.93) * quad + (calf - 0.96) * shin - 0.05 * knee - 0.13 * ankle
+      row[1] *= 0.94 + (thigh - 0.96) * quad + (calf - 0.96) * shin - 0.05 * knee - 0.13 * ankle
       row[2] *= 0.95 + (thigh - 0.95) * quad + (calf - 0.97) * shin - 0.09 * knee - 0.14 * ankle
-      row[3] = (row[3] ?? 0) - 0.006 * quad + 0.008 * shin
+      // The front of the thigh stays behind the buckle of a man who stands.
+      row[3] = (row[3] ?? 0) + 0.004 * quad + 0.008 * shin
     }
     // Each circular leg opens into half of a common waist ellipse.
     // The two inner edges share the same belt frame above the crotch.
     function seat(v, theta) {
-      const blend = ease(v.z, 0.299, 0.45)
-      if (!blend) return
       const a = (side * theta / (2 * Math.PI) + 1.125) % 1
       const outer = a < 0.75
       const arc = outer ? a * Math.PI / 0.75 : (1 - a) * 4 * Math.PI
+      // The cloth goes straight across from one buttock to the other, down to where the
+      // legs part. Only below that is each leg round by itself.
+      const rear = Math.max(0, Math.cos(arc)) ** 0.5
+      const blend = lerp(ease(v.z, 0.299, 0.45), ease(v.z, 0.262, 0.352), rear)
+      if (!blend) return
       // The belt bone already carries waist scale. Widen at the hip
       // and round the back, tapering to the exact belt radius on top.
       const seat = (1 - ease(v.z, 0.412, 0.492)) * (hips / waist - 1)
       const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
-      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.366) / 0.08) ** 2))
+      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.385) / 0.07) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.017 + 0.011 * Math.sin(arc) ** 2 + 0.012 * Math.max(0, Math.cos(arc)))
+        glute * (0.014 + 0.009 * Math.sin(arc) ** 2)
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
-      v.y += (side * (y - 0.102 / BELT.wide) - v.y) * blend
+      v.y += (side * (y - MIDDLE) - v.y) * blend
     }
     const drapeLeg = (v, theta) => {
       seat(v, theta)
@@ -173,12 +179,27 @@ export function trousers(parent, style, kit, side) {
       }),
     )
   }
-  return garment(parent, cut, 4, ({ z }) => {
+  const bones = garment(parent, cut, 4, ({ x, y, z }) => {
     const low = 1 - ease(z, -0.14, 0)
     const high = ease(z, 0, 0.14)
-    const belt = ease(z, 0.262, 0.43)
+    // The middle of the seat stays with the belt, so that a stride does not open it.
+    const rear = ease(x, 0.04, 0.13) * (1 - ease(Math.abs(y + side * MIDDLE), 0.02, 0.13))
+    const belt = ease(z, 0.262 - 0.03 * rear, 0.43 - 0.085 * rear)
     return [low, 1 - low - high, high - belt, belt]
   })
+  // The two legs meet in the middle of the seat and of the front. Light them there as one
+  // piece of cloth: a normal that leans to the other leg draws a dark line between them.
+  bones[0].parent.name = 'trousers'
+  const { position, normal } = bones[0].parent.geometry.attributes
+  const n = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    const joined = ease(position.getZ(i), 0.3, 0.36) * (1 - ease(Math.abs(position.getY(i) + side * MIDDLE), 0.002, 0.03))
+    if (!joined) continue
+    n.fromBufferAttribute(normal, i)
+    n.y *= 1 - joined
+    if (n.lengthSq() > 1e-6) normal.setXYZ(i, ...n.normalize().toArray())
+  }
+  return bones
 }
 
 // Outline each continuous stroke of the uniform number, including
@@ -281,7 +302,7 @@ export const cuts = ['pins', 'bands', 'raglan', 'yoke', 'piping']
 const YOKE_Z = 0.452
 // The collar opens in a V at the front.
 const TOP_BUTTON = 0.449
-const placket = z => 0.014 + 0.073 * ease(z, 0.424, 0.567)
+const placket = z => 0.014 + 0.05 * ease(z, 0.46, 0.56)
 const inCollar = (y, z) => z > TOP_BUTTON && Math.abs(y) < placket(z)
 export function pinColor(kit) {
   return new Color(kit.primary).lerp(new Color(kit.numeral), 0.42)
@@ -335,7 +356,7 @@ const LOIN = 0.16, RIBS = 0.28
 function collarInset(add, shirt, front, insert) {
   // Turn the top edge under the neckband so no shirt shows through
   // the join when the camera looks down over a shoulder.
-  const rows = [[0.556, 0.072, 0.072], ...shirt.filter(([z]) => z >= TOP_BUTTON).reverse()]
+  const rows = [[0.553, 0.06, 0.066, -0.005], ...shirt.filter(([z]) => z >= TOP_BUTTON).reverse()]
   const steps = 24
   const inset = new PlaneGeometry(2, 1, steps, rows.length - 1)
   const { position, uv } = inset.attributes
@@ -424,10 +445,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
       [0.481, 0.138, 0.231, -0.004],
       [0.5, 0.131, 0.229],
       [0.519, 0.123, 0.212],
-      [0.534, 0.116, 0.187],
-      [0.545, 0.108, 0.153],
-      [0.553, 0.095, 0.121],
-      [0.56, 0.082, 0.08],
+      [0.534, 0.112, 0.187],
+      [0.545, 0.098, 0.15, -0.002],
+      [0.552, 0.08, 0.108, -0.004],
+      [0.556, 0.066, 0.074, -0.005],
     ]
     // Darken the collar and the folds under the breast and belt.
     const jerseyTint = cloth(kit.primary, 0.081, 0.37)
@@ -446,23 +467,23 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     })
     if (kit.umpire) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
+      // The collar lies down on his shoulders, close round the neck.
       loft(kit.dark, [
-        [0.529, 0.112, 0.132],
-        [0.588, 0.081, 0.096],
-      ])
-      for (const side of [-1, 1]) {
-        seam(kit.trim, 0.007, [
-          [-0.142, side * 0.022, 0.44],
-          [-0.128, side * 0.058, 0.505],
-          [-0.047, side * 0.104, 0.565],
-          [0.004, side * 0.104, 0.586],
-          [0.055, side * 0.08, 0.586],
-          [0.086, 0, 0.586],
-        ])
-      }
+        [0.549, 0.092, 0.131, -0.003],
+        [0.553, 0.08, 0.107, -0.004],
+        [0.557, 0.069, 0.078, -0.005],
+        [0.56, 0.065, 0.073, -0.005],
+      ], 36)
+      // The placket goes up to the collar.
       seam(kit.trim, 0.006, [
         [-0.168, 0, 0.355],
         [-0.168, 0, 0.445],
+        [-0.159, 0, 0.468],
+        [-0.151, 0, 0.481],
+        [-0.14, 0, 0.5],
+        [-0.132, 0, 0.519],
+        [-0.12, 0, 0.534],
+        [-0.107, 0, 0.547],
       ])
       for (const z of [0.382, 0.425]) oval('#2e3640', -0.172, 0, z, 0.004, 0.006, 0.006)
       // Left breast pocket outline.
@@ -487,11 +508,11 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // The ribbed neckband tucks into the jersey instead of sitting
     // on a horizontal disc at the top of the shoulders.
     loft(insert, [
-      [0.528, 0.097, 0.094],
-      [0.552, 0.088, 0.083],
-      [0.562, 0.082, 0.079],
-      [0.566, 0.078, 0.076],
-    ], 36, (v, a) => { v.z += 0.009 * Math.cos(a) })
+      [0.522, 0.088, 0.09],
+      [0.54, 0.073, 0.078, -0.004],
+      [0.55, 0.066, 0.072, -0.005],
+      [0.553, 0.063, 0.07, -0.005],
+    ], 36, (v, a) => { v.z += 0.014 * Math.cos(a) - 0.006 })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
       const v = new Vector3(x + depth * Math.cos(theta), y, z)
@@ -505,8 +526,8 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
       const panel = shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002))
-      panel.push([0, side * 0.082, 0.561],
-        [0.058, side * 0.063, 0.568], [0.084, 0, 0.57])
+      panel.push([-0.005, side * 0.076, 0.557],
+        [0.042, side * 0.054, 0.558], [0.063, 0, 0.559])
       seam(piping, 0.0033, panel)
       // Raise the braid over its dark backing where it turns into the V.
       const braid = panel.map(([x, y, z]) => [

@@ -1640,6 +1640,19 @@ length, because the gloves, the bat and the shoes are fitted to them.
 After the ball is gone and there is nothing to field, a pitcher now comes up slowly, still turned to his glove side, and his
 back leg swings on and lands turned (`until`, `easyHips`, `easyArm` in `delivery.js`), as in six MLB clips from center field.
 
+The owner looked at the men close up on 2026-12-28 and named three faults. His word goes before the film comparison:
+
+- **Collar:** "it's big and bulky". The neck of the drawn man is 6.3 cm from the middle to each side, 3 to 4 cm above the
+  base of the neck. The collar stood 2 to 4 cm off it, as a ring. Now the top of the shirt, the neckband of the undershirt
+  and the piping lie on the neck (top rows of the shirt and `placket` in `uniform.js`). The umpire's collar lies flat too.
+- **Seat:** "we don't need to see the split between their butt cheeks". Each trouser leg was round by itself up to the
+  belt. Now the cloth goes straight across from one buttock to the other, down to where the legs part (`seat`, `MIDDLE`),
+  the middle of the seat moves with the belt and not with a thigh, and the two legs are lit as one piece of cloth.
+- **Thighs:** "too far protruding". A man who stood had his hips so low that his knees were bent 29 degrees and his thighs
+  leaned 15 degrees out in front of his belt. `STAND_HIPS` in `change-steps.js` puts the hips higher: 10 to 15 degrees at
+  the knee. The thighs and the seat are slimmer again (`fittedBody`: thigh 0.93, hips 0.96), and the front of the thigh
+  stays behind the buckle. This is less than the ANSUR girth of the thigh, **by eye**.
+
 **Still different:** real clothes hang over the belt and fold, and ours are smooth. A man who bends very low is still a little flatter than on film. Many real pitchers step off the mound to the side after a pitch.
 
 ## Before the pitch
