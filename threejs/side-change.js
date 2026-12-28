@@ -319,7 +319,13 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
   // walks by the on-deck circle to the plate, 0.25 s AFTER both he (if he was fielding) AND the
   // outgoing catcher enter the dugout (player-visuals.md §10, BbDirector.cpp:3080-3094).
   const nextBatter = nextPlay.actors?.find((a) => !a.fielding && a.id === nextPlay.batter)
-  let walkUpAt = TURN_PAUSE_S
+  // Give the seventh-inning singalong its own break. At 1× allow 2.5 s
+  // for the crowd, 31.97 s for the organ, a .45 s gap and up to 8.05 s
+  // for the home entrance. Keep the hitter in the dugout until his walk
+  // can fill the last part of the break, even with the sound muted.
+  const before = prevPlay.pitch?.before
+  const stretch = before?.top && before.inning === 7
+  let walkUpAt = stretch ? 26 : TURN_PAUSE_S
   if (nextBatter) {
     const prevFieldExits = exitsByTeam[nextBatting]
     const outgoingCatcher = prevFieldExits.find((e) => (e.actor.id & 127) === 2)
@@ -339,7 +345,7 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
   }
 
   const duration = Math.max(
-    6.0,
+    stretch ? 43 : 6.0,
     ...movers.map((m) => m.arrive + (m.settle ?? (m.stayAfterArrive ? TURN_TIME + SETTLE_LEAD_S : 0.15))),
   )
 

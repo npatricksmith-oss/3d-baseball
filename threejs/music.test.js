@@ -28,7 +28,7 @@ test('the music file has one bounded slot per cut and a quiet gap between them',
 test('whole games leave the PA and live action clear at normal and double speed', () => {
   const counts = { change: 0, walkUp: 0, rally: 0, organ: 0, quiet: 0, pa: 0, shortened: 0 }
   const tracks = new Set()
-  let handoffs = 0
+  let handoffs = 0, choruses = 0
   for (const seed of [1, 2]) {
     const { plays, park } = wholeGame(seed)
     for (const [i, raw] of plays.entries()) {
@@ -53,6 +53,13 @@ test('whole games leave the PA and live action clear at normal and double speed'
           assert.equal(main?.kind, 'change')
           const before = play.pitch.before
           assert.equal(main.track === 'stretch', before.top && before.inning === 7)
+          if (main.track === 'stretch' && rate === 1) {
+            choruses++
+            assert.equal(main.offset, musicBank.stretch[0] / 1000)
+            assert.equal(main.seconds, musicBank.stretch[1] / 1000)
+            assert.equal(cues[1]?.kind, 'walkUp')
+            assert.ok(cues[1].at >= main.at + main.length + .44)
+          }
         }
         if (cues.length > 1) handoffs++
         let last = play.duration
@@ -76,6 +83,7 @@ test('whole games leave the PA and live action clear at normal and double speed'
   }
   for (const [kind, n] of Object.entries(counts)) assert.ok(n > 0, kind)
   assert.ok(handoffs > 0)
+  assert.ok(choruses > 0)
   assert.ok(tracks.size > 1)
   assert.ok(genreTracks.some(track => tracks.has(track)))
 })
@@ -540,21 +548,19 @@ test('the stretch starts once through speed changes and a deliberate replay star
   assert.deepEqual(selected()[1].startArgs, selected()[0].startArgs)
 })
 
-test('the stretch skips the prelude in a shorter break and preserves the ending before the next song', () => {
+test('shorter stretches enter on a phrase and keep the printed ending before the home song', () => {
   const before = { ...state, inning: 7, top: true, score: [1, 1], bases: [] }
   const last = { ...play, pitch: { before, lineScore: {} } }
   const first = { batter: 258, pitch: { before: { ...before, top: false, outs: 0 } } }
-  const versions = new Set()
-  for (const duration of [21, 28, 35]) {
+  for (const [duration, entry] of [[21, 23.626], [28, 15.639], [35, 8.028], [43, 0]]) {
     const [organ, song] = musicCues(last, first, { duration, walkUpAt: 9 }, 0)
     assert.equal(organ.track, 'stretch')
     const [start, length] = musicBank.stretch
     assert.ok(Math.abs(organ.offset + organ.seconds - (start + length) / 1000) < 1e-6)
     assert.equal(song.kind, 'walkUp')
     assert.ok(organ.at + organ.length < song.at)
-    versions.add(organ.offset)
+    assert.equal(organ.offset, start / 1000 + entry)
   }
-  assert.equal(versions.size, 3)
 })
 
 test('the Can-Can answers a second out at most once during a game', () => {

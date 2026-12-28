@@ -49,10 +49,13 @@ press **Play**.
 - After the top of the first and the bottom of the fourth, the music
   starts once the stadium message finishes.
 - In the **middle of the seventh**, listen for “Take Me Out to the Ball
-  Game” as the visitors leave the plate. When time is short, the organist
-  goes straight to the refrain. The stretch takes priority over the
-  home leadoff song. The regular rotation resumes after the bottom of
-  the seventh.
+  Game” as the visitors leave the plate. At 1× the organist plays the
+  whole chorus once, including the final chord. The home leadoff hitter
+  waits longer in the dugout during this break. Allow at least 43 seconds
+  for the crowd, the chorus and his walk-up, even with sound muted.
+  Skip the break as usual to go straight to the next pitch. At faster
+  speeds the organist can start on a later phrase and still play the
+  ending. The regular rotation resumes after the bottom of the seventh.
   As the home team comes to bat, the inning music can give way to the
   leadoff hitter's song. Music can continue during either lineup's
   introductions. It dips about 10 dB for the words and comes back up
@@ -80,11 +83,14 @@ There are 36 tracks in **music.mp3**. OpenAI Sound generated 34 original
 instrumentals for this game, including the ten walk-up songs. The other
 two are new instrumental renditions of public-domain music.
 
-- **Take Me Out to the Ball Game** uses the opening of the refrain by
-  Albert Von Tilzer from the 1908 York Music Co. sheet music, with words
-  by Jack Norworth. The organ plays the phrase twice, with brighter stops
-  on the second pass. The whole arrangement lasts just under 20 seconds.
-  The earlier organ shuffle stays in the between-innings rotation.
+- **Take Me Out to the Ball Game**, music by Albert Von Tilzer and words
+  by Jack Norworth, follows the supplied 1908 York Music Co. edition
+  (Levy 027.125a, printed pages 4–5). Start at CHORUS on PDF page 3
+  and take the second ending on PDF page 4. The 31.97-second arrangement
+  keeps the vocal line in D major in 3/4. The lower manual and pedals
+  share the piano parts. Listen for the opening grace notes, moving bass
+  under the count and the accented final chord. The verse and first
+  ending are omitted.
 - **Can-Can** uses a short phrase from the Galop infernal in Jacques
   Offenbach’s original 1858 score of *Orphée aux enfers*. The organist
   saves it for a second out by the home defense in one of the early innings.
@@ -116,7 +122,15 @@ Leave a 100 ms gap after each piece, including the last. The file uses
 gapless metadata, 24 kHz mono and FFmpeg libmp3lame quality 2. The
 two country tracks were appended without re-encoding the earlier tracks.
 Check decoded offsets and padding after any edit to the file.
-One decoded buffer uses about 39 MB. The music
+For the stretch, run `python3 stretch.py /tmp/chorus.wav` from this
+directory with NumPy and SciPy installed. This offline renderer writes
+only the organ take. The phrase offsets for bars 9, 17 and 25 are 8.028,
+15.639 and 23.626 seconds. The replacement adds exactly 500 MP3 frames
+(12 seconds). Only this slot was encoded, with the surrounding tracks
+copied and checked against the previous decoded samples. The browser
+needs only the finished bank.
+
+One decoded buffer uses about 40 MB. The music
 is optional and independent of the field and crowd files. Run
 `node --test music.test.js sound.test.js stands-sound.test.js` from
 `threejs/` after setting up the viewer to check the timing and controls.
