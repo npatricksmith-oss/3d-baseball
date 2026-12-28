@@ -1508,7 +1508,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       SETTLE_BACK * run.settle * style.stature,
     lerp(
       0.92 * style.stature +
-        (actor.fielding ? 0.035 * loosely * style.stature : 0.044 * run.stand) -
+        (actor.fielding ? 0.025 * loosely * style.stature : 0.044 * run.stand) -
         sink -
         0.098 * reach -
         0.137 * out +
