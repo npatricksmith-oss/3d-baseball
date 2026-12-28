@@ -13,6 +13,12 @@ import threejs_launcher as app
 from threejs_files import directory
 
 
+def playback(page):
+    if not page.locator("#play-tools").is_visible():
+        page.locator("#hud-more").click()
+    expect(page.locator("#time")).to_be_visible()
+
+
 def check_day(before, after):
     staff = before["pitching"]
     turns = [staff["rotation"][(staff["turn"] + k) % 5] for k in range(5)]
@@ -324,6 +330,7 @@ def skip_through(page, screenshot):
 
     def skip_to(name):
         count = plays.count()
+        playback(page)
         skip.select_option(label=name)
         expect(page.locator("#manager-open")).to_have_text("Stop here")
         return count
@@ -338,8 +345,10 @@ def skip_through(page, screenshot):
     page.locator("#manager-open").click()  # Stop here.
     expect(menu).to_be_visible(timeout=60000)
     assert plays.count() >= before
+    playback(page)
     page.locator("#show").select_option("big")
     page.locator("#speed").select_option("10")
+    page.locator("#hud-more").click()
     menu.get_by_role("button", name="Play ball", exact=True).click()
     page.wait_for_function("n => document.querySelector('#plays').selectedIndex > n + 1", arg=plays.count(), timeout=120000)
     skip_to("End of the game")
@@ -369,6 +378,7 @@ def manage_league_game(page, capture, click, screenshot, view):
     page.locator("#manager-open").click()
     expect(menu).to_be_visible()
     screenshot("manage-menu")
+    playback(page)
     page.locator("#skip").select_option(label="Inning 3")
     expect(page.locator("#manager-open")).to_have_text("Stop here")
     expect(menu).to_contain_text("Inning 3: your club is", timeout=120000)
@@ -390,6 +400,7 @@ def manage_league_game(page, capture, click, screenshot, view):
     expect(page.locator("#league")).to_have_text("Back to Hub")
     expect(plays).to_have_count(seen)
     assert page.locator("#plays").evaluate("list => list.selectedIndex") == seen - 1
+    playback(page)
     page.locator("#time").press("End")
     expect(page.locator("#scoreboard")).to_have_text(score, use_inner_text=True)
     screenshot("manage-again")
@@ -545,7 +556,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
 
 def flag_a_play(page, comment, screenshot=lambda name: None):
     """Flag the play on screen with the F key. main() keeps the report away from GitHub."""
-    page.locator("#flag").focus()
+    page.locator("#toggle").focus()
     page.keyboard.press("f")
     page.locator("#flag-note").fill(comment)
     screenshot("flag-play")
@@ -562,6 +573,7 @@ def flag_league_plays(page, screenshot, plays, clubs):
     assert ends, "The game has no change of sides."
     moments = {}
     for index in ends:
+        playback(page)
         page.select_option("#plays", index=index)
         page.locator("#cues button").last.click()
         expect(page.locator("#phase")).to_contain_text("Changing sides")
@@ -583,6 +595,7 @@ def flag_league_plays(page, screenshot, plays, clubs):
 
     title = "Saved play · " + " @ ".join(clubs)
     words = f"The walk back after play {ends[-1]}."
+    playback(page)
     page.locator("#saved-plays").click()
     rows = page.locator("#saved-plays-dialog ol button")
     expect(rows.filter(has_text="The walk back after play")).to_have_count(len(ends))
@@ -609,6 +622,7 @@ def flag_league_plays(page, screenshot, plays, clubs):
         other.close()
     finally:
         alone.stop()
+    playback(page)
     page.select_option("#plays", kept[0])
     page.locator("#time").press("End")
     expect(clock).to_have_text(kept[1])
@@ -719,6 +733,7 @@ def walkthrough(page, session, saves):
     # the seek to render before recording its exact value for restoration.
     clock = page.locator("#clock")
     previous = clock.inner_text()
+    playback(page)
     page.locator("#time").press("ArrowRight")
     expect(clock).not_to_have_text(previous)
     paused = clock.inner_text()
@@ -789,11 +804,13 @@ def walkthrough(page, session, saves):
     print(len(plays), "actions checked against the box. Replay SHA-256", digest.hex())
     expect(page.locator("#league")).to_have_text("Back to Hub")
     expect(page.locator("#plays option")).to_have_count(len(plays))
+    playback(page)
     page.select_option("#speed", "2")
     click("Play")
     page.wait_for_function("document.querySelector('#plays').selectedIndex > 0")
     click("Pause")
     screenshot("playing")
+    playback(page)
     page.select_option("#plays", index=len(plays) - 1)
     page.locator("#time").press("End")
     teams = {c["id"]: c["code"] for c in after["clubs"]}

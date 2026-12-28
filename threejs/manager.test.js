@@ -208,7 +208,7 @@ test('there is more time before a new batter, and the words fit one or many', ()
 test('the bullpen shows who is ready and who is getting ready', () => {
   const pen = [{ name: 'A', wait: 0 }, { name: 'B', wait: 1, throwing: true }, { name: 'C', wait: 9 }]
   assert.deepEqual(pen.map(warmLine), ['Ready', 'Ready in about 1 pitch', 'Not warm'])
-  assert.equal(warmNames(pen), ' · Ready: A · Warming up: B')
+  assert.equal(warmNames(pen), 'Ready: A · Warming up: B')
   assert.equal(warmNames([pen[2]]), '')
 })
 
