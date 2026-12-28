@@ -14,6 +14,7 @@ import { deckPose } from './hitter-walk.js'
 import { breakPose, sideChangeState } from './side-change.js'
 import { momentAt } from './moment.js'
 import { drawPenGates } from './pen-gate.js'
+import { buildOnDeckCircles, onDeckBattingTeam } from './on-deck.js'
 import { gateOpen } from './pitching-change.js'
 import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
@@ -101,6 +102,7 @@ function createScene(renderer, canvas, data, athlete) {
   const updateCrowd = park(world, data.park, attendance(data))
   const updateBoard = parkBoard(world, data.park)
   const openGate = drawPenGates(world, data.park)
+  const updateOnDeck = buildOnDeckCircles(world, data.park)
   const strikeZone = createStrikeZone(world)
   const showPitch = createPitchMarker(world)
   const drawWeather = fieldWeather(world, data.park)
@@ -268,6 +270,7 @@ function createScene(renderer, canvas, data, athlete) {
       momentAt(play, t, info, data.park, changing)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
+    updateOnDeck(onDeckBattingTeam(play, sideChange, t), uniforms)
     ball.position.copy(ballPos)
     const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.

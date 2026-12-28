@@ -665,8 +665,13 @@ pitch.
 The viewer adds the rest:
 
 - The man who hits next waits in the on-deck circle with both hands on his bat and his eyes
-  on the ball. He gets out of the circle if the play comes to him. The pitches that follow
-  tell who he is. At the end of a half, or in a live game, the batting order does.
+  on the ball. Each park draws two 5-foot beveled rubber/turf mats in the home club's colors
+  and monogram (`on-deck.js`, part of #929), positioned 37 ft from home and capped at 33 ft
+  off the foul line on wide parks (`dugouts.js`). Flat warm-up gear (a weighted bat, batting
+  doughnut, bat sleeve, pine tar rag, and rosin bag) sits just off the dugout edge of the
+  batting team's circle only; both sides clear while teams change sides. He gets out of the
+  circle if the play comes to him. The pitches that follow tell who he is. At the end of a
+  half, or in a live game, the batting order does.
 - When it is his turn he takes the bat in his bottom hand, barrel low and ahead of him, and
   walks to the plate by a way that is clear of the others. He has the barrel up in front of his
   chest before he is near the catcher. Then he sets his back foot, his front foot and his grip,
