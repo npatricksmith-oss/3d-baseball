@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { across, turn } from './axes.js'
 import { drawCleat } from './cleat.js'
 import { playerPose } from './defense.js'
-import { receivingStance } from './footwork.js'
+import { comesUp, receivingStance } from './footwork.js'
 import { soleHeight } from './legs.js'
 import { fittedBody, physique } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
@@ -79,7 +79,10 @@ test('after a stretch at first the back foot steps in and the knees track over t
       const catchPose = at(0)
       const glove = catchPose.gloveArm
       const back = 1 - glove
-      const finish = at(0.6)
+      // After a long one his chest comes up first and that foot later.
+      const { times } = comesUp(event)
+      const done = times[1] + 0.02
+      const finish = at(done)
       assert.ok(catchPose.legs[back].print.distanceTo(at(0.08).legs[back].print) < 1e-3)
       assert.ok(finish.pelvis.z > at(0.35).pelvis.z + 0.02)
       const toe = finish.legs[back].toe
@@ -91,7 +94,7 @@ test('after a stretch at first the back foot steps in and the knees track over t
       }
       for (const fps of [30, 60, 120]) {
         let previous = catchPose
-        for (let i = 1; i <= 0.6 * fps; i++) {
+        for (let i = 1; i <= done * fps; i++) {
           const pose = at(i / fps)
           assert.ok(pose.legs[glove].print.distanceTo(catchPose.legs[glove].print) < 1e-6)
           const angle = previous.legs[back].toe

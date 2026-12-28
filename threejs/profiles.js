@@ -273,7 +273,7 @@ export function fittedBody(actor) {
     chest: 0.94 * body.chest,
     depth: 0.84 * body.depth,
     waist: 0.93 * body.waist,
-    hips: 1.01 * body.hips,
+    hips: 0.99 * body.hips,
     arm: 0.88 * body.arm,
     thigh: 0.99 * body.thigh,
     calf: 0.97 * body.calf,
