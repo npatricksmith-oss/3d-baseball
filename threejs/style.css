@@ -85,7 +85,7 @@ main :is(button, select) { min-height: 40px; }
   font-weight: 700;
 }
 #plays { width: min(32%, 470px); }
-#view, #fielder-pick { width: clamp(145px, 13vw, 228px); }
+#view, #fielder-pick { width: clamp(165px, 14.5vw, 236px); }
 header button { flex: none; }
 header button:not([aria-pressed=true]):not(:hover) {
   background: transparent;
@@ -349,7 +349,7 @@ p {
 #save-warning-dismiss:hover {
   background: #5c4620;
 }
-canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratings, #tracking, #saved-note {
+canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratings, #tracking, #saved-note, #hp-batter-card, #hp-pitcher-card {
   grid-area: 2 / 1;
 }
 #runner-inset, #runner-third {
@@ -388,6 +388,112 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
     margin-left: 1vw;
     font-size: clamp(8px, min(1.17vw, 2.1dvh), 24px);
   }
+}
+/* High Behind Plate desktop three-panel overlay alignment: fit the score box
+   neatly inside the left panel and place original Batter/Pitcher cards in the
+   lower-left and lower-right side panels so the center view stays unobstructed. */
+@media (min-width: 961px) and (min-height: 541px) {
+  body.high-plate-cards #scoreboard {
+    margin: 10px 0 0 10px;
+    font-size: clamp(7.5px, calc((var(--hp-left, 340px) - 20px) / 24.5), 16px);
+  }
+  body.high-plate-cards #scoreboard .bug-footer {
+    display: none;
+  }
+}
+.hp-card {
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+  padding: 8px 11px 9px;
+  background: #0b1724eb;
+  border: 1px solid #365268cc;
+  border-radius: 5px;
+  box-shadow: 0 3px 12px #000a;
+  color: var(--paper);
+  font: 600 12.5px/1.25 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.hp-card[hidden],
+body:not(.high-plate-cards) .hp-card {
+  display: none;
+}
+#hp-batter-card {
+  place-self: end start;
+  width: calc(var(--hp-left, 340px) - 20px);
+  margin: 0 0 10px 10px;
+  border-left: 4px solid var(--club, var(--link));
+}
+#hp-pitcher-card {
+  place-self: end end;
+  width: calc(var(--hp-right, 340px) - 20px);
+  margin: 0 10px 10px 0;
+  border-right: 4px solid var(--club, var(--link));
+}
+body:has(#manager-panel:not([hidden])) #hp-pitcher-card {
+  display: none;
+}
+@media (min-width: 961px) and (min-height: 541px) {
+  body.high-plate-cards :is(#tracking, #ratings) {
+    max-height: calc(100% - 108px);
+  }
+}
+.hp-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.hp-role {
+  color: var(--soft);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.hp-meta {
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+#hp-pitcher-card .hp-meta {
+  margin-left: auto;
+  color: var(--paper);
+}
+.hp-badge {
+  margin-left: auto;
+  color: var(--gold);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.hp-name {
+  font: 700 clamp(17px, 1.45vw, 22px)/1.05 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hp-stat {
+  margin-top: 3px;
+  color: var(--soft);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#hp-pitcher-card .hp-stat {
+  color: var(--gold);
+}
+.hp-extra {
+  margin-top: 3px;
+  color: var(--gold);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Stable em-based geometry even when a club has a long name (fitNames). */
 #scoreboard {

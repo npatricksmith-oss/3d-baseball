@@ -4,6 +4,7 @@ import { crest, glide, PATH_STEP, planPath, planSteps } from './camera-path.js'
 import { CLOSE_VIEW, closeFrame } from './close-play.js'
 import { flyCallAt } from './events.js'
 import { FIELDER_VIEW, fielderFrame, fielderShot } from './fielder-camera.js'
+import { HIGH_PLATE_MOUNT, HIGH_PLATE_VIEW, highPlateStartFrame } from './high-plate.js'
 import { clamp, ease, lerp } from './motion.js'
 import { overheadFrame } from './overhead.js'
 import { plateTimes, runnerWatch, watchRows } from './runner-watch.js'
@@ -13,10 +14,12 @@ import { approachTrack, ballAt, pitchEnd, poseAt } from './tracks.js'
 
 const boxAspect = 1.28
 
-// Map older play-report / saved-link camera names onto the 4 core angles.
+// Map older play-report / saved-link camera names onto the core angles.
 const LEGACY_VIEWS = {
   broadcast: 'broadcast',
   'broadcast-panels': 'broadcast-panels',
+  'high-plate': HIGH_PLATE_VIEW,
+  'high-behind-plate': HIGH_PLATE_VIEW,
   action: 'action',
   game: 'action',
   box: 'action',
@@ -527,6 +530,7 @@ export function shotAt(view, t, timing, events, play, sideChange = null) {
   if (resolved === 'stands-lf' || resolved === 'stands-home' || resolved === 'stands-rf')
     return { mode: resolved, index: 0 }
   if (resolved === 'action') return { mode: 'action', index: 0 }
+  if (resolved === HIGH_PLATE_VIEW) return { mode: HIGH_PLATE_VIEW, index: 0 }
   if (sideChange && play && t > play.duration)
     return sideChange.walkUp && !sideChange.pitchers ? batterShot(sideChange, t - play.duration)
       : sideChange.pitchers ? pitcherShot(sideChange, t - play.duration)
@@ -1146,6 +1150,104 @@ function planAction(play, events, aspect, base, metrics) {
   }
 }
 
+// High Behind Plate center panel after contact or steal throw: stays on the
+// safe behind-home-plate vertical axis (never crossing the backstop or netting),
+// rises gently for a tabletop view of deeper plays, and smoothly pans/tilts/zooms
+// to follow the batted ball, fielders, throws, and runners inside the center panel.
+function planHighPlate(play, events, aspect, base, metrics) {
+  const start = highPlateStartFrame(aspect, metrics)
+  const mountBase = start.position.clone()
+  const hitter = play.actors.find((a) => a.id === play.batter)
+  const analysis = analyzePlay(play, events, mountBase)
+  const first = events[0]
+  const steal = analysis.contact == null
+  const from = steal ? (pitchEnd(play, events) ?? first?.at ?? 0) : analysis.contact
+  const release = first?.throwAt ?? Infinity
+  const safeAspect = Math.max(0.45, aspect)
+
+  // Stop chasing a foul that goes back past the behind-home perch.
+  let gone = Infinity
+  if (analysis.isFoul) {
+    for (let t = from; t < play.duration && gone === Infinity; t += 1 / 30) {
+      if (ballAt(play.ball, t).y < mountBase.y + 4) gone = t
+    }
+  }
+  const balls = (now) => {
+    const t = Math.min(now, gone)
+    const live = ballAt(play.ball, Math.max(t, from))
+    const smooth = smoothBall(play, Math.max(t, from), 0.24, from)
+    if (now > gone) live.z = smooth.z = Math.min(live.z, ballAt(play.ball, now).z)
+    if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, live, smooth)
+    return { live, smooth }
+  }
+
+  const popupAt = (t) =>
+    analysis.isHighPopup
+      ? ease(t, from + 0.12, from + 0.9) * (1 - ease(t, release - 0.35, release + 0.25))
+      : 0
+  const pullAt = (t) => Math.max(fielderPull(first, analysis, t), callerPull(first, analysis, t))
+  const startLook = start.target.clone().sub(start.position)
+  const startRange = Math.hypot(startLook.x, startLook.y)
+  const startTilt = Math.atan2(startLook.z, startRange)
+  const corner = cornerLimit(safeAspect)
+  const limitAt = (t) => (analysis.isFoul ? FOUL_PAN_LIMIT : lerp(corner, FOUL_PAN_LIMIT, looseThrow(events, t)))
+
+  const moves = planPath(from, play.duration, (t) => {
+    const { live, smooth } = balls(t)
+    const popup = popupAt(t)
+    const pull = pullAt(t)
+    const ground = playSubject(play, t, events, pull, smooth, base)
+    const elsewhere = analysis.isHomeRun ? 0 : actionElsewhereWeight(play, t, ground, events, base)
+    const secondary = elsewhere > 0 ? secondaryFocus(play, t, ground, events, base) : null
+    if (secondary) ground.lerp(secondary, 0.16 * elsewhere * (1 - popup) * (1 - 0.6 * pull))
+
+    const lean = 0.28 * (1 - popup)
+    const ax = lerp(ground.x, smooth.x, lean)
+    const ay = lerp(ground.y, smooth.y, lean)
+    const range = Math.max(8, Math.hypot(ax - mountBase.x, ay - mountBase.y))
+    // Lift gently as the play deepens into the outfield while staying inside foul territory.
+    const lift = ease(t, from + 0.12, from + 1.1) * ease(range, 20, 56)
+    const camZ = lerp(start.position.z, HIGH_PLATE_MOUNT.postHeight, lift)
+    const bearing = panLimit(Math.atan2(ax - mountBase.x, ay - mountBase.y), limitAt(t))
+
+    const liveRange = Math.max(6, Math.hypot(live.x - mountBase.x, live.y - mountBase.y))
+    const feet = Math.atan2(-camZ, range)
+    const head = Math.atan2(2.1 - camZ, range)
+    const ballElev = Math.atan2(live.z - camZ, liveRange)
+    const span = Math.max(0, lerp(Math.max(head, ballElev), head, popup) - feet)
+
+    const settle = ease(t, from + 0.15, from + 1.25)
+    const baseStyle = lerp(start.fov, analysis.isHit || elsewhere > 0.35 ? 36 : 28, settle * ease(range, 24, 95))
+    const tall = (((span + 0.09) * 180) / Math.PI) / 0.74
+    const off = Math.max(
+      Math.abs(Math.atan2(ground.x - mountBase.x, ground.y - mountBase.y) - bearing),
+      (1 - popup) * Math.abs(Math.atan2(live.x - mountBase.x, live.y - mountBase.y) - bearing),
+    )
+    const across = (2 * Math.atan(Math.tan(Math.min(0.85, off / 0.8 + 0.03)) / safeAspect) * 180) / Math.PI
+    const fov = clamp(Math.max(baseStyle, tall, across), 22, 56)
+
+    const half = (fov * Math.PI) / 360
+    const field = feet + 0.36 * Math.min(span, half * 0.9)
+    const man = Math.atan2(1.1 - camZ, range)
+    const tilt = clamp(lerp(Math.max(field, ballElev - half * 0.74), man, popup), -0.88, 1.15)
+    return [camZ, bearing, tilt, range, fov]
+  })
+  const heldFov = crest({ from, values: moves.values.map((v) => [v[4]]) }, 0.35)
+
+  return (t) => {
+    const [camZ, bearing, tilt, range] = glide(moves, t, PAN_REACH)
+    const [fov] = glide(heldFov, t, ZOOM_REACH)
+    const begin = ease(t, from, from + (steal ? 0.45 : 0.6))
+    const z = lerp(start.position.z, camZ, begin)
+    const b = lerp(0, bearing, begin)
+    const p = lerp(startTilt, tilt, begin)
+    const d = lerp(startRange, range, begin)
+    const position = new V(mountBase.x, mountBase.y, z)
+    const target = new V(mountBase.x + d * Math.sin(b), mountBase.y + d * Math.cos(b), Math.max(0, z + d * Math.tan(p)))
+    return { position, target, fov: lerp(start.fov, fov, begin) }
+  }
+}
+
 // Compute camera framing (position, target, fov) in simulation coordinates (+X RF, +Y CF, +Z up).
 export function framing(play, t, shot, aspect, events, { base = 27.432, park, orbit } = {}) {
   const { mode, index } = shot
@@ -1329,6 +1431,23 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
     if (t <= moveStart) return start
 
     return movingPlan(play, events, 'action', aspect, base, metrics, planAction)(t)
+  }
+
+  // --- 2B. High Behind Plate: classic three-panel central behind-home-plate camera ---
+  if (mode === HIGH_PLATE_VIEW) {
+    const start = highPlateStartFrame(aspect, metrics)
+    if (!play.ball?.length) return start
+
+    const analysis = analyzePlay(play, events, start.position)
+    const stealPlay =
+      analysis.contact == null &&
+      (events[0]?.throwAt != null || events[0]?.tags?.length > 0 || play.pitch?.loose != null)
+
+    if (analysis.contact == null && !stealPlay) return start
+    const moveStart = stealPlay ? pitchEnd(play, events) : analysis.contact
+    if (moveStart == null || t <= moveStart) return start
+
+    return movingPlan(play, events, HIGH_PLATE_VIEW, aspect, base, metrics, planHighPlate)(t)
   }
 
   // --- 3. Stands (3 spectator sub-angles: LF side, behind home, RF side) ---

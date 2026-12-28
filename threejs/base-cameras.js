@@ -13,15 +13,17 @@ export function baseCameras(aim, labels) {
       for (const [i, lens] of lenses.entries()) {
         const box = boxes[i]
         const { label, camera, frustum } = lens
-        label.hidden = !box
+        label.hidden = !box || box.chrome === false
         if (!box) continue
         const { x, y, w, h, start } = box
         lens.box = box
         lens.scale = aim(camera, frustum, box, w / h)
-        label.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][start] + ' base')
-        Object.assign(label.style, {
-          width: w + 'px', height: h + 'px', marginLeft: x + 'px', marginBottom: y + 'px',
-        })
+        if (box.chrome !== false) {
+          label.setAttribute('aria-label', ['', '1st', '2nd', '3rd'][start] + ' base')
+          Object.assign(label.style, {
+            width: w + 'px', height: h + 'px', marginLeft: x + 'px', marginBottom: y + 'px',
+          })
+        }
       }
     },
 
@@ -37,7 +39,7 @@ export function baseCameras(aim, labels) {
       return null
     },
 
-    draw(renderer, scene, width, height, sharedShadows, beforeDraw) {
+    draw(renderer, scene, width, height, sharedShadows, beforeDraw, far = null) {
       if (!count) return
       // The three-panel shot covers the entire infield with one map.
       // Ordinary Broadcast still refocuses the lights for its close-up.
@@ -50,6 +52,14 @@ export function baseCameras(aim, labels) {
           renderer.setViewport(x, y, w, h)
           renderer.setScissor(x, y, w, h)
           renderer.setScissorTest(true)
+          if (box.drawSky && far) {
+            far.camera.position.copy(camera.position)
+            far.camera.quaternion.copy(camera.quaternion)
+            far.camera.fov = camera.fov
+            far.camera.aspect = camera.aspect
+            far.camera.updateProjectionMatrix()
+            renderer.render(far.scene, far.camera)
+          }
           renderer.clearDepth()
           beforeDraw(box, scale)
           renderer.render(scene, camera)

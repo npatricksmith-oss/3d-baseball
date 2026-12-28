@@ -732,15 +732,22 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     put('.bug-pitches', 'P: ' + (thrown ?? '–'))
     putOptional('.bug-pitcher-count', thrown == null ? '' : `${thrown} ${thrown === 1 ? 'pitch' : 'pitches'}`)
     const last = lastDelivery(plays, i, t, done, info)
-    putOptional('.bug-velocity', last ? velocity(last) : '')
-    putOptional('.bug-pitch-type', last ? pitchType(last) : '')
+    const lastVelocity = last ? velocity(last) : ''
+    const lastPitchType = last ? pitchType(last) : ''
+    putOptional('.bug-velocity', lastVelocity)
+    putOptional('.bug-pitch-type', lastPitchType)
     const hrAt = t != null ? homeRunCallAt(play) : null
     const hrCalled = !done && hrAt != null && t >= hrAt - 1e-7
     const activeClose = !done && t != null && signals?.length
       ? closeOuts(play, signals, baseDist).findLast((c) => t >= c.at - 1e-7) ?? null
       : null
     const callKey = hrCalled ? 'hr' : activeClose ? `close:${activeClose.base}` : ''
-    if (previous?.i === i && previous.state.outs === state.outs && previous.done === done && previousKey === callKey) return previous
+    if (previous?.i === i && previous.state.outs === state.outs && previous.done === done && previousKey === callKey) {
+      previous.thrown = thrown
+      previous.lastVelocity = lastVelocity
+      previous.lastPitchType = lastPitchType
+      return previous
+    }
     previousKey = callKey
     const totals = history[i + Number(done)]
     const result = done
@@ -755,6 +762,12 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const matchupText = formatMatchup(play)
     const day = batterDay(plays, i, done)
     const nextUp = dueUp(plays, i, 3, done)
+    const slot = battingSlot(play)
+    const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
+    const batterAverage = average(batting?.[hitter?.playerId])
+    const playTop = play.pitch.before?.top ?? top
+    const battingClub = colors ? (playTop ? colors[0] : colors[1]) : null
+    const fieldingClub = colors ? (playTop ? colors[1] : colors[0]) : null
     previous = {
       ...totals,
       state,
@@ -764,21 +777,25 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       result,
       matchup,
       matchupText,
+      batterSlot: slot,
+      batterAverage,
       batterDay: day,
       dueUp: nextUp,
+      thrown,
+      lastVelocity,
+      lastPitchType,
+      battingClub,
+      fieldingClub,
     }
     if (colors) {
-      const playTop = play.pitch.before?.top ?? top
-      const battingColor = playTop ? colors[0] : colors[1]
-      const fieldingColor = playTop ? colors[1] : colors[0]
       for (const target of [board, strip]) {
-        target?.style?.setProperty('--batting-club', battingColor)
-        target?.style?.setProperty('--batting-club-text', clubText(battingColor))
-        target?.style?.setProperty('--fielding-club', fieldingColor)
-        target?.style?.setProperty('--fielding-club-text', clubText(fieldingColor))
+        target?.style?.setProperty('--batting-club', battingClub)
+        target?.style?.setProperty('--batting-club-text', clubText(battingClub))
+        target?.style?.setProperty('--fielding-club', fieldingClub)
+        target?.style?.setProperty('--fielding-club-text', clubText(fieldingClub))
       }
-      setClubVars(find('.bug-batter'), battingColor)
-      setClubVars(find('.bug-pitcher'), fieldingColor)
+      setClubVars(find('.bug-batter'), battingClub)
+      setClubVars(find('.bug-pitcher'), fieldingClub)
     }
     // The newest pitch of a live game is its last one only when the game is over.
     const final = codes && done && i === plays.length - 1 && (!live || !!play.pitch.lineScore?.final)
@@ -805,13 +822,11 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
     }
     put('.score-count', `${balls}-${strikes}`)
-    const slot = battingSlot(play)
     const name = lastName(matchup.batter.name)
     putOptional('.bug-batter', slot && name ? `${slot}. ${name}` : name)
     putOptional('.bug-pitcher', lastName(matchup.pitcher.name))
     putOptional('.bug-batter-about', matchup.batter.position ?? '')
-    const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
-    putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
+    putOptional('.bug-batter-average', batterAverage)
     putOptional('.bug-batter-day', day?.text ?? '')?.classList?.toggle('numeric', !!day?.pa)
     if (strip) {
       const matchupEl = find('.bug-matchup', strip)

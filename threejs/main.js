@@ -25,6 +25,7 @@ import { gameWeather } from './weather.js'
 import { clubText, isReplay, pendingHitter, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
+import { HIGH_PLATE_VIEW, updateHighPlateCards } from './high-plate.js'
 import { createViewer } from './scene.js'
 import { statsScreen } from './stats.js'
 import { HIGHLIGHT_GAP_S, highlightRecording, highlightsMenu, inningText, pickHighlights, wholeGame } from './highlights.js'
@@ -1200,11 +1201,23 @@ async function start(initial = null) {
     drawSkip()
     ratings.follow(play, fielderOn ? fielderPick.value : null)
     tracking.follow(data.plays, list.selectedIndex, play, t)
-    render(play, t, camera(), info, running, dt, uniforms, weather, zoneOn && !card.visible, {
+    const activeCamera = camera()
+    render(play, t, activeCamera, info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
       sideChange, deck, orbit, tracking: trackedPitch(),
+    })
+    updateHighPlateCards({
+      batterEl: byId('hp-batter-card'),
+      pitcherEl: byId('hp-pitcher-card'),
+      boardFrame,
+      readout,
+      visible:
+        inning &&
+        activeCamera === HIGH_PLATE_VIEW &&
+        document.body.classList.contains('high-plate-cards') &&
+        !(changing && !!breakBanner && !sideChange.pitchers),
     })
     if (running) schedule()
   }

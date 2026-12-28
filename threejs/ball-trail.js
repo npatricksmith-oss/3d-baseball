@@ -26,11 +26,11 @@ export function ballFlight(play, t, { timing, events = [] } = {}) {
   return { start: track[0][0], pitch: play.pitch?.call !== 'Pickoff' }
 }
 
-// Action and Broadcast follow the pitch on its own. The streak would hide
-// the ball's movement. Every other camera shows each flight.
+// Action, Broadcast and High Behind Plate follow the pitch directly. The streak
+// would hide the ball's movement. Every other camera shows each flight.
 export function trailShown(flight, mode) {
   if (!flight) return false
-  return !(flight.pitch && /^(action|broadcast|fielder)/.test(mode))
+  return !(flight.pitch && /^(action|broadcast|fielder|high-plate)/.test(mode))
 }
 
 // Measure the far ball's glint, trail and shadow in the same reference

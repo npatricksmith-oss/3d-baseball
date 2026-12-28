@@ -19,6 +19,7 @@ import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { baseCameras } from './base-cameras.js'
 import { broadcastPanels, PANEL_VIEW, runnersAboard } from './broadcast-panels.js'
+import { HIGH_PLATE_VIEW, highPlateLayout, highPlatePanels } from './high-plate.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
 import { routeLines } from './overhead.js'
@@ -58,7 +59,7 @@ function aim(camera, frustum, { position, target, fov, near = 0.1, far = 500, up
 // How wide the routes are on the grass when the camera is not straight above, as the size of a pixel.
 const ROUTE_PIXEL_M = 0.045
 // Close to the men the lines would hide their feet.
-const ROUTE_SHOTS = /^(action|broadcast-high|stands-|birds-eye)/
+const ROUTE_SHOTS = /^(action|broadcast-high|high-plate|stands-|birds-eye)/
 
 export function createViewer(canvas, athlete) {
   const renderer = new T.WebGLRenderer({ canvas })
@@ -292,22 +293,37 @@ function createScene(renderer, canvas, data, athlete) {
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
+    const isHighPlate = shot.mode === HIGH_PLATE_VIEW
+    const hpLayout = isHighPlate ? highPlateLayout(width, height) : null
     const threePanel = view === PANEL_VIEW && !changing && shot.mode === 'broadcast-pitch' && runnersAboard(play)
     canvas.classList.toggle('panel-pitch', threePanel)
+    canvas.classList.toggle('high-plate-panels', Boolean(hpLayout && !hpLayout.single))
+    document.body.classList.toggle('high-plate-active', isHighPlate)
+    document.body.classList.toggle('high-plate-cards', Boolean(hpLayout?.sideCards))
+    document.body.classList.toggle('high-plate-stacked', Boolean(hpLayout?.stacked))
+    if (hpLayout?.left && hpLayout?.right) {
+      document.body.style.setProperty('--hp-left', hpLayout.left.w + 'px')
+      document.body.style.setProperty('--hp-right', hpLayout.right.w + 'px')
+    }
     const scoreBottom = scoreboard && !scoreboard.hidden
       ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
       : 0
     const layout = threePanel && broadcastPanels(play, fieldTime, data.park.base, width, height, scoreBottom, panelBoxes())
     const bottom = layout ? layout.bottom : 0
-    const mainHeight = height - bottom
-    const main = layout ? layout.main : framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
+    const mainRect = hpLayout ? hpLayout.center : { x: 0, y: bottom, w: width, h: height - bottom }
+    const mainWidth = mainRect.w
+    const mainHeight = mainRect.h
+    const main = layout ? layout.main : framing(play.followed ?? play, fieldTime, shot, mainWidth / mainHeight, sequence, {
       base: data.park.base, park: data.park, orbit: extra?.orbit,
     })
     const { target, fov } = main
-    const fovScale = aim(camera, frustum, main, width / mainHeight)
-    const inset = changing || layout ? null
+    const fovScale = aim(camera, frustum, main, mainWidth / mainHeight)
+    const hpInsets = isHighPlate
+      ? highPlatePanels(play, fieldTime, data.park.base, width, height, { park: data.park, mainFrame: main }).insets
+      : null
+    const inset = changing || layout || isHighPlate ? null
       : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
-    closeups.prepare(layout ? layout.insets : inset ? [inset] : [])
+    closeups.prepare(hpInsets ?? (layout ? layout.insets : inset ? [inset] : []))
     const fromAbove = shot.mode === 'birds-eye' || shot.mode === 'overhead'
     const wideView =
       fromAbove ||
@@ -316,6 +332,7 @@ function createScene(renderer, canvas, data, athlete) {
       shot.mode === 'broadcast-change' ||
       shot.mode === 'broadcast-pitcher' ||
       shot.mode === 'broadcast-batter' ||
+      shot.mode === HIGH_PLATE_VIEW ||
       shot.mode.startsWith('stands-')
     // Relax fog in wide stadium views so outfielders and the wall stay crisp.
     // Straight down, the camera is hundreds of metres up: no haze at all.
@@ -327,7 +344,7 @@ function createScene(renderer, canvas, data, athlete) {
     drawRoutes(routes ? play : null, playTime, data.park, main.height ? main.height / height : ROUTE_PIXEL_M)
     drawTracking(extra?.tracking && !changing ? play : null, playTime, main.position, fovScale / mainHeight, extra?.tracking?.previous)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
-    const ballHeight = ballReferenceHeight(width, mainHeight, ratio, fromAbove)
+    const ballHeight = ballReferenceHeight(mainWidth, mainHeight, ratio, fromAbove)
     if (trail.visible) {
       // Start the outgoing streak at the wall so it never cuts the corner.
       const span = Math.min(TRAIL_SPAN, playTime - Math.max(flight.start, wall ?? -Infinity))
@@ -445,6 +462,7 @@ function createScene(renderer, canvas, data, athlete) {
         'broadcast-base': 11,
         'broadcast-coach': 12,
         action: 32,
+        'high-plate': 38,
         fielder: 6,
         close: 9,
         'stands-lf': 68,
@@ -453,11 +471,22 @@ function createScene(renderer, canvas, data, athlete) {
         'birds-eye': 78,
         overhead: Math.max(40, (main.height ?? 0) / 2 + 8),
       }[shot.mode] ?? 16
-    // One shadow map covers all three bases and home in the experimental view.
+    const sharedShadows = threePanel || isHighPlate
+    // One shadow map covers all three bases and home in multi-panel views.
     lighting.focus(ratio < 0.9, target, threePanel ? 28 : radius)
-    if (bottom) renderer.setViewport(0, bottom, width, mainHeight)
-    {
+    if (isHighPlate) {
+      renderer.setScissorTest(false)
+      renderer.setViewport(0, 0, width, height)
+      renderer.setClearColor(0x050a0f, 1)
       renderer.clear()
+      renderer.setViewport(mainRect.x, mainRect.y, mainRect.w, mainRect.h)
+      renderer.setScissor(mainRect.x, mainRect.y, mainRect.w, mainRect.h)
+      renderer.setScissorTest(true)
+    } else if (bottom) {
+      renderer.setViewport(0, bottom, width, mainHeight)
+    }
+    {
+      if (!isHighPlate) renderer.clear()
       far.camera.position.copy(camera.position)
       far.camera.quaternion.copy(camera.quaternion)
       far.camera.fov = fov
@@ -468,15 +497,21 @@ function createScene(renderer, canvas, data, athlete) {
     }
     drawBallShadow(ball, flight, timing, main.position, fovScale, ballHeight)
     renderer.render(scene, camera)
+    if (isHighPlate) {
+      renderer.setScissorTest(false)
+      renderer.setViewport(0, 0, width, height)
+    }
 
     if (extra?.spinCloseup && spinning && flight && ball.visible)
-      spin.draw(renderer, camera, width, height, inset, bottom > 0)
-    closeups.draw(renderer, scene, width, height, threePanel, (box, scale) => {
-      if (!threePanel) lighting.focus(true, box.target, 6)
+      spin.draw(renderer, camera, width, height, inset, bottom > 0 || Boolean(hpLayout?.sideCards))
+    closeups.draw(renderer, scene, width, height, sharedShadows, (box, scale) => {
+      if (!sharedShadows) lighting.focus(true, box.target, 6)
       drawBallShadow(ball, flight, timing, box.position, scale, box.h)
-    })
+    }, far)
   }
   draw.dispose = () => {
+    document.body.classList.remove('high-plate-active', 'high-plate-cards', 'high-plate-stacked')
+    canvas.classList.remove('high-plate-panels')
     // Rigs own skeletons but share the loaded athlete. Detach them before
     // freeing the park, including its canvas maps and instanced buffers.
     for (const move of rigs.values()) move.dispose()

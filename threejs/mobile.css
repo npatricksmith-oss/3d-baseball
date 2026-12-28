@@ -70,7 +70,7 @@
     grid-template-columns: 0 1fr 2.6em 1fr;
     grid-template-rows: repeat(2, 2.6em);
   }
-  #scoreboard .bug-title, .brand { display: none; }
+  #scoreboard .bug-title, .brand, .hp-card { display: none; }
   #scoreboard .bug-replay { top: 100%; }
   #scoreboard .bug-footer div { font-size: 1.4em; }
   main { column-gap: 5px; }

@@ -50,6 +50,7 @@ test('camera selector keeps Broadcast first, includes the experimental panels an
   assert.deepEqual(values, [
     'broadcast',
     'action',
+    'high-plate',
     'stands-lf',
     'stands-home',
     'stands-rf',
@@ -59,6 +60,8 @@ test('camera selector keeps Broadcast first, includes the experimental panels an
   ])
   assert.equal(resolveView('broadcast'), 'broadcast')
   assert.equal(resolveView('broadcast-panels'), 'broadcast-panels')
+  assert.equal(resolveView('high-plate'), 'high-plate')
+  assert.equal(resolveView('high-behind-plate'), 'high-plate')
   assert.equal(resolveView('action'), 'action')
   assert.equal(resolveView('game'), 'action')
   assert.equal(resolveView('field'), 'birds-eye')
