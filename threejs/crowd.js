@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { crowdResponse } from './fan-reactions.js'
 
 function randomStream(seed) {
@@ -49,9 +50,9 @@ export function reaction(play, t, info, signals) {
   return level
 }
 
-// One instanced mesh for the moving spectators. Head, shirt and arms
+// Each section shares the same animation. Head, shirt and arms
 // share a local vertical axis. Feet stay planted as people stand.
-function fans(count, close = false) {
+function fans(close = false) {
   const positions = [], colors = [], joints = []
   function part(x, z, w, h, color, joint, y = 0, depth = w) {
     // The shirt and limbs meet at their ends, so skip the hidden caps.
@@ -89,9 +90,11 @@ function fans(count, close = false) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   geometry.setAttribute('joint', new T.Float32BufferAttribute(joints, 1))
-  const phase = Float32Array.from({ length: count }, (_, i) => (i * .618034) % 1)
-  geometry.setAttribute('phase', new T.InstancedBufferAttribute(phase, 1))
+  // A fan's shape and joint attributes stay the same across sections.
+  // Index identical corners before adding the per-instance animation data.
+  const model = mergeVertices(geometry, 1e-6)
   const material = new T.MeshBasicMaterial({ vertexColors: true })
+  if (close) material.defines = { FIELD_BOX: 1 }
   const clock = { value: 0 }, energy = { value: 0 }
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, { clock, energy })
@@ -102,6 +105,7 @@ function fans(count, close = false) {
         float stand = smoothstep(phase*.85, phase*.85+.20, energy);
         transformed.z += .51 * stand + (.023 + .045*stand) * wave;
         transformed.x += .035 * wave;
+        #ifdef FIELD_BOX
         if (joint > 4.5) {
           float tilt = stand * (2.75 + .26*wave);
           float dy = position.y + .06, dz = position.z - .59;
@@ -113,93 +117,119 @@ function fans(count, close = false) {
           float lift = joint > 3.5 ? 0. : smoothstep(-.33, .02, position.y);
           transformed.z = position.z + .51 * stand * lift;
           transformed.x = position.x;
-        } else if (joint > 1.5) {
+        }
+        #else
+        if (joint > 1.5) {
           float angle = stand * (2.5 + .37*wave);
           float lengthFromShoulder = .73 - position.z;
           transformed.x += sign(position.x) * sin(angle) * lengthFromShoulder;
           transformed.z += (1. - cos(angle)) * lengthFromShoulder;
         }
+        #endif
       `).replace('#include <color_vertex>', `
         #include <color_vertex>
+        #ifdef FIELD_BOX
         if (joint > .5 && joint != 5.) vColor.rgb = color * (.36 + .54 * fract(phase * 17.));
         vColor.rgb *= .58 + .42 * smoothstep(.0, .87, position.z);
+        #else
+        if (joint > .5) vColor.rgb = color * (.36 + .54 * fract(phase * 17.));
+        #endif
       `)
   }
-  const mesh = new T.InstancedMesh(geometry, material, count)
-  mesh.userData.update = (t, strength) => {
-    clock.value = t
-    energy.value = strength
+  return {
+    section(count) {
+      const shape = new T.BufferGeometry()
+      shape.setIndex(model.index)
+      for (const [name, attr] of Object.entries(model.attributes)) shape.setAttribute(name, attr)
+      shape.setAttribute('phase', new T.InstancedBufferAttribute(new Float32Array(count), 1))
+      return new T.InstancedMesh(shape, material, count)
+    },
+    update(t, strength) {
+      clock.value = t
+      energy.value = strength
+    },
   }
-  return mesh
 }
 
-export function crowd(world, park, line, fraction, boxes = []) {
-  const rng = randomStream(137 + (park.id ?? 0))
-  const slots = []
+function path(line) {
   const loop = new T.CurvePath()
   for (let i = 1; i < line.length; i++) {
     const a = new T.Vector3(...line[i-1], 0), b = new T.Vector3(...line[i], 0)
     loop.add(new T.LineCurve3(a, b))
   }
+  return loop
+}
+
+export function crowd(world, park, line, fraction, { boxes = [], upper = line, pole = 0 } = {}) {
+  const rng = randomStream(137 + (park.id ?? 0))
+  const slots = []
+  // Keep the original distances for every random choice, including the
+  // start of the next row. Only foul-side seats move back behind the boxes.
+  const loop = path(line)
   const length = loop.getLength()
+  const back = pole ? path(upper.slice(pole)) : null
+  const outfield = pole ? loop.getCurveLengths()[pole - 1] : length
   const radial = new T.Vector3()
   function place(u, depth, z) {
-    const p = loop.getPoint(u)
+    const d = u * length
+    const p = back && d > outfield
+      ? back.getPoint((d - outfield) / (length - outfield))
+      : loop.getPoint(u)
     radial.set(p.x, p.y - park.rubber, 0).normalize()
     return p.addScaledVector(radial, depth).setZ(z)
   }
   for (let row = 0; row < 17; row++) {
     for (let d = rng() * 2; d < length; d += 1.4 + rng() * 2) {
       if (d % 9.5 < 1.2 || rng() > fraction * .72) continue
-      slots.push(place(d / length, 1 + row * .86, 2.91 + row * .408))
+      slots.push({ position: place(d / length, 1 + row * .86, 2.91 + row * .408), section: Math.floor(d / 25) })
     }
   }
-  // Trade distant instances for the closer seats. Cull each new
-  // block independently, so a close camera never draws the far apron.
-  const near = boxes.filter(() => rng() < fraction * .52)
-  const skip = Math.min(slots.length, Math.round(near.length * 2.36))
-  const distant = slots.filter((_, i) =>
-    Math.floor(i * skip / slots.length) === Math.floor((i + 1) * skip / slots.length))
-  const seats = fans(distant.length)
   const shape = new T.Object3D()
   const shirts = ['#657f90', '#c3c1ab', '#944a40', '#557992', '#36495f', park.wallColor ?? '#38565e']
-  distant.forEach((p, i) => {
-    shape.position.copy(p)
-    shape.rotation.z = Math.atan2(-p.x, p.y - park.rubber)
-    shape.scale.setScalar(.83 + .22 * rng())
-    shape.updateMatrix()
-    seats.setMatrixAt(i, shape.matrix)
-    seats.setColorAt(i, new T.Color(shirts[Math.floor(rng() * shirts.length)]))
-  })
-  seats.name = 'spectators'
-  world.add(seats)
-  const blocks = []
-  for (const side of [-1, 1]) {
-    const local = near.filter(slot => Math.sign(slot.position.x) === side)
-    if (!local.length) continue
-    const group = fans(local.length, true)
-    group.name = 'box-spectators'
-    local.forEach(({ position, yaw }, i) => {
+  const upperRows = fans(), fieldBoxes = fans(true), concourse = fans()
+  // Assign colors and motion in row order, before grouping. A tight lens
+  // can discard whole sections without changing who sits in them.
+  function seatRows(rows, random, close) {
+    const sections = new Map()
+    for (const [i, { position, yaw, section }] of rows.entries()) {
       shape.position.copy(position)
-      shape.position.z += .41
-      shape.rotation.z = yaw + (rng() - .5) * .28
-      shape.scale.setScalar(.88 + .16 * rng())
+      if (close) shape.position.z += .41
+      shape.rotation.z = close ? yaw + (random() - .5) * .28 : Math.atan2(-position.x, position.y - park.rubber)
+      shape.scale.setScalar(close ? .88 + .16 * random() : .83 + .22 * random())
       shape.updateMatrix()
-      group.setMatrixAt(i, shape.matrix)
-      group.setColorAt(i, new T.Color(shirts[Math.floor(rng() * shirts.length)]))
-    })
-    blocks.push(group)
-    world.add(group)
+      const shirt = shirts[Math.floor(random() * shirts.length)]
+      if (!sections.has(section)) sections.set(section, [])
+      sections.get(section).push({ matrix: shape.matrix.clone(), shirt, i })
+    }
+    for (const people of sections.values()) {
+      const seats = (close ? fieldBoxes : upperRows).section(people.length)
+      seats.name = close ? 'box-spectators' : 'spectators'
+      people.forEach(({ matrix, shirt, i }, j) => {
+        seats.setMatrixAt(j, matrix)
+        seats.setColorAt(j, new T.Color(shirt))
+        seats.geometry.attributes.phase.setX(j, (i * .618034) % 1)
+      })
+      seats.computeBoundingSphere()
+      // Allow for hands overhead and the rise from a seated pose.
+      seats.boundingSphere.radius += 1.5
+      world.add(seats)
+    }
   }
-  const walkers = fans(Math.round(42 * fraction))
+  seatRows(slots, rng, false)
+  const boxRandom = randomStream(7907 + (park.id ?? 0))
+  seatRows(boxes.filter(() => boxRandom() < fraction * .52), boxRandom, true)
+  const walkers = concourse.section(Math.round(42 * fraction))
   walkers.name = 'concourse'
   walkers.frustumCulled = false
-  for (let i = 0; i < walkers.count; i++) walkers.setColorAt(i, new T.Color(shirts[i % shirts.length]))
+  for (let i = 0; i < walkers.count; i++) {
+    walkers.setColorAt(i, new T.Color(shirts[i % shirts.length]))
+    walkers.geometry.attributes.phase.setX(i, (i * .618034) % 1)
+  }
   world.add(walkers)
   return (t, strength) => {
-    seats.userData.update(t, strength)
-    for (const block of blocks) block.userData.update(t, strength)
-    walkers.userData.update(t, 0)
+    upperRows.update(t, strength)
+    fieldBoxes.update(t, strength)
+    concourse.update(t, 0)
     for (let i = 0; i < walkers.count; i++) {
       const speed = (i % 2 ? 1 : -1) * (1 + (i % 5) * .11)
       const u = (i * .618034 + t * speed / length) % 1

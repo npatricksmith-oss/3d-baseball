@@ -46,8 +46,8 @@ export function boxLayout(park, outline) {
 }
 
 // Folded chair shell. The bevel across the shoulder catches the sun.
-// Local +Y points up the rake. One shared mesh per side of the field.
-function chairs(slots, color) {
+// Local +Y points up the rake. Split long lines into short runs for frustum culling.
+function chairs(parent, sections, color) {
   const points = []
   const profile = [
     [-0.23, 0.39, 0.23],
@@ -98,17 +98,16 @@ function chairs(slots, color) {
     colors.push(shade, shade, shade)
   }
   shape.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const mesh = new T.InstancedMesh(
-    shape,
-    new T.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.57, side: T.DoubleSide }),
-    slots.length,
-  )
-  mesh.name = 'field-box-seats'
+  const material = new T.MeshStandardMaterial({ color, vertexColors: true, roughness: 0.57, side: T.DoubleSide })
   const matrix = new T.Matrix4()
-  for (const [i, { position, yaw }] of slots.entries())
-    mesh.setMatrixAt(i, matrix.makeRotationZ(yaw).setPosition(position))
-  mesh.receiveShadow = true
-  return mesh
+  for (const slots of sections.values()) {
+    const mesh = new T.InstancedMesh(shape, material, slots.length)
+    mesh.name = 'field-box-seats'
+    for (const [i, { position, yaw }] of slots.entries())
+      mesh.setMatrixAt(i, matrix.makeRotationZ(yaw).setPosition(position))
+    mesh.receiveShadow = true
+    parent.add(mesh)
+  }
 }
 
 // End bay for a camera operator. The low wall remains continuous in
@@ -176,13 +175,13 @@ function photoWell(parent, w, style) {
 export function fieldBoxes(parent, park, layout, deckZ, beam) {
   const { sections, upper } = layout
   const style = frontage(park)
-  const sides = [[], []],
+  const seats = [],
+    runs = new Map(),
     panels = [],
     screens = []
   for (const [i, { a, b, n, z, w }] of sections) {
     const rearA = new V(...upper[i]),
       rearB = new V(...upper[i + 1])
-    const seats = sides[Number(a.x > 0)]
     const yaw = Math.atan2(-n.x, n.y)
     const foot = z + 0.012
     const rise = (deckZ - foot) / ROWS
@@ -228,7 +227,11 @@ export function fieldBoxes(parent, park, layout, deckZ, beam) {
         const count = Math.floor((length / blocks - 1.16) / 0.58)
         for (let j = 0; j < count; j++) {
           const u = h + ((j + 0.5) / count) * (1 / blocks - 2 * half)
-          seats.push({ position: point(depth, u, r), yaw })
+          const section = i + ':' + Math.floor(u * Math.ceil(width / 26))
+          const seat = { position: point(depth, u, r), yaw, section }
+          if (!runs.has(section)) runs.set(section, [])
+          runs.get(section).push(seat)
+          seats.push(seat)
         }
       }
     }
@@ -258,7 +261,7 @@ export function fieldBoxes(parent, park, layout, deckZ, beam) {
     deck.receiveShadow = true
     parent.add(deck)
     safetyScreen(parent, 'side-screen', screens)
-    for (const slots of sides) if (slots.length) parent.add(chairs(slots, style.seat))
+    chairs(parent, runs, style.seat)
   }
-  return sides.flat()
+  return seats
 }

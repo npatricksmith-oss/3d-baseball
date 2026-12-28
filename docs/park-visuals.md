@@ -243,6 +243,13 @@ and a rewind restores the same reaction. Contact, deep drives, calls
 and runs draw a response. A close late game amplifies decisive calls.
 The same reaction controls the [crowd sound](sound.md).
 
+Field boxes add spectators with a separate random sequence for each park.
+An occupied field box leaves the original crowd in place. The upper rows
+keep their usual attendance, and everyone between the foul poles keeps
+the same seat, shirt, shading and timing. Along the foul lines the upper
+rows move back to make room. The viewer groups the chairs and people
+into short sections so each camera can skip sections outside its view.
+
 ### Three.js foul ground and center field (December 2026)
 
 Four raked rows now start at the low wall along both lines and turn

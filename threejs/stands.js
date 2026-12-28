@@ -1,4 +1,3 @@
-import { frontage } from './frontage.js'
 import { boxLayout } from './field-boxes.js'
 import { penRecess, stadiumDetails } from './park-details.js'
 import { crowd } from './crowd.js'
@@ -7,7 +6,7 @@ import * as T from 'three'
 // A subdued grandstand gives the running silhouettes a continuous
 // background. Rows, aisles, seats and spectators share one repeating map.
 function terraceMap(park, fraction) {
-  const seats = new T.Color(park.wallColor ?? '#354e60').lerp(new T.Color(frontage(park).seat), .78)
+  const seats = new T.Color(park.wallColor ?? '#354e60').lerp(new T.Color('#54738a'), .32)
   const seat = seats.getStyle()
   const trim = seats.lerp(new T.Color('#e9f0f5'), .28).getStyle()
   const canvas = document.createElement('canvas')
@@ -141,21 +140,38 @@ function bowlZ(depth) {
   return BOWL_BASE_Z + (depth / BOWL_DEPTH) * BOWL_RISE
 }
 
-function buildRim(outline, rubber, boxes) {
+function buildRim(outline, rubber, layout, fenceLength) {
   const low = new Set()
-  const rim = []
-  for (let i = 1; i < outline.length; i++) {
-    const a = new T.Vector2(...outline[i - 1]),
-      b = new T.Vector2(...outline[i])
+  const rim = [], original = []
+  function span(line, from, to, lowered = false) {
+    const a = new T.Vector2(...from), b = new T.Vector2(...to)
     const count = Math.ceil(a.distanceTo(b) / 3)
     for (let j = 0; j < count; j++) {
-      if (boxes.has(i - 1)) low.add(rim.length)
-      rim.push(a.clone().lerp(b, j / count).toArray())
+      if (lowered) low.add(line.length)
+      line.push(a.clone().lerp(b, j / count).toArray())
     }
   }
+  // Finish the original outfield at each pole before turning out to
+  // the field boxes. Keep the seating texture aligned from pole to pole.
+  const first = fenceLength - 1
+  let pole = 0
+  for (let i = 0; i < outline.length - 1; i++) {
+    span(original, outline[i], outline[i + 1])
+    if (i < first || !layout.sections.size) {
+      span(rim, outline[i], outline[i + 1])
+      continue
+    }
+    if (i === first) {
+      pole = rim.length
+      span(rim, outline[i], layout.upper[i], true)
+    }
+    span(rim, layout.upper[i], layout.upper[i + 1], layout.sections.has(i))
+  }
+  if (layout.sections.size) span(rim, layout.upper.at(-1), outline[0], true)
   rim.push(rim[0])
+  original.push(original[0])
   const normals = rim.map(([x, y]) => new T.Vector2(x, y - rubber).normalize())
-  return { rim, normals, low }
+  return { rim, normals, low, original, pole }
 }
 
 function aisleIndices(rim) {
@@ -566,7 +582,7 @@ export function stands(world, park, fraction = .85) {
   // cameras can therefore see through the backs of the stands.
   const outline = standOutline(park)
   const layout = boxLayout(park, outline)
-  const { rim, normals, low } = buildRim(layout.upper, park.rubber, layout.sections)
+  const { rim, normals, low, original, pole } = buildRim(outline, park.rubber, layout, park.fence.length)
   // The step faces are upright. Tilting a single seating plane would
   // make spectators lean across each other as a runner passes them.
   const recessed = (depth) =>
@@ -592,7 +608,7 @@ export function stands(world, park, fraction = .85) {
   const { roofGroup, pressGroup } = buildRoofAndPressBox(rim, normals, aisles, park)
   world.add(roofGroup, pressGroup)
   world.add(fieldLights(park))
-  return crowd(world, park, rim, fraction, boxes)
+  return crowd(world, park, original, fraction, { boxes, upper: rim, pole })
 }
 
 const LIGHT_BEARINGS_DEG = [-110, -46, -20, 20, 46, 110]

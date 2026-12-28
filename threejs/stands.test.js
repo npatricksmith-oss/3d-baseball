@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { crowd } from './crowd.js'
 import { frontage } from './frontage.js'
 import { boxLayout } from './field-boxes.js'
 import { exportReplay } from './replay-fixtures.js'
@@ -84,6 +85,60 @@ function segmentClear(from, to, meshes) {
   const raycaster = new T.Raycaster(from, dir.normalize(), 0.05, dist - 0.05)
   return raycaster.intersectObjects(meshes, true)
 }
+
+// The reaction phase is assigned in row order before spatial batching,
+// so it identifies the same spectator across different section sizes.
+function outfield(world) {
+  const people = new Map()
+  const m = new T.Matrix4()
+  const color = new T.Color()
+  let total = 0
+  for (const block of world.getObjectsByProperty('name', 'spectators')) {
+    const phase = block.geometry.attributes.phase
+    assert.ok(!block.material.defines?.FIELD_BOX)
+    total += block.count
+    for (let i = 0; i < block.count; i++) {
+      block.getMatrixAt(i, m)
+      if (m.elements[13] < Math.abs(m.elements[12])) continue
+      block.getColorAt(i, color)
+      people.set(phase.getX(i), [...m.elements, ...color.toArray()])
+    }
+  }
+  assert.ok(people.size > 0)
+  return { total, people }
+}
+
+test('field boxes add spectators without changing outfield occupancy, poses or colors', () => {
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { park } = exportReplay(1, null, id)
+    const before = new T.Group(), after = new T.Group()
+    crowd(before, park, standOutline(park), .75)
+    withStubDocument(() => stands(after, park, .75))
+    assert.deepEqual(outfield(after), outfield(before), park.name)
+    // A tight straight-on pitch view cannot see either foul line. Neither
+    // chairs nor spectators there should reach the GPU in this view.
+    const camera = new T.PerspectiveCamera(2, 16 / 9, .1, 500)
+    camera.up.set(0, 0, 1)
+    camera.position.set(0, 130, 12)
+    camera.lookAt(0, 0, 1)
+    camera.updateMatrixWorld()
+    const view = new T.Frustum().setFromProjectionMatrix(
+      camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+    after.updateMatrixWorld(true)
+    for (const block of after.children) {
+      if (block.name === 'field-box-seats' || block.name === 'box-spectators')
+        assert.equal(view.intersectsObject(block), false, park.name + ' ' + block.name)
+    }
+    const sides = new Set()
+    for (const block of after.getObjectsByProperty('name', 'box-spectators')) {
+      assert.ok(block.material.defines.FIELD_BOX)
+      for (let i = 0; i < block.count; i++) sides.add(Math.sign(block.instanceMatrix.array[i * 16 + 12]))
+    }
+    assert.deepEqual(sides, new Set([-1, 1]), park.name)
+    const walk = group => group.getObjectByName('concourse').instanceColor.array
+    assert.deepEqual(walk(after), walk(before))
+  }
+})
 
 test('stands build railings, pole closures, roof, press box, and open-steel towers across all parks', () => {
   const ids = [...Array(30).keys(), 255]
@@ -197,7 +252,7 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     // Sightline check: roof, press box, railings, and pole closures must not block cameras.
     const boxes = world.children.filter(obj => obj.name === 'field-box-seats')
     const wells = world.children.filter(obj => obj.name === 'photo-well')
-    assert.equal(boxes.length, 2)
+    assert.ok(boxes.length >= 2)
     assert.equal(wells.length, 2)
     const screen = world.getObjectByName('side-screen')
     const stairs = world.getObjectByName('box-treads')
@@ -206,16 +261,16 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     assert.equal(screen.material.depthWrite, false)
     assertFiniteGeometry(stairs, park.name)
     const style = frontage(park)
+    const levels = [new Set(), new Set()]
     for (const block of boxes) {
       assert.equal(block.material.color.getHex(), style.seat)
-      const levels = new Set()
       const matrix = new T.Matrix4()
       for (let i = 0; i < block.count; i++) {
         block.getMatrixAt(i, matrix)
-        levels.add(matrix.elements[14])
+        levels[Number(matrix.elements[12] > 0)].add(matrix.elements[14])
       }
-      assert.equal(levels.size, 4)
     }
+    for (const side of levels) assert.equal(side.size, 4)
     const { sections, upper } = boxLayout(park, outline)
     const points = screen.geometry.attributes.position
     assert.equal(points.count, sections.size * 4)
