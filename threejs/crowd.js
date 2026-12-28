@@ -51,23 +51,40 @@ export function reaction(play, t, info, signals) {
 
 // One instanced mesh for the moving spectators. Head, shirt and arms
 // share a local vertical axis. Feet stay planted as people stand.
-function fans(count) {
+function fans(count, close = false) {
   const positions = [], colors = [], joints = []
-  function part(x, z, w, h, color, joint) {
+  function part(x, z, w, h, color, joint, y = 0, depth = w) {
+    // The shirt and limbs meet at their ends, so skip the hidden caps.
+    const open = close && joint !== 1
     const geo = joint === 1 ? new T.IcosahedronGeometry(1) :
-      new T.CylinderGeometry(.91, .72, 2, 5).rotateX(Math.PI / 2).toNonIndexed()
+      new T.CylinderGeometry(.91, .72, 2, 5, 1, open).rotateX(Math.PI / 2).toNonIndexed()
     const p = geo.attributes.position
     for (let i = 0; i < p.count; i++) {
-      positions.push(x + p.getX(i) * w, p.getY(i) * w, z + p.getZ(i) * h)
+      positions.push(x + p.getX(i) * w, y + p.getY(i) * depth, z + p.getZ(i) * h)
       colors.push(...new T.Color(color).toArray())
       joints.push(joint)
     }
     geo.dispose()
   }
-  part(0, .43, .242, .38, '#f3f4fa', 0)
-  part(0, .92, .155, .19, '#d79870', 1)
-  part(0, 1.055, .16, .085, '#384655', 1)
-  for (const side of [-1, 1]) part(.23 * side, .47, .075, .29, '#ebbd98', 2)
+  if (close) {
+    // These seats are visible right down to the feet. The cap bill,
+    // sleeves and lap break up the silhouette behind the screen.
+    part(0, .35, .225, .327, '#eeeff1', 0, -.025, .165)
+    part(0, .782, .126, .15, '#da976e', 1, -.085, .145)
+    part(0, .881, .133, .074, '#33363d', 1, -.068, .157)
+    part(0, .878, .10, .014, '#353f47', 1, -.20, .089)
+    for (const side of [-1, 1]) {
+      part(side * .203, .408, .069, .204, '#e2e3e6', 5, -.065)
+      part(side * .197, .238, .055, .121, '#ce936a', 6, -.134)
+      part(side * .103, .067, .1, .103, '#384552', 3, -.136, .234)
+      part(side * .103, -.159, .083, .231, '#394957', 4, -.27, .1)
+    }
+  } else {
+    part(0, .43, .242, .38, '#f3f4fa', 0)
+    part(0, .92, .155, .19, '#d79870', 1)
+    part(0, 1.055, .16, .085, '#384655', 1)
+    for (const side of [-1, 1]) part(.23 * side, .47, .075, .29, '#ebbd98', 2)
+  }
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
@@ -85,7 +102,18 @@ function fans(count) {
         float stand = smoothstep(phase*.85, phase*.85+.20, energy);
         transformed.z += .51 * stand + (.023 + .045*stand) * wave;
         transformed.x += .035 * wave;
-        if (joint > 1.5) {
+        if (joint > 4.5) {
+          float tilt = stand * (2.75 + .26*wave);
+          float dy = position.y + .06, dz = position.z - .59;
+          transformed.y += (cos(tilt) - 1.) * dy + sin(tilt) * dz;
+          transformed.z += (cos(tilt) - 1.) * dz - sin(tilt) * dy;
+        } else if (joint > 2.5) {
+          // Plant the shin. The lap unfolds towards the knee as the
+          // spectator gets up, without sliding the feet along a row.
+          float lift = joint > 3.5 ? 0. : smoothstep(-.33, .02, position.y);
+          transformed.z = position.z + .51 * stand * lift;
+          transformed.x = position.x;
+        } else if (joint > 1.5) {
           float angle = stand * (2.5 + .37*wave);
           float lengthFromShoulder = .73 - position.z;
           transformed.x += sign(position.x) * sin(angle) * lengthFromShoulder;
@@ -93,7 +121,8 @@ function fans(count) {
         }
       `).replace('#include <color_vertex>', `
         #include <color_vertex>
-        if (joint > .5) vColor.rgb = color * (.36 + .54 * fract(phase * 17.));
+        if (joint > .5 && joint != 5.) vColor.rgb = color * (.36 + .54 * fract(phase * 17.));
+        vColor.rgb *= .58 + .42 * smoothstep(.0, .87, position.z);
       `)
   }
   const mesh = new T.InstancedMesh(geometry, material, count)
@@ -104,7 +133,7 @@ function fans(count) {
   return mesh
 }
 
-export function crowd(world, park, line, fraction) {
+export function crowd(world, park, line, fraction, boxes = []) {
   const rng = randomStream(137 + (park.id ?? 0))
   const slots = []
   const loop = new T.CurvePath()
@@ -125,10 +154,16 @@ export function crowd(world, park, line, fraction) {
       slots.push(place(d / length, 1 + row * .86, 2.91 + row * .408))
     }
   }
-  const seats = fans(slots.length)
+  // Trade distant instances for the closer seats. Cull each new
+  // block independently, so a close camera never draws the far apron.
+  const near = boxes.filter(() => rng() < fraction * .52)
+  const skip = Math.min(slots.length, Math.round(near.length * 2.36))
+  const distant = slots.filter((_, i) =>
+    Math.floor(i * skip / slots.length) === Math.floor((i + 1) * skip / slots.length))
+  const seats = fans(distant.length)
   const shape = new T.Object3D()
   const shirts = ['#657f90', '#c3c1ab', '#944a40', '#557992', '#36495f', park.wallColor ?? '#38565e']
-  slots.forEach((p, i) => {
+  distant.forEach((p, i) => {
     shape.position.copy(p)
     shape.rotation.z = Math.atan2(-p.x, p.y - park.rubber)
     shape.scale.setScalar(.83 + .22 * rng())
@@ -138,6 +173,24 @@ export function crowd(world, park, line, fraction) {
   })
   seats.name = 'spectators'
   world.add(seats)
+  const blocks = []
+  for (const side of [-1, 1]) {
+    const local = near.filter(slot => Math.sign(slot.position.x) === side)
+    if (!local.length) continue
+    const group = fans(local.length, true)
+    group.name = 'box-spectators'
+    local.forEach(({ position, yaw }, i) => {
+      shape.position.copy(position)
+      shape.position.z += .41
+      shape.rotation.z = yaw + (rng() - .5) * .28
+      shape.scale.setScalar(.88 + .16 * rng())
+      shape.updateMatrix()
+      group.setMatrixAt(i, shape.matrix)
+      group.setColorAt(i, new T.Color(shirts[Math.floor(rng() * shirts.length)]))
+    })
+    blocks.push(group)
+    world.add(group)
+  }
   const walkers = fans(Math.round(42 * fraction))
   walkers.name = 'concourse'
   walkers.frustumCulled = false
@@ -145,6 +198,7 @@ export function crowd(world, park, line, fraction) {
   world.add(walkers)
   return (t, strength) => {
     seats.userData.update(t, strength)
+    for (const block of blocks) block.userData.update(t, strength)
     walkers.userData.update(t, 0)
     for (let i = 0; i < walkers.count; i++) {
       const speed = (i % 2 ? 1 : -1) * (1 + (i % 5) * .11)

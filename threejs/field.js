@@ -1,3 +1,4 @@
+import { frontage } from './frontage.js'
 import { moundMesh } from './mound.js'
 import * as T from 'three'
 import { stands, standOutline } from './stands.js'
@@ -593,6 +594,29 @@ function turfTextures(p) {
   bctx.lineWidth = 8.8
   bctx.stroke()
   bctx.restore()
+
+  // A ten-foot foul apron meets the existing outfield cinders at the poles.
+  // The turf texture is in metres. The wall follows the centre of each
+  // stroke, so half its width is visible from the field. Chalk draws later.
+  if (p.foulWalls?.length) {
+    function apron(c, layers) {
+      c.save()
+      c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(...p.foulWalls[0].from)
+      for (const w of p.foulWalls) c.lineTo(...w.to)
+      for (const [width, fill] of layers) {
+        c.strokeStyle = fill
+        c.lineWidth = 2 * width
+        c.stroke()
+      }
+      c.restore()
+    }
+    apron(ctx, [[3.14, 'rgba(29,44,25,.48)'], [3.048, new T.Color(frontage(p).clay).getStyle()],
+      [3.04, patterns.track], [1.72, 'rgba(245,184,126,.09)'], [.45, 'rgba(65,32,20,.17)']])
+    apron(rctx, [[3.05, '#ededed']])
+    apron(bctx, [[3.14, '#969696'], [3.04, patterns.trackBump]])
+  }
 
   return {
     map: configureCanvasTexture(mapCanvas, T.SRGBColorSpace),
@@ -1378,7 +1402,8 @@ export function foulGeometry(panels) {
         indices.push(start + k)
     } else {
       const pad = Math.min(height, 3.2)
-      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)
+      const repeats = height > pad ? 1 : Math.max(1, Math.round(length / 1.45))
+      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 3, repeats)
       if (height > pad)
         face([x, y, pad], [u, v, pad], [u, v, height], [x, y, height], 2, length / (height - pad))
     }
@@ -1410,10 +1435,29 @@ function screenMap() {
 // hitter's silhouette readable through the centre-field lens. Keep the pads
 // plain: any emblem here shows up right behind the bat.
 function backstop(parent, park) {
+  let pads = null
   let texture = null
   let bumpMap = null
   let roughnessMap = null
   if (typeof document !== 'undefined') {
+    // A shallow seam and rolled top on each low pad, on the recorded
+    // face itself. The roof keeps a flat finish and the backstop its brick.
+    const section = document.createElement('canvas')
+    section.width = section.height = 128
+    const c = section.getContext('2d')
+    const tint = new T.Color(park.wallColor).lerp(new T.Color(frontage(park).pad), .4)
+    c.fillStyle = tint.getStyle()
+    c.fillRect(0, 0, 128, 128)
+    c.fillStyle = 'rgba(0,0,0,.28)'
+    c.fillRect(0, 0, 2, 128)
+    c.fillRect(0, 117, 128, 11)
+    c.fillStyle = 'rgba(230,250,252,.18)'
+    c.fillRect(2, 1, 124, 3)
+    c.fillRect(2, 5, 1, 110)
+    pads = new T.CanvasTexture(section)
+    pads.wrapS = T.RepeatWrapping
+    pads.colorSpace = T.SRGBColorSpace
+
     const canvas = document.createElement('canvas')
     canvas.width = 2048
     canvas.height = 320
@@ -1515,6 +1559,7 @@ function backstop(parent, park) {
       new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0, side: T.DoubleSide }),
       padMat,
       new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
+      new T.MeshStandardMaterial({ map: pads, roughness: .78 }),
     ])
     wall.receiveShadow = true
     parent.add(wall)

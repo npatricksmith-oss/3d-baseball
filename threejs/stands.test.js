@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { frontage } from './frontage.js'
+import { boxLayout } from './field-boxes.js'
 import { exportReplay } from './replay-fixtures.js'
 import { fieldLights, lightTowerPositions, standOutline, stands } from './stands.js'
 
@@ -193,7 +195,46 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     }
 
     // Sightline check: roof, press box, railings, and pole closures must not block cameras.
-    const blockers = [frontRail, aisleRail, closures, roof, pressBox]
+    const boxes = world.children.filter(obj => obj.name === 'field-box-seats')
+    const wells = world.children.filter(obj => obj.name === 'photo-well')
+    assert.equal(boxes.length, 2)
+    assert.equal(wells.length, 2)
+    const screen = world.getObjectByName('side-screen')
+    const stairs = world.getObjectByName('box-treads')
+    const trim = world.getObjectByName('stadium-trim')
+    assert.equal(screen.material.side, T.FrontSide)
+    assert.equal(screen.material.depthWrite, false)
+    assertFiniteGeometry(stairs, park.name)
+    const style = frontage(park)
+    for (const block of boxes) {
+      assert.equal(block.material.color.getHex(), style.seat)
+      const levels = new Set()
+      const matrix = new T.Matrix4()
+      for (let i = 0; i < block.count; i++) {
+        block.getMatrixAt(i, matrix)
+        levels.add(matrix.elements[14])
+      }
+      assert.equal(levels.size, 4)
+    }
+    const { sections, upper } = boxLayout(park, outline)
+    const points = screen.geometry.attributes.position
+    assert.equal(points.count, sections.size * 4)
+    let vertex = 0
+    for (const [j, { a, b, n, z, w }] of sections) {
+      const start = new T.Vector3(...w.from)
+      const out = new T.Vector3(w.from[1] - w.to[1], w.to[0] - w.from[0], 0).normalize()
+      for (const [k, seat] of [a, b].entries()) {
+        const bottom = new T.Vector3().fromBufferAttribute(points, vertex + k)
+        assert.ok(bottom.distanceTo(seat.clone().setZ(z)) < 1e-5)
+        const offset = bottom.sub(start).dot(out)
+        assert.ok(offset > .35 && offset <= 3.401, 'net must stay behind the wall')
+        if (w.roof) assert.ok(offset >= 3.399)
+        const depth = new T.Vector3(...upper[j + k]).sub(seat).dot(n)
+        assert.ok(Math.abs(depth - 4 * style.tread) < 1e-5, 'pinched row')
+      }
+      vertex += 4
+    }
+    const blockers = [frontRail, aisleRail, closures, roof, pressBox, trim, screen, stairs, ...wells, ...boxes]
     const backY = parkBackY(park)
     const cf = Math.max(...park.fence.map(([, y]) => y))
     const maxWidth = Math.max(...park.fence.map(([x]) => Math.abs(x)))
