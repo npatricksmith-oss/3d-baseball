@@ -61,8 +61,9 @@ closes the list first, then the league window.
 In the game, the score, count, runners, outs and matchup stay above the
 playback controls. **More** pauses for picture and sound settings.
 On a phone it also opens pitch navigation, **Tracking**, **Stats** and
-**Back to Hub** when available. **Less** or Escape hides the controls
-and leaves the game paused. Space starts or stops play. Press **S** for
+**Back to Hub** when available. Choosing a camera or jumping to a play
+or moment closes the controls so you can see the picture. **Less** or
+Escape closes them without resuming. Space starts or stops play. Press **S** for
 Tracking or select **Broadcast · 3 Panel** under Experimental in the
 camera list.
 
@@ -739,6 +740,13 @@ launcher with temporary saves, checks the first-upgrade notice, holds and
 releases a real lock, watches one scheduled game, plays ahead and stops, copies the league, retries a
 stale request, checks both clubs and their recorded final, returns to the
 exhibition, then replays and reloads the game. Allow several minutes.
+
+For a shorter keyboard and touch walkthrough, run `python3 bin/check_threejs_ui.py`
+with the same tools. It starts a private launcher and a new league without
+prior seasons, inspects the roster at 320 pixels wide, manages on a landscape
+phone and checks the return to the exhibition on desktop. The
+[interface study](research/in-game-ui.md#launcher-comparisons) shows the
+same views before and after the redesign.
 
 `python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update
 check, one-time restart in terminal and window modes, saving and
