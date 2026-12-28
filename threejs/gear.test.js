@@ -100,6 +100,12 @@ function clearance(position, far) {
   return (pose, ball) => {
     move(pose, pose.arms[pose.gloveArm])
     world.updateMatrixWorld(true)
+    // On the way out the heel must still cover the catcher's cuff.
+    // His padded sleeve is about 34 mm thick at the strap.
+    if (position === 2) {
+      const cuff = mesh.worldToLocal(pose.arms[pose.gloveArm].wrist.clone())
+      assert.ok(cuff.x > 0.034, 'catcher cuff through the heel during the transfer')
+    }
     const center = mesh.worldToLocal(ball.clone())
     for (let i = 0; i < vertices.length; i++) mesh.getVertexPosition(i, vertices[i])
     let closest = Infinity

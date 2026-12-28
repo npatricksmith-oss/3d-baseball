@@ -42,8 +42,10 @@ export function mitt(parent, position, team, far = false) {
     glove.quaternion.setFromRotationMatrix(p.glove.frame)
     const hand = p.arms?.[1 - p.gloveArm]
     const progress = p.glove.exchange ?? 0
+    // Give the web time to settle even when the hands fly apart on a
+    // quick throw. The palm stays open until the ball clears the rim.
     const exchange = progress > 0 ? ease(progress, 0.36, 0.92) *
-      (1 - ease(hand.hand.distanceTo(arm.hand), 0.25, 0.43)) : 0
+      (1 - Math.min(ease(progress, 1.1, 1.72), ease(hand.hand.distanceTo(arm.hand), 0.25, 0.67))) : 0
     const low = position === 1 && p.moundLift
       ? ease(p.moundLift, 0, 0.055) * (1 - ease(arm.hand.z, 0.09, 0.25)) : 0
     const spread = Math.max(exchange, low)
@@ -57,7 +59,7 @@ export function mitt(parent, position, team, far = false) {
       path.subVectors(hand.hand, arm.hand).applyQuaternion(inverse)
       const distance = path.length()
       path.normalize()
-      const follow = progress >= 1 ? ease(distance, 0.002, 0.018) : 0
+      const follow = progress >= 1 ? ease(distance, 0.009, 0.043) : 0
       wrist.lerp(path, follow)
       const turn = clamp(wrist.y * glove.scale.y * 1.92, -1, 1)
       const need = ease(wrist.x, -0.52, 0.26) * exchange
@@ -79,7 +81,11 @@ export function mitt(parent, position, team, far = false) {
       // Allow the soft edge to give as the ball brushes past it.
       path.applyAxisAngle(up, -tip).add(cuff)
       const give = 4.8 * path.y ** 2 + 1.6 * path.z ** 2
-      mesh.translateX(clamp(path.x + give, 0, 0.033) * exchange * (1 - ease(distance, 0.25, 0.32)))
+      // The catcher has a short, stiff heel over a thick wrist pad.
+      // It stops flexing sooner than the long finger stalls.
+      const flex = cut === 'catcher' ? 0.017 * (1 - ease(distance, 0.09, 0.15))
+        : 0.033 * (1 - ease(distance, 0.25, 0.32))
+      mesh.translateX(clamp(path.x + give, 0, flex) * exchange)
     }
   }
 }
