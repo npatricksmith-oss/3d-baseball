@@ -8,7 +8,7 @@ import { clamp, ease, lerp } from './axes.js'
 import { curve } from './kinetics.js'
 
 // The glove stays where it took the ball this long.
-const HANG = 0.3
+const HANG = 0.4
 const HANG_RUN = 0.58 // on the run he keeps it there until he slows down
 const HANG_OVER = 0.55 // over the shoulder his eyes stay up longer too
 const DOWN = 0.62 // from there to his belt
@@ -40,13 +40,17 @@ function plan(event) {
   // Low, on the run: his back goes flat over it, the glove swings on under him and
   // comes up in front.
   const low = (1 - ease(form.height, 0.85, 1.15)) * ease(form.speed, 2, 4.5)
-  const high = ease(form.height, 1.75, 2.05)
+  // Far over his head. One a little over his cap is the usual fly: he takes that with a bent arm
+  // and stands straight under it.
+  const high = ease(form.height, 2.05, 2.3)
+  // Over his shoulders at all.
+  const up = ease(form.height, 1.45, 1.75)
   // The ball carries a glove far over his head on across it. On the run it stays up,
   // and with a quick throw to make there is no time for it.
   const across = high * (1 - over) * (1 - 0.7 * ease(run, 0.55, 1)) * ease(pace, 0.3, 0.8)
-  // How far back he puts his head.
-  const back = Math.max(over, high * lerp(1, 0.7, ease(run, 0.55, 1)))
-  return { over, run, low, high, across, back, throws: time < Infinity, hang: calm.hang * pace, end: calm.end * pace, pace }
+  // How far back he puts his head: more for a ball that comes down steeply.
+  const back = Math.max(over, high * lerp(1, 0.7, ease(run, 0.55, 1)), 0.12 * up * ease(form.fall, 30, 60))
+  return { over, run, low, high, up, across, back, throws: time < Infinity, hang: calm.hang * pace, end: calm.end * pace, pace }
 }
 
 // The glove hand from his neck: to the glove side, ahead and up. `from` is where
@@ -56,15 +60,17 @@ export function gloveAt(plan, dt, from) {
   const down = end - hang
   const last = throws ? [0.1, 0.3, -0.21] : [0.17, 0.29, -0.36]
   const on = plan.across
+  // How far down: to the height of his eyes, 0.14 of his stature over the base of his neck.
+  const give = plan.up * (1 - plan.over) * (1 - on) * clamp(from[2] - 0.2, 0, 0.16)
   // A quick throw squeezes the times, but they stay in order.
-  const gives = Math.min(0.09, 0.4 * hang + 0.03)
+  const gives = Math.min(0.09 + 0.03 * (give > 0), 0.4 * hang + 0.03)
   const stays = Math.max(gives + 0.05, 0.75 * hang)
   const falls = Math.max(stays + 0.08, hang + 0.4 * down)
   const high = curve(dt, [
     [0, ...from],
-    // It gives a little with the ball.
-    [gives, from[0] + 0.005 - 0.12 * on, from[1] - 0.03, from[2] - 0.03 - 0.02 * on],
-    [stays, lerp(from[0] + 0.01 + 0.08 * over, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over, 0.17, on), lerp(from[2] - 0.035, 0.49, on)],
+    // It gives with the ball: from over his cap down beside his face, and nearer to it.
+    [gives, from[0] + 0.005 - 0.12 * on + 0.3 * give, from[1] - 0.03 - 0.02 * give, from[2] - 0.03 - 0.02 * on - 0.6 * give],
+    [stays, lerp(from[0] + 0.01 + 0.08 * over + 0.6 * give, -0.27, on), lerp(from[1] - 0.035 + 0.05 * over - 0.04 * give, 0.17, on), lerp(from[2] - 0.035 - give, 0.49, on)],
     [falls, 0.31, 0.27, Math.min(from[2], -0.03)],
     [Math.max(falls + 0.12, end), ...last],
   ])
@@ -88,13 +94,19 @@ export function gloveShare(plan, dt, release) {
 // The bare hand from its shoulder: out to its side, ahead and up, by stature.
 export function bareAt(plan, dt) {
   const { over, run, low, high } = plan
-  const hang = [0.09, 0.05, -0.59]
+  // Loose: a little out from his side, with the elbow not quite straight.
+  const hang = [0.12, 0.09, -0.55]
   const balance = [lerp(0.36, 0.58, over), lerp(-0.12, -0.04, over), lerp(-0.54, -0.12, over)]
   // Under a ball far over his head it comes up in front of his face, goes down as the
   // glove goes up, and is at his chest when the glove comes to it.
   const reach = high && curve(dt, [
     [-0.7, ...hang], [-0.3, 0.08, 0.36, 0.02], [-0.04, 0.16, 0.4, -0.18], [0.2, 0.14, 0.2, -0.46], [0.5, 0.06, 0.34, -0.3],
   ])
+  // As the glove goes up the other hand comes out from his hip a little, for balance.
+  const out = plan.up * (1 - high) * ease(dt, -0.5, -0.15) * (1 - ease(dt, 0.15, 0.6))
+  hang[0] += 0.1 * out
+  hang[1] += 0.05 * out
+  hang[2] += 0.05 * out
   const back = [0.16, -0.58, -0.16]
   const swing = low * ease(dt, -0.2, 0.05)
   // As he slows down it bends and comes round in front of him.
