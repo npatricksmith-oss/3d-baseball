@@ -679,6 +679,7 @@ async function start(initial = null) {
     }
     if (moment === 'after') elapsed = t = play.duration
     run(false)
+    if (more.getAttribute('aria-expanded') === 'true') showTools(false)
     manager.open(moment === 'before')
     return true
   }
@@ -1303,7 +1304,10 @@ async function start(initial = null) {
       return
     }
     if (inning && event.target.tagName !== 'SELECT' && trackingToggles(event)) {
-      if (!event.repeat) tracking.toggle()
+      if (!event.repeat) {
+        if (more.getAttribute('aria-expanded') === 'true') showTools(false)
+        tracking.toggle()
+      }
       event.preventDefault()
       return
     }

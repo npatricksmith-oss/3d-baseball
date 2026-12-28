@@ -155,6 +155,7 @@ main {
   #steps [data-move="previous"], #steps [data-move="next"] { color: var(--link); }
   @media (max-width: 1250px) {
     header { gap: 3px; }
+    #plays { min-width: 0; }
     .brand svg { display: none; }
     .brand { grid-template-columns: auto; }
     header:has(#fielder-pick:not([hidden])) .brand { display: none; }
@@ -734,12 +735,12 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #hub-tabs {
   grid-area: 2 / 1 / 4 / 2;
   display: block;
-  padding: 10px;
+  padding: 4px 10px;
   overflow: auto;
   border-right: 1px solid var(--rule);
   background: #0f1f2f;
 }
-#hub-tabs strong { padding: 10px 10px 6px; }
+#hub-tabs strong { padding: 5px 10px 2px; }
 #hub-tabs button {
   width: 100%;
   min-height: 35px;
@@ -796,7 +797,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #hub .practice-form label { margin: 0; }
 #hub .practice-form select { margin-bottom: 0; }
 #hub .practice-form button { background: var(--slate); color: var(--paper); }
-#hub .hub-club { margin-bottom: 2px; }
+#hub-content .hub-bar.hub-club { margin-bottom: 2px; }
 #hub .hub-club h2 { margin: 0; }
 #hub .hub-club button { flex: none; color: var(--link); background: transparent; }
 #hub .hub-club + div { color: var(--soft); font-size: 14px; }
@@ -818,7 +819,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #hub .matchup small { color: var(--soft); font: 700 13px system-ui, sans-serif; }
 #hub .matchup b { font: 700 clamp(27px, 3vw, 42px)/1.05 var(--display); }
 #hub .matchup em { color: var(--gold); font: 700 18px var(--display); text-transform: uppercase; }
-#hub .game-day .hub-actions:first-of-type button { min-height: 44px; }
+#hub .game-day .hub-actions:not(.play-ahead) button { min-height: 44px; }
 #hub .hub-actions button { max-width: 100%; }
 @media (pointer: coarse), (max-width: 900px), (max-height: 540px) {
   #hub :is(button,select,summary) { min-height: 44px; }
@@ -2334,7 +2335,11 @@ body:has(#manager-panel:not([hidden])) #walk-up-card { visibility: hidden; }
   min-height: 38px;
 }
 #manager .manager-footer details { flex: 1; }
-#manager .manager-footer details[open] { flex-basis: 100%; max-height: min(38dvh, 175px); overflow-y: auto; }
+#manager .manager-footer details[open] {
+  flex-basis: 100%;
+  max-height: min(38dvh, 175px, max(50px, 100dvh - 275px));
+  overflow-y: auto;
+}
 #manager summary { cursor: pointer; color: var(--soft); }
 #manager small {
   display: block;

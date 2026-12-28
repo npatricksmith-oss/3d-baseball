@@ -900,6 +900,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } else if (!mayLeave()) event.preventDefault()
   }
   dialog.onclose = () => {
+    if (menu.getAttribute('aria-expanded') === 'true') menuOpen(false)
     if (!watching) history.replaceState(null, '')
   }
 
@@ -2514,7 +2515,6 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const group = node('section')
       group.dataset.roster = title
       group.hidden = !!rosterGroup && rosterGroup !== title
-      shown.className = 'stat-table'
       group.append(node('h2', title + ' (' + players.length + ')'), shown)
       content.append(group)
     }

@@ -461,7 +461,8 @@ export function managerPanel(root, { open, play }) {
     if (!(state.fielding ? ['pitchers', 'fielders', 'tactics'] : ['tactics', 'bench', 'pitchers']).includes(tab)) {
       tab = state.fielding ? 'pitchers' : 'tactics'
     }
-    const status = node('p', message ?? (state.fielding && tab === 'pitchers' ? state.stays : null) ?? '', 'manager-status')
+    const restriction = state.fielding && tab === 'pitchers' && state.auto === 'off' ? state.stays : null
+    const status = node('p', [message, restriction].filter(Boolean).join(' '), 'manager-status')
     status.setAttribute('role', failed ? 'alert' : 'status')
     const heading = node('h2', 'Manager')
     heading.append(node('small', state.auto !== 'off' ? 'Computer managing' : state.fielding ? 'Defense' : 'Offense'))

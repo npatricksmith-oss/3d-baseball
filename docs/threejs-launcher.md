@@ -51,6 +51,21 @@ leaves the entire session untouched.
 
 ## League menu
 
+**League** pauses the exhibition. On a phone, tap **More** first. Inside
+the league, the heading keeps the season, day and club in sight. The
+list on the left groups the schedule, standings and statistics under
+**League**, your players and staff under **Team**, and league files
+under **Saves**. On a phone, tap **Menu** for the same list. Escape
+closes the list first, then the league window.
+
+In the game, the score, count, runners, outs and matchup stay above the
+playback controls. **More** pauses for picture and sound settings.
+On a phone it also opens pitch navigation, **Tracking**, **Stats** and
+**Back to Hub** when available. **Less** or Escape hides the controls
+and leaves the game paused. Space starts or stops play. Press **S** for
+Tracking or select **Broadcast · 3 Panel** under Experimental in the
+camera list.
+
 ### First upgrade from a launcher without League
 
 The old launcher can load the new page while it is still running. If you see
@@ -75,7 +90,9 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
    and the Boston Lanterns for a quick way to find the game-day controls.
 3. Click **Choose My club**, pick your club, then **Save club** and confirm.
    The Hub shows your record, cap room and next opponent. You can also start
-   the game from **My club**.
+   the game from **My club**. That page shows the active and farm counts,
+   next starter and closer. Press a name to inspect a player. Expand
+   **Change club** to switch teams.
 4. Choose **Watch in 3D** and confirm. Keep the launcher open. It plays and
    saves the whole day once, then opens your scheduled game at the first
    pitch. This can take a few minutes. Press **Play**. Use the camera, speed,
@@ -352,7 +369,11 @@ the next league game.
 ### Call up and send down players
 
 **Roster** lists your 26 active players and your farm club, with this season's numbers at the level
-where each man is now. Choose a farm player to call up and an active player to send down, read the
+where each man is now. Use **Show players** to narrow the list to hitters
+or pitchers at either level. Press a column heading to sort. The names
+stay in view as you scroll across the numbers. Open a player and press
+**Close** to return to his row. Press **Call up a player** to jump to
+the form below the lists. Choose a farm player to call up and an active player to send down, read the
 line above the button, and press **Make the move**. The move counts from the next league day.
 Overall and Potential are your scouts' grades.
 
@@ -407,7 +428,11 @@ count, is not saved, and never changes the league.
 - Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
   or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
   pitch. While the ball is in play, the menu waits and opens when the play is over.
-- Give your orders, then press **Play ball**. A note says why when an order is not allowed.
+- Choose **Tactics**, **Bench** or **Pitchers** on offense, or **Pitchers**,
+  **Fielders** or **Tactics** on defense. A note explains unavailable orders.
+  Confirm the players involved before a substitution or an intentional walk.
+  **Coach & auto** has the bench coach, automatic stops and the option to
+  let the computer manage. **Play ball** stays at the bottom as you scroll.
 - **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
