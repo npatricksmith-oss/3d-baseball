@@ -1,6 +1,6 @@
 # How far clubs are apart (2026-12-26, #966)
 
-**In short.** Clubs in a new league were nearly equal: in Season 1 their winning percentages spread by .054 (MLB .071 to .089). The cause is the draft that gave out all players just before Season 1. It undid what 12 winters of trades, signings and drafts had made. Now the draft comes before those winters, and Season 1 starts with the clubs that the winters leave. A new league has strong and weak clubs from the first day, about as far apart as in its later seasons. No rule holds a strong club back. **This is true on paper only so far:** in a full season the winning percentages still spread by .054 (section 6).
+**In short.** Clubs in a new league were nearly equal: in Season 1 their winning percentages spread by .054 (MLB .071 to .089). The cause is the draft that gave out all players just before Season 1. It undid what 12 winters of trades, signings and drafts had made. Now the draft comes before those winters, and Season 1 starts with the clubs that the winters leave. A new league has strong and weak clubs from the first day, about as far apart as in its later seasons. No rule holds a strong club back. In a full season the winning percentages still spread by only .049 to .054 (sections 6 and 8). So since 2026-12-28 some clubs in a new league develop young players better than others (section 9). That promises a spread of about .062. The goal is .063: MLB's clubs, if all had the same money (section 8).
 
 ## 1. The gap
 
@@ -112,7 +112,7 @@ Then between two copies of one club, where one has the best regulars of the leag
 | True relievers | 0.13 | 0.11 ± 0.11 | 0.86 ± 0.83 |
 
 - **The glove counts too much** in `Value`. #976 measures it again.
-- **Correction, 2026-12-27: the share of 0.60 for the glove is too low.** The paper value of these fielders had their legs in it, but in the games only their hands and arms were exchanged. The legs went with the bat, so its share of 1.09 can be a little too high. Before the next measurement, move the three lines for `run_speed`, `run_tau` and `jump_read_s` in the example `paper_strength` from the part `bat` to the part `glove`. The two shares were not measured again.
+- **Correction, 2026-12-27: the share of 0.60 for the glove is too low.** The paper value of these fielders had their legs in it, but in the games only their hands and arms were exchanged. The legs went with the bat, so its share of 1.09 can be a little too high. The example `paper_strength` now exchanges the legs with the glove. The two shares were not measured again.
 - **Pitchers are not clear.** In the full season of section 6 one run on paper gave 1.01 ± 0.14 runs for the 292 men with the role starter, and 0.79 ± 0.23 for the 100 relievers (60 outs or more). The best 20 starters against the worst 20 give less here.
 - **True relievers change little,** because they pitch only about 4.7 outs of a club's game. Men with the role starter pitch the other 5.9 outs of a bullpen.
 
@@ -127,7 +127,63 @@ Then between two copies of one club, where one has the best regulars of the leag
 
 In MLB a club that scores much also allows little: one club is good at everything and another at nothing. In our league the two have nearly no link. With no link MLB's difference would spread by 0.69. A likely reason is money: our clubs have an equal cap (ruling L6), and MLB's payrolls are far apart. This is not tested.
 
-## 8. How to repeat
+## 8. The goal with equal money
+
+**The goal is a spread of .063 in winning percentage, not MLB's .071.** Every club here has the same $100M cap, and that stays (owner's ruling, 2026-12-27). MLB clubs do not have that. So the right comparison is MLB without the part that money explains.
+
+The 19 seasons from 1998 to 2016, 30 clubs each ([Lahman database](https://github.com/cbwinslow/baseballdatabank), `Teams.csv` and `Salaries.csv`; its salaries end in 2016), with a straight line from payroll to results in each season:
+
+| Spread between the 30 clubs | MLB | MLB with equal payrolls | Single seasons |
+| --- | ---: | ---: | ---: |
+| Winning percentage | .071 | **.063** | .049 to .080 |
+| Runs scored less runs allowed, a game | 0.66 | **0.59** | 0.48 to 0.70 |
+
+- Payroll explains about 20% of the differences in winning percentage. An analysis of 1976 to 2015 found about the same, [0.19](https://community.fangraphs.com/does-payroll-matter-part-i/).
+- The clubs of 2021 to 2025 are farther apart (.071 to .089). We have no payrolls for them. With the same 20% they would be at about .064 to .080.
+- **A correction of section 7:** the link between runs scored and runs allowed of -.44 belongs to 2021 to 2025 only. From 1998 to 2016 it is -.03 on average. So our league, where good hitting and good pitching have no link, is like most MLB seasons, and nothing is missing there.
+
+**How far apart our clubs start now** (main `e8a8117c`, with the new worths of #976, on paper, in runs a game):
+
+| With made-up results, 12 leagues | Season 1 | 2 | 3 | 4 | 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Spread of strength on paper, runs a game | 0.40 | 0.42 | 0.47 | 0.49 | 0.48 |
+| Spread of winning percentage that it promises | .054 | .055 | .058 | .059 | .059 |
+
+For the second line: from MLB's clubs, one run a game is worth .099 of winning percentage, section 7 gave 0.92 real runs for one on paper, and the luck of 162 games adds .039.
+
+**A full season on `e8a8117c`** (league seed 2026, before the change of section 9) gave .049: the best club won 97 games (.599), the worst 67 (.414). Runs scored less runs allowed spread by 0.48 a game. One season shows the spread only to about ±.007, so .049 agrees with .054. The two seasons before gave .054 each. All of it is below the goal.
+
+## 9. Some clubs teach better than others
+
+Four causes that could set clubs apart, each tried on the start of a league (8 to 24 leagues each):
+
+| | Spread of strength, runs a game |
+| --- | ---: |
+| As in section 8 | 0.40 |
+| 6, 20 or 30 winters of history in place of 12 | 0.41, 0.39, 0.42 |
+| Twenty weeks of trades before Season 1 | 0.39 |
+| Good and bad scouts: their mistakes 50% smaller or larger | 0.41 |
+| **Good and bad teachers: young players climb up to 20% more or less** | **0.46** |
+
+Only the last one does something. So each club now has a level from -2 to 2 for how well it develops its young players, with the same number of clubs at each level ([league-spec](../league-spec.md) §5.2 item 1.6). At a club of level 2 a player's yearly climb is 15% larger, at level -2 it is 15% smaller. Decline is the same everywhere.
+
+- **The size, 15%, is fitted to the goal of section 8 [E].** We found no published measurement of how much MLB clubs differ in this.
+- The levels are drawn from the league's seed and never change. The winters before Season 1 use them too.
+- The owner's club is always average. So he gets no gift and no handicap.
+- The levels are not hidden: **Front office**, **General managers** shows them.
+- Only new leagues have them. In a saved league from before 2026-12-28 all clubs stay average.
+- To turn it off for new leagues, set `develop::CLUB_SPREAD` to 0. A saved league keeps its own number (`dev_club_spread` in `league_config`).
+
+| With made-up results, 12 leagues | Season 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Spread of strength on paper, runs a game | 0.46 | 0.48 | 0.50 | 0.53 | 0.55 | 0.54 |
+| Spread of winning percentage that it promises | .057 | .059 | .060 | .062 | .064 | .063 |
+
+A first size of 23% was too much: it promised .062 in Season 1, but .070 and more from Season 3 on.
+
+**Not done:** no full season was played with the levels. The promise rests on section 7, where 1,500 real games agreed with the paper.
+
+## 10. How to repeat
 
 The test `bootstrap::tests::the_winters_set_the_clubs_apart` compares six leagues with and without the winters.
 
@@ -137,4 +193,5 @@ cargo run --release -p bb_cli --bin sim-cli -- league new --seed 2026 --file sea
 cargo run --release -p bb_cli --bin sim-cli -- league advance --seasons 1 --file season.bbl
 cargo run --release -p bb_league --example paper_strength -- 2026 3500 games.csv
 python3 ../analysis/league/paper_strength.py games.csv
+python3 ../analysis/league/payroll_spread.py Teams.csv Salaries.csv
 ```

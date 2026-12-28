@@ -90,6 +90,9 @@ pub enum Purpose {
     /// Whether a regular hitter has the day off (league-spec §3.3 item 6): from the season's seed,
     /// subject = the player, facet = the league day.
     DayOff = 269,
+    /// How well a club teaches its young players, drawn once at league creation
+    /// (league-spec §5.2).
+    ClubTeaching = 270,
 }
 
 /// The tag in the counter of [`derive`]: "DERI".

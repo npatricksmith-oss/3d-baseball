@@ -252,6 +252,7 @@ Run **once a year at O1**, shown as a report ("ArmSpeed +2, Command +4"). Nothin
    3. Scheduled loss: `down = d_f(x + 1 - b) x Lon`, where `d_f` is the family's yearly decline in grade points (section 5.3) and `Lon` is his `Longevity` (0.7 to 1.3).
    4. New value (grade points) = old value + `up` x `m` - `down`. The multiplier `m` is `0.6 + 0.4 x share` [E] for ages 25 and under, and 1 above. A regular (share 1) gets all of `up`; one who mostly sat gets 60%. The shortfall is never made up, so his real peak ends lower. Decline ignores playing time.
    5. Grade points convert to physical units with the attribute's anchor (agent-models §1.2: `sigma_pop / 10` per point for "more is better" values, `rho^(-points/10)` for noise and time values). A draftee's value at age `a0` is `P - G x (1 - r(a0)) - down` accumulated to `a0`, so the first stored value is exact.
+   6. **The club** (2026-12-28, #966). The multiplier `m` is also multiplied by `1 + CLUB_SPREAD x level / 2`, where `level` (-2 to 2) says how well the club he played for develops young players and `CLUB_SPREAD` is 0.15 [E]. The same number of clubs is at each level. The levels are drawn once from the league's seed (`develop::teaching`, stream `ClubTeaching`). Nathan's club and a free agent have level 0. The Front office shows each club's level. A league from before this change has level 0 for all clubs. Why and how large: [note](calibration/2026-12-26-clubs-apart.md#9-some-clubs-teach-better-than-others).
 2. **Share** (0 to 1) adds the two levels, each measured against that level's club games:
    1. Hitter: plate appearances over 2 per club game (324 big league, 120 farm).
    2. Pitcher, starts: over one per 7 club games (23 big league, 8.6 farm).
@@ -362,7 +363,7 @@ The starting league is the year after a history nobody watched, built with the s
 ### 7.2 Fair play for CPU GMs
 
 1. CPU GMs read **scouting views only** (section 8), as agents never get world types (PLAN §4.1). A source-scan test in the style of `exec_isolation.rs` (agent-models §1.1) fails the build if GM code names a true-attribute type.
-2. Same cap, roster limits and 10-day rule; no hidden bonuses. Difficulty changes only trade margin and scouting quality (`bb_league::scout::Difficulty`: `Easy` 0.5x, `Normal` 1.0x, `Hard` 1.5x scouting half-widths via `FogConfig::for_difficulty` / `Difficulty::fog` / `FogConfig::scaled`). Nathan's seven auto switches (section 3.4) run the same code.
+2. Same cap, roster limits and 10-day rule; no hidden bonuses (clubs differ in how well they develop young players, section 5.2 item 1.6, but the levels are shown and Nathan's club is average). Difficulty changes only trade margin and scouting quality (`bb_league::scout::Difficulty`: `Easy` 0.5x, `Normal` 1.0x, `Hard` 1.5x scouting half-widths via `FogConfig::for_difficulty` / `Difficulty::fog` / `FogConfig::scaled`). Nathan's seven auto switches (section 3.4) run the same code.
 
 ### 7.3 Modes and daily work
 

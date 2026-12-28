@@ -27,6 +27,8 @@ export const MANAGERS = {
   'By the numbers': 'Goes to the bullpen before his starter tires. Never walks a batter on purpose.',
   'Old school': 'Leaves his starter and his regulars in, walks dangerous hitters and brings the infield in early. Calls the hit and run now and then.',
 }
+// How well a club teaches its young players, from best to worst (#966).
+export const TEACHING = { 2: 'Improve fastest', 1: 'Improve faster', 0: 'Average', [-1]: 'Improve slower', [-2]: 'Improve slowest' }
 export const MODES = { Contender: 'Wants to win now', Balanced: 'Now and later alike', Rebuilder: 'Builds for later' }
 
 // "$12.3M", or "$0.25M" for half of an uneven salary.
@@ -82,14 +84,18 @@ export function contractTable(players, extra = []) {
   return { ...playerTable([...WHO, ...CONTRACT, ...extra], players), start: WHO.length }
 }
 
+// Leagues from before 2026-12-28 have clubs that all teach alike.
+const teaching = (market) => market.clubs.some((c) => c.teaching)
+
 export function clubTable(market, clubs, myClub) {
   const table = playerTable([
     ['Club', (c) => text(c.name), true], ['General manager', (c) => text(c.style), true], ['Plan', (c) => text(MODES[c.mode] ?? c.mode), true],
+    ...teaching(market) ? [['Young players', (c) => [TEACHING[c.teaching], c.teaching, TEACHING[c.teaching]], true]] : [],
     ['Payroll', (c) => cash(c.payroll[0])], ['Released', (c) => cash(c.dead[0])],
     ['Cap room', (c) => cash(market.cap - c.payroll[0])], ['Room season ' + (market.season + 1), (c) => cash(market.cap - c.payroll[1])],
   ], market.clubs.map((c) => ({ ...c, name: clubs.get(c.id).name })))
   table.rows.forEach((row, i) => { row.mine = market.clubs[i].id === myClub })
-  return { ...table, start: 5 }
+  return { ...table, start: table.headers.length - 2 }
 }
 
 const winShare = (m) => m.w + m.l ? m.w / (m.w + m.l) : null
@@ -383,7 +389,9 @@ export function frontOffice(hub) {
       item.append(node('b', name + ': '), says)
       return item
     }))
-    hub.content.append(tableOf('managers', made, 'general-managers'), node('h2', 'What the styles mean'), styles)
+    hub.content.append(tableOf('managers', made, 'general-managers'))
+    if (teaching(market)) hub.content.append(caption('Young players improve faster at some clubs than at others, and this never changes. Your own club is average.'))
+    hub.content.append(node('h2', 'What the styles mean'), styles)
   }
 
   function managers() {

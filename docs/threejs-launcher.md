@@ -201,7 +201,8 @@ scouts know your own players best. The game never shows the true ratings.
   Choose any club at the top. When a club releases a player, half of what he is still owed
   stays on its cap.
 - **General managers** compares the clubs: what kind of general manager each one has, if the
-  club wants to win now or builds for later, and its cap room. The list below the table says what each
+  club wants to win now or builds for later, and its cap room. In a league made since December 28,
+  2026, **Young players** says how fast players improve at each club. Your own club is average. The list below the table says what each
   kind likes. Your own assistant has a kind too, and uses it when he decides for you.
 - **Managers** shows who runs each club's games, his age and record, and what he does his own way: when he takes his
   starter out, how often he uses a pinch hitter, when he walks a batter on purpose, when his infield

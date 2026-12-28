@@ -36,6 +36,13 @@ test('every general manager has a style in words, a plan and his cap room', () =
   assert.equal(cell(table, 0, 'Room season 5'), '$50.0M')
   assert.equal(cell(table, 0, 'Plan'), 'Builds for later')
   assert.deepEqual(table.rows.map((r) => r.mine), [false, true])
+  assert.ok(!table.headers.includes('Young players'), 'an older league has clubs that teach alike')
+  const taught = front.clubTable({ ...market, clubs: [{ ...club, teaching: -2 }, { ...club, id: 2, teaching: 0 }] }, new Map([[1, { name: 'A' }], [2, { name: 'B' }]]), 2)
+  whole(taught)
+  assert.equal(cell(taught, 0, 'Young players'), 'Improve slowest')
+  assert.equal(cell(taught, 1, 'Young players'), 'Average')
+  assert.equal(taught.headers[taught.start], 'Cap room')
+  assert.equal(table.headers[table.start], 'Cap room')
   assert.deepEqual(front.capRows(4, 10000, club)[1].values, ['Season 5', '$49.5M', '$0.5M', '$50.0M'])
 })
 

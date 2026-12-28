@@ -477,10 +477,12 @@ pub fn turn_over(
         .enumerate()
         .flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)))
         .collect();
+    let teaching = crate::develop::teaching(seeds.stream(), teams as u16);
     for p in people.values_mut() {
         let (id, age) = (p.player.id, p.player.age(season));
         let played = share(id);
-        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, dev);
+        let dev = dev.at(&teaching, club_of.get(&id).copied());
+        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, &dev);
         let growth = Growth::new(club_of.get(&id).copied(), played, &changes);
         rep.development.insert(id, growth);
     }
@@ -1391,7 +1393,10 @@ impl League {
             &order,
             cfg,
             &GenConfig::default(),
-            &DevConfig::default(),
+            &DevConfig {
+                my_club: self.my_club,
+                ..self.dev
+            },
             &model,
             &mut front,
         )?;
@@ -1686,7 +1691,9 @@ mod tests {
         let checks: [Check; 4] = [
             ("fastball", &|l| l.fastball_mps, 0.06, 0.20, 0.25),
             ("bat speed", &|l| l.bat_speed_mps, 0.10, 0.20, 0.25),
-            ("sprint", &|l| l.sprint_mps, 0.02, 0.05, 0.06),
+            // One year of 41 comes 0.027 to 0.055 m/s from the mean, by the league's seed (six
+            // seeds, with and without clubs that teach better than others).
+            ("sprint", &|l| l.sprint_mps, 0.02, 0.06, 0.06),
             // The startup's last years are offseasons of the same clubs (GitHub issues #315
             // and #319), so the ages start where they stay.
             ("age", &|l| l.mean_age, 0.3, 0.6, 0.5),
