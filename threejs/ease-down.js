@@ -4,6 +4,7 @@ import { angle, clamp, ease, forward, turn } from './motion.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { breakLength, FOUL_BREAK_S } from './inning.js'
 import { isFoul } from './foul-read.js'
+import { CANOPY_START } from './dugout-layout.js'
 import { isSideChange } from './side-change.js'
 import { scorers } from './scorer-finish.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -448,6 +449,7 @@ export function easeDown(play, park, nextPlay) {
     recordedEnd: duration,
     duration: end,
     deadBall,
+    dropIntoPit: deadBall && dugoutDrop(deadBall, park),
     slides,
     actors: play.actors.map((a) => {
       if (tracks.get(a.id) === a.track) return a
@@ -459,6 +461,36 @@ export function easeDown(play, park, nextPlay) {
   // The cameras stay with the ball after the umpires have ruled on it.
   if (deadBall) next.followed = { ...next, ball: [...play.ball, ...deadBall.slice(1)] }
   return next
+}
+
+// A foul has already been called. A recording can end in the open
+// strip at field level, or at roof height in front of the actual roof.
+// Only the *unrecorded* tail may drop out of sight. Leave both the
+// recorded samples and the original followed track for the camera alone.
+export function dugoutDrop(track, park) {
+  for (const { from, to, roof } of park?.foulWalls ?? []) {
+    if (!roof) continue
+    const dx = to[0] - from[0], dy = to[1] - from[1]
+    const length = Math.hypot(dx, dy)
+    for (const [at, [x, y, z], velocity] of track) {
+      const u = x - from[0], v = y - from[1]
+      const depth = (v * dx - u * dy) / length
+      const along = (u * dx + v * dy) / length
+      if (depth <= 1e-6 || depth >= CANOPY_START - 1e-6 || along < 0 || along > length) continue
+      if (z > roof + BALL_RADIUS || velocity[2] > 0) continue
+      return { at, z, vz: velocity[2] }
+    }
+  }
+}
+
+// The lip hides the ball once it drops below the field. Never let the
+// renderer clamp this part of the animation back onto an invisible plane.
+export function belowDugoutLip(drop, ball, t) {
+  if (!drop || t <= drop.at) return false
+  const dt = t - drop.at
+  const falling = drop.z + dt * drop.vz - .5 * G * dt * dt
+  ball.z = Math.min(ball.z, Math.max(BALL_RADIUS, falling))
+  return falling < BALL_RADIUS
 }
 
 // Where the ball is once the recording has let go of it.

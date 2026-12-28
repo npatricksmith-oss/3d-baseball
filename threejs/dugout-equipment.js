@@ -1,4 +1,5 @@
 import { BoxGeometry } from 'three'
+import { BENCH_RISER } from './dugout-layout.js'
 import { part } from './shapes.js'
 
 const steel = '#38454c'
@@ -98,13 +99,13 @@ function waterStation({ box, loft, bar }) {
 
 function benchDetails({ box }, width, color) {
   // Match the existing backrest's front face, leaving its seating depth alone.
-  for (const z of [0.59, 0.99]) box('#935f36', 0, -0.045, z, width, 0.07, 0.16)
-  box('#aa7546', 0, -0.05, 1.095, width, 0.1, 0.05)
+  for (const z of [0.59, 0.99]) box('#834f31', 0, -0.045, z + BENCH_RISER, width, 0.07, 0.16)
+  box('#aa7546', 0, -0.05, 1.095 + BENCH_RISER, width, 0.1, 0.05)
   const panels = Math.ceil(width / 1.8)
   for (let i = 0; i < panels; i++) {
     const x = width * ((i + 0.5) / panels - 0.5)
     box(color, x, -0.017, 1.52, width / panels - 0.016, 0.034, 0.78)
-    box(steel, x, -0.005, 0.78, 0.055, 0.01, 0.58)
+    box(steel, x, -0.005, 0.78 + BENCH_RISER, 0.055, 0.01, 0.58)
   }
   // A clipped lineup sheet near the manager, with two columns of entries.
   const board = -width / 2 + 0.27

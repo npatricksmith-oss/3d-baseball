@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { distanceMarkers, fenceGeometry, foulGeometry } from './field.js'
 import { fieldLights, lightTowerPositions, standOutline } from './stands.js'
+import { CANOPY_START, PIT_DEEP } from './dugout-layout.js'
 import { exportReplay } from './replay-fixtures.js'
 
 function near(x, y) {
@@ -53,23 +54,29 @@ test('the rendered boundary follows all exported fields, including the dugout ga
     const normal = wall.getAttribute('normal')
     let j = 0, openings = 0
     for (const { from, to, height, roof } of foulWalls) {
-      point(v, j, from, roof ?? 0)
-      point(v, j + 1, to, roof ?? 0)
       if (roof) {
         assert.equal(height, 0)
         assert.ok(normal.getZ(j) > 0)
-        // The canopy still covers the bench. A vertical ray through
-        // the middle of the stairs must pass through the roof opening.
-        const mid = new T.Vector3(...from).lerp(new T.Vector3(...to), 0.5)
         const out = new T.Vector3(from[1] - to[1], to[0] - from[0], 0).normalize()
         const canopy = new T.Mesh(wall, new T.MeshBasicMaterial())
-        const covered = d => new T.Raycaster(mid.clone().addScaledVector(out, d).setZ(20),
-          new T.Vector3(0, 0, -1)).intersectObject(canopy).length > 0
-        assert.equal(covered(1.2), false)
-        assert.equal(covered(2.6), true)
-        j += 4
+        for (const [index, p] of [from, to, to, from].entries()) {
+          const depth = index < 2 ? CANOPY_START : PIT_DEEP
+          point(v, j + index, new T.Vector3(...p).addScaledVector(out, depth).toArray(), roof)
+        }
+        // A single rectangular strip from one end to the other.
+        for (const s of [.01, .25, .5, .75, .99]) {
+          const mid = new T.Vector3(...from).lerp(new T.Vector3(...to), s)
+          const covered = d => new T.Raycaster(mid.clone().addScaledVector(out, d).setZ(20),
+            new T.Vector3(0, 0, -1)).intersectObject(canopy).length > 0
+          assert.equal(covered(.05), false)
+          assert.equal(covered(CANOPY_START - .01), false)
+          assert.equal(covered(CANOPY_START + .01), true)
+          assert.equal(covered(2.6), true)
+        }
         openings++
       } else {
+        point(v, j, from, 0)
+        point(v, j + 1, to, 0)
         // Faces, including the net above the backstop, point into play.
         const [x, y] = from
         assert.ok(-x * normal.getX(j) + (park.rubber - y) * normal.getY(j) > 0)

@@ -6,7 +6,7 @@ import { hitterIntoBase, playerPose } from './defense.js'
 import { maskPlan, takeMaskOff } from './mask.js'
 import { moundHeight } from './mound.js'
 import { fromTheMound } from './on-the-mound.js'
-import { deadBallAt, easeDown, keepRunning } from './ease-down.js'
+import { belowDugoutLip, deadBallAt, easeDown, keepRunning } from './ease-down.js'
 import { hopThrows } from './crow-hop.js'
 import { hbpBallAt, hbpBallPlan } from './hbp.js'
 import { readFouls } from './foul-read.js'
@@ -117,7 +117,9 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const ball = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
     ? hbpBallAt(hbpBall, playTime)
     : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
-  const ballVisible = !changing && playTime >= play.ball[0][0] && (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
+  const belowLip = ball === dead && dead && belowDugoutLip(play.dropIntoPit, dead, playTime)
+  const ballVisible = !changing && !belowLip && playTime >= play.ball[0][0] &&
+    (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
   // A runner returning to a base can outlast a stationary hitter's bat track.
   // A hitter who held up his swing is still bringing the bat back.
   const waits = play.pitch && hitter.track.length === 1 && batting && !batting.checked

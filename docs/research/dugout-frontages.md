@@ -2,7 +2,7 @@
 
 For [#1028](https://github.com/npatricksmith-oss/3d-baseball/issues/1028), part of [#937](https://github.com/npatricksmith-oss/3d-baseball/issues/937). Each link in the table opens the photograph on the indicated base side in an MLB ground rules booklet. Both sides of every park were available and inspected. The booklets are dated March 25, 2026 except Chase Field (March 26, 2026) and Oakland Coliseum (March 30, 2023). Those are document dates. The photographs can be older. Estuary Field keeps its Oakland setting.
 
-The IDs follow [the home park list](../park-visuals.md#30-parks) and [city notes](city-skylines/README.md). The last column describes our interpretation in [frontage.js](../../threejs/frontage.js). A pipe is a second horizontal rail, a sill is a heavier rectangular kick rail, and mesh has a padded head with light wire below. The number counts guard bays on one wing. The remote camera sits in a compact slot, a wider box or a box with a brick end. Row pitch is a design choice in centimetres. The photos inform shapes, proportions and colors. Every model and material is original. The fictional field dimensions, open sky and weather remain the same.
+The IDs follow [the home park list](../park-visuals.md#30-parks) and [city notes](city-skylines/README.md). The last column describes our interpretation in [frontage.js](../../threejs/frontage.js). A pipe is a second horizontal rail, a sill is a heavier rectangular kick rail, and mesh has a padded head with light wire below. The number is the target number of bays per 5.5 m. Each guard run divides evenly between its posts. An open profile uses wider bays with a light mesh. The remote camera sits in a compact slot, a wider box or a box with a brick end. Row pitch is a design choice in centimetres. The photos inform shapes, proportions and colors. Every model and material is original. The fictional field dimensions, open sky and weather remain the same.
 
 | ID | Game park | Photographs | What stands out | Guard · end · pitch |
 |---:|---|---|---|---|
@@ -37,7 +37,7 @@ The IDs follow [the home park list](../park-visuals.md#30-parks) and [city notes
 | 28 | Embarcadero Yard | Petco Park [3B](https://img.mlbstatic.com/mlb-images/image/upload/mlb/nza4x1yraj3tqssrtoyn.pdf#page=16) · [1B](https://img.mlbstatic.com/mlb-images/image/upload/mlb/nza4x1yraj3tqssrtoyn.pdf#page=29) | Wide end entries interrupt dark brown rail panels. Sand-toned side walls turn into the recess below blue seats. | mesh × 2 · slot · 88 cm |
 | 29 | China Basin Yard | Oracle Park [3B](https://img.mlbstatic.com/mlb-images/image/upload/mlb/hm0wtf3qpnseolab8ppa.pdf#page=14) · [1B](https://img.mlbstatic.com/mlb-images/image/upload/mlb/hm0wtf3qpnseolab8ppa.pdf#page=27) | A second horizontal tube runs inside the green pads. Dark green rows follow the roof closely behind netting. | pipe × 4 · brick · 85 cm |
 
-Cedar Hollow, missing IDs and unknown IDs use neutral teal, blue-grey chairs, three mesh bays, a box end and 85 cm pitch. Old parks without foul panels keep the older bowl outline and default dugout dimensions. The two sides share the club profile. They follow their own recorded wall shape and orient the camera end away from home.
+Cedar Hollow, missing IDs and unknown IDs use neutral teal, blue-grey chairs, three mesh bays per 5.5 m, a box end and 85 cm pitch. Old parks without foul panels keep the older bowl outline and default dugout dimensions. The two sides share the club profile. They follow their own recorded wall shape and orient the camera end away from home.
 
 ## From photographs to a section
 
@@ -52,13 +52,25 @@ All elevations below are relative to the playing surface. The replay supplies th
 
 | Location | Section in the viewer |
 |---|---|
-| Pit | 18.288 m opening along the wall, 3.20 m deep, floor at −0.90 m. The 46 cm deep bench sits 45 cm off the floor. The equipment, bench positions and actor paths are unchanged. |
-| Canopy | The 12 cm roof gives 1.9992 m of headroom above the floor, 1.9812 m at the slim front lip. Its two wings return to an 8 m wide central stair opening set 1.72 m into the pit. The underside follows the same cut as the existing roof surface. |
-| Steps and guards | Three 30 cm drops at 40 cm intervals follow the existing animation. Two exposed treads meet the landing. Padded tops reach 37 cm above the field plus a 6 mm seam. The field stops at the original front plane even across the opening. A taller guard would mask seated faces in this low section. |
+| Pit | 18.288 m opening along the wall, 3.20 m deep. The main floor is at −0.90 m. The full-length wooden bench and footrest share a 12.5 cm riser. The seat is at −0.325 m and the footrest at −0.775 m. |
+| Canopy | A straight 12 cm thick strip runs from depth 1.95 m to 3.20 m. The soffit sits at +1.0992 m and the roof stays at +1.2192 m. The opening runs the full length of the rail and across both stair flights. |
+| Steps and guards | Two 2.56 m passages centred 4.3891 and 13.8989 m from the plate end. Three 30 cm drops at 40 cm intervals lead to the landing. Rounded handrails return outside each flight. The pad reaches +0.54 m, 1.18 m above the footboard behind the mesh. The field stops at the original front plane. |
 | Camera end | A 2.05 or 2.70 m bay sits on the existing out-of-play deck, below the rows behind. Its camera is a fixed remote unit. Cutting a standing operator's pit into the playing wall would need a separate boundary decision. |
 | Field boxes | The first tread starts at 1.2312 m, 12 mm above the deck. Four rows rise 30.22 cm each to the existing 2.44 m tier, with half-steps in the aisles. Chair centres start 41–44 cm behind the screen, 3.81–3.84 m behind the dugout opening. |
 | Net and track | Net bases follow the seating edge at least 35 cm behind the field and 3.40 m behind each opening. The 3.10 m screen reaches 4.3192 m. One thread per 32 texels in each direction at 58% opacity gives about 3.6% average coverage at distance. The net faces the field only. The ten-foot apron is a surface finish beneath the existing chalk. |
 
+## Occupied dugouts
+
+The reference set for [the owner’s review](https://github.com/npatricksmith-oss/3d-baseball/pull/1029#issuecomment-8157366972) showed a low straight header, a long slatted wooden seat, a dark wall and two distinct places to watch a game. At the back, men sit under cover alongside their helmets, bats, lineup chart, phone and cooler. At the rail, small groups stand or rest their arms on the cushion. The same roster supplies both groups, including two reserves at the rail while the starters are in the field. Reactions release their hands for a clap. The lettering uses the fictional local businesses already on each outfield wall.
+
+The older Charles Bend and Gale Harbor parks have exposed columns. Gale Harbor has a single rear bench with a concrete ledge in front. Charles Bend, Cuyahoga, Northgate, Trinity Range, Peachtree and Bunker Rim have a second row broken at the landings. Trinity Range and Bunker Rim have an uninterrupted opening without columns. From immediately behind the canopy the back bench is naturally hidden. The rail and open aisle remain visible there. A field view or a low look along the wall shows the bench itself.
+
+### Dead-ball section
+
+The [recorded rule](../physics-spec.md) still ends play at the front plane. On a high crossing the simulator can end the flight at roof height plus the ball radius even at a depth less than 1.95 m. A low crossing can end at field level plus the radius above the recessed floor. The viewer draws every recorded sample, including the last. Only in its separate animation after a foul does it let a descending ball continue down through the uncovered strip until the field lip hides it. The original camera track remains intact.
+
+A possible future change, requiring separate approval, is to leave the out-of-play call alone and choose the dead-ball landing surface according to where the ball descends. For a clear flight that means the +1.2192 m roof from 1.95 m back, the −0.90 m pit in the opening and local steps where present. This would change future recording endpoints. This design leaves those simulation rules and recordings alone.
+
 ## Checks
 
-Run the viewer export, then from `threejs` run `node --test frontage.test.js stands.test.js dugout-equipment.test.js dugouts.test.js locomotion.test.js field.test.js park.test.js`. The checks use real exported wall coordinates for each park, compare screen offsets and tier pitch, cast rays from replay cameras and seated eye points, and sample both directions through the opening. The all-park doorway check applies the same inning's movements to each section. The cap check uses the existing neck plus 24 cm convention. The sampled clearances apply to the tested rigs and parks.
+Run the viewer export, then from `threejs` run `node --test frontage.test.js stands.test.js dugout-equipment.test.js dugouts.test.js locomotion.test.js field.test.js park.test.js`. The checks use real exported wall coordinates for each park, compare screen offsets and tier pitch, cast rays from replay cameras and seated eye points, and sample both directions through both openings, including shoulders, elbows, wrists, knees and ankles. The all-park doorway check applies the same inning's movements to each section. The cap check uses the existing neck plus 24 cm convention. The sampled clearances apply to the tested rigs and parks.
