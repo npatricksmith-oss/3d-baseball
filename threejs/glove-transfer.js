@@ -3,7 +3,7 @@
 // Work from the recorded motion so a seek gives the same opening.
 import { Vector3 } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
-import { canGather } from './exchange.js'
+import { canGather, gathersToss } from './exchange.js'
 import { ease } from './axes.js'
 import { profile } from './profiles.js'
 
@@ -159,9 +159,13 @@ function advance(event, start, sample, deadline) {
   } while (!deadline || performance.now() < deadline)
 }
 
+// Both gathers already guide the bare hand out through the mouth.
+function straight(event) {
+  return canGather(event) || gathersToss(event)
+}
+
 export function prepareOpening(event, sample) {
-  // A normal gather already guides the bare hand out through the mouth.
-  if (transfers.has(event) || canGather(event)) return false
+  if (transfers.has(event) || straight(event)) return false
   advance(event, null, sample, performance.now() + 0.9)
   return true
 }
@@ -173,7 +177,7 @@ export function openForTransfer(mesh, pose) {
   const frame = poses.get(glove)
   if (!frame) return 0
   const { event, t, sample } = frame
-  if (!canGather(event) && !transfers.has(event)) advance(event, glove.exchangeAt, sample)
+  if (!straight(event) && !transfers.has(event)) advance(event, glove.exchangeAt, sample)
   const opening = transfers.get(event)
   const settle = opening?.settle ??
     Math.min(event.throwAt - 0.105, Math.max(glove.exchangeAt + 0.12, event.throwAt - 0.25))

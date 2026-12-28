@@ -1302,6 +1302,11 @@ baseman, or **Batter** for the hitter (issue 226).
   keeps its original curve. During the transfer the web opens toward
   the bare hand. For an ordinary gather, `glove-transfer.js` uses the
   current hand position to flex the pocket without sampling other frames.
+  On a low pickup with time for a two-handed underhand toss, the hands
+  follow the bend of the chest as the fielder stands. That keeps both
+  hands in front of the jersey and clear of the knees at the handoff.
+  The catch, handoff and release times stay the same. Rushed flips,
+  dives and tags keep their own motions.
   For constrained throws it checks the direction of the withdrawal. When
   the hand crosses the heel, it fits a single turn to the recorded motion.
   The viewer spreads that fit over preceding frames or finishes it on a

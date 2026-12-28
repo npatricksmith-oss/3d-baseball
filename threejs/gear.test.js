@@ -8,6 +8,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { bareHanded } from './bare-hand.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { canGather } from './exchange.js'
+import { flips } from './flip-throw.js'
 import { prepareOpening, trackTransfer } from './glove-transfer.js'
 import { mitt } from './hands.js'
 import { reels } from './movement-fixtures.js'
@@ -16,6 +17,7 @@ import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
+import { backCurve } from './spine.js'
 import { swingPose } from './swing.js'
 import { fieldingAt, prepareTransfers } from './tags.js'
 import { kits } from './uniform.js'
@@ -215,6 +217,68 @@ test('the leather clears the moving ball through the whole exchange on either ha
   assert.equal(tags.size, 2, 'missing tag-to-throw exchanges on both hands')
   assert.ok(returns, 'no release motion beyond the glove')
   ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks, ${returns} distant release checks`)
+})
+
+// Prove separation from the actual bent shirt. Checking just the pocket
+// against the ball can miss a handoff that goes right through the ribs.
+test('low underhand transfers stay in front of the jersey on both hands at both distances', (ctx) => {
+  const roles = new Set(), v = new Vector3()
+  let transfers = 0, samples = 0
+  function edge(mesh, front, foremost) {
+    let bound = foremost ? -Infinity : Infinity
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      const projection = mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).dot(front)
+      bound = foremost ? Math.max(bound, projection) : Math.min(bound, projection)
+    }
+    return bound
+  }
+  for (const seed of [4, 22, 29, 46]) {
+    const game = wholeGame(seed)
+    for (const original of game.plays) for (const side of [-1, 1]) {
+      if (!original.catches?.some((c) => c.throwAt != null)) continue
+      const play = structuredClone(original)
+      for (const a of play.actors) if (a.fielding) a.throwingSide = side
+      const { timing, events } = review(play)
+      for (const event of events) {
+        const { actor, at, throwAt } = event
+        if (!flips(event) || event.height >= 0.35 || throwAt - at < 0.5 ||
+            event.reachOnly || bareHanded(event) || event.bag || event.tags.length || event.touches.length ||
+            event.receive || event.diving || event.riseAt) continue
+        const position = actor.id & 127
+        const held = (t) => fieldingAt(play, events, t, timing?.contact ?? 0, game.park.base, game.park)
+        const meet = at + Math.min(0.25, (throwAt - at) * 0.35)
+        const arm = side > 0 ? 0 : 1
+        const world = new Group(), small = new Group()
+        const draw = playerRig(world, athlete, actor, 1, arm)
+        const distant = mitt(small, position, 0, true)
+        const shirt = world.getObjectByName('jersey')
+        const gloves = [world, small].map((group) => group.getObjectByName('mitt').children[0])
+        for (let tick = -4; tick <= 10; tick++) {
+          const t = meet + tick / 80
+          const { pose, ball } = held(t)
+          const label = `position ${position}, arm ${arm} at ${t}`
+          assert.equal(pose.gloveArm, arm, label)
+          assert.equal(pose.glove.exchangeAt, meet, label)
+          assert.equal(ball, pose.arms[tick < 0 ? arm : 1 - arm].hand, label)
+          draw(pose, t)
+          distant(pose, pose.arms[arm])
+          world.updateMatrixWorld(true)
+          small.updateMatrixWorld(true)
+          const front = backCurve(pose)(0.68).back.negate()
+          const chest = edge(shirt, front, true)
+          for (const mesh of gloves) assert.ok(edge(mesh, front, false) > chest, 'glove behind shirt ' + label)
+          for (const a of pose.arms) assert.ok(a.wrist.dot(front) - 0.04 > chest, 'wrist behind shirt ' + label)
+          assert.ok(ball.dot(front) - BALL_RADIUS > chest, 'ball behind shirt ' + label)
+          samples++
+        }
+        draw.dispose()
+        transfers++
+        roles.add(position)
+      }
+    }
+  }
+  assert.ok(roles.has(3) && roles.size > 1, 'no first baseman or comparison position')
+  ctx.diagnostic(`${transfers} low transfers across ${roles.size} positions, ${samples} poses`)
 })
 
 test('the supporting fingertips stay clear of the ball on a two-handed pickup', (ctx) => {

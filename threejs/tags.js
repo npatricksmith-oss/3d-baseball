@@ -1,4 +1,4 @@
-import { canGather, gatherBall, takesItHimself } from './exchange.js'
+import { canGather, gatherBall, gathersToss, gatherToss, takesItHimself } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { asDrawn } from './bat-hold.js'
@@ -78,6 +78,7 @@ function hold(play, events, event, t, contact, base, park) {
   // A value of one tells the leather when the bare hand takes the ball.
   pose.glove.exchangeAt = transfer
   pose.glove.exchange = (t - start) / Math.max(1e-6, transfer - start)
+  if (gathersToss(taken)) gatherToss(pose, taken, t)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)
   const arm = pose.arms[1 - pose.gloveArm]
