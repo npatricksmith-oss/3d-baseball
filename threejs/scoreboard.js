@@ -511,10 +511,84 @@ function parsePlateAppearance(play) {
   if (/^(?:Double play|Triple play):/i.test(body)) {
     return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: 0, bb: 0, hbp: 0, k: 0, sf: 0 }
   }
-  if (/^(?:Ground out|Fly out|Pop out|Line out|Force out|Batter out|Ball hit)\b/i.test(body)) {
+  if (/^(?:Ground out|Fly out|Pop out|Line out|Infield fly|Force out|Batter out|Ball hit)\b/i.test(body)) {
     return { pa: 1, ab: 1, h: 0, doubles: 0, triples: 0, hr: 0, rbi: scored, bb: 0, hbp: 0, k: 0, sf: 0 }
   }
   return null
+}
+
+// Concise plain-English result of a completed plate appearance for the HUD (for example
+// "Double to left" or "Struck out looking"), or '' for pitches that did not end a PA.
+export function formatLastAtBat(play) {
+  if (!parsePlateAppearance(play)) return ''
+  const pitch = play?.pitch
+  const body = (play.summary ?? '').replace(/^[^:]+:\s*/, '').trim()
+
+  if (pitch?.hitBatter || pitch?.call === 'HitByPitch' || /^Hit by pitch\b/i.test(body)) {
+    return 'Hit by pitch'
+  }
+  if (/^Strikeout looking\b/i.test(body)) return 'Struck out looking'
+  if (/^Strikeout swinging\b/i.test(body)) return 'Struck out swinging'
+  if (/^Strikeout on a foul bunt\b/i.test(body)) return 'Struck out on foul bunt'
+  if (/^Strikeout on a missed bunt\b/i.test(body)) return 'Struck out on missed bunt'
+  if (/^Strikeout\b/i.test(body)) return 'Struck out'
+  if (/^Intentional walk\b/i.test(body)) return 'Intentional walk'
+  if (/^Walk\b/i.test(body)) return 'Walked'
+  if (/^Inside-the-park home run\b/i.test(body)) return 'Inside-the-park home run'
+  if (/^Home run\b/i.test(body)) return 'Home run'
+  if (/^Double play:\s*sacrifice fly\b/i.test(body)) return 'Double play (sac fly)'
+  const sacFly = body.match(/^Sacrifice fly\b([^,]*)/i)
+  if (sacFly) {
+    const where = sacFly[1].trim()
+    return where ? `Sacrifice fly ${where}` : 'Sacrifice fly'
+  }
+  const sacBunt = body.match(/^Sacrifice bunt\b([^,]*)/i)
+  if (sacBunt) {
+    const where = sacBunt[1].trim()
+    return where ? `Sacrifice bunt ${where}` : 'Sacrifice bunt'
+  }
+  const hit = body.match(/^(Ground-rule double|Single|Double|Triple)\b(?! play)([^,]*)/i)
+  if (hit) {
+    const kind = hit[1]
+    const raw = hit[2].trim()
+    const bunted = /\bon a bunt$/i.test(raw)
+    const where = raw.replace(/\s*on a bunt$/i, '').trim()
+    if (bunted && /^single$/i.test(kind)) {
+      return where ? `Bunt single ${where}` : 'Bunt single'
+    }
+    return where ? `${kind} ${where}` : kind
+  }
+  if (/^Triple play:/i.test(body)) return 'Triple play'
+  const dp = body.match(/^Double play:\s*(.+)/i)
+  if (dp) {
+    const whereMatch = dp[1].match(/(?:ball hit|ground out|fly out|line out|pop out|infield fly)\s+(to [^,(]+)/i)
+    const where = whereMatch ? whereMatch[1].replace(/\s*on a bunt$/i, '').trim() : ''
+    return where ? `Double play ${where}` : 'Double play'
+  }
+  if (/^Reached on an? (?:(?:throwing |fielding |missed catch )?error|throw out of play)\b/i.test(body)) {
+    return 'Reached on error'
+  }
+  const forceFirst = body.match(/^Force out at first on a ball hit (to [^,(]+)/i)
+  if (forceFirst) {
+    return `Ground out ${forceFirst[1].replace(/\s*on a bunt$/i, '').trim()}`
+  }
+  const forceHit = body.match(/^Force out\b.*?\bball hit (to [^,(]+)/i)
+  if (forceHit) {
+    return `Fielder's choice ${forceHit[1].replace(/\s*on a bunt$/i, '').trim()}`
+  }
+  if (/^Force out\b/i.test(body)) return "Fielder's choice"
+  const fcHit = body.match(/^Ball hit (to [^,(]+)/i)
+  if (fcHit) {
+    return `Fielder's choice ${fcHit[1].replace(/\s*on a bunt$/i, '').trim()}`
+  }
+  if (/^Ball hit\b/i.test(body)) return "Fielder's choice"
+  const out = body.match(/^(Ground out|Fly out|Line out|Pop out|Infield fly)\b([^,]*)/i)
+  if (out) {
+    const where = out[2].replace(/\s*on a bunt$/i, '').trim()
+    return where ? `${out[1]} ${where}` : out[1]
+  }
+  if (/^Batter out\b/i.test(body)) return 'Out on the bases'
+  return body.split(',')[0].trim()
 }
 
 // Hits and at-bats as a batting average: .284, or nothing before the first at-bat.
@@ -556,6 +630,20 @@ export function batterDay(plays, index, done = false) {
     for (const field of Object.keys(line)) line[field] += pa[field]
   }
   return { ...line, text: formatBatterDay(line) }
+}
+
+// What the batter at play `index` did in their previous completed plate appearance,
+// or null on their first plate appearance or when the recording starts mid-game.
+export function lastAtBat(plays, index) {
+  if (!startsGame(plays) || !plays[index]) return null
+  const key = batterKey(plays[index])
+  if (!key) return null
+  for (let j = index - 1; j >= 0; j--) {
+    if (batterKey(plays[j]) !== key) continue
+    const text = formatLastAtBat(plays[j])
+    if (text) return text
+  }
+  return null
 }
 
 // The next hitters after the pitch on screen: the batting club's while its half goes on (`onDeck`,
@@ -754,6 +842,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const matchup = matchupDetails(play)
     const matchupText = formatMatchup(play)
     const day = batterDay(plays, i, done)
+    const priorAtBat = lastAtBat(plays, i)
     const nextUp = dueUp(plays, i, 3, done)
     previous = {
       ...totals,
@@ -765,6 +854,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       matchup,
       matchupText,
       batterDay: day,
+      lastAtBat: priorAtBat,
       dueUp: nextUp,
     }
     if (colors) {
@@ -813,6 +903,9 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
     putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
     putOptional('.bug-batter-day', day?.text ?? '')?.classList?.toggle('numeric', !!day?.pa)
+    putOptional('.bug-batter-last', priorAtBat ?? '')
+    const lastAbRow = find('.bug-last-ab')
+    if (lastAbRow) lastAbRow.hidden = !priorAtBat
     if (strip) {
       const matchupEl = find('.bug-matchup', strip)
       if (matchupEl) matchupEl.textContent = matchupText

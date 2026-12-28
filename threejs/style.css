@@ -612,6 +612,44 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   text-align: right;
 }
 #scoreboard .bug-batter-average:not([hidden]) + .bug-batter-day { margin-left: 2.6em; }
+#scoreboard .bug-footer .bug-last-ab {
+  position: static;
+  inset: auto;
+  text-align: left;
+  margin: 0;
+  display: grid;
+  grid-template-columns: 2.85em minmax(0, 1fr);
+  align-items: center;
+  min-height: 1.55em;
+  padding-inline: .35em .55em;
+  font-size: 1.15em;
+  border-top: 1px solid #ffffff1a;
+  background: #0d131a;
+}
+#scoreboard .bug-footer .bug-last-ab[hidden] {
+  display: none;
+}
+#scoreboard .bug-footer .bug-last-ab + div {
+  border-top: 1px solid #ffffff40;
+}
+#scoreboard .bug-footer .bug-last-ab span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.35;
+  text-box: normal;
+}
+#scoreboard .bug-footer .bug-last-ab-label {
+  color: var(--soft);
+  font-size: .83em;
+  text-transform: uppercase;
+}
+#scoreboard .bug-footer .bug-batter-last {
+  padding-left: .55em;
+  color: var(--paper);
+  font-size: .92em;
+}
 #scoreboard .bases-diamond {
   width: 3.1em;
   /* Home has no base here, but a runner's dot still travels to it. */
