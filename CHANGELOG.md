@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1023 · Both dugouts now have bat racks, helmet cubbies, water coolers and more detailed benches.
 - 2026-12-27 · #1022 · The field now has chalk boxes for both base coaches and a running-lane stripe on the way to first base.
 - 2026-12-27 · #1021 · The catcher wears a ribbed helmet, wire mask, padded chest protector and leg guards that stay visible as the camera pulls back.
 - 2026-12-27 · #1020 · Pitchers keep their shoulders relaxed as they step back up the mound after a pitch.
