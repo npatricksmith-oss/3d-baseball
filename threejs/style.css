@@ -402,8 +402,8 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   pointer-events: none;
   position: relative;
 }
-/* Center the capitals and digits themselves, whichever font is found. */
-#scoreboard span {
+/* Center the capitals and digits in the top panel without trimming descenders in the footer. */
+#scoreboard .bug-panel span {
   text-box: trim-both cap alphabetic;
 }
 #scoreboard .bug-sr-score {
@@ -573,15 +573,17 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   font-size: .83em;
   text-transform: uppercase;
 }
+#scoreboard .bug-footer span {
+  line-height: 1.35;
+}
 #scoreboard .bug-footer :is(.bug-batter, .bug-pitcher) {
   align-self: stretch;
-  line-height: 1.7;
+  align-content: center;
   padding-left: .3em;
   border-left: .25em solid var(--club, var(--link));
   background: var(--surface);
   color: var(--paper);
   text-transform: uppercase;
-  text-box: normal;
 }
 #scoreboard :is(.bug-batter-about, .bug-pitcher-count) {
   grid-column: 3;

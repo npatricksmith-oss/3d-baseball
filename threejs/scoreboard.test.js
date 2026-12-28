@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { fakeBoard } from './board-fixture.js'
 import {
   baseOccupancy,
@@ -918,4 +919,26 @@ test("the footer shows last names, the season average in a league game, and the 
   assert.equal([league['.bug-velocity'].textContent, league['.bug-pitch-type'].textContent].filter(Boolean).join(' '),
     pitchReadout(plays[0], plays[0].duration).pitchText)
   assert.equal(read({}, 0)['.bug-batter-average'].hidden, true)
+})
+
+test('scoreboard footer CSS avoids trimming or clipping lowercase descenders', () => {
+  const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(
+    css,
+    /#scoreboard\s+span\s*\{[^}]*text-box\s*:/,
+    'text-box trim must not apply blanket to all #scoreboard spans',
+  )
+  assert.match(
+    css,
+    /#scoreboard\s+\.bug-panel\s+span\s*\{[^}]*text-box\s*:\s*trim-both\s+cap\s+alphabetic/,
+    'top score panel spans should keep optical cap/alphabetic centering',
+  )
+  const footerRule = css.match(/#scoreboard\s+\.bug-footer\s+span\s*\{([^}]*)\}/)
+  assert.ok(footerRule, '#scoreboard .bug-footer span rule must exist')
+  const lineHeight = footerRule[1].match(/line-height\s*:\s*([\d.]+)/)
+  assert.ok(lineHeight, '#scoreboard .bug-footer span must declare a unitless line-height')
+  assert.ok(
+    Number(lineHeight[1]) >= 1.25,
+    `footer span line-height (${lineHeight[1]}) must be >= 1.25 so descenders fit inside overflow: hidden`,
+  )
 })
