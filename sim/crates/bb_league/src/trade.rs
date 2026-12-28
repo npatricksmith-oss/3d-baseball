@@ -2538,7 +2538,10 @@ pub(crate) mod tests {
             .offseason(&crate::offseason::OffConfig::default())
             .unwrap();
         let levels = l.teaching();
-        assert_ne!(levels[0], levels[1], "two clubs that teach alike show nothing");
+        assert_ne!(
+            levels[0], levels[1],
+            "two clubs that teach alike show nothing"
+        );
         for id in rec.offer.a_gives.iter().chain(&rec.offer.b_gives) {
             assert_eq!(
                 l.development.get(id),
