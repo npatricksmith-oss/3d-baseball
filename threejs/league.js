@@ -998,6 +998,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (pending) return null
     pending = true
     status.setAttribute('role', 'status')
+    // Making the card inert can move focus to the document while its
+    // statistics load. Keep the active control unless the user moved on.
+    const focus = document.activeElement
     content.inert = tabs.inert = true
     status.textContent = text
     try {
@@ -1010,6 +1013,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } finally {
       pending = false
       content.inert = tabs.inert = false
+      if (dialog.open && content.contains(focus) && [dialog, document.body].includes(document.activeElement))
+        focus.focus({ preventScroll: true })
     }
   }
 

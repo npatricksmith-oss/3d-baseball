@@ -61,3 +61,9 @@ On phones the larger touch controls use some field height. At 390 × 844 the fie
 ![Game, Manager, My club, Roster and Hub at 320 pixels wide](../media/in-game-ui/at-320.webp)
 
 ![Desktop game before and after](../media/in-game-ui/field.webp)
+
+## Checks in the launcher
+
+- In a disposable managed game, issue Hold, check the disabled Steal explanation, cancel each pinch hitter, then skip to the next inning. After Back to Hub and a browser reload, Go on in 3D restored the same number of recorded actions. Moving one play back and forward returned to the resumed play.
+- The resumed game shows an occupied base with **Broadcast · 3 Panel** and Tracking together on [desktop](../media/in-game-ui/tracking.webp) and in [landscape](../media/in-game-ui/tracking-wide.webp). The [320 px More sheet](../media/in-game-ui/more.webp) scrolls vertically to reach sound, picture and reporting tools.
+- The 15 combinations of the five primary text colors (paper, secondary text, links, gold and warnings) and the three opaque panel colors (ink, surface and slate) have a minimum calculated contrast of 6.4 to 1. This check covers those color pairs only. Phone captures use Chromium touch emulation.

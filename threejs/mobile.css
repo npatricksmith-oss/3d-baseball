@@ -86,11 +86,20 @@
     padding: 6px 8px;
   }
   .transport { gap: 5px; }
-  #speed { width: 78px; }
+  #speed { width: 84px; }
   #toggle { min-width: 76px; }
   #time { margin: 0; min-width: 45px; }
   #view { width: min(100%, 176px); }
   #plays { min-width: 0; }
+  #view, #plays { text-overflow: ellipsis; }
+  @media (max-width: 420px) {
+    /* Keep Broadcast · 3 Panel and 1/16× Spin legible next to the score
+       and scrubber, with room for the native select arrows. */
+    #controls #view, .transport #speed {
+      font: 700 14px var(--display);
+      padding-inline: 4px;
+    }
+  }
   #hud-more { min-width: 54px; }
   body:has(#hud-more[aria-expanded=false]) {
     header > :not(#plays, #view), #play-tools { display: none; }
