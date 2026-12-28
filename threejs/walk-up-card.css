@@ -1,11 +1,13 @@
 /* The score and pitcher stay put. On a phone the field depends on the
    height of the score box, so keep the empty row's space there. */
 .between-hitters #game-info .bug-matchup,
-.between-hitters #scoreboard .bug-footer div:has(.bug-batter) {
+.between-hitters #scoreboard .bug-footer div:has(.bug-batter),
+.between-hitters #scoreboard .bug-footer .bug-last-ab {
   visibility: hidden;
 }
 @media (min-width: 681px) and (min-height: 541px) {
-  .between-hitters #scoreboard .bug-footer div:has(.bug-batter) {
+  .between-hitters #scoreboard .bug-footer div:has(.bug-batter),
+  .between-hitters #scoreboard .bug-footer .bug-last-ab {
     display: none;
   }
 }

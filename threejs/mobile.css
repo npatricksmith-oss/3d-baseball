@@ -73,6 +73,7 @@
   #scoreboard .bug-title, .brand { display: none; }
   #scoreboard .bug-replay { top: 100%; }
   #scoreboard .bug-footer div { font-size: 1.4em; }
+  #scoreboard .bug-footer .bug-last-ab { font-size: 1.4em; }
   main { column-gap: 5px; }
   main :is(button,select) {
     min-height: 44px;
@@ -104,6 +105,7 @@
       font-size: 1.25em;
       grid-template-columns: 2.85em minmax(0, 1fr) 5em 10em;
     }
+    #scoreboard .bug-footer .bug-last-ab { min-height: 0; font-size: 1.25em; }
   }
   body:has(#hud-more[aria-expanded=false]) {
     #viewer-tools > :not(#league, #view, #stats, #tracking-toggle) { display: none; }
