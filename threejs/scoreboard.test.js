@@ -4,6 +4,7 @@ import { fakeBoard } from './board-fixture.js'
 import {
   baseOccupancy,
   batterDay,
+  battingSlot,
   caption,
   dotsOffBase,
   dueUp,
@@ -711,6 +712,29 @@ test('Replay shows on a moment that has been seen before, and not on the way thr
   assert.equal(isReplay({ ...watching, live: null, reel: {} }), true)
 })
 
+test('batting order belongs to the offensive slot on that play, even for a replacement or a seek', () => {
+  for (const side of [0, 1]) for (let slot = 1; slot <= 9; slot++) {
+    const batter = (side << 8) | slot
+    const box = fakeBoard()
+    box.cells['.bug-batter-about'] = {}
+    box.cells['.bug-batter'] = {}
+    const before = { top: side === 0, inning: 2, outs: 0, balls: 0, strikes: 0, bases: [], score: [0, 0] }
+    const plays = [41, 72].map((number, i) => ({
+      batter, actors: [{ id: batter, playerId: number + 100, number, position: 'SS' }],
+      pitch: { before, after: before, call: 'Ball', batter: i ? 'Replacement' : 'Starter', pitcher: 'Pitcher' },
+    }))
+    const show = scoreboard(plays, box.board)
+    for (const i of [0, 1, 0]) {
+      show(i, false)
+      assert.equal(box.text('.bug-batter'), plays[i].pitch.batter)
+      assert.equal(box.text('.bug-batter-about'), ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'][slot - 1] + ' SS')
+    }
+  }
+  for (const batter of [undefined, null, 0, -1, 2.5, 10, 0x81, 0x100, 0x10a, 0x181, 0x201]) {
+    assert.equal(battingSlot({ batter, pitch: { batterNumber: 5 } }), null)
+  }
+})
+
 test('scoreboard updates optional matchup, batter-day, due-up and club color slots', () => {
   const box = fakeBoard()
   const makeEl = () => {
@@ -722,7 +746,6 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
     '.bug-pitcher': makeEl(),
     '.bug-batter-day': makeEl(),
     '.bug-batter-about': makeEl(),
-    '.bug-pitcher-number': makeEl(),
   }
   const due = makeEl()
   const boardVars = {}
@@ -768,8 +791,7 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
   assert.equal(boardVars['--batting-club'], '#f2c14e')
   assert.equal(stripVars['--fielding-club'], '#0c2340')
   assert.equal(extra['.bug-batter-day'].textContent, 'first time up')
-  assert.equal(extra['.bug-batter-about'].textContent, '#24 SS')
-  assert.equal(extra['.bug-pitcher-number'].textContent, '#31')
+  assert.equal(extra['.bug-batter-about'].textContent, '1st SS')
   assert.equal(due.textContent, 'Due up: Lee')
   assert.equal(box.matchup(), '#24 SS Smith vs #31 P Jones')
   assert.equal(s0.batterDay.text, 'first time up')
@@ -778,8 +800,7 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
   assert.equal(extra['.bug-batter-day'].textContent, '1-1')
 
   show(1, false)
-  assert.equal(extra['.bug-batter-about'].textContent, '#8 RF')
-  assert.equal(extra['.bug-pitcher-number'].hidden, true)
+  assert.equal(extra['.bug-batter-about'].textContent, '2nd RF')
   assert.equal(due.textContent, '')
 })
 
@@ -852,7 +873,7 @@ test("the footer shows last names, the season average in a league game, and the 
   const { plays: game } = wholeGame(7)
   // Exhibition hitters have no player id. Give them one, as a league recording does.
   const plays = game.map((p) => ({ ...p, actors: p.actors.map((a) => a.fielding ? a : { ...a, playerId: a.id }) }))
-  const names = ['batter', 'batter-average', 'batter-day', 'pitcher', 'pitcher-count', 'pitcher-speed']
+  const names = ['batter', 'batter-average', 'batter-day', 'pitcher', 'pitcher-count', 'velocity', 'pitch-type']
   const read = (options, i) => {
     const box = fakeBoard()
     const cells = Object.fromEntries(names.map((n) => ['.bug-' + n, { hidden: false, textContent: '', style: { setProperty() {} } }]))
@@ -866,6 +887,7 @@ test("the footer shows last names, the season average in a league game, and the 
   assert.equal(league['.bug-batter-average'].textContent, '.284')
   assert.equal(league['.bug-pitcher'].textContent, lastName(plays[0].pitch.pitcher))
   assert.equal(league['.bug-pitcher-count'].textContent, '1 pitch')
-  assert.equal(league['.bug-pitcher-speed'].textContent, pitchReadout(plays[0], plays[0].duration).pitchText)
+  assert.equal([league['.bug-velocity'].textContent, league['.bug-pitch-type'].textContent].filter(Boolean).join(' '),
+    pitchReadout(plays[0], plays[0].duration).pitchText)
   assert.equal(read({}, 0)['.bug-batter-average'].hidden, true)
 })

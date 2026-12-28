@@ -1,5 +1,5 @@
-/* Compact game. The score and camera share the top, playback stays at
-   the bottom and More opens one vertically scrolling sheet. */
+/* Compact game. The score sits above the field. Camera and Play stay
+   at the bottom and Playback opens one vertically scrolling sheet. */
 @media (max-width: 960px), (max-height: 540px) {
   body {
     --bug: clamp(9px, 2.7vmin, 12px);
@@ -67,79 +67,53 @@
     margin: 0;
   }
   #scoreboard .bug-panel {
-    width: 20em;
-    grid-template-columns: 0 8.5em 2.25em 1fr;
+    grid-template-columns: 0 1fr 2.6em 1fr;
     grid-template-rows: repeat(2, 2.6em);
   }
   #scoreboard .bug-title, .brand { display: none; }
   #scoreboard .bug-replay { top: 100%; }
   #scoreboard .bug-footer div { font-size: 1.4em; }
-  header {
-    grid-area: 1 / 1 / 2 / -1;
-    min-width: 0;
-    gap: 5px;
-    padding: 3px 5px;
-  }
-  #controls :is(button,select), .transport :is(button,select) {
+  main { column-gap: 5px; }
+  main :is(button,select) {
     min-height: 44px;
     font-size: 13px;
     padding: 6px 8px;
   }
   .transport { gap: 5px; }
-  #speed { width: 84px; }
   #toggle { min-width: 76px; }
-  #time { margin: 0; min-width: 45px; }
-  #view { width: min(100%, 176px); }
-  #plays { min-width: 0; }
+  #viewer-tools #view { flex: 1; width: 100%; margin-left: 0; }
   #view, #plays { text-overflow: ellipsis; }
+  #scoreboard .bug-footer div {
+    grid-template-columns: 2.25em minmax(0, 1fr) 4.6em 8.8em;
+  }
   @media (max-width: 420px) {
-    /* Keep Broadcast · 3 Panel and 1/16× Spin legible next to the score
-       and scrubber, with room for the native select arrows. */
-    #controls #view, .transport #speed {
+    #controls #view, #controls #speed, #hud-more {
       font: 700 14px var(--display);
       padding-inline: 4px;
     }
   }
-  #hud-more { min-width: 54px; }
+  @media (min-width: 681px) {
+    #scoreboard { display: flex; }
+    #scoreboard .bug-panel { flex: none; width: 24em; }
+    #scoreboard .bug-footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-width: 0;
+      margin: 0;
+    }
+    #scoreboard .bug-footer div {
+      height: auto;
+      font-size: 1.25em;
+      grid-template-columns: 2.5em minmax(0, 1fr) 5em 10em;
+    }
+  }
   body:has(#hud-more[aria-expanded=false]) {
-    header > :not(#plays, #view), #play-tools { display: none; }
-    &:has(#scoreboard:not([hidden])) {
-      grid-template-columns: calc(20 * var(--bug)) minmax(0, 1fr);
-      header {
-        grid-column: 2;
-        align-self: start;
-        justify-content: flex-end;
-        background: none;
-        border: none;
-      }
-      @media (max-width: 680px) {
-        #plays { display: none; }
-      }
-      @media (min-width: 681px) {
-        grid-template-columns: min(55vw, calc(44 * var(--bug))) minmax(0, 1fr);
-        #scoreboard { grid-column: 1; display: flex; }
-        #scoreboard .bug-panel { flex: none; }
-        #scoreboard .bug-footer {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
-          flex: 1;
-          min-width: 0;
-          margin: 0;
-        }
-        #scoreboard .bug-footer div { height: auto; font-size: 1.25em; }
-        #scoreboard .role { display: none; }
-      }
+    #viewer-tools > :not(#league, #view, #stats, #tracking-toggle) { display: none; }
+    @media (max-width: 680px) {
+      #viewer-tools > :not(#view) { display: none; }
     }
   }
-  @media (max-width: 630px) {
-    #clock, #flag, #mute { display: none; }
-    body:has(#hud-more[aria-expanded=true]) {
-      #time, #speed { display: none; }
-      #mute, #flag:not([hidden]) { display: block; min-width: 0; }
-      #hud-more { margin-left: auto; }
-    }
-  }
-  /* Keep screen geometry unchanged while the sheet is open. */
   body:has(#hud-more[aria-expanded=true]) {
     #controls {
       display: block;
@@ -156,11 +130,21 @@
       gap: 6px;
     }
     #viewer-tools button { background: var(--slate); }
-    #plays { flex: 1 1 180px; }
     #view, #fielder-pick { flex: 1 1 145px; }
-    #extra-tools { width: 100%; border: 0; border-top: 1px solid var(--rule); max-height: none; overflow: visible; box-shadow: none; }
-    #play-tools { padding: 10px; }
-    .sequence, .moments, #game-info, #cues { flex-wrap: wrap; }
+    #play-tools {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      max-height: none;
+      overflow: visible;
+      margin-top: 0;
+      padding: 8px;
+    }
+    .timeline, .sequence, .moments, #game-info, #cues { flex-wrap: wrap; }
+    #plays { width: 100%; }
+    #time { min-width: 70px; margin: 0; padding-block: 20px; }
+    #speed { width: 88px; }
+    .timeline #clock { min-width: 5em; font-size: 13px; }
     .moments { flex: 1 0 100%; padding: 0; border: 0; }
     #steps { width: 100%; }
     #steps > * { flex: 1 1 auto; }
@@ -168,7 +152,8 @@
     #cues { flex: 1 1 100%; order: 1; }
     #game-info { gap: 4px; white-space: normal; }
     #game-info .last-play { flex: 1 1 100%; }
-    #strip-mph:not(:empty) { display: block; color: var(--gold); }
-    main { z-index: 9; background: var(--ink); }
+    .review-tools > * { flex: 1 1 auto; }
+    #extra-tools summary { line-height: 44px; }
+    main { z-index: 9; }
   }
 }

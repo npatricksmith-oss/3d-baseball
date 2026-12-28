@@ -345,9 +345,11 @@ export function exitMetrics(play, contactAt) {
 }
 
 // Speed and type: "81 mph Slider". An older recording has no type.
+const velocity = (play) => `${Math.round(play.speed * MPS_TO_MPH)} mph`
+const pitchType = (play) => formatPitchType(play.pitch?.pitchType ?? play.pitchType)
+
 function pitchName(play) {
-  const type = formatPitchType(play.pitch?.pitchType ?? play.pitchType)
-  return `${Math.round(play.speed * MPS_TO_MPH)} mph${type ? ' ' + type : ''}`
+  return [velocity(play), pitchType(play)].filter(Boolean).join(' ')
 }
 
 // Pure time-aware HUD readout from (play, t, info). Hides pitch speed and type
@@ -405,6 +407,21 @@ function formatPlayerTag({ name, number, position }) {
   if (position) parts.push(String(position).trim())
   if (name) parts.push(String(name).trim())
   return parts.join(' ')
+}
+
+// Each pitch carries the batting agent id: (side << 8) | place in
+// the order. Substitutes inherit that place (data-formats.md §2.4).
+export function battingSlot(play) {
+  const id = play?.batter
+  if (!Number.isInteger(id) || id < 1 || id > 0x109) return null
+  const slot = id & 0xff
+  return slot >= 1 && slot <= 9 ? slot : null
+}
+
+function battingPlace(play, position) {
+  const slot = battingSlot(play)
+  const order = slot && slot + (['', 'st', 'nd', 'rd'][slot] ?? 'th')
+  return [order, position].filter(Boolean).join(' ')
 }
 
 // Structured batter and pitcher matchup details from explicit play/actor fields.
@@ -603,14 +620,19 @@ export function pitchesThrown(plays, counts, i, t, done) {
 
 // The newest pitch by the man on the mound, such as "81 mph Slider", or null before his first
 // in this recording. The pitch in progress counts once its own speed is shown (pitchReadout).
-export function lastPitch(plays, i, t, done, info = null) {
+function lastDelivery(plays, i, t, done, info) {
   const shown = t == null ? done : pitchReadout(plays[i], t, info).visible
   const key = pitcherKey(plays[i])
   for (let j = shown ? i : i - 1; j >= 0; j--) {
     const { pitch, speed } = plays[j]
-    if (speed != null && !isNonPitch(pitch) && pitcherKey(plays[j]) === key) return pitchName(plays[j])
+    if (speed != null && !isNonPitch(pitch) && pitcherKey(plays[j]) === key) return plays[j]
   }
   return null
+}
+
+export function lastPitch(plays, i, t, done, info = null) {
+  const last = lastDelivery(plays, i, t, done, info)
+  return last && pitchName(last)
 }
 
 // Whether the moment on screen has been seen before: a close play shown again, a highlight, or in
@@ -679,7 +701,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   const runnerLayer = find('.runner-dots', diamond)
   const history = scoreHistory(plays)
   const counts = kept ?? pitchCounts(plays)
-  // Centered in its colored cell, sized apart from it.
+  // Size the text independently of the aligned team and score cells.
   const cell = (selector, text) => {
     const el = find(selector)
     if (!el) return
@@ -703,7 +725,9 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const thrown = pitchesThrown(plays, counts, i, t, done)
     put('.bug-pitches', 'P: ' + (thrown ?? '–'))
     putOptional('.bug-pitcher-count', thrown == null ? '' : `${thrown} ${thrown === 1 ? 'pitch' : 'pitches'}`)
-    putOptional('.bug-pitcher-speed', lastPitch(plays, i, t, done, info) ?? '')
+    const last = lastDelivery(plays, i, t, done, info)
+    putOptional('.bug-velocity', last ? velocity(last) : '')
+    putOptional('.bug-pitch-type', last ? pitchType(last) : '')
     const hrAt = t != null ? homeRunCallAt(play) : null
     const hrCalled = !done && hrAt != null && t >= hrAt - 1e-7
     const activeClose = !done && t != null && signals?.length
@@ -777,11 +801,10 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     put('.score-count', `${balls}-${strikes}`)
     putOptional('.bug-batter', lastName(matchup.batter.name))
     putOptional('.bug-pitcher', lastName(matchup.pitcher.name))
-    putOptional('.bug-batter-about', formatPlayerTag({ ...matchup.batter, name: '' }))
-    putOptional('.bug-pitcher-number', formatNumber(matchup.pitcher.number))
+    putOptional('.bug-batter-about', battingPlace(play, matchup.batter.position))
     const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
     putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
-    putOptional('.bug-batter-day', day?.text ?? '')
+    putOptional('.bug-batter-day', day?.text ?? '')?.classList?.toggle('numeric', !!day?.pa)
     if (strip) {
       const matchupEl = find('.bug-matchup', strip)
       if (matchupEl) matchupEl.textContent = matchupText

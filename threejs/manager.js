@@ -182,7 +182,7 @@ export function playerLine({ position, bats, bat, speed }) {
   return [position, side, bat, speed].join(' · ')
 }
 
-export function managerPanel(root, { open, play }) {
+export function managerPanel(root, { open, play, conditions }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
@@ -466,6 +466,8 @@ export function managerPanel(root, { open, play }) {
     status.setAttribute('role', failed ? 'alert' : 'status')
     const heading = node('h2', 'Manager')
     heading.append(node('small', state.auto !== 'off' ? 'Computer managing' : state.fielding ? 'Defense' : 'Offense'))
+    const weather = conditions?.()
+    if (weather) heading.append(node('span', weather, 'manager-conditions'))
     const settings = node('div', null, 'settings')
     settings.append(setting('stops', 'Stop at important moments'), setting('coach', 'Bench coach'))
     const parts = []
@@ -477,7 +479,9 @@ export function managerPanel(root, { open, play }) {
       const [tabs, now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
       const summary = node('div', null, 'manager-summary')
       const theirs = theirPenLine(state.theirPen)
-      summary.append(now, about, ...onBase(state), ...(theirs ? [node('small', theirs)] : []))
+      summary.append(now, about, ...onBase(state))
+      if (!state.fielding && state.pitcher) summary.append(node('small', 'Your pitcher: ' + pitcherLine(state.pitcher)))
+      if (theirs) summary.append(node('small', theirs))
       const coach = wants.coach && state.advice ? [node('p', 'Bench coach: ' + state.advice, 'coach')] : []
       parts.push(tabs, status, summary, ...coach, ...orders)
       const options = node('details')
@@ -557,10 +561,11 @@ export function managerPanel(root, { open, play }) {
       if (!live || stopSkip) return
       // Only the end of the last play gives away that the game is over.
       button.hidden = !panel.hidden || (live.over && done)
+      const state = live.before(index)
+      // Only changes and actionable notices belong beside the Manager button.
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
-        : (live.before(index).auto === 'off' ? '' : 'The computer manages · ') +
-          'Your pitcher: ' + pitcherLine(live.before(index).pitcher) + warmNames(live.before(index).pen) +
-          theirs(live.before(index).theirPen)
+        : ((state.auto === 'off' ? '' : 'The computer manages') + warmNames(state.pen) + theirs(state.theirPen))
+            .replace(/^ · /, '')
       if (text !== shown) line.textContent = shown = text
     },
   }

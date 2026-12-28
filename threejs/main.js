@@ -13,7 +13,7 @@ import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
 import { advancePitch, inningControls } from './inning.js'
-import { FIRST_PITCH_MIN, bannerFor, changeBanner, pitcherBanner } from './change-banner.js'
+import { FIRST_PITCH_MIN, bannerFor, changeBanner, elapsedGameTime, pitcherBanner, timeOfDay } from './change-banner.js'
 import { betweenHitters, walkUpCard, walkUpIndex } from './walk-up-card.js'
 import './walk-up-card.css'
 import { homeRunCard, homeRunFor } from './home-run-card.js'
@@ -217,6 +217,15 @@ async function start(initial = null) {
   let cardDone = -1
   const manager = managerPanel(byId('manager'), {
     open: openManager,
+    conditions: () => {
+      // Same game clock as the change-of-sides banner. A visual lighting
+      // override does not change the recorded start time or weather.
+      const index = list.selectedIndex
+      const end = elapsedGameTime(data.plays, index)
+      const now = end == null ? null : end - play.duration + Math.max(0, t)
+      const clock = now == null || weather?.firstPitch == null ? '' : timeOfDay(now, weather.firstPitch)
+      return [clock, weather?.label].filter(Boolean).join(' · ')
+    },
     play: () => run(true),
   })
   const tracking = trackingPanel(byId('tracking'), byId('tracking-toggle'), schedule)
@@ -352,8 +361,10 @@ async function start(initial = null) {
     // The light a game was played in. A game with no start time keeps the last choice.
     if (weather?.firstPitch != null) lighting.value = weather.night ? 'night' : 'day'
     const row = byId('weather')
-    row.textContent = weather?.label ?? ''
-    row.hidden = !weather
+    row.textContent = !live && weather ? [
+      weather.label, weather.firstPitch == null ? '' : 'First pitch ' + timeOfDay(0, weather.firstPitch),
+    ].filter(Boolean).join(' · ') : ''
+    row.hidden = !row.textContent
     list.replaceChildren()
     byId('seed').textContent = data.saved
       ? 'Saved play · ' + (codes ? codes.join(' @ ') : 'Seed ' + data.seed)
@@ -613,7 +624,10 @@ async function start(initial = null) {
   const toolList = byId('controls')
   function showTools(open) {
     more.setAttribute('aria-expanded', String(open))
-    more.textContent = open ? 'Less' : 'More'
+    if (!open) {
+      byId('extra-tools').open = false
+      if (toolList.contains(document.activeElement) && !document.activeElement.getClientRects().length) more.focus()
+    }
     schedule() // Resizing the field needs a fresh frame even while paused.
   }
   function dismissTools() {
@@ -625,8 +639,8 @@ async function start(initial = null) {
     showTools(opening)
     if (opening) {
       toolList.scrollTop = 0
-      const group = getComputedStyle(toolList).display === 'contents' ? byId('extra-tools') : toolList
-      group.querySelector('button:not([hidden]), select:not([hidden])')?.focus()
+      byId('play-tools').scrollTop = 0
+      time.focus({ preventScroll: true })
     }
   }
   // One compact menu serves both orientations. Leave it when going to another
@@ -637,10 +651,11 @@ async function start(initial = null) {
   // A phone's sheet fills the picture. Reveal the chosen frame or camera,
   // and leave Stop here accessible during a skip.
   byId('play-tools').addEventListener('click', (event) => {
-    if (event.target.closest('button')) dismissTools()
+    if (event.target.closest('#steps button, #cues button')) dismissTools()
   })
   toolList.addEventListener('change', (event) => {
-    if (event.target.matches('#plays, #view, #fielder-pick, #skip')) dismissTools()
+    if (event.target.matches('#view, #fielder-pick, #skip') ||
+        event.target === list && getComputedStyle(toolList).position === 'fixed') dismissTools()
   })
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || more.getAttribute('aria-expanded') !== 'true' || document.querySelector('dialog[open]')) return
@@ -1012,7 +1027,7 @@ async function start(initial = null) {
     if (planned !== sideChange) sound.planMusic(play, nextPlay, planned, data.seed, { opening })
     time.min = startTime
     if (inning) controls(list.selectedIndex)
-    byId('mph').textContent = ''
+    byId('play-detail').textContent = ''
     setRange()
     byId('cues').replaceChildren(
       ...cueItems().map(cueButton),
@@ -1153,10 +1168,10 @@ async function start(initial = null) {
           : firstSign ?? (t < 0 ? 'Animated setup' : 'Rust replay')
     const boardTime = Math.min(t, play.duration)
     const readout = pitchReadout(play, boardTime, info)
-    byId('strip-mph').textContent = readout.text
-    const mphEl = byId('mph')
-    mphEl.textContent = readout.text || (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
-    mphEl.hidden = !mphEl.textContent
+    // Full games have the pitch in the score box. Plays without a box
+    // still need their speed, and exit measurements belong in Playback.
+    byId('play-detail').textContent = (inning ? readout.exitText : readout.text) ||
+      (play.pitch?.call === 'Pickoff' || play.speed == null ? 'Pickoff' : '')
     updateBoards(boardTime)
     replayTag.hidden = !isReplay({
       again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: goingIn === play ? list.selectedIndex : data.plays.length - 1,
@@ -1314,7 +1329,10 @@ async function start(initial = null) {
       return
     }
     if (event.target.tagName !== 'SELECT' && closeupToggles(event)) {
-      if (!event.repeat) setFielder(!fielderOn)
+      if (!event.repeat) {
+        dismissTools()
+        fielderToggle.click()
+      }
       event.preventDefault()
       return
     }
