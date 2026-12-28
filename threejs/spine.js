@@ -6,9 +6,9 @@ import { Euler, Quaternion, Vector3 as V } from 'three'
 import { clamp, forward, sideOf } from './axes.js'
 
 const UP = new V(0, 0, 1)
-// The pelvis's part of a lean forward. A man who bends over a ball bends his
-// knees too, so it is more than the 0.4 of a man who touches his toes.
-const PELVIS = 0.54
+// The pelvis's part of a lean forward: three tenths of a small one and nearly four tenths
+// of a deep one, because the loin goes first and the hips later (MOTION-REFERENCES.md).
+const PELVIS = 0.28, DEEPER = 0.06, MOST = 0.6
 // Leaning back, a spine gives this much at the most. The pelvis has the rest.
 const ARCH = 0.38
 // How far the chest leans past the line from belt to neck, as a share of the
@@ -16,7 +16,21 @@ const ARCH = 0.38
 // shoulders are square to that line, so it is little to the side.
 const PAST = 0.7, PAST_SIDE = 0.2
 // How far the pelvis and the chest hold their own direction along the curve.
-const LOIN = 0.27, RIBS = 0.4
+const LOIN = 0.27, RIBS = 0.3
+// A back is not straight in a man who stands straight. The ribs are round to the back and
+// the loin is hollow, and both stay as he bends (MOTION-REFERENCES.md). Radians on the
+// skin of an athlete, how much of it the cloth shows, and where one goes over into the other.
+const ROUND = 0.77, HOLLOW = 0.49
+const SHOWS = 0.35, TURNS = 0.5
+const TIPS = TURNS * HOLLOW / 2 + (1 - TURNS) * (HOLLOW - ROUND / 2)
+// The lean of the back at `u` against a straight one, forward is more than 0, and how far
+// it is behind that line, for each metre of its length.
+export function resting(u) {
+  const v = Math.max(0, u - TURNS), w = Math.min(u, TURNS)
+  const lean = TIPS - HOLLOW * w / TURNS + ROUND * v / (1 - TURNS)
+  const ahead = TIPS * u - HOLLOW * (w * w / 2 / TURNS + v) + ROUND * v * v / 2 / (1 - TURNS)
+  return { lean: SHOWS * lean, behind: -SHOWS * ahead }
+}
 
 // How far the pelvis tips forward: what the pose asks for, or more if his back
 // leans further than that.
@@ -25,8 +39,7 @@ export function pelvisPitch(p) {
   const back = p.neck.clone().sub(p.pelvis)
   const lean = Math.atan2(back.dot(forward(p.hips)), Math.max(0, back.z))
   if (lean <= 0) return own + lean + Math.min(-0.6 * lean, ARCH)
-  // A hip closes only so far, and in the deepest bends the thigh is up already.
-  const part = PELVIS * lean * (1 - 0.1 * lean)
+  const part = lean * Math.min(MOST, PELVIS + DEEPER * lean)
   // The larger of the two, without a corner where they cross.
   return Math.max(own, part) + 0.5 * (Math.hypot(own - part, 0.02) - Math.abs(own - part)) * Math.min(1, lean / 0.1)
 }
@@ -65,6 +78,9 @@ export function backCurve(p, from = p.pelvis, turned = pelvisTurn(p)) {
     // The turn of the ribs over the hips, spread up the back.
     const right = hip.clone().lerp(chest, clamp((u - 0.05) / 0.75, 0, 1))
     right.addScaledVector(up, -right.dot(up)).normalize()
+    const { lean, behind } = resting(u)
+    point.addScaledVector(right.clone().cross(up), behind * length)
+    up.applyAxisAngle(right, -lean)
     return { point, up, right, back: right.clone().cross(up), stretch }
   }
 }

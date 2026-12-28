@@ -85,6 +85,18 @@ function sleeveLight(geometry) {
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
 }
 
+// The jersey is a mesh of its own over this one, which only fills in the shoulders. Lower
+// down it would come out over the belt when a man bends.
+function shouldersOnly(geometry) {
+  const { index, attributes: { position } } = geometry
+  const kept = []
+  for (let i = 0; i < index.count; i += 3) {
+    const face = [0, 1, 2].map((k) => index.getX(i + k))
+    if (face.some((j) => position.getY(j) > 1.22)) kept.push(...face)
+  }
+  if (kept.length < index.count) geometry.setIndex(kept)
+}
+
 // A batting glove is white leather in the palm and on the fingers, with the
 // club's colour across the back of the hand and a strap at the wrist. The seam
 // follows the shape of the hand at rest: `u` of the mesh goes from the leather
@@ -184,6 +196,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
   const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
+  shouldersOnly(pieces.Shirt.geometry)
   const materials = {
     Face: surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }),
     FaceLow: surface(tint, null, { vertexColors: true }),

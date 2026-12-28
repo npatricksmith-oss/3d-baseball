@@ -54,7 +54,8 @@ function dressed(actor, pose, far) {
     assert.ok(first([mask], mask.localToWorld(new V(0, 0, -0.026)), new V(1, 0, 0).applyQuaternion(mask.quaternion)), label)
 
     const curve = backCurve(p)
-    for (const u of [0.44, 0.65, 0.75]) {
+    // Up to just below the yoke, which has the colour of the shirt.
+    for (const u of [0.44, 0.53, 0.62]) {
       const { point, back } = curve(u)
       const hit = first(far ? [jersey, find('Field')] : [jersey, find('Shirt')], point, back)
       assert.equal(hit?.object.name, 'jersey', label + ' chest ' + u)

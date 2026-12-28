@@ -778,7 +778,10 @@ not from separate corrections:
   lower down the arm drops, and `fielding-body.js` bends him at the hips.
 - `footwork.js` plans the feet of a man at a base. On a long stretch the front
   foot is down early, the back leg is straight at the catch and the glove goes
-  out last (`arm-slot.test.js` checks this and the low throws).
+  out last (`arm-slot.test.js` checks this and the low throws). How deep he goes
+  depends on the throw, but his chest stays above his hips (`HEAD_UP` in
+  `defense.js`). After a long one his chest comes up first, over both feet, and
+  then the back foot leaves the bag (`comesUp`).
 
 Poses are worked out on level ground. A pitcher who fields a ball on the mound
 sees it lower by the height of the mound under him (`on-the-mound.js`), so that
