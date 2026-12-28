@@ -503,10 +503,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     final = "{} {}, {} {}".format(names[result["away"]], result["runs"][0], names[result["home"]], result["runs"][1])
     window, where = page.locator("#highlights-dialog"), page.locator("#reel-where")
     place = page.input_value("#plays"), page.locator("#clock").inner_text()
-    # The last highlight returns to the modal automatically. Give a software
-    # renderer time to show Leave highlights before the reel finishes at 2×.
-    speed = page.input_value("#speed")
-    page.select_option("#speed", ".25")
+    expect(page.locator("#speed")).to_have_value("2")
     page.keyboard.press("b")
     click("Watch the highlights")
     expect(where).to_contain_text("Highlight 1 of")
@@ -519,6 +516,11 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     screenshot("highlights")
     window.locator("ol button").last.click()
     expect(where).to_contain_text(f"Highlight {shown} of {shown}")
+    # At the end of the reel the viewer pauses and reopens the list.
+    # Check this path instead of racing the last play to the exit button.
+    expect(window).to_be_visible()
+    expect(page.locator("#toggle")).to_have_attribute("data-state", "paused")
+    window.get_by_role("button", name="Back to game").click()
     click("Leave highlights")
     expect(page.locator("#clock")).to_have_text(place[1])
     assert page.input_value("#plays") == place[0]
@@ -537,7 +539,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     expect(page.locator("#plays option")).to_have_count(plays)
     expect(page.locator("#clock")).to_have_text(place[1])
     expect(page.locator("#league")).to_have_text("Back to Hub")
-    page.select_option("#speed", speed)
+    expect(page.locator("#speed")).to_have_value("2")
     print("Watched the highlights and opened them again from the launcher.")
 
 

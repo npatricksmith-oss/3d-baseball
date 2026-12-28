@@ -37,13 +37,14 @@ def walkthrough(page):
     page.on("dialog", confirm)
     expect(find("#league")).to_be_visible()
     find("#view").select_option("birds-eye")
-    find("#speed").select_option(".25")
+    find("#speed").select_option("1")
     find("#time").press("ArrowRight")
     expect(find("#time")).not_to_have_value("0")
     keys.press("Space")
     expect(find("#toggle")).to_have_text("Pause")
     keys.press("Space")
     expect(find("#toggle")).to_have_text("Play")
+    expect(find("#speed")).to_have_value("1")
     restore = {key: find(key).input_value() for key in ("#view", "#speed", "#plays", "#time")}
     print("Paused, played and sought with the keyboard.")
 
