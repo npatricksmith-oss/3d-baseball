@@ -13,10 +13,6 @@ export const MAT_TOP_Z = 0.004
 const MAT_RIM_OUTSET = 0.045
 const EQUIP_BASE_Z = -0.008
 
-// Low-profile orientation target so each club emblem reads cleanly from
-// behind the pitcher and broadcast angles.
-const VIEW_ANCHOR = new V(0, 10, 0)
-
 function cssColor(value, fallback) {
   if (typeof value === 'string' && value.trim()) return value.trim()
   if (Number.isInteger(value) && value >= 0 && value <= 0xffffff) {
@@ -225,7 +221,10 @@ function buildEquipment(accentColor) {
     const batYaw = 0.14
     const batX = -0.04
     const batY = yEdge + 0.26
-    const batZ = EQUIP_BASE_Z + 0.036
+    // Mid-height between knob (r = 0.024) and barrel (r = 0.036); tilt ~0.8° so
+    // both ends rest flush on EQUIP_BASE_Z with zero hover.
+    const batZ = EQUIP_BASE_Z + 0.03
+    const batTilt = -Math.atan2(0.012, 0.84)
 
     // Handle, taper, thick weighted barrel, knob.
     const seg = (color, s0, s1, r0, r1) => {
@@ -233,6 +232,7 @@ function buildEquipment(accentColor) {
       const g = new T.CylinderGeometry(r1, r0, len, 14)
       g.translate(0, (s0 + s1) / 2 - 0.44, 0)
       g.rotateZ(-Math.PI / 2)
+      g.rotateY(batTilt)
       g.rotateZ(batYaw)
       g.translate(batX, batY, batZ)
       add(g, color)
@@ -275,21 +275,32 @@ function buildEquipment(accentColor) {
     sleevePart(accentColor, 0.09, 0.125, 0.0385, 0.04)
     sleevePart('#252b31', 0.125, 0.24, 0.04, 0.042)
 
-    // 4. Folded pine tar rag with dark amber-brown tar stains.
+    // 4. Folded pine tar rag with dark amber-brown tar stains tucked inside.
     const ragX = 0.34
     const ragY = yEdge + 0.08
-    oval('#c5b89e', ragX, ragY, EQUIP_BASE_Z + 0.011, 0.105, 0.072, 0.012, 0, 0, 0.22)
-    oval('#b9aa8e', ragX - 0.025, ragY + 0.018, EQUIP_BASE_Z + 0.016, 0.075, 0.052, 0.01, 0, 0, -0.35)
-    oval('#4a2c15', ragX + 0.02, ragY - 0.008, EQUIP_BASE_Z + 0.019, 0.058, 0.04, 0.007, 0, 0, 0.15)
-    oval('#2f1b0c', ragX + 0.028, ragY + 0.004, EQUIP_BASE_Z + 0.021, 0.036, 0.024, 0.005, 0, 0, 0.6)
+    const ragYaw = 0.22
+    const fold = (color, dx, dy, dz, w, d, h, yaw = 0) => {
+      const g = new T.BoxGeometry(w, d, h)
+      g.rotateZ(ragYaw + yaw)
+      g.translate(ragX + dx, ragY + dy, EQUIP_BASE_Z + dz)
+      add(g, color)
+    }
+    fold('#c5b89e', 0, 0, 0.008, 0.19, 0.13, 0.015)
+    fold('#b6a689', -0.018, 0.01, 0.016, 0.145, 0.102, 0.011, -0.18)
+    oval('#4a2c15', ragX + 0.012, ragY - 0.006, EQUIP_BASE_Z + 0.02, 0.048, 0.033, 0.005, 0, 0, 0.18)
+    oval('#2f1b0c', ragX + 0.024, ragY + 0.006, EQUIP_BASE_Z + 0.022, 0.03, 0.021, 0.004, 0, 0, 0.55)
 
-    // 5. Hitter's rosin bag sitting on a light dusting of white powder.
-    const bagX = 0.42
+    // 5. Hitter's rosin bag: plump stitched canvas pouch resting directly on the turf.
+    const bagX = 0.43
     const bagY = yEdge + 0.27
-    oval('#ddd8cc', bagX, bagY, EQUIP_BASE_Z + 0.003, 0.095, 0.068, 0.004, 0, 0, -0.2)
-    oval('#ece7dc', bagX, bagY, EQUIP_BASE_Z + 0.016, 0.068, 0.046, 0.016, 0, 0, -0.18)
-    oval('#f4f0e7', bagX - 0.012, bagY + 0.006, EQUIP_BASE_Z + 0.022, 0.04, 0.026, 0.011, 0, 0, 0.28)
-    oval('#d3ccc0', bagX + 0.018, bagY - 0.004, EQUIP_BASE_Z + 0.026, 0.022, 0.018, 0.004, 0, 0, -0.1)
+    const bagYaw = -0.24
+    const dx = Math.cos(bagYaw)
+    const dy = Math.sin(bagYaw)
+    oval('#ebe6da', bagX, bagY, EQUIP_BASE_Z + 0.015, 0.068, 0.048, 0.016, 0, 0, bagYaw)
+    oval('#dfd9cc', bagX - dx * 0.052, bagY - dy * 0.052, EQUIP_BASE_Z + 0.01, 0.022, 0.034, 0.01, 0, 0, bagYaw)
+    oval('#dfd9cc', bagX + dx * 0.052, bagY + dy * 0.052, EQUIP_BASE_Z + 0.01, 0.022, 0.034, 0.01, 0, 0, bagYaw)
+    oval('#f4f0e7', bagX - dy * 0.006, bagY + dx * 0.006, EQUIP_BASE_Z + 0.023, 0.042, 0.024, 0.009, 0, 0, bagYaw + 0.12)
+    oval('#d5cec1', bagX + dx * 0.01, bagY + dy * 0.01, EQUIP_BASE_Z + 0.026, 0.024, 0.012, 0.004, 0, 0, bagYaw - 0.15)
   })
 
   return group
@@ -334,11 +345,9 @@ export function buildOnDeckCircles(parent, park, uniforms) {
     const basis = new T.Matrix4().makeBasis(axisX, axisY, new V(0, 0, 1))
     circle.quaternion.setFromRotationMatrix(basis)
 
-    // Rotate the mat emblem so its upright top faces toward home/the pitcher.
-    const toView = VIEW_ANCHOR.clone().sub(spot).setZ(0)
-    const dirLocalX = toView.dot(axisX)
-    const dirLocalY = toView.dot(axisY)
-    const faceAngle = Math.atan2(dirLocalY, dirLocalX) - Math.PI / 2
+    // Orient the mat emblem so its upright top faces toward center field (+Y),
+    // reading cleanly from behind-home, action, birds-eye, and overhead cameras.
+    const faceAngle = Math.atan2(-axisX.y, axisY.y)
 
     circle.add(buildMat(topMaterial, faceAngle))
     const gear = buildEquipment(branding.accent)
