@@ -6,7 +6,7 @@ In a 1440 × 810 window the field now has **755 pixels of height**, up from **63
 
 ![Current score box with Batter and Pitcher spelled out and the pitch count under the position](media/live-broadcast/matchup.png)
 
-**Batter** starts with the spot in the order. **1. ROGERS 2B** means Rogers bats first and plays second base. The **Pitcher** row puts the pitch count directly below the position. The rows share a left edge for each label, player and detail, even when the pitch count reaches three digits.
+**Batter** starts with the spot in the order. **1. ROGERS 2B** means Rogers bats first and plays second base. From a batter's second plate appearance on, a **Last AB** line below the batter shows what they did in their previous plate appearance (for example, `Double to left` or `Struck out looking`). The **Pitcher** row puts the pitch count directly below the position. The rows share a left edge for each label, player and detail, even when the pitch count reaches three digits.
 
 ## Launcher comparison
 

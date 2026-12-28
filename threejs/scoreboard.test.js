@@ -9,10 +9,12 @@ import {
   caption,
   dotsOffBase,
   dueUp,
+  lastAtBat,
   lastName,
   isReplay,
   lastPitch,
   formatBatterDay,
+  formatLastAtBat,
   formatMatchup,
   matchupDetails,
   nameFit,
@@ -941,4 +943,159 @@ test('scoreboard footer CSS avoids trimming or clipping lowercase descenders', (
     Number(lineHeight[1]) >= 1.25,
     `footer span line-height (${lineHeight[1]}) must be >= 1.25 so descenders fit inside overflow: hidden`,
   )
+})
+
+test('formatLastAtBat formats completed plate appearances concisely and skips non-PA pitches', () => {
+  const mk = (summary, pitch = {}) => ({ summary, pitch: { call: 'InPlay', ...pitch } })
+  const cases = [
+    ['Ramirez: Double to left', {}, 'Double to left'],
+    ['Ramirez: Double to left, 1 run scores', {}, 'Double to left'],
+    ['Ramirez: Single to center, 2 runs score', {}, 'Single to center'],
+    ['Ramirez: Single to third on a bunt', {}, 'Bunt single to third'],
+    ['Ramirez: Ground-rule double to center', {}, 'Ground-rule double to center'],
+    ['Ramirez: Triple to right', {}, 'Triple to right'],
+    ['Ramirez: Home run, 2 runs score', {}, 'Home run'],
+    ['Ramirez: Inside-the-park home run', {}, 'Inside-the-park home run'],
+    ['Ramirez: Strikeout looking', { call: 'CalledStrike' }, 'Struck out looking'],
+    ['Ramirez: Strikeout swinging', { call: 'SwingingStrike' }, 'Struck out swinging'],
+    ['Ramirez: Strikeout on a foul bunt', { call: 'Foul' }, 'Struck out on foul bunt'],
+    ['Ramirez: Strikeout on a missed bunt', { call: 'SwingingStrike' }, 'Struck out on missed bunt'],
+    ['Ramirez: Strikeout swinging, reaches on uncaught third strike', { call: 'SwingingStrike' }, 'Struck out swinging'],
+    ['Ramirez: Walk', { call: 'Ball' }, 'Walked'],
+    ['Ramirez: Intentional walk', { call: 'Ball' }, 'Intentional walk'],
+    ['Ramirez: Hit by pitch', { call: 'HitByPitch', hitBatter: true }, 'Hit by pitch'],
+    ['Ramirez: Ground out to short', {}, 'Ground out to short'],
+    ['Ramirez: Fly out to center', {}, 'Fly out to center'],
+    ['Ramirez: Line out to right', {}, 'Line out to right'],
+    ['Ramirez: Pop out to second', {}, 'Pop out to second'],
+    ['Ramirez: Infield fly to short, not caught', {}, 'Infield fly to short'],
+    ['Ramirez: Sacrifice fly to right, 1 run scores', {}, 'Sacrifice fly to right'],
+    ['Ramirez: Sacrifice bunt to third', {}, 'Sacrifice bunt to third'],
+    ['Ramirez: Double play: ground out to short', {}, 'Double play to short'],
+    ['Ramirez: Double play: sacrifice fly to left', {}, 'Double play (sac fly)'],
+    ['Ramirez: Triple play: ground out to third', {}, 'Triple play'],
+    ['Ramirez: Reached on a fielding error by shortstop Moore', {}, 'Reached on error'],
+    ['Ramirez: Reached on a throwing error by shortstop Diaz (ball hit to short)', {}, 'Reached on error'],
+    ['Ramirez: Force out at first on a ball hit to the pitcher', {}, 'Ground out to the pitcher'],
+    ['Ramirez: Force out at second on a ball hit to short, Baker out, Diaz to Ellis, batter safe at first', {}, "Fielder's choice to short"],
+    ["Ramirez: Ball hit to third, Sanders tries for C. Porter at second, everyone safe (fielder's choice)", {}, "Fielder's choice to third"],
+    ['Ball', { call: 'Ball' }, ''],
+    ['Called strike', { call: 'CalledStrike' }, ''],
+    ['Swinging strike', { call: 'SwingingStrike' }, ''],
+    ['Foul', { call: 'Foul' }, ''],
+    ['Picked off', { call: 'Pickoff' }, ''],
+    ['Ball', { call: 'Pickoff' }, ''],
+  ]
+  for (const [summary, pitch, expected] of cases) {
+    assert.equal(formatLastAtBat(mk(summary, pitch)), expected, summary)
+  }
+})
+
+test('lastAtBat tracks every batter across full simulated games without spoiling the current PA', () => {
+  let secondOrLater = 0
+  let hits = 0
+  let strikeouts = 0
+  let walks = 0
+  let outs = 0
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const { plays } = wholeGame(seed)
+    const seen = new Map()
+    const keyOf = (play) => {
+      const before = play.pitch.before
+      const actor = play.actors?.find((a) => !a.fielding && a.id === play.batter)
+      const side = before.top ? 'A' : 'H'
+      if (actor?.playerId != null) return `${side}/p:${actor.playerId}`
+      if (play.pitch.batter) return `${side}/n:${play.pitch.batter}`
+      return `${side}/a:${play.batter}`
+    }
+    for (let i = 0; i < plays.length; i++) {
+      const play = plays[i]
+      const key = keyOf(play)
+      const expected = seen.get(key) ?? null
+      assert.equal(lastAtBat(plays, i), expected, `seed ${seed} play ${i}`)
+      if (expected !== null) secondOrLater++
+      const text = formatLastAtBat(play)
+      if (text) {
+        assert.doesNotMatch(text, /:\s/, `unexpected name prefix in "${text}"`)
+        assert.doesNotMatch(text, /,\s*\d+\s+run/i, `unexpected run tail in "${text}"`)
+        assert.doesNotMatch(text, /^Strikeout\b/i, `expected Struck out wording in "${text}"`)
+        assert.ok(text.length <= 32, `too long (${text.length}): "${text}"`)
+        if (/^(?:Bunt single|Single|Double|Ground-rule double|Triple|Home run|Inside-the-park home run)\b/.test(text)) hits++
+        if (/^Struck out\b/.test(text)) strikeouts++
+        if (/^(?:Walked|Intentional walk)$/.test(text)) walks++
+        if (/^(?:Ground out|Fly out|Line out|Pop out|Infield fly|Double play|Triple play)\b/.test(text)) outs++
+        seen.set(key, text)
+      }
+    }
+    // Mid-game slices cannot know earlier plate appearances.
+    const later = plays.findIndex((p) => p.pitch.before.inning > 1)
+    assert.ok(later > 0)
+    assert.equal(lastAtBat(plays.slice(later), 0), null)
+    // A pending pinch hitter does not inherit the replaced batter's last AB.
+    const withPrior = plays.findIndex((_, idx) => lastAtBat(plays, idx) !== null)
+    assert.ok(withPrior > 0)
+    const preview = pendingHitter(plays.slice(0, withPrior + 1), { id: 999999, name: 'New Hitter' })
+    assert.equal(lastAtBat(preview, withPrior), null)
+  }
+  assert.ok(hits > 0, 'expected hits across scanned games')
+  assert.ok(strikeouts > 0, 'expected strikeouts across scanned games')
+  assert.ok(walks > 0, 'expected walks across scanned games')
+  assert.ok(outs > 0, 'expected outs across scanned games')
+  assert.ok(secondOrLater >= 50, `expected >= 50 repeat-batter pitches, got ${secondOrLater}`)
+})
+
+test('scoreboard updates and hides the Last AB row cleanly across plate appearances and rewinds', () => {
+  const box = fakeBoard()
+  const makeEl = () => ({ hidden: true, textContent: '', style: { setProperty() {} } })
+  const cells = {
+    '.bug-batter': makeEl(),
+    '.bug-pitcher': makeEl(),
+    '.bug-batter-day': makeEl(),
+    '.bug-batter-last': makeEl(),
+    '.bug-last-ab': makeEl(),
+  }
+  const board = {
+    style: { setProperty() {} },
+    querySelector: (s) => cells[s] ?? box.board.querySelector(s),
+  }
+  const state0 = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
+  const state1 = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [1, null, null], score: [0, 0] }
+  const state2 = { top: true, inning: 2, outs: 1, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
+  const plays = [
+    { batter: 1, actors: [{ id: 1, fielding: false }], pitch: { before: state0, after: state1, call: 'InPlay', batter: 'A. Batter', pitcher: 'P. Pitcher' }, summary: 'Batter: Double to left' },
+    { batter: 2, actors: [{ id: 2, fielding: false }], pitch: { before: state1, after: state2, call: 'CalledStrike', batter: 'B. Second', pitcher: 'P. Pitcher' }, summary: 'Second: Strikeout looking' },
+    { batter: 1, actors: [{ id: 1, fielding: false }], pitch: { before: state2, after: state2, call: 'Ball', batter: 'A. Batter', pitcher: 'P. Pitcher' }, summary: 'Ball' },
+    { batter: 2, actors: [{ id: 2, fielding: false }], pitch: { before: state2, after: state2, call: 'Ball', batter: 'B. Second', pitcher: 'P. Pitcher' }, summary: 'Ball' },
+  ]
+  const show = scoreboard(plays, board)
+
+  const s0 = show(0, false)
+  assert.equal(s0.lastAtBat, null)
+  assert.equal(cells['.bug-last-ab'].hidden, true)
+  assert.equal(cells['.bug-batter-last'].textContent, '')
+
+  // Finishing a batter's first PA does not flicker open their own current result.
+  const s0Done = show(0, true)
+  assert.equal(s0Done.lastAtBat, null)
+  assert.equal(cells['.bug-last-ab'].hidden, true)
+
+  // Different batter's first PA stays hidden.
+  show(1, false)
+  assert.equal(cells['.bug-last-ab'].hidden, true)
+
+  // Returning to batter 1 and batter 2 shows each batter's previous PA.
+  const s2 = show(2, false)
+  assert.equal(s2.lastAtBat, 'Double to left')
+  assert.equal(cells['.bug-last-ab'].hidden, false)
+  assert.equal(cells['.bug-batter-last'].textContent, 'Double to left')
+
+  const s3 = show(3, false)
+  assert.equal(s3.lastAtBat, 'Struck out looking')
+  assert.equal(cells['.bug-last-ab'].hidden, false)
+  assert.equal(cells['.bug-batter-last'].textContent, 'Struck out looking')
+
+  // Rewinding to play 0 hides it again.
+  show(0, false)
+  assert.equal(cells['.bug-last-ab'].hidden, true)
+  assert.equal(cells['.bug-batter-last'].textContent, '')
 })
