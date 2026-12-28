@@ -370,8 +370,12 @@ test('the organ takes a turn between pitches, yielding to a pinch hitter, speed 
       assert.equal(tick(-3), false)
       continue
     }
+    assert.ok(tick(lead.at - .75))
+    const [when, offset, length] = sources.at(-1).startArgs
+    assert.equal(when, context.currentTime + .75)
+    const count = sources.length
     assert.ok(tick(lead.at))
-    const [, offset, length] = sources.at(-1).startArgs
+    assert.equal(sources.length, count)
     cuts.add(offset)
     assert.ok(lead.at + length < -1.5)
     assert.equal(tick(lead.at + .2, 2), false)

@@ -100,7 +100,7 @@ export function fieldMixer(context, master) {
   }
 }
 
-export function standEffect(context, master, kit, cue, key) {
+export function standEffect(context, master, kit, cue, key, when = 0) {
   const takes = kit.get(cue.kind)
   if (!takes?.length) return null
   const source = context.createBufferSource()
@@ -113,6 +113,6 @@ export function standEffect(context, master, kit, cue, key) {
     panner.pan.value = cue.pan
     gain.connect(panner).connect(master)
   } else gain.connect(master)
-  source.start()
+  source.start(when)
   return source
 }

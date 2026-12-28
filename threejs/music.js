@@ -249,7 +249,9 @@ export function stadiumMusic(volume) {
       }
       speed = rate
     }
-    const cue = elapsed < 0 && rate === 1 && prompt && elapsed >= prompt.at && elapsed < prompt.at + prompt.length
+    // Like the section's answering claps, book the pre-pitch organ on
+    // the audio clock before the next frame. Break music still waits.
+    const cue = rate === 1 && prompt && elapsed < prompt.at + prompt.length
       ? prompt : cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
     if (playing && playing.cue !== cue) stop()
     if (!cue || !recording) {
@@ -259,7 +261,7 @@ export function stadiumMusic(volume) {
     // Joining halfway through a break (resume, seek, late download) starts
     // at the corresponding note. Never catch up over the next pitch.
     if (!playing) {
-      const age = (elapsed - cue.at) / rate
+      const age = Math.max(0, elapsed - cue.at) / rate
       const remaining = cue.length / rate - age
       if (remaining < .2) return false
       const source = context.createBufferSource()
@@ -267,7 +269,8 @@ export function stadiumMusic(volume) {
       const gain = context.createGain()
       gain.gain.value = 0
       source.connect(gain).connect(master)
-      source.start(0, cue.offset + age, remaining)
+      const when = cue.at > elapsed ? context.currentTime + (cue.at - elapsed) / rate : 0
+      source.start(when, cue.offset + age, remaining)
       playing = { context, source, level: gain.gain, cue }
     }
     if (elapsed < cue.at + cue.length - .035 * rate)

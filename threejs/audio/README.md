@@ -105,6 +105,8 @@ in `threejs/` after setting up the viewer. Listen to a mix of situations.
    at least five pitches apart, even on repeated two-strike fouls.
 7. With a home runner on, listen for two claps answering a short organ
    phrase. Other turns feature a chant and its answer, or six handclaps
-   that speed up. The hands finish before release. Switch to 2× to stop
+   that speed up. The browser schedules the rhythm on its audio clock
+   so a slow frame between beats keeps the hands in time. The hands
+   finish before release. Switch to 2× to stop
    the section, then replay at 1× to hear the same cue. A substitute's
    announcement takes precedence over the section.
