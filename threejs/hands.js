@@ -1,231 +1,239 @@
-import { Color, Group } from 'three'
-import { part } from './shapes.js'
+import { Group, Mesh, MeshLambertMaterial } from 'three'
+import { ease, lerp } from './axes.js'
+import { leather, pattern } from './glove-pattern.js'
 
-// Pocket at the origin, opening toward local -X. Close the fingers and
-// thumb independently so the web folds around the intercepted ball.
-// Catchers wear a round padded mitt and first basemen a long scoop, neither
-// with separate fingers. Everyone else wears a glove with four of them.
-export function mitt(parent, position, team) {
-  const catcher = position === 2
+const distant = new MeshLambertMaterial({ vertexColors: true })
+const patterns = new Map()
+
+export function mitt(parent, position, team, far = false) {
+  const cut = position === 1 ? 'pitcher' : position === 2 ? 'catcher' : position === 3 ? 'first'
+    : position >= 7 && position <= 9 ? 'outfield' : 'infield'
+  const key = [cut, Boolean(team), far].join()
+  if (!patterns.has(key)) patterns.set(key, sew(cut, team, far))
   const glove = new Group()
-  parent.add(glove)
-  const colors = {
-    leather: team ? '#8c482d' : '#b36a32',
-    binding: team ? '#301c1a' : '#482419',
-    trim: '#d2975c',
-  }
-  const make = catcher ? catchersMitt : position === 3 ? firstMitt : fieldersGlove
-  const { fingers, thumb } = make(glove, colors)
+  const mesh = new Mesh(patterns.get(key), far ? distant : leather)
   glove.name = 'mitt'
+  mesh.castShadow = mesh.receiveShadow = true
+  glove.add(mesh)
+  parent.add(glove)
   return (p, arm) => {
     glove.position.copy(arm.hand)
-    glove.scale.set(1, (p.gloveArm ? -1 : 1) * (catcher ? 1.14 : 1), catcher ? 1.07 : 1)
+    glove.scale.y = p.gloveArm ? -1 : 1
     glove.quaternion.setFromRotationMatrix(p.glove.frame)
-    fingers.rotation.y = -p.glove.close * 0.73
-    fingers.rotation.x = -p.glove.close * 0.4
-    thumb.rotation.z = p.glove.close * 0.81
+    mesh.morphTargetInfluences[0] = p.glove.close ?? 0
   }
 }
 
-function fieldersGlove(glove, { leather, binding, trim }) {
-  const hide = new Color(leather)
-  // Keep the old palm plane and the contact edges of the thumb and
-  // fingers. The back tapers into a wrist opening below four stalls.
-  const back = ({ y, z }) => hide.clone().multiplyScalar(
-    0.48 + 0.27 * Math.cos(136 * (y - 0.11 * z)) ** 2 - 0.8 * Math.abs(y))
-  part(glove, ({ loft, oval, seam, bar }) => {
-    loft(back, [
-      [-0.121, 0.017, 0.051, 0.073],
-      [-0.101, 0.029, 0.076, 0.069],
-      [-0.077, 0.041, 0.093, 0.062],
-      [-0.046, 0.042, 0.106, 0.051],
-      [-0.012, 0.035, 0.109, 0.041],
-      [0.022, 0.026, 0.091, 0.034, -0.015],
-      [0.054, 0.017, 0.065, 0.021, -0.035],
-    ], 20)
-    // Cupped heel, palm and padded wrist strap.
-    oval('#60321e', 0.028, 0, -0.016, 0.024, 0.08, 0.069)
-    oval(binding, 0.094, 0, -0.075, 0.012, 0.062, 0.033)
-    const strap = [-0.073, -0.045, 0, 0.045, 0.073].map(y =>
-      [0.108 - 5 * y * y, y, -0.099 + 1.4 * y * y])
-    seam(leather, 0.017, strap)
-    for (const dz of [-0.009, 0.009])
-      seam(trim, 0.0017, strap.map(([x, y, z]) => [x + 0.014, y, z + dz]))
-    oval(binding, 0.124, 0, -0.1, 0.004, 0.029, 0.012)
-    // The leather ridges stop short of the hinge and fold with the
-    // fingers above it. Stitches cross the welts along the outside.
-    for (let i = 0; i < 4; i++) {
-      const y = -0.092 + 0.036 * i
-      const base = 0.57 * y + 0.013
-      const welt = [[0.089, base, -0.064], [0.088, 0.72 * y, -0.031],
-        [0.061, 0.91 * y, 0.005], [0.036, y, 0.032]]
-      seam(leather, 0.018, welt)
-      seam(binding, 0.0028, welt.map(([x,y,z]) => [x + 0.011, y - 0.012, z]))
-      for (const [x, across, z] of welt.slice(0, 3))
-        bar(trim, [x + 0.016, across - 0.016, z - 0.003], [x + 0.019, across - 0.006, z + 0.003], 0.0016)
-    }
-    // Open H web with a doubled crossbar and contrasting laces.
-    for (const z of [0.013, 0.078, 0.094])
-      seam(binding, 0.008, [[0, 0.008, z], [-0.005, 0.056, z], [-0.017, 0.107, z - 0.014]])
-    for (const y of [0.044, 0.074]) {
-      bar(leather, [0.008, y, -0.026], [-0.01, y, 0.096], 0.008)
-      for (const z of [0.012, 0.085])
-        bar(trim, [-0.018, y - 0.007, z - 0.009], [-0.018, y + 0.007, z + 0.009], 0.0024)
-    }
-  })
-  const fingers = part(glove, ({ oval, seam, bar }) => {
-    for (let i = 0; i < 4; i++) {
-      const y = -0.093 + 0.036 * i
-      const z = 0.044 + 0.008 * i
-      oval(leather, 0.008, y, z, 0.034, 0.029, 0.081, -0.32, 0.29 - 0.115 * i)
-      seam(binding, 0.0035, [[0.041, y, 0.017], [0.034, y, z + 0.008],
-        [0.011, y - 0.012, z + 0.057], [-0.012, y - 0.014, z + 0.073]])
-      bar(trim, [0.018, y - 0.014, z + 0.049], [0.01, y, z + 0.061], 0.0026)
-      bar(trim, [-0.04, y - 0.012, z + 0.049], [-0.04, y, z + 0.06], 0.0035)
-    }
-    seam(binding, 0.009, [
-      [-0.012, -0.12, 0],
-      [-0.037, -0.115, 0.09],
-      [-0.036, -0.055, 0.124],
-      [-0.029, 0.019, 0.133],
-    ])
-  })
-  const thumb = part(glove, ({ oval, seam }) => {
-    oval(leather, -0.003, 0.098, -0.011, 0.044, 0.041, 0.123, -0.39, -0.25)
-    seam(binding, 0.008, [
-      [-0.036, 0.089, -0.078],
-      [-0.046, 0.13, 0.031],
-      [-0.051, 0.112, 0.086],
-    ])
-  })
-  return { fingers, thumb }
-}
-
-// The parts a mitt without separate fingers shares with any other: the back
-// of the hand, the padded heel and the wrist strap.
-function mittBack(glove, { leather, binding, trim }, spread) {
-  const hide = new Color(leather)
-  const shade = ({ y }) => hide.clone().multiplyScalar(0.82 - 0.9 * Math.abs(y))
-  part(glove, ({ loft, oval, seam, pad }) => {
-    loft(shade, [
-      [-0.121, 0.017, 0.051, 0.073],
-      [-0.101, 0.029, 0.076, 0.069],
-      [-0.077, 0.041, 0.094 * spread, 0.062],
-      [-0.046, 0.042, 0.108 * spread, 0.051],
-      [-0.012, 0.036, 0.109 * spread, 0.041],
-      [0.022, 0.028, 0.095 * spread, 0.033, -0.012],
-      [0.044, 0.021, 0.078, 0.026, -0.024],
-      [0.057, 0.013, 0.06, 0.022, -0.032],
-      [0.063, 0.004, 0.036, 0.021, -0.034],
-    ], 24)
-    // The pocket is worn dark where the ball lands.
-    pad(({ y, z }) => hide.clone().multiplyScalar(0.44 + 26 * (y * y + (z + 0.012) ** 2)),
-      [0, -0.016], [0.022, 0.086 * spread, 0.074], (y, z) => 1.6 * (y * y + Math.max(0, z) ** 2) - 0.024 - 0.6 * heel(z))
-    oval(binding, 0.094, 0, -0.075, 0.012, 0.062, 0.033)
-    const strap = [-0.073, -0.045, 0, 0.045, 0.073].map((y) =>
-      [0.108 - 5 * y * y, y, -0.099 + 1.4 * y * y])
-    seam(leather, 0.017, strap, false, 8)
-    for (const dz of [-0.009, 0.009])
-      seam(trim, 0.0017, strap.map(([x, y, z]) => [x + 0.016, y, z + dz]))
-    oval(binding, 0.127, 0, -0.1, 0.004, 0.029, 0.012)
-  })
-}
-
-// Below the hinge the leather runs back toward the wrist, so a closed mitt
-// stays in one piece at the heel.
-const heel = (z) => 0.62 * (Math.hypot(Math.min(0, z), 0.018) - 0.018)
-
-// The fingers fold over this pad, so no gap opens across the back of the hand.
-const knuckles = (pad, color, across) =>
-  pad(color, [-0.03, 0.006], [0.031, across, 0.05], (y, z) => 1.4 * (y + 0.02) ** 2 - 0.012 - 0.3 * heel(z))
-
-// The stuffed roll around a rim, rounded off where it ends.
-function roll({ seam, oval }, color, rim, radius) {
-  seam(color, radius, rim, false, 8)
-  for (const end of [rim[0], rim.at(-1)]) oval(color, ...end, radius, radius, radius)
-}
-
-// Lace along a rim, a stitch every few centimetres.
-function lacing(seam, color, rim, out) {
-  for (let i = 0; i + 1 < rim.length; i++) {
-    const [a, b] = [rim[i], rim[i + 1]]
-    const mid = a.map((v, k) => (v + b[k]) / 2)
-    seam(color, 0.0022, [
-      [mid[0] - out, mid[1], mid[2]],
-      [mid[0], mid[1] + 0.35 * (b[1] - a[1]), mid[2] + 0.35 * (b[2] - a[2])],
-      [mid[0] + out, mid[1], mid[2]],
-    ])
+function sew(cut, team, far) {
+  const catcher = cut === 'catcher', first = cut === 'first', outfield = cut === 'outfield'
+  const pitcher = cut === 'pitcher', padded = catcher || first
+  const hide = team ? '#a9522e' : '#ce8343'
+  const palm = team ? '#b66534' : '#d99451'
+  const trim = team ? '#e7ad66' : '#f2c483'
+  const welt = team ? '#52281e' : '#65301e'
+  const lace = '#351c17'
+  const { rings, cord, thumbRoll, geometry } = pattern()
+  const count = (n) => Array.from({ length: n + 1 }, (_, i) => i / n)
+  // The ball is 74 mm across. Keep the seat tangent at the origin.
+  // A turned heel shields the cuff (about 45 mm in radius, centred at
+  // 76, 0, -68) even where the forearm bends into the palm.
+  const cup = (y, z) => {
+    const sides = y * y - 2.1 * Math.max(0, Math.abs(y) - 82) ** 2
+    return 36.9 + 0.32 * Math.max(0, -z - 27) -
+      (padded ? 0.0052 : 0.005) * sides - (outfield ? 0.003 : 0.0028) * Math.max(0, z) ** 2
   }
-}
+  const heelTurn = (y, z) => (1 - ease(Math.abs(y), 38, 92)) * ease(-z, 26, 104) * 57
+  const on = (y, z, layer = 0) => [cup(y, z) + layer, y, z]
+  const high = outfield ? 165 : pitcher ? 145 : 134
+  const top = catcher ? 122 : first ? 165 : high
+  const thumbTop = catcher ? 91 : first ? 108 : outfield ? 100 : 87
 
-function catchersMitt(glove, colors) {
-  const { leather, binding, trim } = colors
-  const hide = new Color(leather)
-  mittBack(glove, colors, 1)
-  const cup = (y, z) => 2.6 * ((y + 0.01) ** 2 + Math.max(0, z) ** 2) - 0.006 - heel(z)
-  const on = (y, z, x = 0) => [x - cup(y, z), y, z]
-  // Thick stuffing all the way round, in one piece from the heel to the web.
-  const fingers = part(glove, (draw) => {
-    const { seam, pad } = draw
-    pad(({ y, z }) => hide.clone().multiplyScalar(0.62 + 0.38 * Math.min(1, 62 * (y * y + z * z))),
-      [-0.041, 0.034], [0.021, 0.08, 0.09], cup, 0.3)
-    const rim = [[0.012, 0.121], [-0.025, 0.127], [-0.066, 0.113], [-0.098, 0.082], [-0.115, 0.042], [-0.118, 0], [-0.108, -0.036]]
-    roll(draw, leather, rim.map(([y, z]) => on(y, z)), 0.019)
-    seam(binding, 0.0042, rim.map(([y, z]) => on(y * 0.87, z * 0.87, -0.018)))
-    lacing(seam, trim, rim.map(([y, z]) => on(y * 1.02, z * 1.02)), 0.02)
-    knuckles(pad, hide.clone().multiplyScalar(0.55), 0.085)
-    // Two long seams on the back show where the four fingers lie together.
-    for (const y of [-0.064, -0.022])
-      seam(binding, 0.0032, [0, 0.035, 0.07, 0.098].map((z) => on(y * (1 - z), z, 0.021 - 0.9 * z * z)))
-  })
-  const thumb = part(glove, (draw) => {
-    const { seam, bar, pad } = draw
-    pad(leather, [0.083, -0.004], [0.031, 0.037, 0.093], cup, -0.22)
-    const rim = [[0.088, -0.066], [0.112, -0.03], [0.12, 0.012], [0.113, 0.054], [0.092, 0.091]]
-    roll(draw, leather, rim.map(([y, z]) => on(y, z)), 0.018)
-    seam(binding, 0.0042, rim.map(([y, z]) => on(y * 0.87, z * 0.87, -0.018)))
-    lacing(seam, trim, rim.map(([y, z]) => on(y * 1.02, z * 1.02)), 0.019)
-    // The closed web, laced at the top between the thumb and the fingers.
-    pad(() => hide.clone().multiplyScalar(0.7), [0.05, 0.079], [0.008, 0.045, 0.033], cup, -0.5)
-    seam(binding, 0.0055, [[0.012, 0.117], [0.05, 0.109], [0.09, 0.082]].map(([y, z]) => on(y, z)), false, 6)
-    for (const u of [-0.02, -0.004, 0.012])
-      for (const x of [-0.008, 0.008])
-        bar(binding, on(0.018 + u * 0.4, 0.092 + u, x), on(0.084 + u * 0.4, 0.062 + u, x), 0.003)
-  })
-  return { fingers, thumb }
-}
+  // The small, distant model has the same footprint and folds, with a
+  // single turned edge in place of the separate stalls, piping and ties.
+  if (far) {
+    const edge = [
+      [127, 9], [122, thumbTop - 23], [100, thumbTop],
+      [61, (top + thumbTop) / 2 - (pitcher || catcher ? 0 : 12)],
+      ...(padded
+        ? [[8, top + 6], [-43, top + 4], [-95, top - 19], [catcher ? -140 : -120, top * 0.48]]
+        : [[4, top], [-18, top - 12], [-37, top - 2], [-53, top - 15],
+           [-72, top - 14], [-91, top - 33], [-110, top - 36], [-124, top - 51]]),
+      [catcher ? -142 : -116, 0], [-95, -60], [-60, -101], [0, -109], [57, -101], [99, -60],
+    ]
+    // Give the coarse triangles extra clearance along the ball's equator.
+    rings([0.01, 0.26, 0.64, 1, 1, 0.6, 0.1], edge.length, (r, c, s, i, j) => {
+      const y = r * edge[j][0], z = r * edge[j][1]
+      const back = z < 0 ? 58 - 37 * ease(Math.abs(y), 45, 99) : 37
+      const depth = i > 3 ? back : i === 1 ? 10 : -heelTurn(y, z)
+      return [on(y, z, depth), i < 4 ? palm : hide, [0.4, 0.56, 1, 0.64, 0.55, 1, 0.9][i]]
+    })
+    return geometry()
+  }
+  // Stations along a panel: height, centre, half width, palm and back
+  // offsets from the bowl. Roll the sides into a dark recessed seam.
+  function surface([z, mid, w, face, back], c, s) {
+    const y = mid + w * s
+    return on(y, z, lerp(face - heelTurn(y, z), back, (c + 1) / 2))
+  }
+  function panel(rows, color, sides = 12) {
+    rings(rows, sides, (row, c, s) => {
+      const p = surface(row, c, s)
+      const wear = 0.34 + 0.66 * ease(Math.hypot(p[1], p[2]), 12, 98)
+      return [p, c < 0 ? palm : color, (c < 0 ? wear : 1) * (1 - 0.55 * s ** 6)]
+    })
+  }
+  // Continuous heel and palm under all four stalls.
+  const base = [
+    [-109, 0, 49, -3, 36], [-100, -1, 69, -6, 53], [-79, -2, 82, -4, 63],
+    [-51, -4, 91, -4, 60], [-25, -4, 95, 0, 48], [0, 0, 92, 0, 41],
+    [25, -12, 81, 1, 37], [43, -19, 56, 4, 28], [50, -25, 32, 10, 19],
+  ]
+  panel(base, hide, 32)
+  const thumb = [
+    [-91, 49, 13, -4, 27], [-74, 67, 23, -9, 39], [-47, 84, 29, first ? -31 : -15, 47],
+    [-16, 92, 32, first ? -49 : -26, 44], [12, 98, 32, first ? -45 : -24, 40], [thumbTop * 0.55, 104, 26, first ? -37 : -19, 35],
+    [thumbTop - 15, 101, 22, first ? -28 : -10, 29], [thumbTop - 4, 99, 15, -6, 24], [thumbTop, 98, 5, 3, 17],
+  ]
+  if (first) thumbRoll(hide)
+  panel(thumb, hide, 16)
+  for (const s of [-0.52, 0.57])
+    cord(trim, 1.7, thumb.slice(1, -1).map((row) => surface(row, Math.sqrt(1 - s * s), s)))
+  cord(welt, 3.3, thumb.map((row) => surface(row, -0.42, 0.91)))
+  for (const row of thumb.slice(2, -1))
+    cord(lace, 2.8, [-1, -0.65, 0, 0.7, 1].map((c) => surface(row, c, Math.sqrt(1 - c * c) + 0.025)))
 
-function firstMitt(glove, colors) {
-  const { leather, binding, trim } = colors
-  const hide = new Color(leather)
-  mittBack(glove, colors, 0.97)
-  // Longer than it is wide, thin at the tip, curved like a scoop.
-  const cup = (y, z) => 3.1 * (y + 0.03) ** 2 + 1.1 * Math.max(0, z) ** 2 - 0.004 - heel(z)
-  const on = (y, z, x = 0) => [x - cup(y, z), y, z]
-  const fingers = part(glove, (draw) => {
-    const { seam, pad } = draw
-    pad(({ z }) => hide.clone().multiplyScalar(0.7 + 2.2 * Math.max(0, Math.min(0.13, z))),
-      [-0.046, 0.055], [0.016, 0.069, 0.103], cup, 0.12)
-    const rim = [[0.018, 0.142], [-0.012, 0.158], [-0.046, 0.158], [-0.081, 0.136], [-0.103, 0.094], [-0.113, 0.048], [-0.114, 0], [-0.105, -0.034]]
-    roll(draw, leather, rim.map(([y, z]) => on(y, z)), 0.0125)
-    seam(binding, 0.0038, rim.map(([y, z]) => on(y * 0.88, z * 0.92, -0.013)))
-    lacing(seam, trim, rim.map(([y, z]) => on(y * 1.015, z * 1.015)), 0.0135)
-    knuckles(pad, hide.clone().multiplyScalar(0.55), 0.08)
-    for (const y of [-0.076, -0.046, -0.016])
-      seam(binding, 0.003, [0, 0.04, 0.08, 0.122].map((z) => on(y * (1 - z), z, 0.017 - 0.55 * z * z)))
+  // A mitt has a continuous catching surface. Its outer edge is a long
+  // single scoop at first and a thick, shorter crescent behind the plate.
+  if (padded) {
+    const rim = catcher
+      ? [[-70, -70], [-105, -48], [-126, -13], [-130, 21], [-118, 57], [-95, 89], [-62, 110], [-21, 121], [13, 123]]
+      : [[-69, -70], [-96, -42], [-112, -4], [-118, 41], [-110, 86], [-94, 121], [-68, 149], [-34, 163], [12, 160]]
+    const pad = rim.map(([y, z], i) => {
+      const inner = [6, 14, 28, 42, 34, 24, 17, 13, 13][i]
+      return [z, (y + inner) / 2, (inner - y) / 2, i < 2 ? 4 : 0, i < 3 ? 44 : 34]
+    })
+    panel(pad, hide, 24)
+    const r = catcher ? 21 : 14
+    cord(catcher ? trim : hide, r, rim.map(([y, z]) => on(y + 6, z - 6, 3)), 10)
+    cord(welt, 3.4, rim.map(([y, z]) => on(y * 0.84, z * 0.86, -r + 2)))
+    for (const side of [-0.43, 0.21, 0.65])
+      cord(welt, 2.1, pad.slice(3, -1).map((row) => surface(row, Math.sqrt(1 - side * side), side)))
+    for (let i = 1; i < rim.length; i++) {
+      const [y0, z0] = rim[i - 1], [y1, z1] = rim[i]
+      for (const t of [0.25, 0.75]) {
+        const y = lerp(y0, y1, t) + 6, z = lerp(z0, z1, t) - 6
+        const length = Math.hypot(z1 - z0, y1 - y0)
+        cord(lace, 2.9, count(5).map((u) => {
+          const a = u * Math.PI, d = (r + 1) * Math.sin(a)
+          return [cup(y, z) + 3 - r * Math.cos(a), y - d * (z1 - z0) / length, z + d * (y1 - y0) / length]
+        }))
+      }
+    }
+  } else {
+    // Broad knuckles narrow into four slightly splayed stalls. Each has
+    // its own turned tip, back welts and a pair of crossed rawhide ties.
+    const tips = []
+    for (let i = 0; i < 4; i++) {
+      const y = -109 + i * 36, z = high - [36, 14, 2, 0][i]
+      const rows = [
+        [-44, 0.61 * y + 5, 16, 20, 49], [-22, 0.73 * y + 3, 20, 6, 55],
+        [5, 0.83 * y + 1, 22, 2, 51], [35, 0.91 * y, 21, -3, 45],
+        [z * 0.66, y, 19.5, -4, 39], [z - 17, y, 17, -4, 33],
+        [z - 6, y + 1, 14, -2, 29], [z - 1, y + 2, 8, 2, 23], [z, y + 2, 3, 8, 17],
+      ]
+      panel(rows, hide)
+      for (const s of [-0.69, 0.69]) {
+        const ridge = rows.slice(0, -1).map((row) => surface(row, 0.74, s))
+        cord(welt, 2.7, ridge)
+        cord(trim, 1.55, ridge.map(([x, y, z]) => [x + 1.7, y, z]))
+      }
+      tips.push([y, z])
+      if (i) {
+        const [py, pz] = tips[i - 1]
+        for (const e of [-1, 1])
+          cord(lace, 3.1, [
+            on(py + 5, pz - 16 - e * 7, -3), on(py + 16, pz - 14, -5),
+            on(y - 5, z - 16 + e * 7, -4), on(y - 3, z - 16 + e * 7, 34),
+            on(y - 16, z - 17, 36), on(py + 6, pz - 16 - e * 7, 33),
+          ])
+      }
+    }
+  }
+  // The web shares the bowl and bend of its two attachment points.
+  const web = (u, v, d = 0) => {
+    const z = lerp(30 - u * 20, lerp(top - 8, thumbTop - 6, u), v)
+    return on(lerp(6, 96, u), z + Math.sin(Math.PI * u) * 9 * v, 14 + d)
+  }
+  function band(low, high, color) {
+    rings(count(7), 8, (u, c, s) => [
+      web(u, lerp(low, high, (1 - s) / 2), c * 7), color,
+    ])
+    for (const edge of [low + 0.04, high - 0.04])
+      cord(trim, 1.3, count(6).map((u) => web(u, edge, -6)))
+  }
+  if (pitcher || catcher) {
+    band(0, 0.97, catcher ? trim : hide)
+    // Stitched two-piece cover conceals the pitcher's grip.
+    for (const face of [-1, 1]) {
+      const seam = (u, d) => web(u, 0.56 + d, face * 7)
+      cord(welt, 2.3, count(7).map((u) => seam(u, 0)))
+      for (const u of [0.22, 0.36, 0.5, 0.64, 0.78])
+        cord(trim, 1.6, [seam(u - 0.024, -0.047), seam(u, 0.02), seam(u + 0.024, 0.05)])
+    }
+  } else {
+    const posts = outfield ? [0.33, 0.67] : [0.5]
+    for (const u of posts)
+      rings(count(6), 8, (v, c, s) => [web(u + s * 0.137, v, 6 * c), first ? trim : welt])
+    band(0.06, 0.29, hide)
+    band(0.74, 0.99, hide)
+    if (first) band(0.39, 0.59, hide)
+  }
+  cord(welt, 5.5, count(10).map((u) => web(u, 1)))
+  for (let i = 0; i < 9; i++) {
+    const u = (i + 0.5) / 9
+    cord(lace, 2.6, [web(u - 0.03, 0.88, -6), web(u, 1.025, -7), web(u + 0.02, 1.05), web(u + 0.04, 0.9, 8)])
+  }
+  for (const u of [0.12, 0.87]) {
+    const d = u < 0.5 ? -0.15 : 0.19
+    for (const v of [0.1, 0.36, 0.62, 0.9])
+      cord(lace, 2.6, [web(u + d, v - 0.06, -14), web(u, v, -9), web(u, v + 0.045, 9), web(u + d, v + 0.11, 20)])
+  }
+  // Turned side binding and saddle stitches cradling the pocket.
+  const arch = count(14).map((t) => {
+    const a = Math.PI * (0.16 + t * 0.79)
+    return on(77 * Math.cos(a) - 5, 53 * Math.sin(a) - 7, -3)
   })
-  const thumb = part(glove, (draw) => {
-    const { seam, bar, pad } = draw
-    pad(leather, [0.08, 0.004], [0.027, 0.032, 0.1], cup, -0.16)
-    const rim = [[0.086, -0.068], [0.106, -0.03], [0.113, 0.016], [0.107, 0.062], [0.088, 0.108]]
-    roll(draw, leather, rim.map(([y, z]) => on(y, z)), 0.0125)
-    seam(binding, 0.0038, rim.map(([y, z]) => on(y * 0.88, z * 0.92, -0.013)))
-    lacing(seam, trim, rim.map(([y, z]) => on(y * 1.015, z * 1.015)), 0.0135)
-    // One long post up the web with short crossbars.
-    seam(binding, 0.0075, [[0.044, 0.02], [0.05, 0.07], [0.052, 0.128]].map(([y, z]) => on(y, z)), false, 6)
-    seam(binding, 0.0075, [[0.018, 0.14], [0.052, 0.134], [0.088, 0.108]].map(([y, z]) => on(y, z)), false, 6)
-    for (const z of [0.046, 0.07, 0.094, 0.116])
-      bar(leather, on(0.016, z + 0.008), on(0.092, z - 0.012), 0.0065)
+  cord(welt, 1.65, arch)
+  for (const [x, y, z] of arch.filter((_, i) => i % 2 === 0))
+    cord(lace, 2.4, [[x + 6, y - 5, z - 4], [x - 2, y - 4, z - 3], [x - 2, y + 6, z + 2], [x + 5, y + 6, z + 3]])
+  if (!padded) {
+    const binding = [[-54, -91], [-79, -68], [-97, -37], [-107, 0], [-112, 36], [-116, high - 52], [-111, high - 39]]
+    cord(welt, 4.5, binding.map(([y, z]) => on(y, z, 1)), 6)
+    for (const [y, z] of binding.slice(1, -1))
+      cord(lace, 2.6, [on(y + 15, z, -3), on(y - 5, z - 3, -3), on(y - 8, z, 12), on(y + 4, z, 32)])
+  }
+  // Rolled heel, oval hand opening and curved leather wrist strap.
+  const heel = count(12).map((t) => {
+    const y = 142 * t - 71, z = -105 + 19 * (2 * t - 1) ** 2
+    return on(y, z, -heelTurn(y, z) - 4 + 22 * (2 * t - 1) ** 2)
   })
-  return { fingers, thumb }
+  cord(welt, 5, heel, 6)
+  for (const [x, y, z] of heel.slice(1, -1))
+    cord(trim, 2.2, [[x, y - 3, z + 14], [x - 6, y, z], [x, y + 4, z - 5], [x + 13, y + 6, z]])
+  const wrist = (y, z, d = 0) => [124 - 0.007 * y * y + d, y, z]
+  // The facing turns under the opening and connects it to the back.
+  rings([0, 1], 24, (u, c, s) => [wrist(57 * s, -60 - 29 * c, 36 * u - 39), welt])
+  const hole = count(24).map((t) => wrist(54 * Math.sin(2 * Math.PI * t), -60 + 27 * Math.cos(2 * Math.PI * t)))
+  rings([0, 1], 24, (t, c, s) => [wrist(54 * s, -60 - 27 * c, t * 3 - 2), '#261613'])
+  cord(welt, 5, hole, 6)
+  cord(trim, 1.8, hole.map(([x, y, z]) => [x + 4, y, z]))
+  rings(count(12), 10, (u, c, s) => [wrist(139 * u - 69.5, -92 - 15 * s + 12 * (2 * u - 1) ** 2, 19 * c - 8), hide])
+  for (const s of [-1, 1]) {
+    // The strap is threaded back through both ends.
+    for (const t of [-1, 1])
+      cord(lace, 2.5, [wrist(44 * s, -87 + 8 * t, 9), wrist(52 * s, -86, 15), wrist(62 * s, -85 - 8 * t, 8)])
+  }
+  for (const d of [-10, 10])
+    cord(trim, 1.6, count(12).map((u) => wrist(136 * u - 68, -92 + d + 12 * (2 * u - 1) ** 2, 10)))
+  return geometry()
 }

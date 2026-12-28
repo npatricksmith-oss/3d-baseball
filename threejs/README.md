@@ -1291,11 +1291,23 @@ takes over. The recorded grip and collision are unchanged.
 Open a play with `view=fielder-2` or `fielder-3` for the catcher and the first
 baseman, or **Batter** for the hitter (issue 226).
 
-- **Mitts.** The catcher wears a round padded mitt with a closed web. The first
-  baseman wears a long scoop with one post up its web. Neither has separate
-  fingers. Everyone else wears the glove with four. All three fold on the same
-  hinge around the same pocket, so catches and tags land where they did. The
-  shapes are in `hands.js`.
+- **Gloves and mitts** (#372, #507). The short infield glove has four
+  stalls and an open H-web. The outfield glove is longer, with two posts
+  and a deeper pocket. The pitcher hides his grip behind a closed web.
+  The first baseman has a long, laced scoop. The catcher has a shorter,
+  wider mitt with a padded crescent. The two mitts have no separate fingers.
+  The web, bindings and fingers all bend together around the same 74 mm
+  ball. Both levels of detail hide the hand inside the glove and follow
+  the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
+  keeps its original curve. See `hands.js` and `glove-pattern.js`.
+
+  The models and leather grain are original. Photo studies covered the
+  [infield glove](https://www.directsports.com/products/2026-wilson-a2000-classics-series-1786-11-5-infield-baseball-glove-wbw104109115),
+  [outfield pocket](https://production.rawlings.com/product/PROR3039-6SH.html),
+  [pitcher’s web](https://peligrosportsnyc.com/products/rawlings-heart-of-the-hide-rprot206-9b-12-inch-baseball-glove),
+  [first baseman’s scoop](https://sandiegobaseballsupply.com/rawlings-pro-preferred-prosdctcc-13-first-base-mitt/),
+  [catcher’s rim](https://www.justballgloves.com/product/rawlings-pro-preferred-33--baseball-catchers-mitt--proscm33brc/34616/)
+  and [a glove in use on a grounder](https://v.daum.net/v/5a2MBohVBK).
 - **Hitter.** His batting gloves are white in the palm and have the club's
   colour across the back of the hand. He wears a guard on the shin nearest the
   pitcher, and keeps it on until the next pitch. As a runner after that he has none.

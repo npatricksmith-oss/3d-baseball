@@ -3,7 +3,6 @@ import { fitKneePads, legGuard } from './catcher-gear.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
-import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
@@ -272,11 +271,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     far,
   )
   const applyPose = retarget(skeleton, style, far)
-  const glove = !actor.fielding
-    ? null
-    : far
-      ? fieldMitt(rig, style.team)
-      : mitt(rig, actor.id & 127, style.team)
+  const glove = actor.fielding ? mitt(rig, actor.id & 127, style.team, far) : null
   const wear = far && !catcher ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
@@ -318,11 +313,11 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     }
   }
   // Release per-player geometry and materials between games. The GLB's
-  // detailed geometry, textures and the equipment materials are shared.
+  // detailed geometry, glove patterns, textures and gear materials are shared.
   move.dispose = () => {
     rig.removeFromParent()
     rig.traverse((part) => {
-      if (!part.isMesh) return
+      if (!part.isMesh || part.parent.name === 'mitt') return
       part.skeleton?.dispose()
       if (!far && part.skeleton === skeleton) part.material.dispose()
       else part.geometry.dispose()

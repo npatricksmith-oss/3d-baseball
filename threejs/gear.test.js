@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Color, Group, Matrix4, Raycaster, Vector3 } from 'three'
+import { Box3, Color, Group, Matrix4, Raycaster, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { BALL_RADIUS } from './ball-trail.js'
 import { canGather } from './exchange.js'
 import { mitt } from './hands.js'
 import { reels } from './movement-fixtures.js'
@@ -26,28 +27,83 @@ function cast(objects, from, direction) {
   return hit
 }
 
-test('each kind of mitt holds the ball in an open pocket, on either hand', () => {
-  for (const position of [2, 3, 6]) for (const gloveArm of [0, 1]) {
-    const world = new Group()
-    const move = mitt(world, position, 0)
-    move({ gloveArm, glove: { frame: new Matrix4(), close: 0 } }, { hand: new Vector3() })
+function glove(position, gloveArm, far = false) {
+  const world = new Group()
+  const move = mitt(world, position, 0, far)
+  const frame = new Matrix4(), hand = new Vector3()
+  const mesh = world.getObjectByName('mitt').children[0]
+  function bend(close) {
+    move({ gloveArm, glove: { frame, close } }, { hand })
     world.updateMatrixWorld(true)
-    // The ball comes in along +X. Nothing is in its way, and there is leather right behind it.
-    const hit = cast([world], new Vector3(-0.4, 0, 0), new Vector3(1, 0, 0))
-    assert.ok(hit, `mitt ${position} has a hole in the pocket`)
-    assert.ok(Math.abs(hit.point.x) < 0.037, `mitt ${position}: leather ${hit.point.x} m from the middle of the ball`)
+    return new Box3().setFromObject(world, true).getSize(new Vector3())
+  }
+  return { world, bend, mesh }
+}
+
+test('the ball seats against the leather through the whole close, on either hand and at both distances', () => {
+  const origin = new Vector3(), hit = new Vector3(), tri = new Triangle()
+  for (const position of [1, 2, 3, 6, 8]) for (const far of [false, true]) for (const arm of [0, 1]) {
+    const { world, mesh, bend } = glove(position, arm, far)
+    const { index, attributes } = mesh.geometry
+    const label = [position, far, arm].join('/')
+    const open = bend(0)
+    const seat = cast([world], new Vector3(-0.4, 0, 0), new Vector3(1, 0, 0))
+    assert.ok(seat && Math.abs(seat.point.x - BALL_RADIUS) < 0.001, 'open pocket ' + label)
+    assert.ok(open.y > 0.23 && open.y < 0.30 && open.z > 0.23 && open.z < 0.31, label)
+    assert.ok(index.count / 3 < (far ? 260 : 8000), 'triangle budget ' + label)
+    const vertices = Array.from({ length: attributes.position.count }, () => new Vector3())
+    for (const close of [0, 0.25, 0.5, 0.75, 1]) {
+      const size = bend(close)
+      if (close === 1) assert.ok(size.y < 0.9 * open.y && size.x > open.x, 'wrap ' + label)
+      // The sleeve is about 42 mm thick from the wrist centre (x = 76 mm).
+      // Its front must stay behind leather, including on either side of the heel.
+      for (const y of [-0.023, 0, 0.023]) for (const z of [-0.055, -0.068, -0.085]) {
+        const heel = cast([world], new Vector3(-0.4, y, z), new Vector3(1, 0, 0))
+        assert.ok(heel && heel.point.x < 0.034, 'cuff exposed ' + label)
+      }
+      vertices.forEach((v, i) => mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld))
+      let closest = Infinity
+      for (let i = 0; i < index.count; i += 3) {
+        tri.set(vertices[index.getX(i)], vertices[index.getX(i + 1)], vertices[index.getX(i + 2)])
+        closest = Math.min(closest, tri.closestPointToPoint(origin, hit).length())
+      }
+      assert.ok(Math.abs(closest - BALL_RADIUS) < 0.001, label + ' ball to hide ' + closest)
+    }
+    assert.deepEqual(bend(0), open, 'a reverse seek restores the glove')
   }
 })
 
-test('the catcher and the first baseman wear mitts without fingers, the rest a glove', () => {
-  const size = (position) => {
-    const world = new Group()
-    mitt(world, position, 0)
-    return world.children[0].children.map((m) => m.geometry.attributes.position.count).join()
+test('each position gets its own web and glove outline', () => {
+  for (const arm of [0, 1]) {
+    const gloves = Array.from({ length: 9 }, (_, i) => glove(i + 1, arm))
+    const sizes = gloves.map(({ bend }) => bend(0))
+    const [pitcher, catcher, first, infield, , , outfield] = sizes
+    assert.ok(outfield.z > infield.z + 0.025 && first.z > infield.z + 0.025)
+    assert.ok(catcher.y > first.y + 0.01 && catcher.z < first.z - 0.02)
+    assert.ok(pitcher.z > infield.z && pitcher.z < outfield.z)
+    // Probe the open spaces and posts on the thumb side, not vertex counts.
+    const webs = gloves.map(({ world }) => [0.033, 0.052, 0.069].map((y) =>
+      Boolean(cast([world], new Vector3(-0.4, arm ? -y : y, 0.077), new Vector3(1, 0, 0)))))
+    for (const web of webs.slice(3, 6)) assert.deepEqual(web, [false, true, false])
+    for (const web of webs.slice(6)) assert.deepEqual(web, [true, false, true])
+    assert.deepEqual(webs[0], [true, true, true])
+    assert.deepEqual(webs[1], [true, true, true])
   }
-  const glove = size(6)
-  for (const position of [1, 4, 5, 7, 8, 9]) assert.equal(size(position), glove)
-  assert.equal(new Set([glove, size(2), size(3)]).size, 3)
+})
+
+test('the distant player hides only the hand wearing the mitt', () => {
+  const original = scene.getObjectByName('Field').geometry.attributes
+  const fielders = plays.flatMap((play) => play.actors.filter((a) => a.fielding))
+  assert.ok(fielders.length)
+  for (const arm of [0, 1]) for (const actor of fielders) {
+    const world = new Group()
+    playerRig(world, athlete, actor, 1, arm, true)
+    const { index } = world.getObjectByName('Field').geometry
+    const hands = new Set()
+    for (const i of index.array) if (original._panel.getX(i) === 6)
+      hands.add(original.position.getX(i) > 0 ? 0 : 1)
+    assert.deepEqual([...hands], [1 - arm])
+  }
 })
 
 test('a hitter has a guard in front of the shin nearest the pitcher, over the trousers of every build', () => {
