@@ -140,9 +140,9 @@ export function trousers(parent, style, kit, side) {
       // and round the back, tapering to the exact belt radius on top.
       const seat = (1 - ease(v.z, 0.412, 0.492)) * (hips / waist - 1)
       const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
-      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.38) / 0.08) ** 2))
+      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.366) / 0.08) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.017 + 0.011 * Math.sin(arc) ** 2 + 0.018 * Math.max(0, Math.cos(arc)))
+        glute * (0.017 + 0.011 * Math.sin(arc) ** 2 + 0.012 * Math.max(0, Math.cos(arc)))
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
       v.y += (side * (y - 0.102 / BELT.wide) - v.y) * blend
