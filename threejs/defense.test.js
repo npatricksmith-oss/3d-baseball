@@ -351,22 +351,28 @@ test('the glove-side leg strides out while the other stays on first', () => {
     assert.ok(pose(-0.1).legs[g].ankle.z < 0.12)
     assert.ok(s.legs[g].ankle.distanceTo(anchor) > 1)
     assert.ok(s.legs[g].ankle.z < 0.093)
+    // Even for a ball in the dirt his chest stays above his hips, as Votto's does on film.
+    assert.ok(s.neck.z > s.pelvis.z + 0.08, `neck ${s.neck.z.toFixed(2)} m, hips ${s.pelvis.z.toFixed(2)} m`)
     const stepsOff = e.throwAt == null && !e.tags.length && !e.diving && e.height <= 1.8 &&
       poseAt(e.actor.track, e.at).position.distanceTo(e.bag) < 0.45 &&
-      poseAt(e.actor.track, e.at + 0.6).position.distanceTo(e.bag) < 0.9
+      poseAt(e.actor.track, e.at + 0.92).position.distanceTo(e.bag) < 0.9
     if (stepsOff) steps++
     const toward = e.facing.clone().setZ(0).normalize()
-    for (let i = -29; i <= (stepsOff ? 72 : 36); i++) {
+    for (let i = -29; i <= (stepsOff ? 110 : 36); i++) {
       const f = pose(i / 120)
       const held = f.legs[1 - g]
       assert.ok(f.neck.distanceTo(f.pelvis) < 0.6 * stature)
       for (const l of f.legs) assert.ok(l.ankle.distanceTo(l.hip) < 1.015 * stature)
       if (stepsOff && i >= 0) {
         assert.ok(f.legs[g].print.distanceTo(s.legs[g].print) < 1e-8)
-        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.015)
-        // On film he is up after about 0.7 s, with his feet still well apart.
-        if (i === 41) assert.ok(held.ankle.z > 0.2)
-        if (i >= 70) {
+        // He pushes himself up off the front foot, so his hips go back a little first.
+        assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.12)
+        // On film his chest comes up first. His back foot is still at the bag 0.45 s after the catch.
+        if (i === 41) {
+          assert.ok(held.ankle.distanceTo(anchor) < 0.05, `his foot left the bag early`)
+          assert.ok(f.neck.z - f.pelvis.z > s.neck.z - s.pelvis.z + 0.1)
+        }
+        if (i >= 108) {
           assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.5)
           const apart = held.ankle.distanceTo(f.legs[g].ankle)
           assert.ok(apart > 0.45 && apart < 0.8, `his feet are ${apart.toFixed(2)} m apart`)

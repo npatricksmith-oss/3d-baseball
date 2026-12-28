@@ -29,7 +29,7 @@ import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK
 const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
-import { COMES_UP_S, coveringStance, receivingStance } from './footwork.js'
+import { comesUp, coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
@@ -292,6 +292,8 @@ const SITS_LEAST = 0.64
 const STAYS_HIGH = 0.05
 // How far his neck stays above his hips at the least, by stature.
 const HEAD_UP = 0.2
+// How far his trunk still leans to the front foot when he has sat up from a long stretch, as a slope.
+const SITS_UP = 0.5
 const CHEST_DOWN = 0.07
 const ARM_OUT = 0.765 // from his neck to the ball
 
@@ -1590,7 +1592,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // spine to reach a wide throw.
   // Unwind the stretch as the back foot leaves first. A catch that
   // ends the recording otherwise holds the reaching twist forever.
-  const recover = split?.stepThrough ? ease(dt, ...COMES_UP_S) : 0
+  const up = split?.stepThrough ? comesUp(event) : null
+  const recover = up ? ease(dt, ...up.times) : 0
+  const sitsUp = up ? up.long * ease(dt, 0, 0.46) : 0
   // The eyes pick up the mound while the back foot is still airborne.
   // Follow with the sternum, then settle the hips between the prints.
   const reset = split?.stepThrough ? clamp(turn(incoming, split.mound, 1) - incoming, -1.1, 1.1) : 0
@@ -1952,9 +1956,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (split?.stepThrough) {
     // He never sinks deeper than that on the way. For a ball in the dirt his arm goes down
     // more than his head does. With his chest below his hips he would fall over the front foot.
-    const up = ease(event.stretchDistance, 1.2, 1.5) * (1 - recover) * ease(dt, -0.55, -0.3)
-    pelvis.z += up * Math.max(0, SITS_LEAST * style.stature - STAYS_HIGH * opened * style.stature - pelvis.z)
-    neck.z += up * Math.max(0, pelvis.z + (STAYS_HIGH * opened + HEAD_UP) * style.stature - neck.z)
+    const held = ease(event.stretchDistance, 1.2, 1.5) * (1 - recover) * ease(dt, -0.55, -0.3)
+    pelvis.z += held * Math.max(0, SITS_LEAST * style.stature - STAYS_HIGH * opened * style.stature - pelvis.z)
+    neck.z += held * Math.max(0, pelvis.z + (STAYS_HIGH * opened + HEAD_UP) * style.stature - neck.z)
   }
   if (opened) {
     const rear = split.anchor(throwingSide, 0)
@@ -2018,23 +2022,32 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   if (split?.stepThrough && dt > 0) {
     // The first held sample jumps back to the bag. Transfer weight
     // from the actual catch pose to the two new supports instead.
-    const u = ease(dt, 0.06, 0.49)
+    const since = dt - up.late
+    const u = ease(since, 0.06, 0.49)
     if (u < 1) {
       const caught = poseFor(play, actor, event.at, contact, event, base, null, rhythm)
       pelvis.copy(caught.pelvis)
       neck.copy(caught.neck)
       // His weight still goes out and down over the front foot as the ball hits the glove.
       const on = longStretch * ease(dt, 0, 0.13) * (1 - ease(dt, 0.16, 0.42))
-      const way = split.stride(0, -throwingSide).sub(split.anchor(throwingSide, 0)).setZ(0).setLength(on * style.stature)
-      pelvis.addScaledVector(way, 0.05).z -= 0.035 * on * style.stature
-      neck.addScaledVector(way, 0.05).z -= 0.03 * on * style.stature
+      const way = split.stride(0, -throwingSide).sub(split.anchor(throwingSide, 0)).setZ(0).normalize()
+      pelvis.addScaledVector(way, 0.05 * on * style.stature).z -= 0.035 * on * style.stature
+      neck.addScaledVector(way, 0.05 * on * style.stature).z -= 0.03 * on * style.stature
+      if (up.long) {
+        // He pushes himself up and back off the front foot before the back one leaves the bag.
+        const spine = neck.clone().sub(pelvis)
+        pelvis.addScaledVector(way, -0.09 * style.stature * sitsUp)
+        const upright = way.multiplyScalar(SITS_UP).setZ(1).setLength(spine.length())
+        pelvis.z += 0.15 * style.stature * sitsUp
+        neck.copy(pelvis).add(spine.lerp(upright, sitsUp).setLength(upright.length()))
+      }
     }
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.
-    const share = 0.3 + 0.16 * ease(dt, 0.33, 0.58)
-    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, COMES_UP_S[1]), share)
+    const share = 0.3 + 0.16 * ease(since, 0.33, 0.58)
+    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, up.times[1]), share)
     // Rise over both prints once the trailing cleat is on the dirt, less far when they are wide apart.
-    const rise = lerp(0.022, 0.047, split.short) * ease(dt, 0.34, 0.58) - 0.038 * split.short * Math.sin(Math.PI * u)
+    const rise = lerp(0.022, 0.047, split.short) * ease(since, 0.34, 0.58) - 0.038 * split.short * Math.sin(Math.PI * u)
     pelvis.lerp(settled.setZ((0.91 + rise) * style.stature), u)
     neck.lerp(settled.setZ((1.42 + rise) * style.stature).addScaledVector(front, 0.12), u)
   }
@@ -2441,7 +2454,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     )
     // The back foot has done its work as the ball leaves his hand, and as
     // he steps off first after a stretch. Let the front leg have his weight.
-    const stepOff = !glove && split?.stepThrough ? ease(dt, COMES_UP_S[0], COMES_UP_S[0] + 0.05) : 0
+    const stepOff = !glove && split?.stepThrough ? ease(dt, up.times[0], up.times[0] + 0.05) : 0
     const pushed = glove ? 0 : throwMove * ease(release, -0.13, -0.03)
     const free = Math.max(1 - Math.min(1, held), airborne(ankle, heel), pushed)
     withinReach(hip, ankle, 0.443 * style.stature, free, Math.min(1, 2 * run.walk))
@@ -2532,7 +2545,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // His chest goes out until his arm reaches the ball.
     const out = event.point.clone().sub(shoulderAt(-throwingSide))
     const lack = out.length() - 0.67 * style.stature
-    if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4))))
+    if (lack > 0) neck.add(out.setLength(1.15 * lack * ease(dt, -0.3, 0) * (1 - ease(dt, 0.06, 0.4)) * (1 - sitsUp)))
     // Nor does his back get shorter as his chest goes down to a low one: his hips give way.
     const least = neck.clone().sub(pelvis)
     const squeezed = Math.max(0, 0.475 * style.stature - least.length())
@@ -2870,6 +2883,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.addScaledVector(front, -0.09 * give)
       hand.z -= 0.04 * give
     }
+    // As he sits up his arms hang, with the glove low inside his front knee.
+    if (sitsUp) hand.lerp(glove ? facing(neck, side * 0.1, 0.3, -0.52) : facing(neck, side * 0.26, 0.12, -0.52), sitsUp)
     if (recover) {
       const tuck = glove
         // Turned to the mound over open hips he keeps that elbow out of his side.
