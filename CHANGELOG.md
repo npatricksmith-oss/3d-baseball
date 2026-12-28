@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1052 · Fielders plant their last steps as they slow down, and players sway less when walking.
 - 2026-12-28 · #1054 · The home crowd chants and claps more often, and the organ answers rallies and big defensive plays.
 - 2026-12-28 · #1044 · None: docs only.
 - 2026-12-28 · #1042 · In a new league some clubs develop young players better than others, so good and bad clubs are farther apart. Front office shows how good each club is at it. Your own club is average.
