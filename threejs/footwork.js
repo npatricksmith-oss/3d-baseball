@@ -146,6 +146,13 @@ const PIVOT_M = [0.15, 0.3]
 // How long after the catch he comes up from his stretch and off the bag. On film a man is
 // upright after about 0.7 s, and his feet are still well apart (MOTION-REFERENCES.md).
 export const COMES_UP_S = [0.1, 0.58]
+// After the longest ones his chest comes up first, over feet that stay where they are. Votto
+// still has his foot at the bag 0.45 s after the catch (MOTION-REFERENCES.md).
+export const comesUp = (event) => {
+  const long = ease(event.stretchDistance, 1.25, 1.7)
+  const late = 0.32 * long
+  return { long, late, times: COMES_UP_S.map((s) => s + late) }
+}
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -278,7 +285,7 @@ export function receivingStance(event) {
     // pinned under the next step would cross the ankles.
     anchor(side, dt) {
       if (stepThrough) {
-        const u = ease(dt, ...COMES_UP_S)
+        const u = ease(dt, ...comesUp(event).times)
         const ankle = point(bag, incoming, side * 0.063, edge, 0.092)
         // He stops with his feet still apart. The longer the stretch, the farther behind.
         const behind = lerp(0.09, 0.42, ease(strideLength, 0.7, 1.2))
