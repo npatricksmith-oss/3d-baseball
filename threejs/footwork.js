@@ -148,8 +148,11 @@ const PIVOT_M = [0.15, 0.3]
 export const COMES_UP_S = [0.1, 0.58]
 // After the longest ones his chest comes up first, over feet that stay where they are. Votto
 // still has his foot at the bag 0.45 s after the catch (MOTION-REFERENCES.md).
+// A man who runs in with the ball at once does not wait for that.
 export const comesUp = (event) => {
-  const long = ease(event.stretchDistance, 1.25, 1.7)
+  const { at, actor: { track } } = event
+  const gone = poseAt(track, at + 0.9).position.distanceTo(poseAt(track, at).position)
+  const long = ease(event.stretchDistance, 1.25, 1.7) * (1 - ease(gone, 0.5, 1.1))
   const late = 0.32 * long
   return { long, late, times: COMES_UP_S.map((s) => s + late) }
 }
