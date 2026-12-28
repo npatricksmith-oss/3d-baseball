@@ -1,6 +1,10 @@
 # In-game interface study • #1030
 
+[Jump to before and after screenshots](#launcher-comparisons)
+
 ## References and decisions
+
+The linked pages were readable during the study. I inspected the studio galleries, including the early and final graphics and the regional broadcast sequences, and the PlayStation gallery. Some images needed the studios’ own media links to load. The lettering, team colors and game graphics in the comparisons come from this project.
 
 | Public reference | What to bring into this game |
 | --- | --- |
@@ -38,3 +42,22 @@ Captured from the launcher at `682f658e`, using new temporary leagues with no pr
 - At 844 × 390 the pinned Manager footer leaves room to read just the first part of the batting signs. On defense one must scroll past the pitcher and restrictions to even find the tabs. Disabled steals explain themselves only on hover.
 
 **Choice A.** Retain the corner location familiar from the existing score, remove its repeated logo and give the space to the numbers. The field can grow vertically without taking another row for the score. At phone sizes keep a separate score row above the picture, as in B, so runners and framing remain intact. Use a single rail for the 13–14 league destinations on desktop. Its grouped list can open from one button on phones, with more height for decisions and no need to swipe across unseen destinations. A second bank of tabs would cost extra height precisely where the landscape captures show the least room.
+
+
+## Launcher comparisons
+
+These are captures of the same matchup, taken in new disposable leagues at `682f658e` and with the interface in `f62706c7`. The launcher served its normal viewer to Chromium with touch enabled. Desktop and landscape show **before above, after below**. Phone portrait shows **before left, after right**. Sizes are CSS pixels. The desktop images are reduced for this page.
+
+| Screen | 1366 × 768 | 390 × 844 | 844 × 390 | What to look for |
+| --- | --- | --- | --- | --- |
+| Game | [Desktop](../media/in-game-ui/field.webp) | [Portrait](../media/in-game-ui/field-phone.webp) | [Landscape](../media/in-game-ui/field-wide.webp) | The desktop field grows from 450 to 590 px high. Manager leaves the player card clear. |
+| Manager | [Desktop](../media/in-game-ui/manager.webp) | [Portrait](../media/in-game-ui/manager-phone.webp) | [Landscape](../media/in-game-ui/manager-wide.webp) | Read the disabled steal reason without hovering. Play ball stays pinned below the decisions. |
+| My club | [Desktop](../media/in-game-ui/team.webp) | [Portrait](../media/in-game-ui/team-phone.webp) | [Landscape](../media/in-game-ui/team-wide.webp) | Read record, cap room, active and farm counts, next starter and closer before opening the club switcher. |
+| Roster | [Desktop](../media/in-game-ui/roster.webp) | [Portrait](../media/in-game-ui/roster-phone.webp) | [Landscape](../media/in-game-ui/roster-wide.webp) | Filter by level and role. Scroll across the numbers with player names in sight. The call-up button jumps to the form. |
+| League Hub | [Desktop](../media/in-game-ui/league.webp) | [Portrait](../media/in-game-ui/league-phone.webp) | [Landscape](../media/in-game-ui/league-wide.webp) | Landscape content grows from 169 to 333 px high. Manage, Watch and Play day fit before scrolling. |
+
+On phones the larger touch controls use some field height. At 390 × 844 the field goes from 698 to 682 px, and at 844 × 390 from 292 to 279 px. The score stays above the picture. At 320 × 568 each view fits across the page, with horizontal movement inside wide tables.
+
+![Game, Manager, My club, Roster and Hub at 320 pixels wide](../media/in-game-ui/at-320.webp)
+
+![Desktop game before and after](../media/in-game-ui/field.webp)
