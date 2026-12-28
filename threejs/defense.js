@@ -1069,7 +1069,11 @@ function playPose(play, actor, t, contact, event, base) {
       pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), knee.gloveArm)
     } else pose = knee
   }
-  if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver)
+  const atCatch = () => {
+    const feet = stepsAt(event.at)
+    return poseFor(play, actor, event.at, contact, event, base, feet, feet?.rhythm, { now: caughtAt, caught: caughtAt })
+  }
+  if (actor.hold) pose = holdRunner(pose, actor.hold, t, profile(actor), handOver, atCatch)
   if (pose.glove.weight && event?.incoming?.lengthSq() && !event.reachOnly) {
     const { glove } = pose
     const grip = catchGrip(
