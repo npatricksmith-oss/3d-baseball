@@ -7,7 +7,7 @@ import { across, forward, point } from './motion.js'
 import { soleHeight, studShift } from './legs.js'
 import { playerPose } from './defense.js'
 import { moverMotion, sideChangePlan, sideChangePose } from './side-change.js'
-import { gateHalfWidth, STAIR_HEADROOM } from './dugouts.js'
+import { stairClearance, CANOPY_START } from './dugout-layout.js'
 import { tread, TURN_TIME } from './change-steps.js'
 
 test('velocity weights blend continuously from idle through sprint', () => {
@@ -76,8 +76,8 @@ test('side changes match root velocity, lock studs and clear each dugout tread',
         if (mover.route) {
           const d = plan.specs[mover.team]
           const toDoor = pose.neck.clone().sub(d.mid)
-          if (toDoor.dot(d.out) > -0.2 && toDoor.dot(d.out) < STAIR_HEADROOM) {
-            assert.ok(Math.abs(toDoor.dot(d.awayAlong)) < gateHalfWidth(d.length) - 0.35,
+          if (toDoor.dot(d.out) > -0.2 && toDoor.dot(d.out) < CANOPY_START) {
+            assert.ok(stairClearance(d.length, toDoor.dot(d.awayAlong)) > .35,
               mover.kind + ' needs room for the head and shoulders at the doorway')
           }
         }

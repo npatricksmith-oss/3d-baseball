@@ -4,7 +4,7 @@
 import { CatmullRomCurve3 } from 'three'
 import { across, angle, clamp, ease, forward, lerp, point, turn } from './motion.js'
 import { HIP_HALF, legTarget, soleHeight, studShift, TOE_TURN, withinReach } from './legs.js'
-import { PIT_STEPS, STEP_RISE, STEP_RUN, PIT_DEEP } from './dugouts.js'
+import { PIT_STEPS, STEP_RISE, STEP_RUN, PIT_DEEP, pitLevel, stairClearance } from './dugout-layout.js'
 import { locomotion } from './locomotion.js'
 import { bounce, swingShoe } from './stride.js'
 
@@ -14,6 +14,20 @@ export const TURN_TIME = 0.58
 // for an outfielder who will cover the grass at a run.
 // `path` is his way there if it is not a straight line. Its end at the door is straight.
 export function stairRoute(from, to, d, speed, entering, path) {
+  // Approach a narrow flight squarely, then bend toward the destination
+  // on the dirt. A hitter already has his own path via the on-deck circle.
+  let approach
+  if (!path) {
+    const door = entering ? from : to
+    const field = entering ? to : from
+    const depth = door.clone().sub(d.mid).dot(d.out)
+    const clear = door.clone().addScaledVector(d.face, depth + 1.25)
+    const delta = field.clone().sub(door)
+    if (Math.abs(delta.dot(d.along)) * (depth + .25) > Math.abs(delta.dot(d.out)) * .32) {
+      const way = [door, clear, field]
+      approach = path = pathThrough(entering ? way : way.reverse())
+    }
+  }
   const length = path?.length ?? from.distanceTo(to)
   const slope = Math.abs(path ? forward(path.at(entering ? 0.5 : length - 0.5).course).dot(d.out)
     : to.clone().sub(from).normalize().dot(d.out))
@@ -25,7 +39,7 @@ export function stairRoute(from, to, d, speed, entering, path) {
   const cruise = (length - stairs - (walk + speed) * transition / 2 - speed * stop / 2) / speed
   const segments = [[0.4, 0, walk], [stairs / walk - 0.2, walk, walk],
     [transition, walk, speed], [cruise, speed, speed], [stop, speed, 0]]
-  return { segments, entering, duration: segments.reduce((sum, [dt]) => sum + dt, 0) }
+  return { segments, entering, approach, duration: segments.reduce((sum, [dt]) => sum + dt, 0) }
 }
 
 // Integrate each smoothstep exactly. The exit is the time reverse of
@@ -85,11 +99,11 @@ export function pathThrough(places) {
 }
 
 // Where a man is, and which way he goes, this far along his way.
-function placeAt({ from, path }, course, distance) {
+function placeAt({ from, route, path = route?.approach }, course, distance) {
   return path ? path.at(distance) : { position: point(from, course, 0, distance, 0), course }
 }
 
-export function moverMotion({ from, to, depart, arrive, finalFacing, route, path }, t) {
+export function moverMotion({ from, to, depart, arrive, finalFacing, route, path = route?.approach }, t) {
   const delta = to.clone().sub(from).setZ(0)
   const length = path?.length ?? delta.length()
   const straight = length > 0.001 ? angle(delta) : finalFacing
@@ -123,6 +137,9 @@ export function tread(foot, specs, soften = false) {
     if (out < -0.29) continue
     if (out < -0.22) return soften ? 0.015 * ease(out, -0.29, -0.22) : 0
     if (out <= 0) return 0.015
+    const offset = along - d.length / 2
+    if (out >= (PIT_STEPS - 1) * STEP_RUN + .085 || stairClearance(d.length, offset) < 0)
+      return pitLevel(d.length, offset, out)
     const step = Math.min(PIT_STEPS, 1 + Math.floor(out / STEP_RUN))
     const above = step === 1 ? 0.015 : -STEP_RISE * (step - 1)
     const lip = (step - 1) * STEP_RUN
@@ -173,7 +190,7 @@ const plans = new WeakMap()
 function footfalls(mover, specs, stature, course) {
   const cached = plans.get(mover)
   if (cached?.specs === specs) return cached
-  const { from, to, speed, path } = mover
+  const { from, to, speed, route, path = route?.approach } = mover
   const length = path?.length ?? from.distanceTo(to)
   const step = stature * stepLength(speed)
   const anchors = [0, length]
@@ -186,7 +203,13 @@ function footfalls(mover, specs, stature, course) {
         const along = from.dot(d.awayAlong)
         return along > 0 && along < d.length ? from.dot(d.out) : NaN
       }
-      for (let at = 0.2; at < length - 0.18; at += 0.02) {
+      // The generated approach crosses one flight between its landing
+      // and the first bend. Long trips across the outfield need no scan
+      // beyond this short section. Bespoke hitter paths still get checked
+      // from end to end.
+      const first = route?.approach && !route.entering ? Math.max(.2, length - 3) : .2
+      const last = route?.approach && route.entering ? Math.min(length - .18, 3) : length - .18
+      for (let at = first; at < last; at += .02) {
         const [a, b] = [outAt(at - 0.02), outAt(at)].map((out) => out / STEP_RUN - 0.5)
         if (Math.floor(a) !== Math.floor(b) && Math.min(a, b) > -1.5 && Math.max(a, b) < PIT_STEPS) anchors.push(at)
       }

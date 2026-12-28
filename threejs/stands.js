@@ -1,3 +1,4 @@
+import { boxLayout } from './field-boxes.js'
 import { penRecess, stadiumDetails } from './park-details.js'
 import { crowd } from './crowd.js'
 import * as T from 'three'
@@ -139,19 +140,38 @@ function bowlZ(depth) {
   return BOWL_BASE_Z + (depth / BOWL_DEPTH) * BOWL_RISE
 }
 
-function buildRim(outline, rubber) {
-  const rim = []
-  for (let i = 1; i < outline.length; i++) {
-    const a = new T.Vector2(...outline[i - 1]),
-      b = new T.Vector2(...outline[i])
+function buildRim(outline, rubber, layout, fenceLength) {
+  const low = new Set()
+  const rim = [], original = []
+  function span(line, from, to, lowered = false) {
+    const a = new T.Vector2(...from), b = new T.Vector2(...to)
     const count = Math.ceil(a.distanceTo(b) / 3)
     for (let j = 0; j < count; j++) {
-      rim.push(a.clone().lerp(b, j / count).toArray())
+      if (lowered) low.add(line.length)
+      line.push(a.clone().lerp(b, j / count).toArray())
     }
   }
+  // Finish the original outfield at each pole before turning out to
+  // the field boxes. Keep the seating texture aligned from pole to pole.
+  const first = fenceLength - 1
+  let pole = 0
+  for (let i = 0; i < outline.length - 1; i++) {
+    span(original, outline[i], outline[i + 1])
+    if (i < first || !layout.sections.size) {
+      span(rim, outline[i], outline[i + 1])
+      continue
+    }
+    if (i === first) {
+      pole = rim.length
+      span(rim, outline[i], layout.upper[i], true)
+    }
+    span(rim, layout.upper[i], layout.upper[i + 1], layout.sections.has(i))
+  }
+  if (layout.sections.size) span(rim, layout.upper.at(-1), outline[0], true)
   rim.push(rim[0])
+  original.push(original[0])
   const normals = rim.map(([x, y]) => new T.Vector2(x, y - rubber).normalize())
-  return { rim, normals }
+  return { rim, normals, low, original, pole }
 }
 
 function aisleIndices(rim) {
@@ -180,7 +200,7 @@ function aisleIndices(rim) {
   return picked
 }
 
-function buildRailings(rim, normals) {
+function buildRailings(rim, normals, low) {
   const railMat = new T.MeshStandardMaterial({ color: '#9ba7b2', roughness: 0.44, metalness: 0.58 })
   const frontBuf = newBuffer()
   const aisleBuf = newBuffer()
@@ -200,12 +220,14 @@ function buildRailings(rim, normals) {
       [x1, y1] = rim[i]
     const n0 = normals[i - 1],
       n1 = normals[i]
-    // Slightly inset behind the front face so posts sit squarely on top of the parapet.
-    const f0 = new T.Vector3(x0 + n0.x * 0.14, y0 + n0.y * 0.14, FRONT_PARAPET_TOP)
-    const f1 = new T.Vector3(x1 + n1.x * 0.14, y1 + n1.y * 0.14, FRONT_PARAPET_TOP)
-    pushBeam(frontBuf, f0.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT), f1.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT), 0.09, 0.07)
-    pushBeam(frontBuf, f0.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT * 0.5), f1.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT * 0.5), 0.055, 0.045)
-    addPost(f0.x, f0.y, FRONT_PARAPET_TOP, FRONT_PARAPET_TOP + RAIL_HEIGHT)
+    if (!low.has(i - 1)) {
+      // Slightly inset behind the front face so posts sit squarely on top of the parapet.
+      const f0 = new T.Vector3(x0 + n0.x * 0.14, y0 + n0.y * 0.14, FRONT_PARAPET_TOP)
+      const f1 = new T.Vector3(x1 + n1.x * 0.14, y1 + n1.y * 0.14, FRONT_PARAPET_TOP)
+      pushBeam(frontBuf, f0.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT), f1.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT), 0.09, 0.07)
+      pushBeam(frontBuf, f0.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT * 0.5), f1.clone().setZ(FRONT_PARAPET_TOP + RAIL_HEIGHT * 0.5), 0.055, 0.045)
+      addPost(f0.x, f0.y, FRONT_PARAPET_TOP, FRONT_PARAPET_TOP + RAIL_HEIGHT)
+    }
 
     const r0 = new T.Vector3(x0 + n0.x * BOWL_DEPTH, y0 + n0.y * BOWL_DEPTH, REAR_PARAPET_TOP)
     const r1 = new T.Vector3(x1 + n1.x * BOWL_DEPTH, y1 + n1.y * BOWL_DEPTH, REAR_PARAPET_TOP)
@@ -541,7 +563,7 @@ export function stands(world, park, fraction = .85) {
   const positions = [],
     uv = [],
     indices = []
-  function tier(curve, z, rise, depth, v0 = 0, v1 = 1) {
+  function tier(curve, z, rise, depth, v0 = 0, v1 = 1, parapet = false) {
     let distance = 0
     for (let i = 0; i < curve.length; i++) {
       const [x, y] = curve[i]
@@ -550,7 +572,7 @@ export function stands(world, park, fraction = .85) {
       if (i) {
         const [px, py] = curve[i - 1]
         distance += Math.hypot(x - px, y - py)
-        indices.push(j - 2, j, j + 1, j - 2, j + 1, j - 1)
+        if (!parapet || !low.has(i - 1)) indices.push(j - 2, j, j + 1, j - 2, j + 1, j - 1)
       }
       positions.push(x, y, z, x + away.x * depth, y + away.y * depth, z + rise)
       uv.push(distance / 38, v0, distance / 38, v1)
@@ -559,13 +581,14 @@ export function stands(world, park, fraction = .85) {
   // Only the field-facing surfaces render. The distant inspection
   // cameras can therefore see through the backs of the stands.
   const outline = standOutline(park)
-  const { rim, normals } = buildRim(outline, park.rubber)
+  const layout = boxLayout(park, outline)
+  const { rim, normals, low, original, pole } = buildRim(outline, park.rubber, layout, park.fence.length)
   // The step faces are upright. Tilting a single seating plane would
   // make spectators lean across each other as a runner passes them.
   const recessed = (depth) =>
     rim.map(([x, y], i) => [x + normals[i].x * depth, y + normals[i].y * depth])
-  tier(rim, -0.02, 2.46, 0, 0, 0.074)
-  tier(rim, BOWL_BASE_Z, 0.92, 0, 0.037, 0.099)
+  tier(rim, -0.02, 2.46, 0, 0, 0.074, true)
+  tier(rim, BOWL_BASE_Z, 0.92, 0, 0.037, 0.099, true)
   tier(rim, BOWL_BASE_Z, BOWL_RISE, BOWL_DEPTH, 0, 0.032)
   for (let row = 0; row < 17; row++) {
     const top = 1 - ((16 - row) * 54) / 1024
@@ -578,14 +601,14 @@ export function stands(world, park, fraction = .85) {
   geometry.setIndex(indices)
   world.add(new T.Mesh(geometry, new T.MeshBasicMaterial({ map: terraceMap(park, fraction), alphaTest: 0.48 })))
 
-  const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals)
+  const { frontGroup, aisleGroup, aisles } = buildRailings(rim, normals, low)
   world.add(frontGroup, aisleGroup)
-  world.add(buildPoleClosures(park, outline))
-  stadiumDetails(world, park, outline)
+  world.add(buildPoleClosures(park, layout.upper))
+  const boxes = stadiumDetails(world, park, layout, BOWL_BASE_Z)
   const { roofGroup, pressGroup } = buildRoofAndPressBox(rim, normals, aisles, park)
   world.add(roofGroup, pressGroup)
   world.add(fieldLights(park))
-  return crowd(world, park, rim, fraction)
+  return crowd(world, park, original, fraction, { boxes, upper: rim, pole })
 }
 
 const LIGHT_BEARINGS_DEG = [-110, -46, -20, 20, 46, 110]
