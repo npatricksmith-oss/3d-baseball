@@ -2,6 +2,24 @@ import { across, angle, clamp, course, ease, forward, lerp, point, receiving, tu
 import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
+// Where a runner stands still the longest beside this base from `from` on, or null. One who came
+// round it can stop half a metre past it, on the side of the man who covers it (#1024).
+const ELBOW_ROOM = 0.95 // between the middles of two men who stand side by side, m
+function restsNear(play, bag, from) {
+  let best = null
+  for (const { fielding, track } of play.actors) {
+    if (fielding) continue
+    let since = null
+    for (let t = from; t <= play.duration; t += 0.1) {
+      const here = poseAt(track, t).position.setZ(0)
+      const still = here.distanceTo(bag) < 1 && here.distanceTo(poseAt(track, t - 0.1).position.setZ(0)) < 0.03
+      since = still ? since ?? t : null
+      if (still && t - since > (best?.time ?? 0.2)) best = { time: t - since, here }
+    }
+  }
+  return best?.here ?? null
+}
+
 // A defender backing up a base and a runner can share an exact final
 // knot. Treat the bag as the inside edge of the covering stance. Only
 // use this for players without a catch, throw or recorded base touch.
@@ -35,7 +53,13 @@ export function coveringStance(play, track, base) {
     // One who comes back to first uses the line from second. Between the two lanes is room for him.
     const comesBack = through && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
       t > at && y - x > 0.5 && y - x < 5 && Math.abs(x + y - 2 * d) < 0.8))
+    const middle = bag.clone()
     const stance = comesBack ? bag.add(new V(-0.85, 0, 0)) : bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
+    if (!home) {
+      const runner = restsNear(play, middle, at)
+      const off = runner && stance.clone().sub(runner)
+      if (off && off.length() < ELBOW_ROOM && off.length() > 0.05) stance.addScaledVector(off.normalize(), ELBOW_ROOM - stance.distanceTo(runner))
+    }
     const usual = angle(outward) + Math.PI / 2 + 0.34
     // With a throw on its way from behind his back he stands the other way round.
     const ball = play.ball?.length ? ballAt(play.ball, at + 0.3) : null

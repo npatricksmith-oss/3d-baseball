@@ -698,7 +698,7 @@ reaches for him, by up to a metre, so that their bodies pass side by side and do
 not end inside each other (`tag-room.js`, #244). He is on his recorded spot when he
 takes the ball, throws it or touches a base. With less than about 0.4 s between the
 catch and the tag there is no time for all of the step, and they can still brush.
-Steals keep the straddle of the bag, and dives back their own step (`bag-room.js`).
+A man who tags a base stealer keeps the straddle of the bag and then steps off (`steal-cover.js`), and dives back have their own step (`bag-room.js`).
 
 A fielder who runs after a runner caught between two bases, and then throws, holds
 the ball up beside his ear in his bare hand until the throw (`chase.js`, #244).
@@ -867,6 +867,12 @@ A runner who dives back to his base on a ball in play is recorded in
 hand on the bag, then up over it.
 The hitter dives and slides like any other runner (`hitterIntoBase` in
 `defense.js`), also after his own hit.
+
+After a steal the runner gets up on the base, where the recording has the fielder too (#1024).
+The man who tagged him steps back off the runner's path as soon as the tag is made, to the
+side he has his back to (`OFF_PATH` in `steal-cover.js`). With no tag he steps to an open side
+of the base, like the man at a dive back below. A man without the ball who waits beside a base
+stands 0.95 m from a runner who stops there (`restsNear` in `footwork.js`).
 
 The recording puts the man who covers the base and the runner on the same spot.
 In the viewer's copy the fielder leaves the bag to a runner who dives back
@@ -1158,7 +1164,7 @@ takes it are at the top of `catch-form.js`, for a player of average size:
 | Over the shoulder | A ball in the air above the waist, running at least 5.5 m/s and within 35° of straight away from it. |
 | Basket | A ball in the air 0.95–1.25 m up and dropping at 35° or steeper, while he runs in or across at 4 m/s or more. |
 | Backhand | A ball on the ground that he runs across to on his throwing side at 2.8 m/s or more. The glove goes out beyond that foot with the fingers down, and the other arm stays back behind him. He stays bent as he stops, and his arm stays long until the hands meet low under his chest. |
-| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). |
+| Bare hand | A slow roller that the recording marks with `bare: true` on the catch. He runs up to it tall and folds late over nearly straight legs. His hips go round the ball to the glove side, so that he leans to it, with the throwing-side foot beside it. He stays bent as his hand leaves the ground, and the glove hangs near him (`bare-hand.js`, `field-steps.js`). When his hand does not hold the ball, there is no catch: `missedBareHands` lists the man and the moment. His hand goes down to the ball, stays there for a moment, and he goes after it (#1027). |
 | Scooped on the run | A ball on the ground that is rolling away or has nearly stopped. He keeps facing the way he is running. |
 
 His glove fingers point up from 0.95 m and down below it. The step across is
@@ -1647,7 +1653,9 @@ A new `*.test.js` file is included without a change to the workflow.
 - `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
   his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
   game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
-  side, the ball stays in that hand, and nothing jumps.
+  side, the ball stays in that hand, and nothing jumps. It also
+  reads whole games until some have a bare hand that does not hold the ball, and checks
+  each of those: his hand is at the ball, and he comes out of the try without a jump.
 - `jump-throw.test.js` follows two saved throws in the air from deep in the hole
   (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
   He goes up from the foot on his glove side, the other leg kicks out behind him, both feet
