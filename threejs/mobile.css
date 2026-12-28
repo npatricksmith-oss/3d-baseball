@@ -83,9 +83,6 @@
   #toggle { min-width: 76px; }
   #viewer-tools #view { flex: 1; width: 100%; margin-left: 0; }
   #view, #plays { text-overflow: ellipsis; }
-  #scoreboard .bug-footer div {
-    grid-template-columns: 2.25em minmax(0, 1fr) 4.6em 8.8em;
-  }
   @media (max-width: 420px) {
     #controls #view, #controls #speed, #hud-more {
       font: 700 14px var(--display);
@@ -105,7 +102,7 @@
     #scoreboard .bug-footer div {
       height: auto;
       font-size: 1.25em;
-      grid-template-columns: 2.5em minmax(0, 1fr) 5em 10em;
+      grid-template-columns: 2.85em minmax(0, 1fr) 5em 10em;
     }
   }
   body:has(#hud-more[aria-expanded=false]) {

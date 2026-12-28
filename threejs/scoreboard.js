@@ -418,12 +418,6 @@ export function battingSlot(play) {
   return slot >= 1 && slot <= 9 ? slot : null
 }
 
-function battingPlace(play, position) {
-  const slot = battingSlot(play)
-  const order = slot && slot + (['', 'st', 'nd', 'rd'][slot] ?? 'th')
-  return [order, position].filter(Boolean).join(' ')
-}
-
 // An accepted pinch hitter can replace the batter before the simulator sends
 // the new pitch. Only the score box sees this copy. Keep the batting slot and
 // every earlier pitch, and never carry the old hitter's number or stats over.
@@ -811,9 +805,11 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       diamond.setAttribute('aria-label', label === 'Bases empty' ? label : `Runners on ${label}`)
     }
     put('.score-count', `${balls}-${strikes}`)
-    putOptional('.bug-batter', lastName(matchup.batter.name))
+    const slot = battingSlot(play)
+    const name = lastName(matchup.batter.name)
+    putOptional('.bug-batter', slot && name ? `${slot}. ${name}` : name)
     putOptional('.bug-pitcher', lastName(matchup.pitcher.name))
-    putOptional('.bug-batter-about', battingPlace(play, matchup.batter.position))
+    putOptional('.bug-batter-about', matchup.batter.position ?? '')
     const hitter = play.actors?.find((a) => !a.fielding && a.id === play.batter)
     putOptional('.bug-batter-average', average(batting?.[hitter?.playerId]))
     putOptional('.bug-batter-day', day?.text ?? '')?.classList?.toggle('numeric', !!day?.pa)

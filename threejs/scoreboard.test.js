@@ -727,8 +727,8 @@ test('batting order belongs to the offensive slot on that play, even for a repla
     const show = scoreboard(plays, box.board)
     for (const i of [0, 1, 0]) {
       show(i, false)
-      assert.equal(box.text('.bug-batter'), plays[i].pitch.batter)
-      assert.equal(box.text('.bug-batter-about'), ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th'][slot - 1] + ' SS')
+      assert.equal(box.text('.bug-batter'), `${slot}. ${plays[i].pitch.batter}`)
+      assert.equal(box.text('.bug-batter-about'), 'SS')
     }
   }
   for (const batter of [undefined, null, 0, -1, 2.5, 10, 0x81, 0x100, 0x10a, 0x181, 0x201]) {
@@ -749,8 +749,8 @@ test('a pending pinch hitter changes only the unseen matchup and keeps his place
   const show = scoreboard(preview, box.board, undefined, undefined, { batting: { 44: [1, 4], 48: [1, 3] } })
   for (const i of [1, 0, 1]) {
     const { matchupText } = show(i, false)
-    assert.equal(box.text('.bug-batter'), i ? 'Replacement' : 'Starter')
-    assert.equal(box.text('.bug-batter-about'), i ? '1st PH' : '1st RF')
+    assert.equal(box.text('.bug-batter'), i ? '1. Replacement' : '1. Starter')
+    assert.equal(box.text('.bug-batter-about'), i ? 'PH' : 'RF')
     assert.equal(box.text('.bug-batter-average'), i ? '.333' : '.250')
     assert.equal(matchupText, i ? 'PH Replacement vs Pitcher' : '#32 RF Starter vs Pitcher')
   }
@@ -804,7 +804,7 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
   })
 
   const s0 = show(0, false)
-  assert.equal(extra['.bug-batter'].textContent, 'Smith')
+  assert.equal(extra['.bug-batter'].textContent, '1. Smith')
   assert.equal(extra['.bug-pitcher'].textContent, 'Jones')
   assert.equal(extra['.bug-batter'].vars['--club'], '#f2c14e')
   assert.equal(extra['.bug-batter'].vars['--club-text'], '#111111')
@@ -813,7 +813,7 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
   assert.equal(boardVars['--batting-club'], '#f2c14e')
   assert.equal(stripVars['--fielding-club'], '#0c2340')
   assert.equal(extra['.bug-batter-day'].textContent, 'first time up')
-  assert.equal(extra['.bug-batter-about'].textContent, '1st SS')
+  assert.equal(extra['.bug-batter-about'].textContent, 'SS')
   assert.equal(due.textContent, 'Due up: Lee')
   assert.equal(box.matchup(), '#24 SS Smith vs #31 P Jones')
   assert.equal(s0.batterDay.text, 'first time up')
@@ -822,8 +822,14 @@ test('scoreboard updates optional matchup, batter-day, due-up and club color slo
   assert.equal(extra['.bug-batter-day'].textContent, '1-1')
 
   show(1, false)
-  assert.equal(extra['.bug-batter-about'].textContent, '2nd RF')
+  assert.equal(extra['.bug-batter'].textContent, '2. Lee')
+  assert.equal(extra['.bug-batter-about'].textContent, 'RF')
   assert.equal(due.textContent, '')
+
+  const unknown = { ...plays[1], batter: null, pitch: { ...plays[1].pitch, batterNumber: 8, batterPosition: 'RF' } }
+  scoreboard([unknown], board)(0, false)
+  assert.equal(extra['.bug-batter'].textContent, 'Lee')
+  assert.equal(extra['.bug-batter-about'].textContent, 'RF')
 })
 
 test('the last pitch is the one the pitcher on the mound threw last, with its speed and type, shown when the pitch gets there', () => {
@@ -905,7 +911,7 @@ test("the footer shows last names, the season average in a league game, and the 
   }
   const batting = { [plays[0].batter]: [25, 88] }
   const league = read({ batting }, 0)
-  assert.equal(league['.bug-batter'].textContent, lastName(plays[0].pitch.batter))
+  assert.equal(league['.bug-batter'].textContent, `${battingSlot(plays[0])}. ${lastName(plays[0].pitch.batter)}`)
   assert.equal(league['.bug-batter-average'].textContent, '.284')
   assert.equal(league['.bug-pitcher'].textContent, lastName(plays[0].pitch.pitcher))
   assert.equal(league['.bug-pitcher-count'].textContent, '1 pitch')
