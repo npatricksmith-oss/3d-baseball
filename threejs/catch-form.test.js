@@ -108,7 +108,8 @@ test('routine catches use two hands, in front of the chest', (t) => {
     assert.ok(bare.distanceTo(glove) < 0.22, name + ' hands apart')
     // Bent over a grounder his neck is above the glove. Measure from the hips.
     const from = form.height < CATCH.waist ? pose.pelvis : pose.neck
-    assert.ok(glove.clone().sub(from).dot(forward(pose.chest)) > 0.2, name + ' jammed')
+    // A ball over his cap is nearly above him: the glove is in front of his forehead, not out at arm's length.
+    assert.ok(glove.clone().sub(from).dot(forward(pose.chest)) > (form.height > 1.9 ? 0.12 : 0.2), name + ' jammed')
     if (form.height < 0.35) assert.ok(bare.z > glove.z + 0.05, name + ' hand over the top')
     if (form.height < 1.5) assert.ok(pose.pelvis.z < 0.9 * profile(event.actor).stature, name + ' knees straight')
   }

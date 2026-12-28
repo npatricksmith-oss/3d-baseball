@@ -123,7 +123,9 @@ export function gatherBall(pose, event, t) {
   hand.ballGrip = Math.max(hand.ballGrip ?? 0, grip * (1 - ease(dt, span - 0.12, span)))
   // From a squat over a low throw at a base the hands come in as he rises, over his knees.
   const squats = event.bag ? 1 - ease(event.height, 0.3, 0.7) : 0
-  const gather = ease(dt, 0.012 + 0.05 * squats, lerp(Math.min(0.154, meet * 0.72), meet, squats)) * (1 - separate)
+  // From over his cap the glove has farther to come down.
+  const high = event.caughtInAir && !event.bag ? ease(event.height / profile(event.actor).stature, 1.45, 1.75) : 0
+  const gather = ease(dt, 0.012 + 0.05 * squats + 0.04 * high, lerp(Math.min(0.154 + 0.1 * high, meet * (0.72 + 0.2 * high)), meet, squats)) * (1 - separate)
   if (gather > 0) {
     const { stature } = profile(event.actor)
     const rise = ease(dt, 0.035, split + 0.042)

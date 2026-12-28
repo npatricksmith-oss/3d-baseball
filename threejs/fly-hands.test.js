@@ -50,10 +50,34 @@ test('an outfielder takes an easy fly with the glove alone and leaves it up a mo
     const arm = bare(now)
     assert.ok(arm.hand.z < arm.shoulder.z - 0.45 * stature, name + ' other arm not hanging')
     assert.ok(arm.hand.distanceTo(glove(now)) > 0.4, name + ' two hands')
-    assert.ok(glove(pose(0.2)).z > event.point.z - 0.2, name + ' glove down at once')
+    // From over his cap it gives down beside his face, and no lower.
+    const soon = pose(0.2)
+    assert.ok(glove(soon).z > Math.min(event.point.z - 0.2, soon.neck.z + 0.12 * stature), name + ' glove down at once')
     assert.ok(glove(pose(0.95)).z < pose(0.95).neck.z - 0.15, name + ' glove still up')
   }
   t.diagnostic(found.length + ' easy flies')
+})
+
+// Play report #1049 and two MLB replays: the ball goes into a glove that is up over his cap. Around the
+// catch the glove is on its own side of his face and never in front of his eyes.
+test('he takes an easy fly over his cap, with the glove beside his face and not in front of it', (t) => {
+  const found = find('easy')
+  let over = 0
+  for (const { name, event, pose } of found) {
+    const { stature } = profile(event.actor)
+    for (const dt of [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3]) {
+      const now = pose(dt)
+      const hand = glove(now).clone().sub(now.neck)
+      const ahead = forward(now.chest)
+      const beside = Math.abs(hand.x * ahead.y - hand.y * ahead.x)
+      // His eyes are 0.14 of his stature above the base of his neck.
+      if (hand.z > 0.06 * stature && hand.z < 0.22 * stature)
+        assert.ok(beside > 0.12 * stature, `${name} glove in front of his face at ${dt} s`)
+    }
+    if (glove(pose(0)).z > pose(0).neck.z + 0.22 * stature) over++
+  }
+  assert.ok(over > found.length / 2, `only ${over} of ${found.length} over his cap`)
+  t.diagnostic(`${over} of ${found.length} easy flies taken over the cap`)
 })
 
 test('over his shoulder his chin is up and the other arm is out for balance', (t) => {
@@ -148,8 +172,8 @@ test('he breaks the short way from his ready stance, whatever his first centimet
 test('a quick throw after a high catch does not snap the glove down', () => {
   const from = [0.05, 0.2, 0.55]
   for (const pace of [0.02, 0.1, 0.3, 0.5, 0.8, 1])
-    for (const across of [0, 1]) {
-      const plan = { hang: 0.3 * pace, end: 0.92 * pace, low: 0, over: 0, across, throws: true }
+    for (const [across, up] of [[0, 0], [0, 1], [1, 1]]) {
+      const plan = { hang: 0.3 * pace, end: 0.92 * pace, low: 0, over: 0, across, up, throws: true }
       let last = gloveAt(plan, 0, from)
       for (let dt = 1 / 60; dt < 1.2; dt += 1 / 60) {
         const now = gloveAt(plan, dt, from)

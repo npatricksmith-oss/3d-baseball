@@ -54,7 +54,7 @@ import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-
 import { catcherDown, chaseLow, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
-import { coverHand, lineUp, lookBack, stepToBall } from './catch-form.js'
+import { CATCH, coverHand, lineUp, lookBack, stepToBall } from './catch-form.js'
 import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
@@ -264,6 +264,10 @@ const TIPTOE = 0.8 // how far his heels come up, in radians: about 7 cm
 const overHead = (event) =>
   event && !event.diving && !event.receive && !event.reached && event.riseAt == null
     ? ease(event.height / profile(event.actor).stature, 1.95, 2.15) : 0
+// A batted ball in the air that he takes on his feet over his shoulders.
+const aloft = (event) =>
+  event?.caughtInAir && !event.diving && !event.receive && !event.reached && !event.bag && event.riseAt == null
+    ? ease(event.height / profile(event.actor).stature, ...CATCH.shoulders) : 0
 // On a bag he keeps his foot where it is and has his own way up (`tiptoe`).
 const tallFor = (event) => event?.bag ? 0 : overHead(event)
 const TOES_IN = 0.06 // metres
@@ -1304,7 +1308,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const receive = role > 2 && event && !event.bag && !event.receive &&
     !event.diving && !event.riseAt && !event.reachOnly && !event.tags?.length
     ? ease(event.height, 0.68, 1.24) : 0
-  const present = receive * ease(dt, -0.71, -0.27) * (1 - ease(dt, -0.028, 0.023))
+  // Under a fly his glove hangs until the ball is nearly down, then goes up in one move.
+  const lifts = aloft(event)
+  const present = receive * ease(dt, lerp(-0.71, -0.5, lifts), lerp(-0.27, -0.2, lifts)) * (1 - ease(dt, -0.028, 0.023))
   const cushion = receive * ease(dt, 0, 0.103) * (1 - ease(dt, 0.103, 0.257)) * (1 - throwMove)
   // Until the ball is hit he waits, bends and hops into his stance.
   const pitched = role > 2 && !actor.hold && play.pitch && play.pitch.call !== 'Pickoff'
@@ -1869,7 +1875,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
         // from a base, or to tag a runner, he would otherwise go round the ball in a circle.
         const ahead = (pivots || tag) && dt > 0 ? forward(headingFor(actor, poseAt(actor.track, event.at).position, event.at, event, incoming, outgoing, cover, square, contact, sideways)) : front
         const depth = pocket.clone().sub(neck).dot(ahead)
-        const space = (tossed ? 0.3 : event.bag ? 0.34 : 0.365 - 0.06 * low) - 0.165 * overHead(event)
+        // A fly over his shoulders he takes with a bent arm, the glove a little out in front of his cap.
+        const space = (tossed ? 0.3 : event.bag ? 0.34 : 0.365 - 0.06 * low - 0.075 * aloft(event)) - 0.165 * overHead(event)
         receiveBack = clamp(space - depth, 0, 0.8) * field
         neck.addScaledVector(ahead, -receiveBack)
         pelvis.addScaledVector(ahead, -(tossed ? 0.8 : event.bag ? 0.75 : 0.88) * receiveBack)
@@ -2219,6 +2226,8 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // After a backhand he looks at the ball until he has it in his hand.
   const downOnIt = event?.throwAt - event?.at > 0.9 ? event.form?.backhand ?? 0 : 0
   const facesHand = downOnIt * ease(dt, 0, 0.2) * (1 - ease(dt, 0.6, 0.9))
+  // After an easy fly his head comes down as soon as the ball is in the glove.
+  const easy = fly ? fly.up * (1 - fly.high) * (1 - fly.over) * (1 - fly.run) : 0
   const ballLook = lerp(
     // His eyes go down to a low ball more than his head does: the face stays up
     // against the flat back and dips only a little at the pickup.
@@ -2229,7 +2238,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     ),
     -0.08 - checks - 0.55 * Math.max(beside * (1 - ease(dt, 0.26, 0.5)), facesHand),
     // He watches a ground ball until it is at his hip.
-    Math.max(faceThrow, catcher, fly ? ease(dt, 0.5 * fly.hang, fly.hang + 0.32) : ease(dt, lerp(0.018, 0.14, Math.max(beside, downOnIt)), lerp(0.328, 0.42, beside) + 0.35 * downOnIt)),
+    Math.max(faceThrow, catcher, fly ? ease(dt, lerp(0.5 * fly.hang, 0.04, easy), lerp(fly.hang + 0.32, 0.3, easy)) : ease(dt, lerp(0.018, 0.14, Math.max(beside, downOnIt)), lerp(0.328, 0.42, beside) + 0.35 * downOnIt)),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
   // A man looking where he runs keeps it level too.
@@ -2792,18 +2801,23 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       hand.lerp(up, target * (glove ? 1 : 0.85))
     }
     if (present) {
-      const height = clamp(event.height - neck.z - 0.14, -0.43, 0.018)
+      // For a ball in the air over his shoulders the glove waits up beside his head, a little
+      // under where the ball will come, and never in front of his face.
+      const over = aloft(event)
+      const height = clamp(event.height - neck.z - 0.14, -0.43, lerp(0.018, 0.2 * style.stature, over))
       const ready = glove
         // Before a long stretch the glove waits in front of his face.
-        ? facing(neck, side * lerp(0.245, 0.06, longArm), lerp(0.366, 0.33, longArm), lerp(height, 0.09, longArm))
+        ? facing(neck, side * lerp(lerp(0.245, 0.27, over), 0.06, longArm), lerp(lerp(0.366, 0.3, over), 0.33, longArm), lerp(height, 0.09, longArm))
         : form?.kind === 'two'
-          ? facing(neck, side * 0.16, 0.33, height - 0.05)
+          ? facing(neck, side * lerp(0.16, 0.2, over), lerp(0.33, 0.27, over), height - 0.05)
           : facing(neck, side * 0.181, 0.237, -0.271)
       const together = form?.kind === 'two' ? ease(dt, -0.68, -0.3) : 0.68 * ease(dt, -0.56, -0.33)
       hand.lerp(ready, present * (glove ? 1 : together))
     }
     if (field) {
       let target = pocket
+      // Under a fly the glove is still on its way up when the ball comes into it.
+      const rises = glove && lifts ? Math.min(field, lerp(field, ease(dt, -0.3, -0.012), lifts)) : field
       // Two hands on a ball he is square to. On the run or at full
       // reach the bare arm goes out the other way for balance.
       if (!glove) {
@@ -2812,7 +2826,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
           target = facing(neck, side * lerp(0.4, 0.42, form.backhand), lerp(0.06 + 0.16 * low, -0.7, form.backhand), lerp(-0.33, 0.24, form.backhand))
         else target = pocket.clone().lerp(facing(neck, 0.22 * side, 0.18, -0.23), 0.191 + 0.798 * (1 - low))
       }
-      hand.lerp(target, field)
+      hand.lerp(target, rises)
     }
     // On a long stretch the free arm is out low to the side as he strides, and it
     // stays there until he comes off it.
@@ -3114,15 +3128,21 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       const running = stroke.elbow.clone().sub(shoulder.clone().lerp(stroke.hand, 0.5))
       pole.lerp(running.setLength(1.51), free)
     }
+    if (!glove && form?.kind === 'two') pole.lerp(facing(new V(), side * 0.6, 0.15, -1), lifts * field * (1 - throwMove))
     if (glove) {
       pole.lerp(
         facing(new V(), side * 1.28, -0.32 * high - 0.15, -0.59),
         field * (1 - 0.81 * high * ease(dt, 0.024, 0.19)),
       )
+      // With both hands up over his cap his elbows are down in front of his shoulders, not out by his ears.
+      if (!fly) pole.lerp(facing(new V(), side * 0.6, 0.15, -1), lifts * field * (1 - throwMove))
       // Under a fly his elbow is below the glove, not out to the side of it.
       // Down from over his head it bends out to his side and ahead, not behind his face.
       const above = (fly?.high ?? 0) * ease(hand.z - shoulder.z, 0.1, 0.4)
-      if (fly) pole.lerp(facing(new V(), side * lerp(0.45, 1, above), lerp(-0.2, 0.5, above), lerp(-1, -0.4, above)), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
+      // For one a little over his cap the arm is bent, with the elbow out at the height of his shoulder.
+      // On the way up and down the elbow is under the glove.
+      const bent = fly ? fly.up * (1 - fly.high) * (1 - fly.run) * ease(dt, -0.22, -0.04) * (1 - ease(dt, 0.04, 0.25)) : 0
+      if (fly) pole.lerp(facing(new V(), side * lerp(lerp(0.45, 1, bent), 1, above), lerp(lerp(-0.2, 0.05, bent), 0.5, above), lerp(lerp(-1, -0.5, bent), -0.4, above)), ease(dt, -0.75, -0.45) * (1 - ease(dt, fly.end, fly.end + 0.3)) * (1 - throwMove))
       // Far across his body, the elbow hangs under the arm, clear of his chin.
       pole.lerp(facing(new V(), 0, 0.3, -1), Math.min(1, shoulderFront / 0.15) * (1 - above))
     } else if (flip) {

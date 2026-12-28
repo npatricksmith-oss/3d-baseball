@@ -9,7 +9,7 @@ import { profile } from './profiles.js'
 export const CATCH = {
   waist: 0.95, // at or above: fingers up. Below: fingers down.
   chest: 1.25, // a basket catch is only ever between the waist and here
-  overhead: 2.0, // above this he reaches with the glove alone
+  overhead: 2.1, // above this he reaches with the glove alone
   shoulderWidth: 0.22, // still this far off the middle of his chest after his last step across: one hand
   acrossSpeed: 4, // moving across or back faster than this: one hand
   stretch: 1.1, // a catch this far off the bag is a one-handed stretch
@@ -24,6 +24,9 @@ export const CATCH = {
   lineUp: 0.55, // most his last steps carry him sideways to get behind it
   easyFly: 1.2, // an outfielder takes a fly at or above this with the glove alone
   runningFly: 3.5, // and one below it when he runs at least this fast
+  behind: 0.08, // the ball comes in this far to the glove side of the middle of his chest
+  beside: 0.14, // a fly for the glove alone: this far, beside his head and not in front of his face
+  shoulders: [1.45, 1.75], // from here up a ball is over his shoulders
 }
 // Most outfielders do. One in four still brings the other hand up beside it.
 const gloveAlone = (actor) => (actor.id & 127) >= 7 && (actor.playerId ?? actor.id) % 4 !== 3
@@ -112,9 +115,16 @@ export function lineUp(event) {
   if (!form || form.kind === 'dive' || event.bag || event.reachOnly || event.receive || event.tags?.length)
     return null
   const out = across(form.facing)
-  const wide = form.offset.dot(out) + 0.08 * throwingSide
+  const wide = form.offset.dot(out) + gloveSide(event) * throwingSide
   const back = form.backhand ?? 0
   return out.multiplyScalar(lerp(stepAcross(wide), wide - (CATCH.backhand + 0.08) * throwingSide, back))
+}
+
+// How far to the glove side of the middle of his chest he wants the ball.
+export function gloveSide(event) {
+  const { form } = event
+  const alone = form.kind === 'one' && event.caughtInAir && form.fingers > 0 && !form.backhand
+  return lerp(CATCH.behind, CATCH.beside, alone ? ease(form.height, ...CATCH.shoulders) : 0)
 }
 
 // How much of that step he has taken, `dt` seconds after the catch.

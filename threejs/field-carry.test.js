@@ -27,7 +27,10 @@ test('fielders present the web, give with the catch and recover the glove after 
       const relative = pose => pose.arms[pose.gloveArm].hand.clone().sub(pose.neck)
       if (!e.bag && !e.riseAt && e.height > 1.5 && (throwAt == null || throwAt - at > 0.4)) {
         const start = relative(sample(at - 0.4))
-        assert.ok(start.z > -0.24, 'present the glove above the waist before reaching')
+        // Under a fly the glove comes up later (MOTION-REFERENCES.md, "Outfielders taking a fly"): at his belt
+        // or above it 0.4 s before the ball, at his chest 0.3 s before it.
+        if (e.caughtInAir) assert.ok(start.z > -0.5 && relative(sample(at - 0.3)).z > -0.24, 'bring the glove up before the ball is there')
+        else assert.ok(start.z > -0.24, 'present the glove above the waist before reaching')
         const contact = fieldingAt(play, events, at, timing.contact, park.base)
         assert.equal(contact.actor, actor)
         assert.ok(contact.ball.distanceTo(e.point) < 1e-6)

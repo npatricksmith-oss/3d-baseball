@@ -1545,6 +1545,24 @@ checker who was told only which row was real listed what was different. Clips ar
 | [Ramos comes in on a fly](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/77ec0b79-f9bb0039-f6241258-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:16–0:21 | A low one on the run: back flat, one arm far behind him, the glove swings on under him past the knee and comes up in front. | `low` in `fly-hands.js`, `bowOver` in `fielding-body.js` |
 | [Gurriel's running catch](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/9a8ac5dd-7f6f2b78-46991cf1-csvm-diamondx64-asset_1280x720_59_4000K.mp4), slow replay 0:20–0:22, and [Siani over the shoulder](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/17/f1e46e03-fceb6d85-2545da14-csvm-diamondx64-asset_1280x720_59_4000K.mp4), 0:16–0:20 | Over the shoulder: head right back, chest behind the hips, the other arm out level. The glove and his eyes stay up for more than half a second. | `over` in `fly-hands.js`, the arch and `chinUp` in `defense.js` |
 
+**Revised 2026-12-28 (play report #1049, two more rounds of checkers against the first two clips).** The game now has
+him take a fly over his cap and not at his eyes (`docs/calibration/2026-12-28-fly-above-the-eyes.md`), and the drawing
+goes with it:
+
+| What the real men do | In the viewer |
+| --- | --- |
+| The glove is on the glove side of his face, which stays in view; it never waits in front of his eyes | `gloveSide`, `CATCH.beside` in `catch-form.js`; the ready point under `aloft` in `defense.js` |
+| The glove is still on its way up when the ball comes into it, and the elbow is under it on the way | `rises` and `bent` in `defense.js` |
+| A fly a little over his cap he takes with a bent arm and stands straight under it; he leans away only under one far over his head | `high` and `up` in `fly-hands.js` |
+| After the catch the glove gives down beside his cheek and his head comes down at once | `give` in `gloveAt`; `easy` in `defense.js` |
+| The other arm is a little out from his hip as the glove goes up | `out` in `bareAt` |
+| With both hands up, his elbows are down in front of his shoulders, not out by his ears | the two-hand pole under `lifts` in `defense.js` |
+| With a throw to make the hands come down together to his chest, not in one frame | `high` in `gatherBall`, `exchange.js` |
+
+**Still different:** the real men walk or drift under the ball and ours stands on two planted feet (the recording);
+with nobody on base ours throws the ball in after 0.75 to 0.9 s and the real men take about 2 s (the game); a ball
+that the game has him take 2.1 m up or more needs an almost straight arm.
+
 He dives off one foot with both arms out, and his legs swing up behind him as his chest stops (`fielder-dive.js`).
 Going back for a ball he keeps his eyes on it over his shoulder for the first second (`FIRST_LOOK_S` in `eyes.js`).
 All angles and times are **by eye**. How soon he stops after the catch and gets up from a dive comes from the recording.
