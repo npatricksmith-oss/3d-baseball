@@ -119,3 +119,116 @@ fn he_places_a_pitch_too_little_along_its_bend() {
         );
     }
 }
+
+/// Compare the covariance the hitter predicts with actual errors on correctly
+/// identified four-seamers. Reflect horizontal errors to the pitcher's arm
+/// side and center both axes, since late break also biases the mean (#1025).
+#[test]
+fn his_errors_across_and_in_height_go_together_as_he_believes() {
+    // [n, across², height², across × height, his own three, across, height]
+    let mut sum = [0.0f64; 9];
+    for seed in 4000..4016 {
+        let mut g = Game::with_population(seed, true, &bb_game::population::Population::default());
+        while let Some(st) = g.step_pitch() {
+            let r = &st.record;
+            let (Some(d), Some(p)) = (&r.decision, r.plate) else {
+                continue;
+            };
+            if r.ty != bb_observe::PitchType::FourSeam || d.aim.ty != r.ty {
+                continue;
+            }
+            let arm = r.release.r.x.signum();
+            let (ex, ez) = (p.x - d.aim.mean.x, p.z - d.aim.mean.y);
+            let c = d.aim.cov.r;
+            for (s, v) in sum.iter_mut().zip([
+                1.0,
+                ex * ex,
+                ez * ez,
+                arm * ex * ez,
+                c[0][0],
+                c[1][1],
+                arm * c[0][1],
+                arm * ex,
+                ez,
+            ]) {
+                *s += v;
+            }
+        }
+    }
+    assert!(sum[0] > 1000.0, "{} four-seams", sum[0]);
+    let xx = sum[1] - sum[7].powi(2) / sum[0];
+    let zz = sum[2] - sum[8].powi(2) / sum[0];
+    let xz = sum[3] - sum[7] * sum[8] / sum[0];
+    let real = xz / (xx * zz).sqrt();
+    let believed = sum[6] / (sum[4] * sum[5]).sqrt();
+    println!(
+        "four-seams {}: his errors correlate {real:.3}, he believes {believed:.3}; height error over his doubt, squared {:.2}",
+        sum[0],
+        zz / sum[5]
+    );
+    // Tilting the spin toward the throwing arm trades lift for sideways
+    // movement. Arm-side x is negative in world coordinates for a righty.
+    assert!(
+        real < -0.1 && believed < -0.1,
+        "expected negative arm-side correlation, got {real} and {believed}"
+    );
+    assert!(
+        (real - believed).abs() < 0.15,
+        "his errors correlate {real:.3}, he believes {believed:.3}"
+    );
+}
+
+/// A mirrored fastball reverses the cross term. Uncertainty in the batter's
+/// picture must cancel at the plate, where only real pitch variation remains.
+#[test]
+fn movement_covariance_respects_the_target_and_pitchers_hand() {
+    use bb_agents::batter::{Bank, BiasPrior, CURVE_WEBER, eye_point};
+    use bb_game::pa::{Matchup, break_doubt};
+    use bb_observe::{Hand, PitchType, ReleaseObs};
+
+    let mut signs = Vec::new();
+    for throws in [Hand::Left, Hand::Right] {
+        let mut mu = Matchup::for_hands(throws, Hand::Right);
+        let sc = &mu.scouting;
+        let doubts = break_doubt(&mu, sc);
+        let fastball = sc
+            .types
+            .iter()
+            .find(|t| t.ty == PitchType::FourSeam)
+            .unwrap();
+        let bank = Bank::new(
+            sc,
+            &sc.usage,
+            &ReleaseObs {
+                t: 0.0,
+                r: fastball.release,
+                sigma: 0.05,
+            },
+            eye_point(mu.batter.bats, mu.batter.height),
+            &doubts,
+            BiasPrior {
+                ang: 0.0003,
+                tau_rel: 0.03,
+                curve: CURVE_WEBER,
+            },
+        );
+        mu.model_error = None;
+        let exact = break_doubt(&mu, sc);
+        assert_eq!(bank.hyps.len(), doubts.len());
+        for ((h, d), e) in bank.hyps.iter().zip(doubts).zip(exact) {
+            assert_eq!(e.picture_xz, 0.0);
+            assert_eq!(e.pitch_xz, d.pitch_xz);
+            assert!(d.picture_xz.abs() <= d.picture[0] * d.picture[1] + 1e-12);
+            assert!(d.pitch_xz.abs() <= d.pitch[0] * d.pitch[1] + 1e-12);
+            let plate = h.plate_cov().r;
+            assert!((plate[0][1] - d.pitch_xz).abs() < 1e-12);
+            assert!((plate[1][0] - d.pitch_xz).abs() < 1e-12);
+            if h.ty == PitchType::FourSeam {
+                assert!(d.picture_xz.abs() > 1e-6 && d.pitch_xz.abs() > 1e-6);
+                signs.push((d.picture_xz, d.pitch_xz));
+            }
+        }
+    }
+    assert_eq!(signs.len(), 2);
+    assert!(signs[0].0 * signs[1].0 < 0.0 && signs[0].1 * signs[1].1 < 0.0);
+}
