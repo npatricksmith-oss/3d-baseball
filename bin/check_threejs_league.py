@@ -501,6 +501,10 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     final = "{} {}, {} {}".format(names[result["away"]], result["runs"][0], names[result["home"]], result["runs"][1])
     window, where = page.locator("#highlights-dialog"), page.locator("#reel-where")
     place = page.input_value("#plays"), page.locator("#clock").inner_text()
+    # The last highlight returns to the modal automatically. Give a software
+    # renderer time to show Leave highlights before the reel finishes at 2×.
+    speed = page.input_value("#speed")
+    page.select_option("#speed", ".25")
     page.keyboard.press("b")
     click("Watch the highlights")
     expect(where).to_contain_text("Highlight 1 of")
@@ -531,6 +535,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     expect(page.locator("#plays option")).to_have_count(plays)
     expect(page.locator("#clock")).to_have_text(place[1])
     expect(page.locator("#league")).to_have_text("Back to Hub")
+    page.select_option("#speed", speed)
     print("Watched the highlights and opened them again from the launcher.")
 
 
