@@ -467,7 +467,9 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     page.get_by_label("Saved leagues").select_option("Second try")
     with capture("open") as twin:
         click("Open league")
-    different = {"name", "revision"}
+    # News reading progress is keyed by league name and seed, outside the save.
+    assert twin.value.json()["newsRead"] == 0
+    different = {"name", "revision", "newsRead"}
     assert {k: v for k, v in twin.value.json().items() if k not in different} == \
         {k: v for k, v in later.items() if k not in different}
     assert not list(saves.glob(".copy*"))
@@ -830,13 +832,17 @@ def walkthrough(page, session, saves):
     screenshot("box")
     statistics(page, capture, click, screenshot, after)
     read_news(page, capture, click, screenshot, result)
+    # The News screen marks the latest items as read without changing the save.
+    latest = max([after["newsRead"]] + [item["stamp"] for item in after["news"]])
+    after = {**after, "newsRead": latest}
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():
         expect(page.locator(key)).to_have_value(value)
     expect(page.locator("#scoreboard")).to_be_hidden()
-    with capture("open"):
+    with capture("open") as read:
         click("League")
+    assert read.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
     # Losing access after a successful save should offer a read of this
     # league, even if another launcher is still holding the lock.
