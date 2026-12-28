@@ -1,0 +1,158 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PerspectiveCamera, Vector3 as V } from 'three'
+import { broadcastPanels, PANEL_VIEW } from './broadcast-panels.js'
+import { shotAt } from './camera.js'
+import { helmetPivot } from './head.js'
+import { momentAt, stagedPlay } from './moment.js'
+import { fitMound } from './mound.js'
+import { exportReplay } from './replay-fixtures.js'
+import { review } from './review.js'
+import { playStart } from './swing.js'
+import { pitchEnd } from './tracks.js'
+import { umpires, umpirePose } from './umpires.js'
+
+const sizes = [[1280, 484, 190], [1600, 920, 210], [844, 280, 0], [390, 664, 0], [768, 730, 170]]
+
+function lens({ position, target, fov, near = .1 }, aspect) {
+  const camera = new PerspectiveCamera(fov, aspect, near, 500)
+  camera.up.set(0, 0, 1)
+  camera.position.copy(position)
+  camera.lookAt(target)
+  camera.updateMatrixWorld()
+  return camera
+}
+
+function body(pose, park, time) {
+  fitMound(pose, park, time)
+  const place = p => new V(p.x * pose.mirror, p.y, p.z + pose.moundLift)
+  return {
+    head: place(helmetPivot(pose)).add(new V(0, 0, .14)),
+    neck: place(pose.neck), hip: place(pose.pelvis),
+    feet: pose.legs.map(l => place(l.ankle)),
+  }
+}
+
+function check(camera, points, message, clear = () => true) {
+  for (const point of points) {
+    const p = point.clone().project(camera)
+    if (!(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1 && clear(p)))
+      assert.fail(message + ' ' + point.toArray() + ' projected ' + p.toArray())
+  }
+}
+
+const ends = b => [b.head, b.neck, b.hip, ...b.feet]
+
+test('pitch framing keeps the lead and both bags clear across parks, hands and screens', t => {
+  let seconds = 0, frames = 0, corners = 0, loaded = 0, empty = 0, pickoffs = 0, steals = 0, hits = 0
+  const hands = new Set()
+  const crew = umpires()
+  for (const [seed, site] of [[243, null], [4, 11]]) {
+    const { plays, park } = exportReplay(seed, null, site, true)
+    const d = park.base / Math.SQRT2
+    for (const [i, raw] of plays.entries()) {
+      const info = review(raw)
+      const { timing, events } = info
+      const bases = raw.pitch.before.bases
+      const shot = time => shotAt(PANEL_VIEW, time, timing, events, raw)
+      if (raw.pitch.call === 'Pickoff') {
+        assert.equal(shot(0).mode, 'broadcast-base')
+        pickoffs++
+        continue
+      }
+      if (timing || events.some(e => e.throwAt != null || e.tags.length)) {
+        if (timing) hits++
+        else steals++
+        for (const time of [raw.duration, ...events.flatMap(e => [e.at, ...e.tags.map(tag => tag.at)])])
+          assert.deepEqual(shot(time), shotAt('broadcast', time, timing, events, raw))
+      }
+      if (bases.every(x => x == null)) empty++
+      if (bases.every(x => x != null)) loaded++
+      const hasSecond = bases[1] != null
+      if (hasSecond) seconds++
+      const play = hasSecond ? stagedPlay(raw, park, plays[i + 1]) : raw
+      const staged = hasSecond ? review(play) : info
+      const hitter = play.actors.find(a => a.id === play.batter)
+      const pitcher = play.actors.find(a => a.fielding && (a.id & 127) === 1)
+      const runner = bases.map(id => play.actors.find(a => !a.fielding && a.id === id))
+      const end = timing?.contact ?? pitchEnd(play, events) ?? Math.min(info.ballEnd, play.ball.at(-1)[0])
+      const start = playStart(play)
+      const times = [start, 0, end]
+      if (hasSecond) {
+        hands.add(Math.sign(hitter.track[0][1][0]))
+        for (let time = start; time < end; time += .15) times.push(time)
+      }
+      for (const time of times) {
+        if (shot(time).mode !== 'broadcast-pitch') continue
+        const where = [seed, i, time].join('/')
+        const { poseOf } = momentAt(play, time, staged, park)
+        const pose = actor => body(poseOf(actor), park, time)
+        const men = runner.map(a => a && pose(a))
+        const arm = pose(pitcher), bat = pose(hitter)
+        const blockers = !hasSecond ? [] : [
+          ...play.actors.filter(a => a.fielding && [4, 6].includes(a.id & 127)).map(pose),
+          body(umpirePose(play, crew[2], time, staged.events, park.base, staged.timing), park, time),
+        ]
+        for (const [w, h, score] of sizes) {
+          const { bottom, main, insets } = broadcastPanels(play, time, park.base, w, h, score)
+          const camera = lens(main, w / (h - bottom))
+          const place = where + '/' + w
+          const clear = p => {
+            const x = (1 + p.x) * w / 2, y = (1 + p.y) * (h - bottom) / 2 + bottom
+            return !insets.some(box => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
+          }
+          check(camera, [new V(), new V(0, 2*d, 0), ...ends(arm), ...ends(bat)], place + ' duel', clear)
+          if (hasSecond) {
+            const man = men[1]
+            check(camera, ends(man), place + ' second', clear)
+            // A runner in front of the mound must not mask the pitcher's
+            // torso. Check other bodies nearer the lens against his, too.
+            const top = man.head.clone().project(camera)
+            const hip = arm.hip.clone().project(camera)
+            assert.ok(top.y < hip.y || Math.abs(top.x - hip.x) > .1, place + ' covers pitcher')
+            for (const other of blockers) {
+              const near = other.hip.clone().project(camera)
+              const mid = man.hip.clone().lerp(man.neck, .5).project(camera)
+              if (near.z < -1 || near.z >= mid.z) continue
+              const span = other.head.clone().project(camera).y - near.y
+              assert.ok(Math.abs(near.x - mid.x) * camera.aspect > .45 * span ||
+                Math.abs(near.y - mid.y) > span, place + ' runner obscured')
+            }
+            frames++
+          }
+          for (const box of insets) {
+            const man = men[box.start - 1]
+            check(lens(box, box.w / box.h),
+              [new V((2 - box.start) * d, d, 0), ...man ? ends(man) : []], place + ' base ' + box.start)
+            corners++
+          }
+        }
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({ seconds, frames, corners, loaded, empty, pickoffs, steals, hits }))
+  assert.equal(hands.size, 2)
+  for (const count of [seconds, frames, corners, loaded, empty, pickoffs, steals, hits]) assert.ok(count)
+})
+
+test('blank bases keep both bag cameras, clear of the score and open panels', () => {
+  const blank = { actors: [] }
+  const views = (...args) => broadcastPanels(blank, 0, 27.432, ...args)
+  for (const [w, h, score] of [...sizes, [375, 575, 0]]) {
+    const { bottom, main, insets } = views(w, h, score)
+    const [first, third] = insets
+    assert.deepEqual(insets.map(box => box.start), [1, 3])
+    assert.ok(first.x + first.w <= third.x)
+    assert.ok(h - first.y - first.h >= score)
+    assert.ok(bottom < h / 3)
+    for (const box of insets) {
+      assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= w && box.y + box.h <= h)
+      assert.ok(box.w >= 80 && box.h >= 48)
+    }
+    const camera = lens(main, w / (h - bottom))
+    assert.ok(new V(19.4, 19.4, 0).project(camera).x < new V(-19.4, 19.4, 0).project(camera).x)
+  }
+  const tracking = { left: 1020, right: 1268, top: 12, bottom: 450 }
+  assert.deepEqual(views(1280, 484, 190, [tracking]).insets.map(box => box.start), [1])
+  assert.equal(views(380, 95).insets.length, 0)
+})
