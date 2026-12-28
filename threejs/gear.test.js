@@ -154,6 +154,44 @@ test('the leather clears the moving ball through the whole exchange on either ha
   ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks`)
 })
 
+test('the supporting fingertips stay clear of the ball on a two-handed pickup', (ctx) => {
+  const v = new Vector3()
+  let samples = 0
+  for (const seed of [3, 7]) {
+    const game = wholeGame(seed)
+    for (const play of game.plays) {
+      const { events, timing } = review(play)
+      for (const event of events) {
+        if (event.throwAt == null || event.height > 0.3 || event.reachOnly || bareHanded(event)) continue
+        const world = new Group()
+        let move
+        // Check the rise as well as the first touch. The open fingers
+        // on the back of the glove can reach farther in as he lifts it.
+        for (let tick = 0; tick <= 10; tick++) {
+          const t = event.at + tick / 100
+          const held = fieldingAt(play, events, t, timing?.contact ?? 0, game.park.base, game.park)
+          if (held?.actor !== event.actor) continue
+          const { pose, ball } = held
+          const bare = pose.arms[1 - pose.gloveArm]
+          if (ball !== pose.arms[pose.gloveArm].hand || !(bare.open > 0.75) || bare.hand.distanceTo(ball) > 0.17) continue
+          move ??= playerRig(world, athlete, event.actor, 1, pose.gloveArm)
+          move(pose, t)
+          world.updateMatrixWorld(true)
+          const hand = world.getObjectByName(pose.gloveArm ? 'Hand_l' : 'Hand_r')
+          let nearest = Infinity
+          for (let i = 0; i < hand.geometry.attributes.position.count; i++)
+            nearest = Math.min(nearest, hand.getVertexPosition(i, v).applyMatrix4(hand.matrixWorld).distanceTo(ball))
+          assert.ok(nearest > BALL_RADIUS, `supporting finger ${nearest} m from ball center at ${t}`)
+          samples++
+        }
+        move?.dispose()
+      }
+    }
+  }
+  assert.ok(samples, 'no two-handed pickups')
+  ctx.diagnostic(`${samples} supporting hand poses`)
+})
+
 test('each position gets its own web and glove outline', () => {
   for (const arm of [0, 1]) {
     const gloves = Array.from({ length: 9 }, (_, i) => glove(i + 1, arm))

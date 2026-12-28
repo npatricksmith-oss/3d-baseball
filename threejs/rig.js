@@ -14,7 +14,7 @@ import { backCurve, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
-import { mitt } from './hands.js'
+import { mitt, supportHand } from './hands.js'
 
 const ivory = '#f8f7ed'
 
@@ -316,7 +316,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // Both levels of detail and the tucked uniform follow the same back.
     if (catcher) p = fitKneePads(p, style.build * 0.96)
     const hips = pelvisTurn(p)
-    const wrists = applyPose(p, pivot, caps, cuffs, hips)
+    const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t)

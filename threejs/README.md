@@ -1303,7 +1303,8 @@ baseman, or **Batter** for the hitter (issue 226).
   the bare hand. The binding rolls back until the ball clears the edge.
   The handoff in `exchange.js` or `tags.js` sets that progress for the
   leather. The glove never drives the ball. On the mound the heel also
-  gives on low pickups. See `hands.js` and `glove-pattern.js`.
+  gives on low pickups. The fingers backing a low catch curl outside the
+  pocket while the wrist stays put. See `hands.js` and `glove-pattern.js`.
 
   The models and leather grain are original. Photo studies covered the
   [infield glove](https://www.directsports.com/products/2026-wilson-a2000-classics-series-1786-11-5-infield-baseball-glove-wbw104109115),

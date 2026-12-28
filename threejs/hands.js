@@ -10,6 +10,20 @@ const roll = new Vector3(0.58, 0, -0.815).normalize()
 const up = new Vector3(0, 1, 0)
 const cuff = new Vector3(0.076, 0, -0.068)
 
+// A loose hand backing a low catch can point straight through the
+// heel. Fold just the free digits as the two hands meet. Do this after
+// the wrists have been solved, fading out as the throwing grip takes over.
+export function supportHand(p) {
+  const i = 1 - p.gloveArm, bare = p.arms[i]
+  if (bare.fingers || !(bare.open > 0.4)) return p
+  const distance = bare.hand.distanceTo(p.arms[p.gloveArm].hand)
+  const tuck = ease(bare.open, 0.4, 0.7) * (1 - ease(distance, 0.16, 0.23))
+  if (!tuck) return p
+  const arms = p.arms.slice()
+  arms[i] = { ...bare, open: bare.open * (1 - tuck), fist: lerp(bare.fist ?? 0, 0.75, tuck) }
+  return { ...p, arms }
+}
+
 export function mitt(parent, position, team, far = false) {
   const cut = position === 1 ? 'pitcher' : position === 2 ? 'catcher' : position === 3 ? 'first'
     : position >= 7 && position <= 9 ? 'outfield' : 'infield'
