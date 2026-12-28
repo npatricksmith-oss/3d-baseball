@@ -218,7 +218,9 @@ def kind_levels(men):
     """The four kinds against the same hand and the other: each hitter weighted as in `gaps`, left- and
     right-handed hitters equally. Then the BABIP gap split into the mix and the hit rates."""
     level = {}
+    mix = rate = 0.0
     for hand in "LR":
+        hand_mix = hand_rate = 0.0
         total, weight = collections.defaultdict(lambda: [0.0, 0.0]), collections.Counter()
         for _, s, o in (m for m in men if m[0] == hand):
             a, b, n, m = kind_rates(s), kind_rates(o), kind_bases(s), kind_bases(o)
@@ -228,13 +230,26 @@ def kind_levels(men):
                     total[k][0] += w * a[k]
                     total[k][1] += w * b[k]
                     weight[k] += w
+            # Decompose before averaging. A player can have no balls of a
+            # given kind on one side. In that case assign the whole difference
+            # to the mix, since the change in hit rate is unobserved.
+            ns, no = n["all hit"], m["all hit"]
+            if ns and no:
+                w = ns * no / (ns + no)
+                for kind in KINDS:
+                    share, hit = kind + " in play%", kind + " hit"
+                    hs = a[hit] if n[hit] else b[hit]
+                    ho = b[hit] if m[hit] else a[hit]
+                    hand_mix += w * (b[share] - a[share]) * (hs + ho) / 200
+                    hand_rate += w * (a[share] + b[share]) * (ho - hs) / 200
+        if weight["all hit"]:
+            mix += hand_mix / (2 * weight["all hit"])
+            rate += hand_rate / (2 * weight["all hit"])
         level[hand] = {k: [x / weight[k] for x in total[k]] for k in total}
     out = {k: [(level["L"][k][i] + level["R"][k][i]) / 2 for i in (0, 1)] for k in level["L"] if k in level["R"]}
-    mix = rate = 0.0
-    for k in KINDS:
-        (s0, s1), (h0, h1) = out[k + " in play%"], out[k + " hit"]
-        mix += (s1 - s0) / 100 * (h0 + h1) / 2
-        rate += (s0 + s1) / 200 * (h1 - h0)
+    if "all hit" in out:
+        same, other = out["all hit"]
+        assert abs(mix + rate - (other - same)) < 1e-10
     return out, {"mix": mix, "rates": rate}
 
 
@@ -255,6 +270,8 @@ def print_kinds(men, leagues):
         return (sum((x - m) ** 2 for x in xs) / (len(xs) - 1)) ** 0.5 * scale
     print(f"\n{'batted balls':<16}{'same':>8}{'other':>8}{'gap':>9}")
     for k in [k + "%" for k in KINDS] + [k + " hit" for k in KINDS] + ["all hit"]:
+        if any(k not in d[0] for d in draws):
+            continue
         gap = lambda d, k=k: d[0][k][1] - d[0][k][0]
         p = 1 if k.endswith("%") else 3
         print(f"{k:<16}{mid(lambda d, k=k: d[0][k][0]):>8.{p}f}{mid(lambda d, k=k: d[0][k][1]):>8.{p}f}{mid(gap):>+9.{p}f} ±{error(gap):.{p}f}")

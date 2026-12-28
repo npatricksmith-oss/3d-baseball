@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-28, [pitch-reading experiment](calibration/2026-12-28-pitch-reading.md) (#1025, `fbb8af40`).** Runs per team-game 4.38 → 4.50 [4.40 → 4.37], K 20.0% [19.3%], BB 9.7% [9.6%], HR/PA 2.63% [2.44%], reached on BIP 33.2% [32.8%]. See §3 for the two sets and the note for the league splits.
+
 **2026-12-27, eight changes in one merge (PR #1013, `f71cbdbc`):** [hitters chase some bad pitches](calibration/2026-12-27-the-curve-still-to-come.md), [from a soft toss to a full throw](calibration/2026-12-27-kinds-of-throw.md), [quicker ground balls and infielders](calibration/2026-12-27-quick-ground-ball.md), [bunts](calibration/2026-12-27-bunts.md) (#899), [a slide costs time](calibration/2026-12-27-past-the-base.md) (#805), [the bare hand only for a last chance](calibration/2026-12-27-still-ball.md) (#672), [flies caught at the eyes](calibration/2026-12-27-fly-at-the-eyes.md) and [rare faults in live plays](calibration/2026-12-27-rare-live-faults.md) (#173, #174). Runs per team-game 4.82 → 4.55 [4.82 → 4.41] (MLB 4.45), K 19.9% [19.4%], BB 9.9% [9.8%] (MLB 8.2%), HR/PA 2.61% [2.54%], reached on BIP 32.9% [31.9%], GB hit .251 [.238] (MLB .242), LD hit .660 [.661] (MLB .68), FB hit .105 [.108] (MLB .129), PU hit .002 [.002], PA/team-game 39.2 [38.6], pitches/game 283 [276], steal attempts a game 1.88 [1.93], 82.3% [84.4%] safe. Before is PR #1012. The games ran on `bccd6001`, before the last repairs. **One rules warning** in set 1000 (`play_timeout`), corrected before the merge. **Open:** see §3.
 
 **2026-12-27, middle infielders before the first hop (PR #1007, `672b701e`).** The second baseman and shortstop stay on a close grounder through an uncertain early read. Ground-ball hits .246 → .245 [.242 → .242], runs per team-game 4.80 → 4.79 [4.83 → 4.82]. The two 300-game sets show little change in scoring. No rules warnings. See §3.
@@ -413,6 +415,26 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-28 (pitch-reading experiment, #1025, PR #1026)
+
+[Pitch-reading covariance](calibration/2026-12-28-pitch-reading.md) lets the batter use evidence about sideways movement to estimate height. Main `68a969f0` → `fbb8af40`, 300 games per set. No rules warnings. The same simulation sources are in `42ddba62`.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.38 → 4.50 | 4.40 → 4.37 |
+| PA/team-game | 39.0 → 39.3 | 38.7 → 39.1 |
+| Pitches/game | 281 → 283 | 278 → 280 |
+| K% | 19.8 → 20.0 | 19.4 → 19.3 |
+| BB% | 9.9 → 9.7 | 9.8 → 9.6 |
+| HR/PA % | 2.56 → 2.63 | 2.53 → 2.44 |
+| Reached on BIP % | 32.4 → 33.2 | 32.1 → 32.8 |
+| GB share % / hit rate | 55.2 / .247 → 56.2 / .248 | 55.6 / .241 → 55.2 / .247 |
+| LD share % / hit rate | 18.9 / .652 → 18.4 / .672 | 18.0 / .668 → 18.5 / .666 |
+| FB share % / hit rate | 18.2 / .104 → 17.9 / .108 | 18.4 / .102 → 18.6 / .104 |
+| PU share % / hit rate | 7.6 / .002 → 7.5 / .007 | 8.0 / .001 → 7.7 / .002 |
+
+Both sets had fewer walks and more batters reaching on balls in play. Home runs and scoring moved in opposite directions across the two sets. The difference in scoring between sets is unexplained. The separate 45-day league comparison uses the official batting lines for BABIP and wOBA.
 
 ### 2026-12-27 (eight changes in one merge, PR #1013)
 
@@ -2351,6 +2373,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2026-12-28, [pitch reading](calibration/2026-12-28-pitch-reading.md) (#1025).** The extra strikeouts against the same hand hid part of the shortfall in walks (#864) and the cost of opposite-hand pop-ups (#906). Bringing the strikeout gap closer to the majors also coincided with a smaller home-run gap. The overall advantage of facing the other hand fell from +.0132 to +.0008 wOBA, below the +.015 to +.045 goal in #831. Hold the change.
 
 **2026-12-21, coming into second and third (#119).** The stop on the bag from a full run was holding up the extra-base rates. A runner could arrive at full speed, decide on the bag, and still stop on it. With a real stop he had to commit about 0.4 s earlier, and first to third on a single fell from 31.7% to 22.3% [28.6% to 19.1%]. The turn past second and third (2026-12-22) gives most of it back: 28.4% [26.1%], runs 3.52 [3.46] against that main's 3.55 [3.49]. Any later fit of the go thresholds must be made with this arrival model.
 
