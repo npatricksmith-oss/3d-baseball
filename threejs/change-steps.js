@@ -178,7 +178,7 @@ const WALK_HIGH = 0.881
 const WALK_DROP = 0.072
 // Hips as a running foot lands or leaves.
 const JOG_HIPS = 0.846
-const STAND_HIPS = 0.857
+const STAND_HIPS = 0.885
 // How much less than in the recordings the foot of a walker comes up. Players
 // skim the ground with it.
 const SKIM = 0.55
