@@ -1300,11 +1300,13 @@ baseman, or **Batter** for the hitter (issue 226).
   ball. Both levels of detail hide the hand inside the glove and follow
   the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
   keeps its original curve. During the transfer the web opens toward
-  the bare hand. `glove-transfer.js` samples the recorded withdrawal once
-  to choose a single opening that clears the moving ball. The viewer
-  spreads that work across the preceding frames. A seek straight to the
-  throw completes the same calculation immediately. After the ball
-  leaves, the binding and web ease back over 105 ms. Rewinding or changing
+  the bare hand. For an ordinary gather, `glove-transfer.js` uses the
+  current hand position to flex the pocket without sampling other frames.
+  For constrained throws it checks the direction of the withdrawal. When
+  the hand crosses the heel, it fits a single turn to the recorded motion.
+  The viewer spreads that fit over preceding frames or finishes it on a
+  direct seek. After the ball leaves, the binding and web ease back over
+  105 ms. Rewinding or changing
   detail levels gives the same result. The small model keeps the open
   spaces between the web posts and the different finger lengths.
   The handoff in `exchange.js` or `tags.js` sets that progress for the

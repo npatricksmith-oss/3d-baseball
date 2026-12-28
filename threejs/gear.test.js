@@ -8,6 +8,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { bareHanded } from './bare-hand.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { canGather } from './exchange.js'
+import { prepareOpening, trackTransfer } from './glove-transfer.js'
 import { mitt } from './hands.js'
 import { reels } from './movement-fixtures.js'
 import { reel } from './pool-games.js'
@@ -136,6 +137,24 @@ function clearance(position, far) {
     return Math.sqrt(closest) - BALL_RADIUS
   }
 }
+
+test('a direct seek into a clean gather uses only the current pose', () => {
+  const sample = () => assert.fail('a clean gather should not reconstruct other frames')
+  for (const gloveArm of [0, 1]) for (const far of [false, true]) {
+    const event = { actor: { id: 6 }, at: 0, throwAt: 1, releaseHeight: 1.5, target: new Vector3(1, 0, 0) }
+    assert.ok(canGather(event))
+    assert.equal(prepareOpening(event, sample), false)
+    const world = new Group(), move = mitt(world, 6, 0, far)
+    const mesh = world.getObjectByName('mitt').children[0]
+    const arms = [{ hand: new Vector3() }, { hand: new Vector3() }]
+    const glove = { frame: new Matrix4(), close: 1, exchangeAt: 0.285, exchange: 1.1 }
+    arms[1 - gloveArm].hand.set(0, 0.04, 0)
+    trackTransfer(glove, event, glove.exchange * glove.exchangeAt, sample)
+    move({ arms, gloveArm, glove }, arms[gloveArm])
+    assert.equal(mesh.morphTargetInfluences[1], 1)
+    assert.ok(mesh.position.x > 0, 'pocket gives as the bare hand passes the rim')
+  }
+})
 
 test('the leather clears the moving ball through the whole exchange on either hand and at both distances', (ctx) => {
   const checks = new Map()

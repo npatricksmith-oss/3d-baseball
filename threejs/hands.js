@@ -44,7 +44,7 @@ export function mitt(parent, position, team, far = false) {
     glove.position.copy(arm.hand)
     glove.scale.y = p.gloveArm ? -1 : 1
     glove.quaternion.setFromRotationMatrix(p.glove.frame)
-    const exchange = openForTransfer(mesh, p.glove)
+    const exchange = openForTransfer(mesh, p)
     const low = position === 1 && p.moundLift
       ? ease(p.moundLift, 0, 0.055) * (1 - ease(arm.hand.z, 0.09, 0.25)) : 0
     const spread = Math.max(exchange, low)

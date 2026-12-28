@@ -3,6 +3,7 @@
 // Work from the recorded motion so a seek gives the same opening.
 import { Vector3 } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
+import { canGather } from './exchange.js'
 import { ease } from './axes.js'
 import { profile } from './profiles.js'
 
@@ -19,16 +20,25 @@ export function trackTransfer(glove, event, t, sample) {
   if (glove?.exchange > 0.26) poses.set(glove, { event, t, sample })
 }
 
+// The normal gather peels the bare hand away from the open pocket.
+// After a dive, or a high catch with time to set, the hands come
+// together in front of the chest. These need no reconstructed poses.
+function straightExit(event) {
+  return canGather(event) || event.diving ||
+    (!event.bag && !event.tags?.length && !event.receive &&
+      event.throwAt - event.at >= 1.2 && event.height >= 1.25 && event.releaseHeight >= 1.25)
+}
+
 function* withdrawal(event, start, sample) {
   const points = []
   const size = profile(event.actor).stature
   let wrist
-  for (let t = start; t < event.throwAt;) {
+  function probe(t, record) {
     const pose = sample(t)
     const i = pose.gloveArm
     const arm = pose.arms[i], hand = pose.arms[1 - i]
     const distance = hand.hand.distanceTo(arm.hand)
-    if (distance < 0.31 || !wrist) {
+    if (distance < 0.31 || t === start) {
       solveArm(arm, shoulderCap(pose, arm), i ? 1 : -1, size, pose.glove)
       const inverse = pose.glove.frame.clone().invert()
       const local = (p) => {
@@ -36,13 +46,40 @@ function* withdrawal(event, start, sample) {
         if (i) v.y *= -1
         return v
       }
-      if (!wrist) {
+      if (t === start) {
         solveArm(hand, shoulderCap(pose, hand), i ? -1 : 1, size)
         wrist = local(hand.wrist)
       }
-      if (distance > 0.006) points.push({ t, distance, point: local(hand.hand) })
+      const point = local(hand.hand)
+      if (record && distance > 0.006) points.push({ t, distance, point })
+      return { point, distance }
     }
+    return { distance }
+  }
+
+  const span = event.throwAt - start
+  const position = event.actor.id & 127
+  // Test the direction halfway through the bare hand's 100 ms reach
+  // in tags.js. When the ball heads out through the mouth, only the
+  // local leather needs to flex. On a slow return from the mound the
+  // throwing arm can double back across the body as the pitcher sets.
+  if (span > 0.1) {
+    const { point } = probe(start + 0.048)
     yield
+    const clear = point && point.x + 3 * point.y ** 2 + 2 * Math.max(0, point.z) ** 2 < -0.004
+    if (clear) {
+      if (position !== 1 || span < 0.7) return null
+      const late = probe(start + 0.54 * span)
+      yield
+      if (!late.point || late.point.x < -0.04) return null
+    }
+  }
+  // A rushed throw across the heel needs a fixed turn fitted to the
+  // whole close pass. End a quick feed once the hand is out of reach.
+  for (let t = start; t < event.throwAt;) {
+    const { distance } = probe(t, true)
+    yield
+    if (distance > 0.31 && (event.bag || position === 2 || span < 0.5)) break
     t += distance > 0.37 ? 0.04 : distance > 0.21 ? 0.02 : 0.008
   }
   return { points, wrist }
@@ -87,7 +124,9 @@ function* plan(event, start, sample) {
     start = sample(event.at).glove.exchangeAt
     yield
   }
-  const { points, wrist } = yield* withdrawal(event, start, sample)
+  const path = yield* withdrawal(event, start, sample)
+  if (!path) return null
+  const { points, wrist } = path
   let diagonal = cuff.clone().normalize()
   let choice = fit(points, wrist, diagonal)
   // A throw across the body can take the ball back under the heel.
@@ -105,7 +144,9 @@ function* plan(event, start, sample) {
     const give = x + 4 * y * y + 2 * Math.max(0, z) ** 2 + 0.014 * ease(-z, 0.04, 0.08)
     const near = 1 - ease(row.distance, 0.21, 0.29)
     row.lift = 0.034 * ease(pressure, 0.003, 0.027) * ease(-z, 0.038, 0.082) * ease(give, -0.01, 0.015) * near
-    row.flex = Math.min(allowance, Math.max(0, give)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
+    // The raised heel is thicker than the centre of the pocket.
+    const heel = 0.008 * ease(-z, 0.055, 0.088)
+    row.flex = Math.min(allowance + heel, Math.max(0, give + heel)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
   }
   const settle = Math.min((points.at(-1)?.t ?? start) + 0.024, event.throwAt - 0.105)
   return { turn, tilt, points, settle, diagonal }
@@ -127,21 +168,37 @@ function advance(event, start, sample, deadline) {
 }
 
 export function prepareOpening(event, sample) {
-  if (transfers.has(event)) return false
+  if (transfers.has(event) || straightExit(event)) return false
   advance(event, null, sample, performance.now() + 0.9)
   return true
 }
 
-export function openForTransfer(mesh, glove) {
+export function openForTransfer(mesh, pose) {
+  const { glove } = pose
   mesh.position.set(0, 0, 0)
   mesh.quaternion.identity()
   const frame = poses.get(glove)
   if (!frame) return 0
   const { event, t, sample } = frame
-  if (!transfers.has(event)) advance(event, glove.exchangeAt, sample)
-  const { turn, tilt, points, settle, diagonal } = transfers.get(event)
+  if (!straightExit(event) && !transfers.has(event)) advance(event, glove.exchangeAt, sample)
+  const opening = transfers.get(event)
+  const settle = opening?.settle ??
+    Math.min(event.throwAt - 0.105, Math.max(glove.exchangeAt + 0.12, event.throwAt - 0.25))
   const open = ease(glove.exchange, 0.26, 0.975) * (1 - ease(t, settle, settle + 0.105))
   if (!open) return 0
+  const give = open * ease(glove.exchange, 0.98, 1.06)
+  if (!opening) {
+    // The ball follows this hand. Flex away from it in pocket space
+    // without turning the web or looking up any other frame.
+    const hand = pose.arms[1 - pose.gloveArm].hand
+    const local = hand.clone().sub(pose.arms[pose.gloveArm].hand).applyMatrix4(glove.frame.clone().invert())
+    const { x, y, z } = local
+    const rim = 0.012 * ease(Math.abs(y), 0.04, 0.1)
+    const flex = Math.min(0.042, Math.max(0, x + 3 * y * y + 2 * Math.max(0, z) ** 2 + 0.005 + rim))
+    mesh.translateX(flex * give * (1 - ease(local.length(), 0.13, 0.22)))
+    return open
+  }
+  const { turn, tilt, points, diagonal } = opening
   const tip = tilt * open * ease(glove.exchange, 0.9, 1.16)
   mesh.quaternion.setFromAxisAngle(diagonal, turn * open)
   mesh.position.copy(cuff).applyAxisAngle(up, tip).negate().add(cuff).applyQuaternion(mesh.quaternion)
@@ -152,7 +209,6 @@ export function openForTransfer(mesh, glove) {
     flex = Math.max(flex, row.flex * pulse)
     lift = Math.max(lift, row.lift * pulse)
   }
-  const give = open * ease(glove.exchange, 0.98, 1.06)
   mesh.translateZ(lift * give)
   mesh.translateX(flex * give)
   return open
