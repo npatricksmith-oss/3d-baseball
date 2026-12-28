@@ -20,15 +20,6 @@ export function trackTransfer(glove, event, t, sample) {
   if (glove?.exchange > 0.26) poses.set(glove, { event, t, sample })
 }
 
-// The normal gather peels the bare hand away from the open pocket.
-// After a dive, or a high catch with time to set, the hands come
-// together in front of the chest. These need no reconstructed poses.
-function straightExit(event) {
-  return canGather(event) || event.diving ||
-    (!event.bag && !event.tags?.length && !event.receive &&
-      event.throwAt - event.at >= 1.2 && event.height >= 1.25 && event.releaseHeight >= 1.25)
-}
-
 function* withdrawal(event, start, sample) {
   const points = []
   const size = profile(event.actor).stature
@@ -144,9 +135,10 @@ function* plan(event, start, sample) {
     const give = x + 4 * y * y + 2 * Math.max(0, z) ** 2 + 0.014 * ease(-z, 0.04, 0.08)
     const near = 1 - ease(row.distance, 0.21, 0.29)
     row.lift = 0.034 * ease(pressure, 0.003, 0.027) * ease(-z, 0.038, 0.082) * ease(give, -0.01, 0.015) * near
-    // The raised heel is thicker than the centre of the pocket.
-    const heel = 0.008 * ease(-z, 0.055, 0.088)
-    row.flex = Math.min(allowance + heel, Math.max(0, give + heel)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
+    // The raised heel and the scoop at first base stand proud of the palm.
+    const scoop = (event.actor.id & 127) === 3 ? 0.018 * ease(Math.abs(y), 0.04, 0.08) : 0
+    const pad = 0.008 * ease(-z, 0.055, 0.088) + scoop
+    row.flex = Math.min(allowance + pad, Math.max(0, give + pad)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
   }
   const settle = Math.min((points.at(-1)?.t ?? start) + 0.024, event.throwAt - 0.105)
   return { turn, tilt, points, settle, diagonal }
@@ -168,7 +160,8 @@ function advance(event, start, sample, deadline) {
 }
 
 export function prepareOpening(event, sample) {
-  if (transfers.has(event) || straightExit(event)) return false
+  // A normal gather already guides the bare hand out through the mouth.
+  if (transfers.has(event) || canGather(event)) return false
   advance(event, null, sample, performance.now() + 0.9)
   return true
 }
@@ -180,7 +173,7 @@ export function openForTransfer(mesh, pose) {
   const frame = poses.get(glove)
   if (!frame) return 0
   const { event, t, sample } = frame
-  if (!straightExit(event) && !transfers.has(event)) advance(event, glove.exchangeAt, sample)
+  if (!canGather(event) && !transfers.has(event)) advance(event, glove.exchangeAt, sample)
   const opening = transfers.get(event)
   const settle = opening?.settle ??
     Math.min(event.throwAt - 0.105, Math.max(glove.exchangeAt + 0.12, event.throwAt - 0.25))
