@@ -12,6 +12,7 @@ import { PLATE_ROOM_M, alongRoute, planUmpire } from './umpire-paths.js'
 // All positions, movement and signals are pure functions of the play record
 // and replay clock so forward and reverse seeks stay deterministic.
 export const SIGNAL_DURATION = 1.5
+export const COUNT_DURATION = 1.65
 export const FAIR_NEAR_LINE_DEG = 4
 export const UMPIRE_CALL_LAG = 0.15
 // A runner tagged this long after he got to the base was safe already.
@@ -796,9 +797,86 @@ export function activeSignal(signals, role, t) {
   return callsUp(signals, role, t).at(-1) ?? null
 }
 
+const COUNT_PITCH_CALLS = new Set(['Ball', 'CalledStrike', 'SwingingStrike', 'FoulTip', 'Foul'])
+const COUNT_EXCLUDED_SIGNALS = new Set(['out', 'safe', 'time', 'fair', 'homeRun', 'infieldFly'])
+const COUNT_SPLAY = [
+  [],
+  [0],
+  [0.16, -0.14],
+  [0.2, 0, -0.2],
+]
+const CURLED_SPLAY = [0, -0.06, 0.06, 0.16, 0.28]
+
+// Per-digit targets [thumb, index, middle, ring, pinky] for holding up `count` (0..3) fingers.
+// The thumb stays folded across the palm so it never reads as an extra finger.
+function countFingers(count) {
+  const splay = COUNT_SPLAY[count] ?? []
+  return [
+    { open: 0, fist: 1, splay: 0 },
+    ...[1, 2, 3, 4].map((i) =>
+      i <= count
+        ? { open: 1, fist: 0, splay: splay[i - 1] ?? 0 }
+        : { open: 0, fist: 1, splay: CURLED_SPLAY[i] },
+    ),
+  ]
+}
+
+// Plate umpire count indication after a ball, non-strikeout strike, or foul that leaves a live count.
+// Kept separate from umpireSignals() so ruling-call consumers (sound, scoreboard, captions) stay unchanged.
+export function countSignal(play, events = [], signals = null) {
+  const pitch = play?.pitch
+  const before = pitch?.before
+  const after = pitch?.after
+  if (!before || !after || !COUNT_PITCH_CALLS.has(pitch.call)) return null
+  if (after.inning !== before.inning || after.top !== before.top || after.outs !== before.outs) return null
+  const { balls, strikes } = after
+  if (
+    !Number.isInteger(balls) ||
+    !Number.isInteger(strikes) ||
+    balls < 0 ||
+    balls > 3 ||
+    strikes < 0 ||
+    strikes > 2 ||
+    (balls === 0 && strikes === 0)
+  ) {
+    return null
+  }
+  if (pitch.hitBatter || pitch.loose != null || pitch.deadBall) return null
+  if (events.some((e) => !e.receive)) return null
+  const sigs = signals ?? umpireSignals(play, events)
+  if (sigs.some((s) => COUNT_EXCLUDED_SIGNALS.has(s.kind) || (s.kind === 'strike' && s.strikeThree))) {
+    return null
+  }
+
+  let at
+  const strikeSig = sigs.find((s) => s.umpire === 0 && s.kind === 'strike')
+  const foulSig = sigs.find((s) => s.kind === 'foul')
+  if (strikeSig) {
+    at = strikeSig.at + 0.65
+  } else if (foulSig) {
+    at = foulSig.at + 1.15
+  } else {
+    const receive = events.find((e) => e.receive)?.at ?? pitchEnd(play, events) ?? pitch.decision ?? 0.45
+    at = receive + 0.45
+  }
+
+  const remaining = (play.duration ?? 0) - at
+  if (remaining < 0.6) return null
+  return {
+    at,
+    duration: Math.min(COUNT_DURATION, remaining),
+    umpire: 0,
+    kind: 'count',
+    balls,
+    strikes,
+    point: MOUND.clone(),
+    label: `Count ${balls}-${strikes}`,
+  }
+}
+
 // How far his arms have come up into a call, and later down again.
 function callWeight({ kind, elapsed, duration }) {
-  const [up, down] = kind === 'foulTip' ? [0.08, 0.12] : [0.14, 0.32]
+  const [up, down] = kind === 'foulTip' ? [0.08, 0.12] : kind === 'count' ? [0.24, 0.3] : [0.14, 0.32]
   return ease(elapsed, 0, up) * (1 - ease(elapsed, duration - down, duration))
 }
 
@@ -990,9 +1068,20 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   const isPlate = role === 0
   const { stature, build } = profile(actor)
   const signals = umpireSignals(play, events, base)
+  const count = isPlate ? countSignal(play, events, signals) : null
+  const poseSignals = count
+    ? [
+        ...signals.map((s) =>
+          s.umpire === 0 && s.at < count.at
+            ? { ...s, duration: Math.min(s.duration, Math.max(0.1, count.at + 0.3 - s.at)) }
+            : s,
+        ),
+        count,
+      ]
+    : signals
   // A second call soon after the first, such as fair and then out at first,
   // starts from the pose of the first: his arms do not drop in between.
-  const calls = callsUp(signals, role, t).map((call) => ({
+  const calls = callsUp(poseSignals, role, t).map((call) => ({
     ...call,
     weight: callWeight(call),
     // Two-phase progress: wind-up (0) into decisive extension (1).
@@ -1002,7 +1091,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   for (const [i, call] of calls.entries())
     call.shown = calls.slice(i + 1).reduce((w, newer) => w * (1 - newer.weight), call.weight)
   const showing = (kind, amount) => calls.reduce((sum, c) => sum + (c.kind === kind ? c.shown * amount(c) : 0), 0)
-  const sig = calls.at(-1) ?? null
+  const sig = callsUp(signals, role, t).at(-1) ?? null
   let spotInfo = umpireSpot(role, play, t, events, signals, base)
   const defaultLook = isPlate ? MOUND : HOME
 
@@ -1054,11 +1143,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
   let targetHeading = watched?.settled > 0 ? watched.heading : turn(defaultHeading, ballHeading, watchWeight)
 
   // He comes back to the ball as his arms come down, not in one instant.
-  const plateFacesMound = isPlate && (sig?.kind === 'strike' || sig?.kind === 'foulTip')
+  const plateFacesMound = isPlate && (sig?.kind === 'strike' || sig?.kind === 'foulTip' || calls.at(-1)?.kind === 'count')
   for (const { kind, point: spotCalled, elapsed, duration } of calls) {
     const release = 1 - ease(elapsed, duration - 0.55, duration)
-    if (isPlate && (kind === 'strike' || kind === 'foulTip')) {
-      targetHeading = turn(targetHeading, defaultHeading, ease(elapsed, 0, 0.12) * release)
+    if (isPlate && (kind === 'strike' || kind === 'foulTip' || kind === 'count')) {
+      targetHeading = turn(targetHeading, defaultHeading, ease(elapsed, 0, kind === 'count' ? 0.35 : 0.12) * release)
       continue
     }
     const toCall = spotCalled.clone().sub(spot).setZ(0)
@@ -1177,6 +1266,8 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
 
     let open = lerp(0.35, 0.55, setWeight)
     let roll = 0
+    let hinge = 0
+    let fingers = null
 
     for (const sig of calls) {
       const { weight, go } = sig
@@ -1186,6 +1277,7 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       let sigPole = point(new V(), chest, side * 0.8, -0.35, -0.65)
       let sigOpen = 0.45
       let sigRoll = 0
+      let sigHinge = 0
 
       if (sig.kind === 'strike') {
         if (side > 0) {
@@ -1291,6 +1383,21 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
           a = aim(0.08, 0.06, -0.48 * stature)
           b = a.clone()
         }
+      } else if (sig.kind === 'count') {
+        // Both hands held beside the mask facing the mound: left hand balls, right hand strikes.
+        const n = side < 0 ? sig.balls : sig.strikes
+        a = aim(0.14, 0.22, 0.12)
+        b = aim(0.16, 0.3, 0.28)
+        sigPole = point(new V(), chest, side * 0.18, 0.05, -0.98)
+        sigOpen = n > 0 ? 0.9 : 0.05
+        sigRoll = 0.95
+        sigHinge = 0.22
+        const targetFingers = countFingers(n)
+        fingers = targetFingers.map((tf, di) => ({
+          open: lerp(fingers ? fingers[di].open : open, tf.open, weight),
+          fist: lerp(fingers ? fingers[di].fist : 0, tf.fist, weight),
+          splay: lerp(fingers ? fingers[di].splay : 0, tf.splay, weight),
+        }))
       }
 
       const sigHand = a.lerp(b, go)
@@ -1298,10 +1405,11 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       pole.lerp(sigPole, weight)
       open = lerp(open, sigOpen, weight)
       roll = lerp(roll, sigRoll, weight)
+      hinge = lerp(hinge, sigHinge, weight)
     }
 
     const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
-    return { shoulder, hand, elbow, open, roll }
+    return { shoulder, hand, elbow, open, roll, ...(hinge ? { hinge } : {}), ...(fingers ? { fingers } : {}) }
   })
 
   return {

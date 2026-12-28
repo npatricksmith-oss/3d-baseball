@@ -4,17 +4,21 @@ import test from 'node:test'
 import { Group, Matrix3, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { across, forward, fitToBase } from './motion.js'
+import { between } from './crew-look.js'
 import { inning } from './inning-fixture.js'
+import { stagedPlay } from './moment.js'
 import { profile } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { finishRunners } from './runner-finish.js'
 import {
+  COUNT_DURATION,
   FAIR_NEAR_LINE_DEG,
   SIGNAL_DURATION,
   activeCall,
   activeSignal,
+  countSignal,
   umpirePose,
   umpireSignals,
   umpireSpot,
@@ -958,6 +962,21 @@ test('all four umpires stay within anatomical joint limits across standing, set 
       events: [],
       times: [3.85, 4.15, 4.35, 4.65],
     },
+    {
+      name: 'plate umpire count fingers after ball',
+      play: makeBasePlay({
+        duration: 3.5,
+        catches: [{ id: 0x82, at: 0.44, caughtInAir: true, receive: true }],
+        pitch: {
+          call: 'Ball',
+          before: { inning: 1, top: true, balls: 1, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+          after: { inning: 1, top: true, balls: 2, strikes: 1, outs: 0, bases: [null, null, null], score: [0, 0] },
+        },
+        summary: 'Ball',
+      }),
+      events: [{ actor: { id: 0x82 }, at: 0.44, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }],
+      times: [0.95, 1.45, 2.0, 2.6],
+    },
   ]
 
   for (const actor of crew) {
@@ -974,5 +993,243 @@ test('all four umpires stay within anatomical joint limits across standing, set 
       }
     }
     move.dispose()
+  }
+})
+
+test('plate umpire shows balls on his left hand and strikes on his right across every live count', () => {
+  const plate = umpires()[0]
+  const world = new Group()
+  const move = playerRig(world, { scene, maps: {} }, plate, 1, null, false)
+  const boneAt = (name) => new V().setFromMatrixPosition(world.getObjectByName(name).matrixWorld)
+  const fingers = ['index', 'middle', 'ring', 'pinky']
+  const counts = [
+    [0, 1],
+    [0, 2],
+    [1, 0],
+    [2, 0],
+    [3, 0],
+    [1, 1],
+    [2, 1],
+    [2, 2],
+    [3, 1],
+    [3, 2],
+  ]
+
+  for (const [balls, strikes] of counts) {
+    const isBall = balls > 0 && strikes === 0
+    const play = makeBasePlay({
+      duration: 4.5,
+      catches: [{ id: 0x82, at: 0.44, caughtInAir: true, receive: true }],
+      pitch: {
+        call: isBall ? 'Ball' : 'SwingingStrike',
+        before: {
+          inning: 1,
+          top: true,
+          balls: isBall ? balls - 1 : balls,
+          strikes: isBall ? strikes : Math.max(0, strikes - 1),
+          outs: 0,
+          bases: [null, null, null],
+          score: [0, 0],
+        },
+        after: {
+          inning: 1,
+          top: true,
+          balls,
+          strikes,
+          outs: 0,
+          bases: [null, null, null],
+          score: [0, 0],
+        },
+      },
+      summary: isBall ? 'Ball' : 'Swinging strike',
+    })
+    const events = [{ actor: { id: 0x82 }, at: 0.44, point: new V(0, -1.1, 0.8), receive: true, caughtInAir: true, tags: [], touches: [] }]
+    const sig = countSignal(play, events)
+    assert.ok(sig, `count ${balls}-${strikes} must emit a countSignal`)
+    assert.equal(sig.umpire, 0)
+    assert.equal(sig.balls, balls)
+    assert.equal(sig.strikes, strikes)
+    assert.equal(sig.duration, COUNT_DURATION)
+    assert.equal(sig.label, `Count ${balls}-${strikes}`)
+
+    const mid = sig.at + sig.duration * 0.5
+    const pose = umpirePose(play, plate, mid, events, BASE)
+    // Seek-deterministic check.
+    umpirePose(play, plate, -0.5, events, BASE)
+    assert.deepEqual(umpirePose(play, plate, mid, events, BASE), pose, `count ${balls}-${strikes} pose must be seek-deterministic`)
+
+    // Ruling signal remains unchanged (ordinary balls still report no ruling signal).
+    if (isBall) {
+      assert.equal(umpireSignals(play, events, BASE).length, 0)
+      assert.equal(pose.signal, null, `count ${balls}-${strikes} should have no ruling signal on a ball`)
+    } else {
+      assert.equal(pose.signal?.kind, 'strike', `count ${balls}-${strikes} keeps strike as its ruling signal`)
+    }
+
+    // Broadcast pixel density (140 < 190) still shows detailed Hand_l and Hand_r meshes during count indication.
+    move(pose, mid, 140)
+    world.updateMatrixWorld(true)
+    assert.equal(world.getObjectByName('Hand_l').visible, true, `Hand_l must be detailed during ${balls}-${strikes}`)
+    assert.equal(world.getObjectByName('Hand_r').visible, true, `Hand_r must be detailed during ${balls}-${strikes}`)
+    assert.equal(world.getObjectByName('Hand_lLow').visible, false)
+    assert.equal(world.getObjectByName('Hand_rLow').visible, false)
+
+    const facing = forward(pose.chest)
+    for (const [side, suffix, expected, label] of [
+      [-1, '_l', balls, 'left/balls'],
+      [1, '_r', strikes, 'right/strikes'],
+    ]) {
+      const wrist = boneAt('hand' + suffix)
+      const m3 = boneAt('middle_03' + suffix)
+      const i1 = boneAt('index_01' + suffix)
+      const p1 = boneAt('pinky_01' + suffix)
+      const along = m3.clone().sub(wrist).normalize()
+      const acrossPalm = i1.clone().sub(p1).normalize()
+      const palmN = along.clone().cross(acrossPalm).multiplyScalar(-side).normalize()
+      assert.ok(
+        palmN.dot(facing) > 0.85,
+        `count ${balls}-${strikes} ${label} palm should face mound (dot=${palmN.dot(facing).toFixed(2)})`,
+      )
+
+      const raisedTips = []
+      let maxRaisedZ = -Infinity
+      for (let i = 0; i < fingers.length; i++) {
+        const knuckle = boneAt(`${fingers[i]}_01${suffix}`)
+        const tip = boneAt(`${fingers[i]}_03${suffix}`)
+        const dz = tip.z - knuckle.z
+        if (i < expected) {
+          assert.ok(dz > 0.045, `count ${balls}-${strikes} ${label} ${fingers[i]} should be raised (dz=${dz.toFixed(3)})`)
+          raisedTips.push(tip)
+          maxRaisedZ = Math.max(maxRaisedZ, tip.z)
+        } else {
+          assert.ok(dz < 0.02, `count ${balls}-${strikes} ${label} ${fingers[i]} should be curled (dz=${dz.toFixed(3)})`)
+        }
+      }
+
+      const thumbTip = boneAt('thumb_03' + suffix)
+      if (expected > 0) {
+        assert.ok(
+          thumbTip.z < maxRaisedZ - 0.03,
+          `count ${balls}-${strikes} ${label} thumb should stay tucked below raised fingers`,
+        )
+      } else {
+        assert.ok(
+          thumbTip.z <= boneAt('index_01' + suffix).z + 0.01,
+          `count ${balls}-${strikes} ${label} thumb should stay folded across knuckles in closed fist`,
+        )
+      }
+
+      for (let i = 0; i + 1 < raisedTips.length; i++) {
+        const gap = raisedTips[i].distanceTo(raisedTips[i + 1])
+        assert.ok(
+          gap >= 0.022,
+          `count ${balls}-${strikes} ${label} adjacent raised fingertips too close (${gap.toFixed(3)} m)`,
+        )
+      }
+    }
+
+    // After the count finishes, Broadcast density reverts to Hand_lLow/Hand_rLow.
+    const afterT = sig.at + sig.duration + 0.1
+    const afterPose = umpirePose(play, plate, afterT, events, BASE)
+    move(afterPose, afterT, 140)
+    assert.equal(world.getObjectByName('Hand_l').visible, false, `Hand_l should revert to low LOD after ${balls}-${strikes}`)
+    assert.equal(world.getObjectByName('Hand_r').visible, false, `Hand_r should revert to low LOD after ${balls}-${strikes}`)
+    assert.equal(world.getObjectByName('Hand_lLow').visible, true)
+    assert.equal(world.getObjectByName('Hand_rLow').visible, true)
+  }
+
+  move.dispose()
+})
+
+test('real simulated games show count fingers on continuing pitches with smooth motion and omit them otherwise', () => {
+  const plate = umpires()[0]
+  const park = { base: BASE }
+  const seen = { ball: 0, calledStrike: 0, swingingStrike: 0, foul: 0, strikeout: 0, walk: 0, inPlay: 0, stealOrLive: 0 }
+
+  for (let seed = 1; seed <= 25; seed++) {
+    const rawPlays = inning(seed, 1)
+    for (let i = 0; i < rawPlays.length; i++) {
+      const play = stagedPlay(rawPlays[i], park, rawPlays[i + 1] ?? null)
+      const info = review(play)
+      const sigs = umpireSignals(play, info.events, BASE)
+      const cs = countSignal(play, info.events, sigs)
+      const pitch = play.pitch
+      const before = pitch?.before
+      const after = pitch?.after
+      const call = pitch?.call
+      const continuing =
+        before &&
+        after &&
+        after.inning === before.inning &&
+        after.top === before.top &&
+        after.outs === before.outs &&
+        (after.balls > 0 || after.strikes > 0) &&
+        !pitch.hitBatter &&
+        pitch.loose == null &&
+        !pitch.deadBall &&
+        !info.events.some((e) => !e.receive) &&
+        !sigs.some((s) => ['out', 'safe', 'time', 'fair', 'homeRun', 'infieldFly'].includes(s.kind) || (s.kind === 'strike' && s.strikeThree))
+
+      if (call === 'InPlay') {
+        assert.equal(cs, null, `seed ${seed} ball in play must not show count`)
+        seen.inPlay++
+      } else if (call === 'Pickoff' || pitch?.hitBatter || (info.events.some((e) => !e.receive) && ['Ball', 'CalledStrike', 'SwingingStrike', 'FoulTip', 'Foul'].includes(call))) {
+        assert.equal(cs, null, `seed ${seed} pickoff/HBP/steal play must not show count`)
+        seen.stealOrLive++
+      } else if (/\bstrikeout\b/i.test(play.summary ?? '') || sigs.some((s) => s.kind === 'strike' && s.strikeThree)) {
+        assert.equal(cs, null, `seed ${seed} strikeout must not show count`)
+        seen.strikeout++
+      } else if (call === 'Ball' && before?.balls === 3 && after?.balls === 0) {
+        assert.equal(cs, null, `seed ${seed} walk must not show count`)
+        seen.walk++
+      } else if (continuing && ['Ball', 'CalledStrike', 'SwingingStrike', 'FoulTip', 'Foul'].includes(call)) {
+        if (call === 'Ball') {
+          assert.equal(sigs.length, 0, `seed ${seed} ordinary ball still has no ruling signal`)
+          if (cs) seen.ball++
+        } else if (call === 'CalledStrike') {
+          if (cs) seen.calledStrike++
+        } else if (call === 'SwingingStrike' || call === 'FoulTip') {
+          if (cs) seen.swingingStrike++
+        } else if (call === 'Foul') {
+          if (cs) seen.foul++
+        }
+        if (cs) {
+          assert.equal(cs.umpire, 0)
+          assert.equal(cs.balls, after.balls, `seed ${seed} count balls must match after.balls`)
+          assert.equal(cs.strikes, after.strikes, `seed ${seed} count strikes must match after.strikes`)
+          assert.ok(cs.at + cs.duration <= play.duration + 1e-6, `seed ${seed} count signal must stay within play.duration`)
+
+          // Sweep plate umpire across the full play at 60 Hz for smooth hand/head transitions.
+          const dt = 1 / 60
+          let prev = null
+          for (let t = Math.max(-0.5, cs.at - 1.2); t <= Math.min(play.duration, cs.at + cs.duration + 0.4); t += dt) {
+            const p = umpirePose(play, plate, t, info.events, BASE, info.timing)
+            if (prev) {
+              const handSpeed = Math.max(...p.arms.map((a, idx) => a.hand.distanceTo(prev.arms[idx].hand))) / dt
+              const headSpeed = Math.abs(between(prev.head, p.head)) / dt
+              assert.ok(handSpeed < 20, `seed ${seed} "${play.summary}" hand snap (${handSpeed.toFixed(1)} m/s) at ${t.toFixed(2)} s`)
+              assert.ok(headSpeed < 17.5, `seed ${seed} "${play.summary}" head snap (${headSpeed.toFixed(1)} rad/s) at ${t.toFixed(2)} s`)
+            }
+            prev = p
+          }
+        }
+      }
+    }
+    if (
+      seen.ball >= 5 &&
+      seen.calledStrike >= 3 &&
+      seen.swingingStrike >= 3 &&
+      seen.foul >= 3 &&
+      seen.strikeout >= 1 &&
+      seen.walk >= 1 &&
+      seen.inPlay >= 3
+    ) {
+      break
+    }
+  }
+
+  for (const [key, n] of Object.entries(seen)) {
+    if (key === 'stealOrLive') continue
+    assert.ok(n > 0, `real game scan found zero ${key} plays`)
   }
 })

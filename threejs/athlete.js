@@ -231,13 +231,14 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   blend[keys.Full] = full
   blend[keys.Bridge] = bridge
   blend[keys.Trim] = style.beard === 'beard' ? 1 : style.beard === 'goatee' ? 0.24 : 0
-  function detail(t, density) {
+  function detail(t, density, showFingers = false) {
     const close = density >= 128
     pieces.Face.visible = pieces.Eyes.visible = pieces.Brows.visible = close
     pieces.FaceLow.visible = !close
     for (const [i, key] of ['Hand_l', 'Hand_r'].entries()) {
-      pieces[key].visible = density >= 190 && gloveArm !== i
-      pieces[key + 'Low'].visible = density < 190 && gloveArm !== i
+      const detailed = (density >= 190 || showFingers) && gloveArm !== i
+      pieces[key].visible = detailed
+      pieces[key + 'Low'].visible = !detailed && gloveArm !== i
     }
     const phase = (t + 1.45 + (style.number % 9) / 18) / 3.83
     blend[keys.Blink] = Math.max(0, 1 - Math.abs(phase - Math.round(phase)) * 59)
