@@ -9,13 +9,13 @@ import { average, startsGame } from './scoreboard.js'
 export const PITCH_GAP_S = 20
 export const HALF_GAP_S = 120
 
-// Game time from the first pitch to the end of play `i`, in seconds, or null
-// when the recording begins partway through a game.
-export function elapsedGameTime(plays, i) {
+// Game time at a moment of play `i` (default: its end), or null in a partial
+// recording. Walk-ups and any extra animation after a play add no game time.
+export function elapsedGameTime(plays, i, t = Infinity) {
   if (!startsGame(plays)) return null
   let seconds = 0
   for (let j = 0; j <= i; j++) {
-    seconds += plays[j].duration
+    seconds += j === i ? Math.min(plays[j].duration, Math.max(0, t)) : plays[j].duration
     if (j < i) seconds += plays[j].pitch.before.top === plays[j + 1].pitch.before.top ? PITCH_GAP_S : HALF_GAP_S
   }
   return seconds

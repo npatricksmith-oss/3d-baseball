@@ -220,9 +220,7 @@ async function start(initial = null) {
     conditions: () => {
       // Same game clock as the change-of-sides banner. A visual lighting
       // override does not change the recorded start time or weather.
-      const index = list.selectedIndex
-      const end = elapsedGameTime(data.plays, index)
-      const now = end == null ? null : end - play.duration + Math.max(0, t)
+      const now = elapsedGameTime(data.plays, list.selectedIndex, t)
       const clock = now == null || weather?.firstPitch == null ? '' : timeOfDay(now, weather.firstPitch)
       return [clock, weather?.label].filter(Boolean).join(' · ')
     },
@@ -1350,17 +1348,17 @@ async function start(initial = null) {
       return
     }
     if (event.target.tagName !== 'SELECT' && ratings.available && ratingsToggles(event)) {
-      if (!event.repeat) ratings.toggle()
+      if (!event.repeat) byId('ratings-toggle').click()
       event.preventDefault()
       return
     }
     if (!byId('highlights').hidden && event.target.tagName !== 'SELECT' && highlightsOpen(event)) {
-      if (!event.repeat) highlights.open()
+      if (!event.repeat) byId('highlights').click()
       event.preventDefault()
       return
     }
     if (!byId('stats').hidden && event.target.tagName !== 'SELECT' && statsOpens(event)) {
-      if (!event.repeat) stats.open()
+      if (!event.repeat) byId('stats').click()
       event.preventDefault()
       return
     }

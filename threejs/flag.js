@@ -1,6 +1,7 @@
 // "Flag play": Nathan writes a note about the moment on screen. The launcher
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
+import { typesText } from './keys.js'
 import { NO_LAUNCHER, post } from './launcher-link.js'
 import { browserOutbox } from './outbox.js'
 import { pitchCounts } from './scoreboard.js'
@@ -193,7 +194,8 @@ export function flagMenu(current, pause, snapshot) {
     if (event.altKey || event.metaKey || event.ctrlKey || event.repeat) return
     if (event.key !== 'f' && event.key !== 'F') return
     if (dialog.open || document.querySelector('dialog[open]')) return
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return
+    // Playback gives focus to the timeline. F still flags that exact frame.
+    if (typesText(event.target) || event.target.tagName === 'SELECT') return
     event.preventDefault()
     open()
   })

@@ -149,7 +149,7 @@ export function warmLine({ throwing, wait }) {
 export function warmNames(pen) {
   const names = (found) => pen.filter(found).map(({ name }) => name).join(' and ')
   const ready = names((p) => !p.wait), throwing = names((p) => p.throwing)
-  return (ready && ' · Ready: ' + ready) + (throwing && ' · Warming up: ' + throwing)
+  return [ready && 'Ready: ' + ready, throwing && 'Warming up: ' + throwing].filter(Boolean).join(' · ')
 }
 
 // Who is warming up or ready for the other club, by the hand he throws with: that is what
@@ -499,11 +499,6 @@ export function managerPanel(root, { open, play, conditions }) {
     shown = null
   }
 
-  const theirs = (pen) => {
-    const text = theirPenLine(pen)
-    return text && ' · ' + text
-  }
-
   const api = {
     show(game) {
       live = game
@@ -564,8 +559,8 @@ export function managerPanel(root, { open, play, conditions }) {
       const state = live.before(index)
       // Only changes and actionable notices belong beside the Manager button.
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
-        : ((state.auto === 'off' ? '' : 'The computer manages') + warmNames(state.pen) + theirs(state.theirPen))
-            .replace(/^ · /, '')
+        : [state.auto !== 'off' && 'The computer manages', warmNames(state.pen), theirPenLine(state.theirPen)]
+            .filter(Boolean).join(' · ')
       if (text !== shown) line.textContent = shown = text
     },
   }

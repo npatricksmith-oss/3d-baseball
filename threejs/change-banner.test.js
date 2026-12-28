@@ -102,6 +102,13 @@ test('the time of day counts the plays and the gaps between them, and only from 
   assert.equal(timeOfDay(55 * 60, 11 * 60 + 5), '12:00 PM')
   assert.equal(timeOfDay(5 * 3600, 19 * 60 + 5), '12:05 AM')
   assert.equal(elapsedGameTime(plays, 0), plays[0].duration)
+  assert.equal(elapsedGameTime(plays, 0, -5), 0)
+  for (const [i, play] of plays.entries()) {
+    const start = elapsedGameTime(plays, i, 0)
+    assert.equal(elapsedGameTime(plays, i, -1), start)
+    assert.equal(elapsedGameTime(plays, i, play.duration / 2), start + play.duration / 2)
+    assert.equal(elapsedGameTime(plays, i, play.duration + 1), elapsedGameTime(plays, i))
+  }
   for (let i = 1; i < plays.length; i++) {
     const gap = elapsedGameTime(plays, i) - elapsedGameTime(plays, i - 1) - plays[i].duration
     assert.ok(Math.abs(gap - (breaks.includes(i - 1) ? HALF_GAP_S : PITCH_GAP_S)) < 1e-6)
