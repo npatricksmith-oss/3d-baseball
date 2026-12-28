@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-28, league only.** In a new league some clubs develop young players better than others (PR #1042, #966), so clubs are farther apart. No single game changes. A season on `e8a8117c`, before this change, had 4.16 runs a team-game, a strikeout rate of 23.8%, a walk rate of 7.2% and a spread of .049 in winning percentage. No season has been played with it.
+
 **2026-12-28, a runner waits for the man ahead who tags up (PR #1034, `119b87f`).** Runs per team-game 4.38 → 4.38 [4.40 → 4.39], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1%], GB hit .247 [.240] (MLB .242), FB hit .104 [.102] (MLB .129). Nothing moves beyond chance. No rules warnings. See §3.
 
 **2026-12-27, eight changes in one merge (PR #1013, `f71cbdbc`):** [hitters chase some bad pitches](calibration/2026-12-27-the-curve-still-to-come.md), [from a soft toss to a full throw](calibration/2026-12-27-kinds-of-throw.md), [quicker ground balls and infielders](calibration/2026-12-27-quick-ground-ball.md), [bunts](calibration/2026-12-27-bunts.md) (#899), [a slide costs time](calibration/2026-12-27-past-the-base.md) (#805), [the bare hand only for a last chance](calibration/2026-12-27-still-ball.md) (#672), [flies caught at the eyes](calibration/2026-12-27-fly-at-the-eyes.md) and [rare faults in live plays](calibration/2026-12-27-rare-live-faults.md) (#173, #174). Runs per team-game 4.82 → 4.55 [4.82 → 4.41] (MLB 4.45), K 19.9% [19.4%], BB 9.9% [9.8%] (MLB 8.2%), HR/PA 2.61% [2.54%], reached on BIP 32.9% [31.9%], GB hit .251 [.238] (MLB .242), LD hit .660 [.661] (MLB .68), FB hit .105 [.108] (MLB .129), PU hit .002 [.002], PA/team-game 39.2 [38.6], pitches/game 283 [276], steal attempts a game 1.88 [1.93], 82.3% [84.4%] safe. Before is PR #1012. The games ran on `bccd6001`, before the last repairs. **One rules warning** in set 1000 (`play_timeout`), corrected before the merge. **Open:** see §3.
@@ -415,6 +417,30 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-28 (some clubs develop young players better than others, PR #1042)
+
+League only: a game between the same players is the same as before. In a new league each club has a level for how well it develops young players, up to 15% more or less climb a year; the owner's club is average and saved leagues do not change ([note](calibration/2026-12-26-clubs-apart.md#9-some-clubs-teach-better-than-others), #966, merged as `d684401b`). The size is fitted to a new goal of .063 for the spread of winning percentage: MLB from 1998 to 2016 without the part that payroll explains.
+
+The clubs on paper, 12 leagues with made-up results:
+
+| Measure | Season 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Spread of strength, runs a game | 0.40 → 0.46 | 0.42 → 0.48 | 0.47 → 0.50 | 0.49 → 0.53 | 0.48 → 0.55 | 0.54 |
+| Spread of winning percentage that it promises | .054 → .057 | .055 → .059 | .058 → .060 | .059 → .062 | .059 → .064 | .063 |
+
+A full season **before** the change (`e8a8117c`, league seed 2026):
+
+| Measure | League | MLB |
+| --- | ---: | ---: |
+| Spread of winning percentage | .049 | .063 (goal) |
+| Best and worst club | 97 and 67 wins | |
+| Runs/team-game | 4.16 | 4.40 |
+| K% | 23.8 | |
+| BB% | 7.2 | 8.3 |
+| HR/team-game | 1.23 | 1.10 |
+
+Open: no full season has been played with the change. League walks and runs are low; the cause is not known. For this season `stats league` shows "NaN" for errors a team-game and for the fielding percentage (the season of 2026-12-26 showed 0.909 and .975); not explained.
 
 ### 2026-12-28 (a runner waits for the man ahead who tags up, PR #1034)
 
