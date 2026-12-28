@@ -4,6 +4,7 @@
 // Statcast's (baseballsavant.mlb.com, mlb.com/glossary/statcast) where it has the same measurement.
 import { Vector3 } from 'three'
 import { BALL_RADIUS } from './ball-trail.js'
+import { batterChanged } from './batter-pa.js'
 import { pitchLocation } from './pitch-marker.js'
 import { STOPPED_S } from './review.js'
 import { contactTime, exitMetrics, homeRunCallAt, homeRunDistanceFt } from './scoreboard.js'
@@ -139,8 +140,9 @@ export function pitchBefore(plays, index) {
   const play = plays[index]
   if (!path(play)) return null
   for (let i = index - 1; i >= 0; i--) {
-    const { pitch, batter } = plays[i]
-    if (batter !== play.batter || pitch?.before?.inning !== play.pitch.before?.inning) return null
+    const before = plays[i].pitch?.before
+    if (before?.inning !== play.pitch.before?.inning || before?.top !== play.pitch.before?.top ||
+        batterChanged(plays[i], play)) return null
     if (path(plays[i])) return plays[i]
   }
   return null

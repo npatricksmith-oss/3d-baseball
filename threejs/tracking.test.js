@@ -77,6 +77,27 @@ test('two pitches to one hitter are compared as far as they go', () => {
   })
 })
 
+test('a pinch hitter never inherits the previous hitter’s pitch comparison', () => {
+  each(pitches, (play) => {
+    const replace = (playerId) => ({
+      ...play,
+      actors: play.actors.map((a) => a.id === play.batter ? { ...a, playerId } : a),
+    })
+    // Same slot and even the same name, but different players.
+    const sub = replace(-1)
+    assert.ok(!pitchBefore([play, sub], 1))
+    assert.ok(!trackingAt([play, sub], 1, sub, sub.duration).some((s) => s.key === 'last'))
+    // A pickoff between two pitches to the same hitter does not end the comparison.
+    const pickoff = { ...sub, pitch: { ...sub.pitch, call: 'Pickoff' } }
+    assert.ok(pitchBefore([sub, pickoff, sub], 2) === sub)
+    assert.ok(!pitchBefore([play, pickoff, sub], 2))
+    // Older replays only give the hitter's name.
+    const old = replace(undefined)
+    const other = { ...old, pitch: { ...old.pitch, batter: old.pitch.batter + ' Jr.' } }
+    assert.ok(!pitchBefore([old, other], 1))
+  })
+})
+
 test('swings have the speed and length of real ones, and a take has none', () => {
   each(pitches.filter((p) => !p.pitch.swing), (play) => assert.equal(swingNumbers(play), null))
   const swings = pitches.filter((p) => p.pitch.contact != null || p.pitch.call === 'SwingingStrike').filter(swingNumbers)
