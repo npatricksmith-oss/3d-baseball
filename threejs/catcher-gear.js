@@ -10,6 +10,8 @@ export function chestProtector({ loft, seam, oval }, kit, far) {
   // a scoop under the throat. The centre stands clear of the shirt buttons.
   const wrap = (v) => {
     v.x += 1.65 * v.y ** 2
+    // From far away he wears it over the whole body, not over a fitted shirt.
+    if (far) v.x -= 0.018 * Math.max(0, Math.min(1, (0.42 - v.z) / 0.1))
     if (v.z > 0.46) v.z += (v.z - 0.46) * 4 * Math.abs(v.y)
   }
   const outline = [

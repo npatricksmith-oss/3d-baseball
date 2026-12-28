@@ -28,7 +28,7 @@ export function drawnArms(pose, stature) {
 // The shirt's outline up the spine from the belt (uniform.js): height as a
 // share of the trunk, then half its depth and half its width in metres.
 const shirt = [
-  [0.02, 0.115, 0.156], [0.2, 0.165, 0.2], [0.45, 0.144, 0.199],
+  [0.02, 0.115, 0.156], [0.2, 0.16, 0.2], [0.45, 0.144, 0.199],
   [0.65, 0.154, 0.217], [0.82, 0.15, 0.233], [0.93, 0.138, 0.231], [1, 0.123, 0.212],
 ]
 
