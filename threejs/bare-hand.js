@@ -84,7 +84,8 @@ export function pickBare(pose, event, t) {
   bring(hand, ball.setZ(ball.z + PALM + 0.7 * Math.max(0, -dt)), grips, point(new V(), pose.chest, side * 0.5, -0.8, 0.1), stature)
   const away = mitt.shoulder.clone().add(point(new V(), pose.chest, -side * 0.14 * stature, -0.06 * stature, -0.38 * stature))
   bring(mitt, away, out, point(new V(), pose.chest, -side * 0.5, -1, 0.2), stature)
-  hand.ballGrip = Math.max(hand.ballGrip ?? 0, ease(dt, -0.02, 0.08) * (throwAt == null ? 1 : 1 - ease(t, throwAt - 0.12, throwAt)))
+  // A ball that he does not hold gets away before his fingers close.
+  if (!event.fumbled) hand.ballGrip = Math.max(hand.ballGrip ?? 0, ease(dt, -0.02, 0.08) * (throwAt == null ? 1 : 1 - ease(t, throwAt - 0.12, throwAt)))
   return pose
 }
 
