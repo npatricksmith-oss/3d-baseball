@@ -29,7 +29,7 @@ import { gait, matchFieldSteps, passThigh, runningArm, runningTorso, SETTLE_BACK
 const WATCH_TURN = 0.8
 // How far a runner on second turns his head to find the shortstop.
 const SHORTSTOP_CHECK = 1.3
-import { coveringStance, receivingStance } from './footwork.js'
+import { COMES_UP_S, coveringStance, receivingStance } from './footwork.js'
 import { getSet, TAG_UP, tagFacing, tagUp } from './tag-up.js'
 import { chestTurn, eyesAt, headTurn, NECK } from './eyes.js'
 import { bareHanded, pickBare } from './bare-hand.js'
@@ -1071,7 +1071,7 @@ function playPose(play, actor, t, contact, event, base) {
         const feet = stepsAt(kneels.start)
         pose = poseFor(play, actor, kneels.start, contact, event, base, feet, feet?.rhythm, { now: shiftAt(kneels.start), caught: caughtAt })
       }
-      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), knee.gloveArm)
+      pose = handOver(pose, knee, kneeling, turn(0, knee.hips - pose.hips, 1), kneels.far ? 1 - knee.gloveArm : knee.gloveArm)
     } else pose = knee
   }
   const atCatch = () => {
@@ -1517,7 +1517,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       SETTLE_BACK * run.settle * style.stature,
     lerp(
       0.92 * style.stature +
-        (actor.fielding ? 0 : 0.044 * run.stand) -
+        (actor.fielding ? 0.025 * loosely * style.stature : 0.044 * run.stand) -
         sink -
         0.098 * reach -
         0.137 * out +
@@ -1588,7 +1588,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // spine to reach a wide throw.
   // Unwind the stretch as the back foot leaves first. A catch that
   // ends the recording otherwise holds the reaching twist forever.
-  const recover = split?.stepThrough ? ease(dt, 0.08, 0.46) : 0
+  const recover = split?.stepThrough ? ease(dt, ...COMES_UP_S) : 0
   // The eyes pick up the mound while the back foot is still airborne.
   // Follow with the sternum, then settle the hips between the prints.
   const reset = split?.stepThrough ? clamp(turn(incoming, split.mound, 1) - incoming, -1.1, 1.1) : 0
@@ -2024,9 +2024,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // Load the glove-side leg until the back foot lands, then share
     // the load. The glove-side print stays where it received the ball.
     const share = 0.3 + 0.16 * ease(dt, 0.33, 0.58)
-    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, 0.46), share)
-    // Rise over both prints once the trailing cleat is on the dirt.
-    const rise = 0.047 * ease(dt, 0.34, 0.58) - 0.038 * split.short * Math.sin(Math.PI * u)
+    const settled = split.stride(dt, -throwingSide).lerp(split.anchor(throwingSide, COMES_UP_S[1]), share)
+    // Rise over both prints once the trailing cleat is on the dirt, less far when they are wide apart.
+    const rise = lerp(0.022, 0.047, split.short) * ease(dt, 0.34, 0.58) - 0.038 * split.short * Math.sin(Math.PI * u)
     pelvis.lerp(settled.setZ((0.91 + rise) * style.stature), u)
     neck.lerp(settled.setZ((1.42 + rise) * style.stature).addScaledVector(front, 0.12), u)
   }
@@ -2193,17 +2193,20 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const checks = event?.caughtInAir && !catcher && !(event.throwAt - event.at < 0.7)
     ? 0.3 * (fly ? ease(dt, fly.hang, fly.hang + 0.35) * (1 - ease(dt, fly.end + 0.2, fly.end + 0.7))
       : ease(dt, 0.06, 0.24) * (1 - ease(dt, 0.4, 0.75))) : 0
+  // After a backhand he looks at the ball until he has it in his hand.
+  const downOnIt = event?.throwAt - event?.at > 0.9 ? event.form?.backhand ?? 0 : 0
+  const facesHand = downOnIt * ease(dt, 0, 0.2) * (1 - ease(dt, 0.6, 0.9))
   const ballLook = lerp(
     // His eyes go down to a low ball more than his head does: the face stays up
     // against the flat back and dips only a little at the pickup.
     // Under a fly his face stays up until the ball is nearly in the glove.
     headDip(
       lerp(trackBall, watchPocket, event?.caughtInAir ? ease(dt, -0.17, 0.02) : ease(dt, -0.26, -0.054)),
-      lerp(LOWEST_FACE, BACKHAND_FACE, (event?.form?.backhand ?? 0) * ease(dt, -0.5, -0.1) * (1 - ease(dt, 0.25, 0.5))),
+      lerp(LOWEST_FACE, BACKHAND_FACE, (event?.form?.backhand ?? 0) * ease(dt, -0.5, -0.1) * (1 - ease(dt, 0.45, 0.8))),
     ),
-    -0.08 - checks - 0.55 * beside * (1 - ease(dt, 0.26, 0.5)),
+    -0.08 - checks - 0.55 * Math.max(beside * (1 - ease(dt, 0.26, 0.5)), facesHand),
     // He watches a ground ball until it is at his hip.
-    Math.max(faceThrow, catcher, fly ? ease(dt, 0.5 * fly.hang, fly.hang + 0.32) : ease(dt, lerp(0.018, 0.14, beside), lerp(0.328, 0.42, beside))),
+    Math.max(faceThrow, catcher, fly ? ease(dt, 0.5 * fly.hang, fly.hang + 0.32) : ease(dt, lerp(0.018, 0.14, Math.max(beside, downOnIt)), lerp(0.328, 0.42, beside) + 0.35 * downOnIt)),
   )
   // Keep a runner's eyes up when a relay passes close behind him.
   // A man looking where he runs keeps it level too.
@@ -2211,7 +2214,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const watched = fly ? ease(dt, -1.2, -0.8) * (1 - ease(dt, fly.hang, fly.hang + 0.35)) : 0
   const onBall = Math.max(watched, lerp(0.4 + 0.6 * shuffle, eyes?.ball ?? 0, live))
   const look = actor.fielding
-    ? lerp(lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow)), LOOKS_AT_BAG, findsBag)
+    ? lerp(lerp(ballLook, -0.08, live * (1 - onBall) * (1 - faceBall) * (1 - faceThrow) * (1 - facesHand)), LOOKS_AT_BAG, findsBag)
     : lerp(lerp(-0.08, ballLook, onBall * ease(sight.length(), 1.6, 6)), -0.05, check) - 0.35 * checkBase - (eyes?.down ?? 0) * live - LOOKS_DOWN * looksDown
 
   // On the run he looks down past his hand, then up at the target.
@@ -2430,7 +2433,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     )
     // The back foot has done its work as the ball leaves his hand, and as
     // he steps off first after a stretch. Let the front leg have his weight.
-    const stepOff = !glove && split?.stepThrough ? ease(dt, 0.08, 0.13) : 0
+    const stepOff = !glove && split?.stepThrough ? ease(dt, COMES_UP_S[0], COMES_UP_S[0] + 0.05) : 0
     const pushed = glove ? 0 : throwMove * ease(release, -0.13, -0.03)
     const free = Math.max(1 - Math.min(1, held), airborne(ankle, heel), pushed)
     withinReach(hip, ankle, 0.443 * style.stature, free, Math.min(1, 2 * run.walk))
