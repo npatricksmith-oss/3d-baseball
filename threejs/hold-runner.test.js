@@ -144,8 +144,10 @@ test('on a throw over he takes the ball and tags with both shoes where they were
     const far = tag && poseAt(p.play.actors.find((a) => a.id === tag.runner).track, tag.at).position
       .distanceTo(poseAt(p.actor.track, tag.at).position) > p.scale
     const until = far ? event.at : tag?.at ?? event.at
-    for (let t = 0; t <= until; t += 1 / 60)
-      for (const [i, leg] of p.pose(t).legs.entries())
+    // To a ball more than a stretch from the bag he has to step (`FAR_M`).
+    const wide = flat(ballAt(p.play.ball, event.at), p.bag) > 1.1
+    if (!wide)
+      for (let t = 0; t <= until; t += 1 / 60) for (const [i, leg] of p.pose(t).legs.entries())
         assert.ok(flat(studs(leg), before[i]) < 0.06, `${p.label}: shoe ${i} moves ${flat(studs(leg), before[i]).toFixed(2)} m at ${t.toFixed(2)}`)
     const pose = p.pose(event.at)
     assert.ok(pose.arms[pose.gloveArm].hand.distanceTo(ballAt(p.play.ball, event.at)) < 0.02, p.label + ': the mitt misses the ball')

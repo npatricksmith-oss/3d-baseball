@@ -49,6 +49,9 @@ const OFF_S = 0.45
 const WIDE_M = [0.35, 0.6]
 const WIDE_S = [-0.12, 0]
 const REACH_S = [-0.62, -0.03]
+// A ball farther out than this he cannot reach from where he stands: his legs would be drawn
+// longer than they are. He steps to it, straight into the pose in which he takes it.
+const FAR_M = 1.1
 // His hips stay at least this much of a leg above a shoe that he does not move.
 const CROUCH = 1.35
 // How far his weight goes past his shoes with the ball in his mitt.
@@ -89,8 +92,8 @@ function layOut(play, actor, base) {
     const stays = mine && poseAt(track, mine.at).position.setZ(0).distanceTo(bag) < 0.3
     if (stays) {
       const spot = ballAt(play.ball, mine.at)
-      const wide = ease(spot.clone().setZ(0).distanceTo(bag), ...WIDE_M)
-      return { ...plan, ball: { at: mine.at, spot, wide }, track: [track[0]] }
+      const out = spot.clone().setZ(0).distanceTo(bag)
+      return { ...plan, ball: { at: mine.at, spot, wide: ease(out, ...WIDE_M), far: out > FAR_M }, track: [track[0]] }
     }
     // The way he faces once he is off. He turns to it by one side all the way.
     return { ...plan, go: 0, track, faces: poseAt(track, OFF_S).yaw }
@@ -208,14 +211,20 @@ const lower = (pose, by) => {
 }
 
 // Draw him holding the runner over `pose`, the one he has on the rest of the
-// play. `blend` hands the body from one pose to the next (defense.js).
-export function holdRunner(pose, plan, t, style, blend) {
+// play. `blend` hands the body from one pose to the next (defense.js), and
+// `atCatch` gives his pose as he takes a throw over.
+export function holdRunner(pose, plan, t, style, blend, atCatch) {
   const { go, arrive, ball } = plan
   if (go != null && t >= (arrive ?? 0.45)) return pose
   const hold = atTheBag(pose, plan, t, style)
   if (ball) {
     const [from, to] = CATCH.map((s, i) => ball.at + s + ball.wide * WIDE_S[i])
     if (t <= from) return hold
+    if (ball.far) {
+      if (t >= ball.at) return pose
+      const there = atCatch()
+      return blend(hold, there, (t - from) / (ball.at - from), turn(0, there.hips - hold.hips, 1))
+    }
     // Both shoes stay where they are, and his weight goes with the ball.
     const body = blend(hold, pose, (t - from) / (to - from), turn(0, pose.hips - hold.hips, 1))
     const prints = hold.legs.map((leg) => leg.print), toes = hold.legs.map((leg) => leg.toe)
