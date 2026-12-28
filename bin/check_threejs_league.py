@@ -31,9 +31,25 @@ def check_day(before, after):
     box = after["box"][int(result["home"] == after["myClub"])]
     batters = {p["id"]: p for p in box["batters"]}
     assert box["pitchers"][0]["id"] == starter["id"]
-    starters = [p["id"] for p in after["lineup"]["vsRight"]]
-    assert sorted(starters) == sorted(p["id"] for p in before["lineup"]["vsRight"])
-    assert set(starters) <= set(batters)
+    # scouting() delegates the morning call-ups. The box has the starters
+    # after those moves and any days off. The saved orders are for next time.
+    def hitters(view, level):
+        return {p["id"] for p in view["roster"][level] if not p["pitcher"]}
+
+    active = hitters(after, "active")
+    available = hitters(before, "active")
+    if before["office"]["autoMoves"]:
+        available |= hitters(before, "farm")
+    assert active <= available
+    starters = {}
+    for batter in box["batters"]:
+        starters.setdefault(batter["slot"], batter["id"])
+    assert set(starters) == set(range(1, 10)) and len(set(starters.values())) == 9
+    assert set(batters) <= active
+    for hand in ("vsRight", "vsLeft"):
+        order = after["lineup"][hand]
+        assert len(order) == len({p["id"] for p in order}) == 9
+        assert {p["id"] for p in order + after["lineup"]["bench"]} == active
     for order in after["lineup"].values():
         for player in order:
             line = batters.get(player["id"], {})
