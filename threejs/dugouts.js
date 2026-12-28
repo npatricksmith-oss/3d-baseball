@@ -98,14 +98,16 @@ export function dugoutSpecs(park) {
 }
 
 // On-deck circle: 37 ft from home toward each dugout, two-thirds of the way to the wall
-// (matches BbPark.cpp). Team 0 = away (3B side), team 1 = home (1B side).
+// (matches BbPark.cpp), capped at 33 ft off the foul line so wide foul-ground parks and
+// legacy defaults keep the circle ~11.5 ft behind plate (OBR Appendix 2) rather than
+// clamping s to 0 and drifting 28-30 ft back. Team 0 = away (3B side), team 1 = home (1B side).
 export function onDeckCircle(team, park) {
   const specs = dugoutSpecs(park)
   const d = specs[team]
   const clear = d
     ? (Math.abs(d.plateOrigin.x) - d.plateOrigin.y) / Math.SQRT2
     : 50 * FT
-  const c = clear * 0.66
+  const c = Math.min(clear * 0.66, 33 * FT)
   const radius = 37 * FT
   const s = Math.sqrt(Math.max(0, radius * radius - c * c))
   const side = team ? 1 : -1
