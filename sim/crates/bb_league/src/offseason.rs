@@ -226,6 +226,9 @@ pub struct Front<'a> {
     pub exposure: &'a BTreeMap<PlayerId, Exposure>,
     /// Stop when this club has a choice to make that its [`WinterPlan`] does not hold.
     pub pause: Option<TeamId>,
+    /// The clubs as they were at the season's last game: the year's growth belongs to them.
+    /// None: no player moved since.
+    pub played_for: Option<&'a [Vec<PlayerId>]>,
 }
 
 /// The money rules for an owner's own signings: like every general manager he keeps the
@@ -472,7 +475,9 @@ pub fn turn_over(
     let front_picks = front.picks;
 
     // O1: development. Ages go up.
-    let club_of: BTreeMap<PlayerId, TeamId> = clubs
+    let club_of: BTreeMap<PlayerId, TeamId> = front
+        .played_for
+        .unwrap_or(clubs)
         .iter()
         .enumerate()
         .flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)))
@@ -1380,6 +1385,7 @@ impl League {
             fog: self.fog,
             exposure: &exposure,
             pause,
+            played_for: Some(&played_for),
         };
         let mut rep = turn_over(
             &mut self.people,
@@ -1405,13 +1411,6 @@ impl League {
             return Ok(rep);
         }
         rep.development.retain(|id, _| self.people.contains_key(id));
-        for (t, club) in played_for.iter().enumerate() {
-            for id in club {
-                if let Some(growth) = rep.development.get_mut(id) {
-                    growth.team = Some(t as TeamId);
-                }
-            }
-        }
         self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
@@ -1608,6 +1607,7 @@ mod tests {
                 fog,
                 exposure: &exposure,
                 pause: None,
+                played_for: None,
             };
             let rep = turn_over(
                 &mut people,
@@ -2044,6 +2044,7 @@ mod tests {
                 fog: FogConfig::off(),
                 exposure: &BTreeMap::new(),
                 pause: None,
+                played_for: None,
             };
             // `turn_over` works in place; `League::offseason` runs it on a copy of the league.
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
@@ -2141,6 +2142,7 @@ mod tests {
                 fog: FogConfig::off(),
                 exposure: &BTreeMap::new(),
                 pause: None,
+                played_for: None,
             };
             let rep = turn_over(
                 &mut people,

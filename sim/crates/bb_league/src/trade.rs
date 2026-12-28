@@ -2537,6 +2537,15 @@ pub(crate) mod tests {
         other
             .offseason(&crate::offseason::OffConfig::default())
             .unwrap();
+        let levels = l.teaching();
+        assert_ne!(levels[0], levels[1], "two clubs that teach alike show nothing");
+        for id in rec.offer.a_gives.iter().chain(&rec.offer.b_gives) {
+            assert_eq!(
+                l.development.get(id),
+                other.development.get(id),
+                "a trade in the winter changes no man's year"
+            );
+        }
         assert_eq!(
             l.awards, other.awards,
             "a trade in the winter moves no award"
