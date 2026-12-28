@@ -71,7 +71,7 @@ test('two pitches to one hitter are compared as far as they go', () => {
     assert.ok(seen.decide >= 0 && seen.decide < 2)
   })
   // A pitch looks like itself all the way.
-  each(pitches.slice(0, 20), (play) => {
+  each(pitches, (play) => {
     const same = tunnel(play, { ...play })
     assert.ok(same.plate === 0 && same.decide < 1e-6 && same.alike >= pitchLocation(play).at - 0.01)
   })
@@ -189,10 +189,14 @@ test('the panel never gives a number before it is known', () => {
 
 test('the chart has the pitches of the man on the mound so far', () => {
   for (const game of games) {
-    const last = game.findLastIndex((p) => p.pitch.call !== 'Pickoff')
-    const { pitcher } = game[last].pitch
-    assert.equal(pitchesSoFar(game, last).length, game.filter((p) => p.pitch.pitcher === pitcher && pitchNumbers(p)).length)
-    assert.equal(pitchesSoFar(game, 0).length, 1)
+    const counts = new Map()
+    game.forEach((play, index) => {
+      if (play.pitch.call === 'Pickoff') return
+      const { pitcher } = play.pitch
+      counts.set(pitcher, (counts.get(pitcher) ?? 0) + 1)
+      assert.equal(pitchesSoFar(game, index).length, counts.get(pitcher))
+    })
+    assert.ok(counts.size)
   }
   assert.equal(movementText({ up: 0.4, across: -0.2 }), '16 in up · 8 in toward third')
   assert.equal(movementText({ up: -0.3, across: 0 }), '12 in down · straight')
