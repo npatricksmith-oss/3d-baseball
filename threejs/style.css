@@ -388,17 +388,17 @@ p {
   }
 }
 
-canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #tracking, #saved-note {
+canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratings, #tracking, #saved-note {
   grid-area: 2 / 1;
 }
-#runner-inset {
+#runner-inset, #runner-third {
   place-self: end start;
   pointer-events: none;
   outline: 2px solid var(--ink);
   box-shadow: 0 3px 12px #00162670;
   position: relative;
 }
-#runner-inset::before {
+#runner-inset::before, #runner-third::before {
   content: attr(aria-label);
   position: absolute;
   top: 0;
@@ -411,9 +411,21 @@ canvas, #scoreboard, #line-score, #runner-inset, #manager, #ratings, #tracking, 
   letter-spacing: 0.05em;
 }
 @media (max-width: 559px) {
-  #runner-inset::before {
+  #runner-inset::before, #runner-third::before {
     top: auto;
     bottom: 100%;
+  }
+}
+#runner-third::before {
+  left: auto;
+  right: 0;
+}
+/* Keep the score within the left 31.5% of the three-panel shot. On phones
+   the score has its own row above the canvas. */
+@media (min-width: 681px) and (min-height: 541px) {
+  body:has(canvas.panel-pitch) #scoreboard {
+    margin-left: 1vw;
+    font-size: clamp(8px, min(1.17vw, 2.1dvh), 24px);
   }
 }
 /* The score box is drawn in ems from a World Baseball Classic broadcast

@@ -19,6 +19,7 @@ LABEL_COLOR = "1d76db"
 LABEL_TEXT = "A moment Nathan flagged while watching a game"
 CAMERAS = {
     "broadcast": "Broadcast",
+    "broadcast-panels": "Broadcast · 3 Panel",
     "action": "Action cam",
     "stands-lf": "Stands · Left field side",
     "stands-home": "Stands · Behind home",
