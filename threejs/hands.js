@@ -1,9 +1,14 @@
-import { Group, Mesh, MeshLambertMaterial } from 'three'
-import { ease, lerp } from './axes.js'
+import { Group, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three'
+import { clamp, ease, lerp } from './axes.js'
 import { leather, pattern } from './glove-pattern.js'
 
 const distant = new MeshLambertMaterial({ vertexColors: true })
 const patterns = new Map()
+// Roll the open face toward the withdrawing wrist about the diagonal
+// from the wrist into the pocket. Only the shell moves on the hand.
+const roll = new Vector3(0.58, 0, -0.815).normalize()
+const up = new Vector3(0, 1, 0)
+const cuff = new Vector3(0.076, 0, -0.068)
 
 export function mitt(parent, position, team, far = false) {
   const cut = position === 1 ? 'pitcher' : position === 2 ? 'catcher' : position === 3 ? 'first'
@@ -16,11 +21,52 @@ export function mitt(parent, position, team, far = false) {
   mesh.castShadow = mesh.receiveShadow = true
   glove.add(mesh)
   parent.add(glove)
+  const wrist = new Vector3(), path = new Vector3(), inverse = new Quaternion()
   return (p, arm) => {
     glove.position.copy(arm.hand)
     glove.scale.y = p.gloveArm ? -1 : 1
     glove.quaternion.setFromRotationMatrix(p.glove.frame)
-    mesh.morphTargetInfluences[0] = p.glove.close ?? 0
+    const hand = p.arms?.[1 - p.gloveArm]
+    const progress = p.glove.exchange ?? 0
+    const exchange = progress > 0 ? ease(progress, 0.36, 0.92) *
+      (1 - ease(hand.hand.distanceTo(arm.hand), 0.25, 0.43)) : 0
+    const low = position === 1 && p.moundLift
+      ? ease(p.moundLift, 0, 0.055) * (1 - ease(arm.hand.z, 0.09, 0.25)) : 0
+    const spread = Math.max(exchange, low)
+    mesh.morphTargetInfluences[0] = (p.glove.close ?? 0) * (1 - spread)
+    mesh.morphTargetInfluences[1] = spread
+    mesh.position.set(0, 0, 0)
+    mesh.quaternion.identity()
+    if (exchange && hand?.wrist) {
+      inverse.copy(glove.quaternion).invert()
+      wrist.subVectors(hand.wrist, arm.hand).applyQuaternion(inverse).normalize()
+      path.subVectors(hand.hand, arm.hand).applyQuaternion(inverse)
+      const distance = path.length()
+      path.normalize()
+      const follow = progress >= 1 ? ease(distance, 0.002, 0.018) : 0
+      wrist.lerp(path, follow)
+      const turn = clamp(wrist.y * glove.scale.y * 1.92, -1, 1)
+      const need = ease(wrist.x, -0.52, 0.26) * exchange
+      mesh.quaternion.setFromAxisAngle(roll, 1.62 * turn * need)
+      if (progress < 1) return
+      // In a feed over the fingers, tip the open mitt about the cuff.
+      // The ball leaves the palm over a curved rim, not a flat plane.
+      path.multiplyScalar(distance)
+      path.y *= glove.scale.y
+      path.applyQuaternion(inverse.copy(mesh.quaternion).invert())
+      const rim = Math.min(0.045, 3 * path.y ** 2 + 1.8 * Math.max(0, path.z) ** 2)
+      path.sub(cuff)
+      const arc = Math.atan2(path.z, -path.x)
+      const span = Math.hypot(path.x, path.z)
+      const limit = Math.acos(Math.min(1, (cuff.x + rim) / span))
+      const tip = clamp(arc - clamp(arc, -limit, limit), -0.42, 1.82) * exchange
+      mesh.position.copy(cuff).applyAxisAngle(up, tip).negate().add(cuff).applyQuaternion(mesh.quaternion)
+      mesh.rotateY(tip)
+      // Allow the soft edge to give as the ball brushes past it.
+      path.applyAxisAngle(up, -tip).add(cuff)
+      const give = 4.8 * path.y ** 2 + 1.6 * path.z ** 2
+      mesh.translateX(clamp(path.x + give, 0, 0.033) * exchange * (1 - ease(distance, 0.25, 0.32)))
+    }
   }
 }
 
@@ -31,7 +77,7 @@ function sew(cut, team, far) {
   const palm = team ? '#b66534' : '#d99451'
   const trim = team ? '#e7ad66' : '#f2c483'
   const welt = team ? '#52281e' : '#65301e'
-  const lace = '#351c17'
+  const lace = team ? '#45231c' : '#502e1d'
   const { rings, cord, thumbRoll, geometry } = pattern()
   const count = (n) => Array.from({ length: n + 1 }, (_, i) => i / n)
   // The ball is 74 mm across. Keep the seat tangent at the origin.
@@ -42,7 +88,16 @@ function sew(cut, team, far) {
     return 36.9 + 0.32 * Math.max(0, -z - 27) -
       (padded ? 0.0052 : 0.005) * sides - (outfield ? 0.003 : 0.0028) * Math.max(0, z) ** 2
   }
-  const heelTurn = (y, z) => (1 - ease(Math.abs(y), 38, 92)) * ease(-z, 20, 76) * 64
+  const heelTurn = (y, z) => (1 - ease(Math.abs(y), 38, 92)) * ease(-z, 20, 76) * (cut === 'infield' ? 92 : 64)
+  // The heel gives under the fingers during a handoff. Roll the binding
+  // out with it, leaving the thickness of each stall and tie intact.
+  function release(x, y, z) {
+    const heel = ease(-z, 25, 74) * (1 - ease(Math.abs(y), 48, 99))
+    const floor = 41.5 - 0.0019 * y * y - 0.0011 * Math.max(0, z) ** 2 + (pitcher ? 13 : -5) * heel
+    const face = cup(y, z) - heelTurn(y, z)
+    const rise = Math.max(0, floor - face) + 20 * ease(y, 26, 97)
+    return [x + rise * (1 - heel * ease(x - face, 8, 160)), y, z]
+  }
   const on = (y, z, layer = 0) => [cup(y, z) + layer, y, z]
   const high = outfield ? 165 : pitcher ? 145 : 134
   const top = catcher ? 122 : first ? 165 : high
@@ -67,7 +122,7 @@ function sew(cut, team, far) {
       const depth = i > 3 ? back : i === 1 ? 10 : -heelTurn(y, z)
       return [on(y, z, depth), i < 4 ? palm : hide, [0.4, 0.56, 1, 0.64, 0.55, 1, 0.9][i]]
     })
-    return geometry()
+    return geometry(release)
   }
   // Stations along a panel: height, centre, half width, palm and back
   // offsets from the bowl. Roll the sides into a dark recessed seam.
@@ -78,8 +133,9 @@ function sew(cut, team, far) {
   function panel(rows, color, sides = 12) {
     rings(rows, sides, (row, c, s) => {
       const p = surface(row, c, s)
-      const wear = 0.34 + 0.66 * ease(Math.hypot(p[1], p[2]), 12, 98)
-      return [p, c < 0 ? palm : color, (c < 0 ? wear : 1) * (1 - 0.55 * s ** 6)]
+      const wear = 0.33 + 0.67 * ease(Math.hypot(p[1] + 9, p[2] - 6), 13, 106)
+      const nap = 0.95 + 0.065 * Math.sin(p[1] / 19 + p[2] / 47) + 0.05 * Math.sin(p[2] / 15)
+      return [p, c < 0 ? palm : color, (c < 0 ? wear : 1) * nap * (1 - 0.56 * s ** 6)]
     })
   }
   // Continuous heel and palm under all four stalls.
@@ -130,12 +186,14 @@ function sew(cut, team, far) {
       cord(welt, 2.1, pad.slice(3, -1).map((row) => surface(row, Math.sqrt(1 - side * side), side)))
     for (let i = 1; i < rim.length; i++) {
       const [y0, z0] = rim[i - 1], [y1, z1] = rim[i]
-      for (const t of [0.25, 0.75]) {
+      for (const t of (i % 2 ? [0.18, 0.61] : [0.29, 0.77])) {
         const y = lerp(y0, y1, t) + 6, z = lerp(z0, z1, t) - 6
         const length = Math.hypot(z1 - z0, y1 - y0)
         cord(lace, 2.9, count(5).map((u) => {
           const a = u * Math.PI, d = (r + 1) * Math.sin(a)
-          return [cup(y, z) + 3 - r * Math.cos(a), y - d * (z1 - z0) / length, z + d * (y1 - y0) / length]
+          const lean = (t < 0.5 ? 5 : -4) * (u - 0.5)
+          return [cup(y, z) + 3 - r * Math.cos(a), y + (lean * (y1 - y0) - d * (z1 - z0)) / length,
+            z + (lean * (z1 - z0) + d * (y1 - y0)) / length]
         }))
       }
     }
@@ -200,13 +258,19 @@ function sew(cut, team, far) {
   }
   cord(welt, 5.5, count(10).map((u) => web(u, 1)))
   for (let i = 0; i < 9; i++) {
-    const u = (i + 0.5) / 9
+    const u = (i + 0.48 + 0.085 * Math.sin(i * 2.9)) / 9
     cord(lace, 2.6, [web(u - 0.03, 0.88, -6), web(u, 1.025, -7), web(u + 0.02, 1.05), web(u + 0.04, 0.9, 8)])
   }
   for (const u of [0.12, 0.87]) {
     const d = u < 0.5 ? -0.15 : 0.19
     for (const v of [0.1, 0.36, 0.62, 0.9])
       cord(lace, 2.6, [web(u + d, v - 0.06, -14), web(u, v, -9), web(u, v + 0.045, 9), web(u + d, v + 0.11, 20)])
+  }
+  // Doubled rawhide tie and two free ends at the top of the web.
+  for (const side of [-1, 1]) {
+    cord(lace, 3, [web(0.17, 0.9, -4), web(0.16 + 0.05 * side, 1.055, 0),
+      web(0.17 - 0.036 * side, 1, 10), web(0.19 + side * 0.08, 0.95, 15),
+      web(side > 0 ? 0.4 : 0.05, side > 0 ? 0.91 : 0.81, 18)])
   }
   // Turned side binding and saddle stitches cradling the pocket.
   const arch = count(14).map((t) => {
@@ -228,13 +292,20 @@ function sew(cut, team, far) {
     return on(y, z, -heelTurn(y, z) - 4 + 22 * (2 * t - 1) ** 2)
   })
   cord(welt, 5, heel, 6)
-  for (const [x, y, z] of heel.slice(1, -1))
-    cord(trim, 2.2, [[x, y - 3, z + 14], [x - 6, y, z], [x, y + 4, z - 5], [x + 13, y + 6, z]])
+  for (const [i, [x, y, z]] of heel.slice(1, -1).entries()) {
+    const kink = 2.3 * Math.sin(i * 1.9)
+    cord(i % 4 === 1 ? hide : trim, 2.35, [[x, y - 4, z + 13 + kink], [x - 6, y + kink, z],
+      [x, y + 4, z - 5], [x + 13, y + 6, z]])
+  }
   const wrist = (y, z, d = 0) => [124 - 0.007 * y * y + d, y, z]
   // The facing turns under the opening and connects it to the back.
   rings([0, 1], 24, (u, c, s) => [wrist(57 * s, -60 - 29 * c, 36 * u - 39), welt])
   const hole = count(24).map((t) => wrist(54 * Math.sin(2 * Math.PI * t), -60 + 27 * Math.cos(2 * Math.PI * t)))
-  rings([0, 1], 24, (t, c, s) => [wrist(54 * s, -60 - 27 * c, t * 3 - 2), '#261613'])
+  // Recess the lining under the bound opening, with a raised lower lip.
+  rings([0.02, 0.52, 0.92, 1], 24, (t, c, s) => [
+    wrist(t * 54 * s, -60 - t * 27 * c, -7 + t * t * 8.5),
+    team ? '#713d2a' : '#875437', (0.48 + 0.34 * c) * (1 - 0.5 * t),
+  ])
   cord(welt, 5, hole, 6)
   cord(trim, 1.8, hole.map(([x, y, z]) => [x + 4, y, z]))
   rings(count(12), 10, (u, c, s) => [wrist(139 * u - 69.5, -92 - 15 * s + 12 * (2 * u - 1) ** 2, 19 * c - 8), hide])
@@ -245,5 +316,5 @@ function sew(cut, team, far) {
   }
   for (const d of [-10, 10])
     cord(trim, 1.6, count(12).map((u) => wrist(136 * u - 68, -92 + d + 12 * (2 * u - 1) ** 2, 10)))
-  return geometry()
+  return geometry(release)
 }

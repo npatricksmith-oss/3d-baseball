@@ -51,6 +51,8 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   // After a dive the ball stays in the glove until he is up.
   const start = Math.max(tags.at(-1)?.at ?? taken.at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
   const transfer = start + Math.min(0.25, (throwAt - start) * 0.35)
+  // A value of one tells the leather when the bare hand takes the ball.
+  pose.glove.exchange = (t - start) / Math.max(1e-6, transfer - start)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)
   const arm = pose.arms[1 - pose.gloveArm]

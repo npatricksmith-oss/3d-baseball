@@ -14,7 +14,10 @@ function grain() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     const y = 2 * Math.PI * (i % n) / n, z = 2 * Math.PI * Math.floor(i / n) / n
     const wrinkle = Math.sin(9 * y + 4 * z + 3 * Math.sin(3 * z + y) + 1.4 * Math.cos(2 * y - z))
-    const h = 218 + (seed / 2 ** 32 - 0.5) * 42 + 7 * wrinkle + 6 * Math.sin(2 * y - 3 * z)
+    // Fine lines run with the grain and catch the light on the creases.
+    const crease = (0.5 + 0.5 * wrinkle) ** 14
+    const h = 222 + (seed / 2 ** 32 - 0.5) * 44 - 22 * crease +
+      9 * Math.sin(2 * y - 3 * z) + 6 * Math.cos(4 * z + Math.cos(5 * y))
     pixels.set([h, h, h, 255], 4 * i)
   }
   const texture = new DataTexture(pixels, n, n)
@@ -28,8 +31,18 @@ function grain() {
 
 const hide = grain()
 export const leather = new MeshStandardMaterial({
-  vertexColors: true, map: hide, bumpMap: hide, bumpScale: 0.0006, roughness: 0.59,
+  vertexColors: true, map: hide, bumpMap: hide, bumpScale: 0.001, roughness: 0.55,
 })
+
+// At a distance the laces cover less than a pixel. Blend their contrast
+// into the edge before the small model takes over at a 16.5 m frame.
+leather.onBeforeCompile = (shader) => {
+  shader.vertexShader = 'attribute float binding;\n' + shader.vertexShader.replace('#include <color_vertex>', `
+    #include <color_vertex>
+    float span = 2.0 * length(modelViewMatrix[3].xyz) / projectionMatrix[1][1];
+    vColor.rgb = mix(vColor.rgb, vec3(0.235, 0.084, 0.034), binding * smoothstep(5.0, 16.5, span));
+  `)
+}
 
 // A diagonal hinge from the heel to the web. Curl the top over the ball
 // and bring the two cheeks together, leaving the wrist and seat still.
@@ -44,16 +57,17 @@ function fold(x, y, z) {
   return [depth * Math.cos(curl) - z * Math.sin(curl), across, z * Math.cos(curl) + depth * Math.sin(curl)]
 }
 
-// A single indexed surface and one closed shape per pattern. Joining the
+// A single indexed surface with a closed and a transfer shape. Joining the
 // last column of each ring back to its first keeps the normals continuous.
 export function pattern() {
-  const open = [], closed = [], colors = [], indices = []
-  function rings(rows, sides, sample) {
+  const open = [], closed = [], colors = [], indices = [], binding = []
+  function rings(rows, sides, sample, tie = 0) {
     for (let i = 0; i < rows.length; i++) {
       const start = open.length / 3
       for (let j = 0; j < sides; j++) {
         const a = j * 2 * Math.PI / sides
         const [p, color, shade = 1] = sample(rows[i], Math.cos(a), Math.sin(a), i, j)
+        binding.push(tie)
         open.push(...p)
         closed.push(...fold(...p))
         new Color(color).multiplyScalar(shade).toArray(colors, colors.length)
@@ -75,8 +89,9 @@ export function pattern() {
       normal ??= Math.abs(along.x) < 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)
       const side = new Vector3().crossVectors(along, normal).normalize()
       normal.crossVectors(side, along)
-      return [p.clone().addScaledVector(normal, c * radius).addScaledVector(side, s * radius).toArray(), color]
-    })
+      return [p.clone().addScaledVector(normal, c * radius).addScaledVector(side, s * radius).toArray(),
+        color, 0.95 + 0.18 * c + 0.075 * Math.sin(i * 1.8 + radius)]
+    }, radius <= 4 ? 1 : 0)
   }
   // The rolled edge on the first baseman's thumb lands on a diving
   // runner's sleeve. Preserve the rolled edge of the old mitt, down
@@ -90,13 +105,14 @@ export function pattern() {
     const vertices = tube.attributes.position
     for (let i = 0; i < vertices.count; i++) {
       const p = new Vector3().fromBufferAttribute(vertices, i).toArray()
+      binding.push(0)
       open.push(...p)
       closed.push(...fold(...p))
       new Color(color).toArray(colors, colors.length)
     }
     for (const i of tube.index.array) indices.push(offset + i)
   }
-  function geometry() {
+  function geometry(release) {
     function shape(vertices) {
       const g = new BufferGeometry()
       g.setIndex(indices)
@@ -105,14 +121,18 @@ export function pattern() {
       g.computeVertexNormals()
       return g
     }
-    const g = shape(open), target = shape(closed)
+    const spread = []
+    for (let i = 0; i < open.length; i += 3)
+      spread.push(...release(open[i], open[i + 1], open[i + 2]))
+    const g = shape(open), target = shape(closed), wide = shape(spread)
     const uv = []
     for (let i = 0; i < open.length; i += 3)
       uv.push((open[i + 1] + 0.29 * open[i]) / 90, (open[i + 2] - 0.24 * open[i]) / 90)
+    g.setAttribute('binding', new Float32BufferAttribute(binding, 1))
     g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
     g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-    g.morphAttributes.position = [target.attributes.position]
-    g.morphAttributes.normal = [target.attributes.normal]
+    g.morphAttributes.position = [target.attributes.position, wide.attributes.position]
+    g.morphAttributes.normal = [target.attributes.normal, wide.attributes.normal]
     return g
   }
   return { rings, cord, thumbRoll, geometry }

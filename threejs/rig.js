@@ -120,7 +120,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   }
 }
 
-function armModel(rig, style, kit, side, hitter, keypad) {
+function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
   const upper = part(rig, ({ add, loft }) => {
@@ -198,13 +198,23 @@ function armModel(rig, style, kit, side, hitter, keypad) {
             [0, 0.037, 0.035],
             [0.05, 0.042, 0.0405],
             [0.055, 0.039, 0.0375],
+          ] : underGlove ? [
+            // The sleeve tucks under the wrist strap. A full sweatband
+            // here would poke through the binding as the glove turns.
+            [0.008, 0.027, 0.025],
+            [0.027, 0.035, 0.032],
+            [0.052, 0.042, 0.041],
+            [0.062, 0.04, 0.038],
           ] : [
             [-0.021, 0.037, 0.034],
             [-0.006, 0.041, 0.038],
             [0.052, 0.042, 0.041],
             [0.062, 0.04, 0.038],
           ])
-          if (!hitter) loft(undershirt, [
+          if (!hitter) loft(undershirt, underGlove ? [
+            [0.021, 0.034, 0.032],
+            [0.043, 0.043, 0.042],
+          ] : [
             [0.002, 0.042, 0.039],
             [0.043, 0.043, 0.042],
           ])
@@ -330,7 +340,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror, far)
   const head = headgear(rig, style, kit, hitter, catcher, mirror, far)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
-  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
+  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hips, t) => {
     head(p, pivot)

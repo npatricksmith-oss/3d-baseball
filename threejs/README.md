@@ -1299,7 +1299,11 @@ baseman, or **Batter** for the hitter (issue 226).
   The web, bindings and fingers all bend together around the same 74 mm
   ball. Both levels of detail hide the hand inside the glove and follow
   the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
-  keeps its original curve. See `hands.js` and `glove-pattern.js`.
+  keeps its original curve. During the transfer the web opens toward
+  the bare hand. The binding rolls back until the ball clears the edge.
+  The handoff in `exchange.js` or `tags.js` sets that progress for the
+  leather. The glove never drives the ball. On the mound the heel also
+  gives on low pickups. See `hands.js` and `glove-pattern.js`.
 
   The models and leather grain are original. Photo studies covered the
   [infield glove](https://www.directsports.com/products/2026-wilson-a2000-classics-series-1786-11-5-infield-baseball-glove-wbw104109115),
@@ -1314,7 +1318,9 @@ baseman, or **Batter** for the hitter (issue 226).
 - **Helmet and cage.** The helmet is one shell over the ears and the back of
   the head. The bars of a mask all end on a frame that runs from the brow to the chin.
 
-`gear.test.js` checks the pocket of each mitt on either hand, the guard over
+`gear.test.js` checks the moving ball against the triangles of the mitt
+through the transfer, on both hands at both distances. It also checks
+the pocket of each mitt, the heel over the fingertips, the guard over
 the trousers of every build, the colours of the gloves, and that the fingers
 are closed round the ball after the handoff for right- and left-handed throwers.
 

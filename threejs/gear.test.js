@@ -4,11 +4,15 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Box3, Color, Group, Matrix4, Raycaster, Triangle, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { shoulderCap, solveArm } from './arms.js'
+import { bareHanded } from './bare-hand.js'
 import { BALL_RADIUS } from './ball-trail.js'
 import { canGather } from './exchange.js'
 import { mitt } from './hands.js'
 import { reels } from './movement-fixtures.js'
 import { reel } from './pool-games.js'
+import { profile } from './profiles.js'
+import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose } from './swing.js'
@@ -66,6 +70,12 @@ test('the ball seats against the leather through the whole close, on either hand
         const heel = cast([world], new Vector3(-0.4, y, z), new Vector3(1, 0, 0))
         assert.ok(heel && heel.point.x < 0.01, 'bent wrist exposed ' + label)
       }
+      // On a two-handed infield pickup the free fingertips reach
+      // 12 mm forward of the wrist pad beside the ball.
+      if (position === 6) for (const [y, z] of [[25, -59], [26, -56], [24, -63]]) {
+        const heel = cast([world], new Vector3(-0.4, (arm ? -y : y) / 1000, z / 1000), new Vector3(1, 0, 0))
+        assert.ok(heel && heel.point.x < -0.012, 'fingertips through the heel ' + label)
+      }
       vertices.forEach((v, i) => mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld))
       let closest = Infinity
       for (let i = 0; i < index.count; i += 3) {
@@ -76,6 +86,72 @@ test('the ball seats against the leather through the whole close, on either hand
     }
     assert.deepEqual(bend(0), open, 'a reverse seek restores the glove')
   }
+})
+
+// Test the moving ball against the actual triangles, including the
+// binding. A fixed probe at the pocket misses contact on the way out.
+function clearance(position, far) {
+  const world = new Group()
+  const move = mitt(world, position, 0, far)
+  const mesh = world.getObjectByName('mitt').children[0]
+  const { attributes, index } = mesh.geometry
+  const vertices = Array.from({ length: attributes.position.count }, () => new Vector3())
+  const tri = new Triangle(), hit = new Vector3()
+  return (pose, ball) => {
+    move(pose, pose.arms[pose.gloveArm])
+    world.updateMatrixWorld(true)
+    const center = mesh.worldToLocal(ball.clone())
+    for (let i = 0; i < vertices.length; i++) mesh.getVertexPosition(i, vertices[i])
+    let closest = Infinity
+    for (let i = 0; i < index.count; i += 3) {
+      tri.set(vertices[index.getX(i)], vertices[index.getX(i + 1)], vertices[index.getX(i + 2)])
+      closest = Math.min(closest, tri.closestPointToPoint(center, hit).distanceToSquared(center))
+    }
+    return Math.sqrt(closest) - BALL_RADIUS
+  }
+}
+
+test('the leather clears the moving ball through the whole exchange on either hand and at both distances', (ctx) => {
+  const checks = new Map()
+  let count = 0, samples = 0
+  for (const seed of [3, 7]) {
+    const game = wholeGame(seed)
+    for (const play of game.plays) for (const side of [-1, 1]) {
+      if (!play.catches?.some((c) => c.throwAt != null)) continue
+      const copy = structuredClone(play)
+      for (const a of copy.actors) if (a.fielding) a.throwingSide = side
+      const { timing, events } = review(copy)
+      for (const event of events) {
+        const { actor, at, throwAt } = event
+        if (throwAt == null || event.reachOnly || bareHanded(event)) continue
+        const position = actor.id & 127
+        if (!checks.has(position)) checks.set(position, [false, true].map((far) => clearance(position, far)))
+        let leaving = false
+        for (let tick = 0; at + tick / 120 < throwAt; tick++) {
+          const t = at + tick / 120
+          const held = fieldingAt(copy, events, t, timing?.contact ?? 0, game.park.base, game.park)
+          if (!held?.ball || held.actor !== actor) continue
+          const { pose, ball } = held
+          const arm = pose.arms[pose.gloveArm]
+          // Beyond the longest finger and a ball radius there is no contact.
+          if (ball.distanceTo(arm.hand) > 0.25) continue
+          const target = ball.clone()
+          for (const [i, a] of pose.arms.entries())
+            solveArm(a, shoulderCap(pose, a), i ? 1 : -1, profile(actor).stature, a === arm ? pose.glove : null)
+          for (const [level, check] of checks.get(position).entries()) {
+            const gap = check(pose, ball)
+            assert.ok(gap >= -0.001, `position ${position} arm ${pose.gloveArm} level ${level} at ${t}: ${gap} m`)
+            samples++
+          }
+          assert.deepEqual(ball, target, 'fitting the glove moved the ball')
+          if (ball === pose.arms[1 - pose.gloveArm].hand && ball.distanceTo(arm.hand) > 0.01) leaving = true
+        }
+        if (leaving) count++
+      }
+    }
+  }
+  assert.ok(count, 'no transfers')
+  ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks`)
 })
 
 test('each position gets its own web and glove outline', () => {
