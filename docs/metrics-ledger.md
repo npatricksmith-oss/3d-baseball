@@ -440,7 +440,7 @@ A full season **before** the change (`e8a8117c`, league seed 2026):
 | BB% | 7.2 | 8.3 |
 | HR/team-game | 1.23 | 1.10 |
 
-Open: no full season has been played with the change. League walks and runs are low; the cause is not known. For this season `stats league` shows "NaN" for errors a team-game and for the fielding percentage (the season of 2026-12-26 showed 0.909 and .975); not explained.
+Open: no full season has been played with the change. League walks and runs are low; the cause is not known. For this season `stats league` shows "NaN" for errors a team-game and for the fielding percentage (the season of 2026-12-26 showed 0.909 and .975). Explained and corrected 2026-12-28 (PR #1066): a bunt that went foul for the third strike was logged with no putout, and one such out hid the fielding numbers of the whole season. Play was not affected. This season was not played again.
 
 ### 2026-12-28 (a runner waits for the man ahead who tags up, PR #1034)
 
