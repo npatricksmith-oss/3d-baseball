@@ -249,10 +249,11 @@ export function stadiumMusic(volume) {
       }
       speed = rate
     }
-    // Like the section's answering claps, book the pre-pitch organ on
-    // the audio clock before the next frame. Break music still waits.
+    // Book the pre-pitch organ and the stretch on the audio clock. A
+    // slow frame at the downbeat would otherwise lose the grace notes.
     const cue = rate === 1 && prompt && elapsed < prompt.at + prompt.length
-      ? prompt : cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
+      ? prompt : cues.find(c => elapsed >= c.at - (c.track === 'stretch' ? rate : 0) &&
+        elapsed < c.at + c.length)
     if (playing && playing.cue !== cue) stop()
     if (!cue || !recording) {
       stop()

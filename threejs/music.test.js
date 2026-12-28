@@ -518,6 +518,34 @@ test('an inning song yields to the walk-up, which dips for the announcer and rec
   assert.equal(sources.length, 2)
 })
 
+test('the stretch keeps its pickup across a slow frame and cancels a pending start on skip', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7 }
+  const last = { ...play, pitch: { before } }
+  const first = { ...next, pitch: { before: { ...before, top: false } } }
+  const plan = { duration: 43, walkUpAt: 26 }
+  for (const rate of [1, 2]) {
+    const cue = musicCue(last, first, plan, 1, rate)
+    music.select(last, first, plan, 1)
+    const tick = (age, skip = false) => music.update(context, {}, skip, cue.at + age * rate, rate)
+    assert.equal(tick(-1.1), false)
+    assert.ok(tick(-.75))
+    const pending = sources.at(-1)
+    assert.deepEqual(pending.startArgs, [context.currentTime + .75, cue.offset, cue.seconds])
+    assert.equal(tick(-.5, true), false)
+    assert.ok(pending.stopAt < pending.startArgs[0])
+    assert.ok(tick(-.25))
+    const source = sources.at(-1)
+    assert.notEqual(source, pending)
+    assert.deepEqual(source.startArgs, [context.currentTime + .25, cue.offset, cue.seconds])
+    context.currentTime += .6
+    assert.ok(tick(.35))
+    assert.equal(sources.at(-1), source)
+    assert.equal(source.stopAt, undefined)
+  }
+})
+
 test('the stretch starts once through speed changes and a deliberate replay starts it again', async t => {
   const { music, sources, context } = audio(t)
   await music.ready
