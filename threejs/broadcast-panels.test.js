@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4, PerspectiveCamera, Sphere, Vector3 as V } from 'three'
 import { baseCameras } from './base-cameras.js'
-import { broadcastPanels, PANEL_VIEW } from './broadcast-panels.js'
+import { broadcastPanels, PANEL_VIEW, runnersAboard } from './broadcast-panels.js'
 import { shotAt } from './camera.js'
 import { helmetPivot } from './head.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -85,7 +85,12 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
         for (const time of [raw.duration, ...events.flatMap(e => [e.at, ...e.tags.map(tag => tag.at)])])
           assert.deepEqual(shot(time), shotAt('broadcast', time, timing, events, raw))
       }
-      if (bases.every(x => x == null)) empty++
+      assert.equal(runnersAboard(raw), bases.some(id => id != null))
+      if (bases.every(x => x == null)) {
+        empty++
+        assert.deepEqual(shot(0), shotAt('broadcast', 0, timing, events, raw))
+        continue
+      }
       if (bases.every(x => x != null)) loaded++
       const hasSecond = bases[1] != null
       if (hasSecond) seconds++
@@ -150,9 +155,21 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
   for (const count of [seconds, frames, corners, loaded, empty, pickoffs, steals, hits]) assert.ok(count)
 })
 
-test('blank bases keep both bag cameras, clear of the score and open panels', () => {
-  const blank = { actors: [] }
-  const views = (...args) => broadcastPanels(blank, 0, 27.432, ...args)
+test('empty bases use the regular pitch even on reels without a scorecard', () => {
+  const batter = { id: 7 }, pitcher = { id: 1, fielding: true }
+  const play = { batter: batter.id, actors: [batter, pitcher] }
+  assert.equal(runnersAboard(play), false)
+  play.actors.push({ id: 0 })
+  assert.equal(runnersAboard(play), true)
+  play.pitch = { before: { bases: [null, null, null] } }
+  assert.equal(runnersAboard(play), false)
+  play.pitch.before.bases[1] = 0
+  assert.equal(runnersAboard(play), true)
+})
+
+test('a runner at second keeps both empty corner bags clear of the score and open panels', () => {
+  const second = { pitch: { before: { bases: [null, 0, null] } }, actors: [{ id: 0, track: [[0, [0, 38.8, 0]]] }] }
+  const views = (...args) => broadcastPanels(second, 0, 27.432, ...args)
   for (const [w, h, score] of [...sizes, [375, 575, 0]]) {
     const { bottom, main, insets } = views(w, h, score)
     const [first, third] = insets

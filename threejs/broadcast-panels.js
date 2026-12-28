@@ -6,6 +6,13 @@ import { poseAt } from './tracks.js'
 // back the entire canvas for high home, pickoffs, steals and close plays.
 export const PANEL_VIEW = 'broadcast-panels'
 
+// With nobody aboard the two empty pictures more than double the draw
+// calls. Keep the ordinary full-size duel until a runner reaches base.
+export function runnersAboard(play) {
+  const bases = play.pitch?.before?.bases
+  return bases ? bases.some(id => id != null) : play.actors.some(a => !a.fielding && a.id !== play.batter)
+}
+
 function runnerAt(play, base, d, t) {
   const bases = play.pitch?.before?.bases
   // Reels may lack a scorecard. Identify the occupied bag at setup, never

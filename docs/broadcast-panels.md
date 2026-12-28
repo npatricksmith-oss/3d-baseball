@@ -3,8 +3,10 @@
 In **Camera**, choose **Broadcast · 3 Panel** under **Experimental**.
 The ordinary Broadcast view stays selected at launch.
 
-During the pitch, first base is on the left and third is on the right, as seen
-from center field. Both pictures show the live bag, even when nobody is on it.
+With nobody aboard, the full-size Broadcast pitch stays on screen. As soon as
+a pitch starts with any runner aboard, first base is on the left and third is
+on the right, as seen from center field. Both pictures show the live bag,
+even if only second is occupied.
 Second base sits in the foreground of the main picture. The cameras use the
 same players and clock, including on pause and backward seeks.
 

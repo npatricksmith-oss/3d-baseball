@@ -18,7 +18,7 @@ import { gateOpen } from './pitching-change.js'
 import { closeShot } from './close-play.js'
 import { framing, runnerInset, shotAt } from './camera.js'
 import { baseCameras } from './base-cameras.js'
-import { broadcastPanels, PANEL_VIEW } from './broadcast-panels.js'
+import { broadcastPanels, PANEL_VIEW, runnersAboard } from './broadcast-panels.js'
 import { bounceEffects } from './ball-bounce.js'
 import { orientBall, seamTexture, spinInset } from './ball-spin.js'
 import { routeLines } from './overhead.js'
@@ -292,7 +292,7 @@ function createScene(renderer, canvas, data, athlete) {
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
     trail.visible = ball.visible && trailShown(flight, shot.mode)
-    const threePanel = view === PANEL_VIEW && !changing && shot.mode === 'broadcast-pitch'
+    const threePanel = view === PANEL_VIEW && !changing && shot.mode === 'broadcast-pitch' && runnersAboard(play)
     canvas.classList.toggle('panel-pitch', threePanel)
     const scoreBottom = scoreboard && !scoreboard.hidden
       ? Math.max(0, Math.ceil(scoreboard.getBoundingClientRect().bottom - renderer.domElement.getBoundingClientRect().top))
