@@ -1301,7 +1301,9 @@ baseman, or **Batter** for the hitter (issue 226).
   the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
   keeps its original curve. During the transfer the web opens toward
   the bare hand. `glove-transfer.js` samples the recorded withdrawal once
-  to choose a single opening that clears the moving ball. After the ball
+  to choose a single opening that clears the moving ball. The viewer
+  spreads that work across the preceding frames. A seek straight to the
+  throw completes the same calculation immediately. After the ball
   leaves, the binding and web ease back over 105 ms. Rewinding or changing
   detail levels gives the same result. The small model keeps the open
   spaces between the web posts and the different finger lengths.

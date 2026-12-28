@@ -8,17 +8,18 @@ import { profile } from './profiles.js'
 
 const transfers = new WeakMap()
 const poses = new WeakMap()
+const pending = new WeakMap()
 const edgeRoll = new Vector3(0.48, 0, -Math.sqrt(1 - 0.48 ** 2))
 const up = new Vector3(0, 1, 0)
 const cuff = new Vector3(0.076, 0, -0.068)
 
-// Defer the fit until a glove is actually drawn. Reuse it across both
-// detail levels. The probe poses never drive the hands or the ball.
+// Reuse the fit across both detail levels. These probe poses never
+// drive the hands or the ball.
 export function trackTransfer(glove, event, t, sample) {
   if (glove?.exchange > 0.26) poses.set(glove, { event, t, sample })
 }
 
-function withdrawal(event, start, sample) {
+function* withdrawal(event, start, sample) {
   const points = []
   const size = profile(event.actor).stature
   let wrist
@@ -41,6 +42,7 @@ function withdrawal(event, start, sample) {
       }
       if (distance > 0.006) points.push({ t, distance, point: local(hand.hand) })
     }
+    yield
     t += distance > 0.37 ? 0.04 : distance > 0.21 ? 0.02 : 0.008
   }
   return { points, wrist }
@@ -80,8 +82,12 @@ function fit(points, wrist, diagonal) {
   return best
 }
 
-function plan(event, start, sample) {
-  const { points, wrist } = withdrawal(event, start, sample)
+function* plan(event, start, sample) {
+  if (start == null) {
+    start = sample(event.at).glove.exchangeAt
+    yield
+  }
+  const { points, wrist } = yield* withdrawal(event, start, sample)
   let diagonal = cuff.clone().normalize()
   let choice = fit(points, wrist, diagonal)
   // A throw across the body can take the ball back under the heel.
@@ -105,13 +111,34 @@ function plan(event, start, sample) {
   return { turn, tilt, points, settle, diagonal }
 }
 
+// Spread the probe poses over the flight. A seek straight to the throw
+// finishes the very same sequence immediately, even halfway through a fit.
+function advance(event, start, sample, deadline) {
+  if (!pending.has(event)) pending.set(event, plan(event, start, sample))
+  const work = pending.get(event)
+  do {
+    const { done, value } = work.next()
+    if (done) {
+      pending.delete(event)
+      transfers.set(event, value)
+      break
+    }
+  } while (!deadline || performance.now() < deadline)
+}
+
+export function prepareOpening(event, sample) {
+  if (transfers.has(event)) return false
+  advance(event, null, sample, performance.now() + 0.9)
+  return true
+}
+
 export function openForTransfer(mesh, glove) {
   mesh.position.set(0, 0, 0)
   mesh.quaternion.identity()
   const frame = poses.get(glove)
   if (!frame) return 0
   const { event, t, sample } = frame
-  if (!transfers.has(event)) transfers.set(event, plan(event, glove.exchangeAt, sample))
+  if (!transfers.has(event)) advance(event, glove.exchangeAt, sample)
   const { turn, tilt, points, settle, diagonal } = transfers.get(event)
   const open = ease(glove.exchange, 0.26, 0.975) * (1 - ease(t, settle, settle + 0.105))
   if (!open) return 0

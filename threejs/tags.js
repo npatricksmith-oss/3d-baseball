@@ -7,7 +7,7 @@ import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
 import { across, angle, clamp, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
-import { trackTransfer } from './glove-transfer.js'
+import { prepareOpening, trackTransfer } from './glove-transfer.js'
 import { solveLeg, withinReach } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { keepsInGlove, wallPlan } from './wall-play.js'
@@ -29,6 +29,20 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
     trackTransfer(held.pose.glove, event, t, (at) => hold(play, events, event, at, contact, base, park).pose)
   }
   return held
+}
+
+// Spend a short slice of a running frame on the next handoff. Use the
+// same ground-relative recording as momentAt when the pitcher fields it.
+export function prepareTransfers(play, events, t, contact, park, mound) {
+  for (const [i, e] of events.entries()) {
+    if (e.throwAt == null || t >= e.throwAt || e.reachOnly || bareHanded(e)) continue
+    const level = mound && e.actor === mound.actor
+    const sequence = level ? mound.events : events
+    const event = sequence[i]
+    if (!event || event.actor !== e.actor || event.throwAt == null) continue
+    if (prepareOpening(event, (at) =>
+      hold(level ? mound.play : play, sequence, event, at, contact, park.base, park).pose)) break
+  }
 }
 
 function hold(play, events, event, t, contact, base, park) {

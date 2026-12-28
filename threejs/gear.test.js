@@ -16,7 +16,7 @@ import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import { swingPose } from './swing.js'
-import { fieldingAt } from './tags.js'
+import { fieldingAt, prepareTransfers } from './tags.js'
 import { kits } from './uniform.js'
 
 const { scene } = await new GLTFLoader().parseAsync(
@@ -162,6 +162,9 @@ test('the leather clears the moving ball through the whole exchange on either ha
         let leaving = false
         for (let tick = 0; at + tick / 120 < throwAt; tick++) {
           const t = at + tick / 120
+          // Exercise both paths: sampled ahead during playback or fitted
+          // immediately when the viewer seeks straight to the handoff.
+          if (side > 0) prepareTransfers(copy, events, t, timing?.contact ?? 0, game.park)
           const held = fieldingAt(copy, events, t, timing?.contact ?? 0, game.park.base, game.park)
           if (!held?.ball || held.actor !== actor) continue
           const { pose, ball } = held

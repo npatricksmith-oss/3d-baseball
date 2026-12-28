@@ -265,7 +265,7 @@ function createScene(renderer, canvas, data, athlete) {
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
     const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
-      momentAt(play, t, info, data.park, changing)
+      momentAt(play, t, info, data.park, changing, running)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     ball.position.copy(ballPos)
