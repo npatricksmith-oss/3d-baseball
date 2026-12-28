@@ -6,10 +6,17 @@
 }
 :root {
   color-scheme: dark;
-  --gold: #ffca57;
-  --slate: #253748;
-  --ink: #0c1a27;
-  --soft: #abbac6;
+  --gold: #ffcb66;
+  --slate: #233c50;
+  --ink: #0b1724;
+  --paper: #f6f4eb;
+  --soft: #b6cad6;
+  --surface: #132536;
+  --rule: #365268;
+  --link: #7ddbc6;
+  --warning: #ffada4;
+  --display: 'Score Box', 'Arial Narrow', system-ui, sans-serif;
+  --gutter: clamp(12px, 1.6vw, 32px);
 }
 * {
   box-sizing: border-box;
@@ -19,9 +26,9 @@ body {
   display: grid;
   height: 100dvh;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   background: var(--ink);
-  color: #f5f6f1;
+  color: var(--paper);
   font:
     15px system-ui,
     sans-serif;
@@ -39,96 +46,119 @@ canvas.orbits {
 canvas.orbits:active {
   cursor: grabbing;
 }
-header,
-main,
-.brand,
-.row,
-nav {
+#controls { display: contents; }
+header, .brand, .row, nav, .sequence, .moments, .tool-group, .tool-group label {
   display: flex;
   align-items: center;
+  gap: 8px;
 }
-header,
-main {
-  background: linear-gradient(115deg, #102331, var(--ink) 72%);
-  padding: 12px clamp(14px, 3vw, 44px);
-  gap: 12px;
-}
+header, main, #play-tools { padding-inline: var(--gutter); }
 header {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  box-shadow: 0 5px 18px #00162630;
+  grid-area: 1 / 1;
+  padding-block: 7px;
+  background: var(--ink);
+  border-bottom: 1px solid var(--rule);
   z-index: 1;
 }
 .brand {
+  flex: none;
   text-transform: uppercase;
-  gap: 11px;
-  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 9px;
 }
-.brand strong {
-  font-weight: 850;
-  font-style: italic;
-  letter-spacing: -0.035em;
-  font-size: 19px;
-}
-#seed,
-#phase {
+.brand svg { grid-row: span 2; }
+.brand strong { font: 700 19px/1 var(--display); letter-spacing: .03em; }
+#seed, #phase, .tool-group strong {
   color: var(--soft);
   text-transform: uppercase;
   font-size: 11px;
-  letter-spacing: 0.105em;
+  letter-spacing: .07em;
   font-weight: 700;
 }
-#seed {
-  padding-left: 12px;
-  border-left: 1px solid #44505d;
+#plays { flex: 1; min-width: 120px; }
+#view, #fielder-pick { width: clamp(145px, 13vw, 228px); }
+header button { flex: none; }
+header button:not([aria-pressed=true]):not(:hover) {
+  background: transparent;
+  border-color: transparent;
 }
-#plays {
-  min-width: 135px;
-  /* Room for a late pitch with its batter: Inning 11 · Pitch 328/328 · Christian Rodriguez. */
-  flex: 1 1 340px;
-  max-width: 510px;
-  margin-left: auto;
+header #league { border-left: 1px solid var(--rule); }
+header button[aria-pressed='true'], #zone-toggle[aria-pressed='true'] {
+  color: var(--link);
+  box-shadow: inset 0 -3px var(--link);
 }
-#view {
-  min-width: 192px;
+#extra-tools {
+  display: none;
+  grid-area: 2 / 1;
+  place-self: end;
+  position: relative;
+  z-index: 6;
+  max-height: 100%;
+  width: min(340px, 100%);
+  overflow: auto;
+  padding: 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  box-shadow: 0 8px 32px #020c1880;
 }
-#zone-toggle,
-#ratings-toggle,
-#tracking-toggle,
-#fielder-toggle {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-#zone-toggle[aria-pressed='true'],
-#ratings-toggle[aria-pressed='true'],
-#tracking-toggle[aria-pressed='true'],
-#fielder-toggle[aria-pressed='true'] {
-  border-color: #ffffff80;
-  background: #364c62;
-  color: #fff;
-}
+body:has(#hud-more[aria-expanded=true]) #extra-tools { display: block; }
+.tool-group { flex-wrap: wrap; padding-block: 10px; }
+.tool-group + .tool-group { border-top: 1px solid var(--rule); }
+.tool-group strong { flex: 1 0 100%; }
+.tool-group:has(#reports[hidden]) { display: none; }
+.tool-group label { color: var(--soft); font-size: 14px; }
 main {
+  display: grid;
+  grid-area: 4 / 1;
+  padding-block: 6px;
+  border-top: 1px solid var(--rule);
+}
+#play-tools {
+  grid-area: 3 / 1;
+  display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 9px;
-  padding-bottom: 15px;
-  box-shadow: 0 -4px 14px #0c1e2915;
+  gap: 4px;
+  padding-block: 5px;
+  background: var(--surface);
+  border-top: 1px solid var(--rule);
 }
-.row {
-  width: min(100%, 1180px);
-  gap: 16px;
+.sequence, .transport, #game-info {
+  width: min(100%, 1720px);
+  margin-inline: auto;
 }
-#phase {
-  flex-shrink: 0;
-  min-width: 129px;
+.moments { flex: 1; min-width: 0; }
+#steps:not([hidden]) + .moments {
+  border-left: 1px solid var(--rule);
+  padding-left: 10px;
 }
+#phase { color: var(--link); }
 #mph {
-  flex-shrink: 0;
-  min-width: 66px;
   text-align: right;
   color: var(--gold);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+#hud-more { color: var(--gold); }
+#hud-more[aria-expanded=true] { box-shadow: inset 0 -3px; }
+@media (min-width: 961px) and (min-height: 541px) {
+  header :is(button,select), #steps :is(button,select) { padding: 8px; font-size: 13px; }
+  #show { width: 142px; }
+  #skip { width: 116px; }
+  #steps { flex-wrap: nowrap; }
+  #steps button { flex: none; }
+  #steps button[data-move] { border-radius: 0; }
+  #steps [data-move="previousBatter"] { border-radius: 5px 0 0 5px; }
+  #steps [data-move="nextBatter"] { border-radius: 0 5px 5px 0; }
+  #steps [data-move] + button { margin-left: -4px; }
+  #steps [data-move="previous"], #steps [data-move="next"] { color: var(--link); }
+  @media (max-width: 1250px) {
+    header { gap: 3px; }
+    .brand svg { display: none; }
+    .brand { grid-template-columns: auto; }
+    header:has(#fielder-pick:not([hidden])) .brand { display: none; }
+    #steps:not([hidden]) + .moments #phase { max-width: 84px; font-size: 10px; }
+  }
 }
 nav {
   flex: 1;
@@ -141,8 +171,8 @@ button,
 select {
   background: var(--slate);
   color: #fcfbf7;
-  border: 1px solid #ffffff18;
-  border-radius: 6px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   font:
     620 14px system-ui,
     sans-serif;
@@ -154,11 +184,13 @@ button:hover,
 select:hover {
   background: #364c62;
 }
-button:focus-visible,
-select:focus-visible,
-input:focus-visible {
-  outline: 2px solid #ffeea3;
-  outline-offset: 1px;
+button:disabled, select:disabled { cursor: not-allowed; }
+:focus-visible {
+  outline: 3px solid #fff1ab;
+  outline-offset: -3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button, select { transition: background-color 120ms, color 120ms; }
 }
 nav button {
   background: none;
@@ -320,74 +352,6 @@ p {
 #save-warning-dismiss:hover {
   background: #5c4620;
 }
-@media (max-width: 940px) {
-  /* One more row of tools would cost more than a whole name is worth. */
-  #plays {
-    flex-basis: 135px;
-  }
-  #seed {
-    display: none;
-  }
-  .row {
-    gap: 9px;
-  }
-  nav button {
-    font-size: 12px;
-    padding-inline: 7px;
-  }
-  #phase {
-    min-width: auto;
-  }
-}
-@media (max-width: 680px) {
-  header {
-    flex-wrap: wrap;
-    padding-block: 8px;
-    gap: 6px;
-  }
-  .brand strong {
-    font-size: 16px;
-  }
-  .brand {
-    gap: 6px;
-  }
-  .brand svg {
-    width: 23px;
-  }
-  select,
-  button {
-    font-size: 12px;
-    padding: 7px;
-  }
-  #view {
-    min-width: 125px;
-  }
-  #plays {
-    flex-basis: 100%;
-    order: 3;
-    max-width: none;
-  }
-  #toggle {
-    min-width: 76px;
-  }
-  #mph {
-    display: none;
-  }
-  #phase {
-    font-size: 10px;
-    max-width: 74px;
-    white-space: normal;
-  }
-  output {
-    font-size: 12px;
-    min-width: 60px;
-  }
-  main {
-    padding-top: 5px;
-    gap: 4px;
-  }
-}
-
 canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratings, #tracking, #saved-note {
   grid-area: 2 / 1;
 }
@@ -428,16 +392,14 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
     font-size: clamp(8px, min(1.17vw, 2.1dvh), 24px);
   }
 }
-/* The score box is drawn in ems from a World Baseball Classic broadcast
-   picture: a title strip over a two-row panel. Its size never depends on the
-   club names. A long name is set smaller instead (fitNames in scoreboard.js). */
+/* Stable em-based geometry even when a club has a long name (fitNames). */
 #scoreboard {
-  --live: #e5202b;
+  --live: var(--gold);
   z-index: 1;
   place-self: start;
   font: 700 clamp(10px, min(1.06vw, 2.1dvh), 24px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
-  width: 25.7em;
-  margin: clamp(8px, 4.6dvh, 48px) 0 0 clamp(8px, 5.6vw, 110px);
+  width: 22.5em;
+  margin: clamp(8px, 2.2dvh, 30px) 0 0 clamp(8px, 1.6vw, 32px);
   color: #fff;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -457,7 +419,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 }
 #scoreboard .bug-title {
   padding: 0.22em 0.35em 0.18em;
-  background: #15181ba6;
+  background: var(--ink);
+  color: var(--soft);
+  letter-spacing: .07em;
   font-size: 1.05em;
   text-align: center;
   text-transform: uppercase;
@@ -483,18 +447,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 }
 #scoreboard .bug-panel {
   display: grid;
-  grid-template: repeat(2, 2.45em) / 5.7em 8.9em 2em 8.6em;
-  gap: 1px 0.1em;
-  padding: 0.1em;
-  background: #1b1d20f5;
-  box-shadow: 0 2px 8px #0008;
-}
-#scoreboard .bug-logo {
-  grid-area: 1 / 1 / 3 / 2;
-  width: 100%;
-  height: 100%;
-  padding: 0.65em;
-  background: #0d3a33;
+  grid-template: repeat(2, 2.35em) / 0 10.2em 2.6em 1fr;
+  gap: 1px 0;
+  background: var(--ink);
 }
 #scoreboard .bug-team {
   grid-area: 1 / 2;
@@ -512,8 +467,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   flex: 1;
   min-width: 0;
   padding: 0 0.5em;
-  background: var(--club, #253748);
-  color: var(--club-text, #fff);
+  border-left: .42em solid var(--club, var(--link));
+  background: var(--surface);
+  color: var(--paper);
   text-transform: uppercase;
 }
 #scoreboard .team-code span {
@@ -521,12 +477,12 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   white-space: nowrap;
 }
 #scoreboard .team-score {
-  width: 1.85em;
+  width: 2.8em;
   background: #f7f7f5;
   color: #111;
 }
 #scoreboard .team-score span {
-  font-size: 1.9em;
+  font-size: 2.1em;
 }
 #scoreboard .team-score.wide span {
   font-size: 1.5em;
@@ -586,17 +542,35 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #scoreboard .bug-pitches {
   font-size: 1.35em;
 }
-/* The batter, and under him the pitcher, each on his club's color. */
+#scoreboard .bug-outs::after {
+  content: 'OUT';
+  color: var(--soft);
+  font-size: .95em;
+}
+#scoreboard .bug-footer .role {
+  flex: 0 0 2.3em;
+  margin-left: .4em;
+  color: var(--soft);
+  font-size: .83em;
+  text-transform: uppercase;
+}
+#scoreboard .bug-footer div > span { white-space: nowrap; }
+#scoreboard .bug-footer div > span:empty { display: none; }
+#scoreboard .bug-footer div > :is(.bug-batter-day,.bug-pitcher-speed) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #scoreboard .bug-footer {
   margin-top: 0.15em;
-  background: #1b1d20f5;
+  background: var(--ink);
   box-shadow: 0 2px 8px #0008;
 }
 #scoreboard .bug-footer div {
   display: flex;
   align-items: center;
-  height: 1.9em;
-  gap: 0.6em;
+  height: 1.7em;
+  gap: .35em;
   padding-right: 0.6em;
   font-size: 1.2em;
   white-space: nowrap;
@@ -608,9 +582,10 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   display: grid;
   align-items: center;
   align-self: stretch;
-  padding: 0 0.6em;
-  background: var(--club, #253748);
-  color: var(--club-text, #fff);
+  padding: 0 .35em;
+  border-left: .25em solid var(--club, var(--link));
+  background: var(--surface);
+  color: var(--paper);
   text-transform: uppercase;
   text-box: normal;
 }
@@ -652,58 +627,15 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   fill: #5bd68a;
 }
 #game-info {
-  justify-content: center;
+  justify-content: space-between;
+  gap: 16px;
   color: var(--soft);
   font-size: 13px;
   white-space: nowrap;
 }
-#game-info[hidden] {
-  display: none;
-}
-/* Narrow screens have no room for the pitch speed beside the moments. */
-#strip-mph {
-  display: none;
-  color: var(--gold);
-}
-@media (max-width: 680px) {
-  #game-info {
-    flex-wrap: wrap;
-    gap: 2px 12px;
-  }
-  /* Keep its line when empty, so the picture never changes size mid-pitch. */
-  #strip-mph {
-    display: block;
-    flex-basis: 100%;
-    height: 1.4em;
-    line-height: 1.4;
-    text-align: center;
-  }
-}
-#game-info .last-play {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--gold);
-}
-/* The last play names the men in it, so it needs a line of its own where the window is not
-   wide. The line is always there: the picture must not change size in the middle of a pitch. */
-@media (min-width: 681px) and (max-width: 1400px) {
-  #game-info {
-    flex-wrap: wrap;
-    gap: 2px 12px;
-  }
-  #game-info .last-play {
-    order: 1;
-    flex-basis: 100%;
-    text-align: center;
-  }
-}
-/* No room for it beside the matchup and the weather, and a second row would resize the picture. */
-@media (min-width: 681px) and (max-width: 900px) and (min-height: 541px) {
-  #game-info .bug-due-up {
-    display: none;
-  }
-}
+#game-info[hidden], #strip-mph { display: none; }
+#game-info .last-play { color: var(--gold); flex: 1; }
+#game-info > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
 #steps {
   display: flex;
   flex-wrap: wrap;
@@ -1901,7 +1833,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   margin-bottom: clamp(8px, 1.8dvh, 22px);
   font: 700 clamp(11px, min(1.12vw, 2.2dvh), 25px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
   color: #fff;
-  background: #1b1d20f5;
+  background: var(--ink);
   border-top: 0.2em solid var(--gold);
   box-shadow: 0 4px 18px #000a;
   text-transform: uppercase;
@@ -1964,8 +1896,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: left;
-  background: var(--club, #253748);
-  color: var(--club-text, #fff);
+  border-left: .42em solid var(--club, var(--link));
+  background: var(--surface);
+  color: var(--paper);
 }
 #change-banner .total {
   min-width: 1.9em;
@@ -2038,8 +1971,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   place-items: center;
   height: 100%;
   padding: 0 0.9em;
-  background: var(--club, #253748);
-  color: var(--club-text, #fff);
+  border-left: .42em solid var(--club, var(--link));
+  background: var(--surface);
+  color: var(--paper);
 }
 #change-banner .comes-in {
   font-size: 1.35em;
@@ -2064,7 +1998,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   margin-bottom: clamp(8px, 1.8dvh, 22px);
   font: 700 clamp(11px, min(1.12vw, 2.2dvh), 25px)/1 'Score Box', 'Arial Narrow', system-ui, sans-serif;
   color: #fff;
-  background: #1b1d20f5;
+  background: var(--ink);
   border-top: 0.2em solid var(--gold);
   box-shadow: 0 4px 18px #000a;
   text-transform: uppercase;
@@ -2102,8 +2036,9 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   align-content: center;
   gap: 0.4em;
   padding: 0.8em 1.2em;
-  background: var(--club, #253748);
-  color: var(--club-text, #fff);
+  border-left: .42em solid var(--club, var(--link));
+  background: var(--surface);
+  color: var(--paper);
 }
 #home-run .hitter strong {
   font-size: 1.5em;
@@ -2189,11 +2124,6 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #music-control { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
 #volume, #music-volume { width: clamp(48px, 6vw, 92px); accent-color: var(--gold); }
 #mute { min-width: 72px; }
-@media (max-width: 940px) {
-  .row:has(#volume) { flex-wrap: wrap; }
-  #volume, #music-volume { width: 64px; }
-  #time { min-width: 90px; }
-}
 /* Orders in a live practice game. */
 #manager {
   z-index: 2;

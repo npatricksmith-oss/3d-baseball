@@ -617,7 +617,23 @@ async function start(initial = null) {
     const opening = more.getAttribute('aria-expanded') === 'false'
     if (opening) run(false)
     showTools(opening)
+    if (opening) {
+      const controls = byId('controls')
+      controls.scrollTop = 0
+      const group = getComputedStyle(controls).display === 'contents' ? byId('extra-tools') : controls
+      group.querySelector('button:not([hidden]), select:not([hidden])')?.focus()
+    }
   }
+  // One compact menu serves both orientations. Leave it when going to another
+  // screen or inspecting a tracked play, and keep Escape local to the menu.
+  byId('viewer-tools').addEventListener('click', (event) => {
+    if (event.target.closest('[aria-haspopup="dialog"], #tracking-toggle, #ratings-toggle')) showTools(false)
+  })
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || more.getAttribute('aria-expanded') !== 'true' || document.querySelector('dialog[open]')) return
+    showTools(false)
+    more.focus()
+  })
   function run(on) {
     if (on && more.getAttribute('aria-expanded') === 'true') showTools(false)
     running = on
