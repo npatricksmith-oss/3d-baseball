@@ -42,7 +42,7 @@ function sew(cut, team, far) {
     return 36.9 + 0.32 * Math.max(0, -z - 27) -
       (padded ? 0.0052 : 0.005) * sides - (outfield ? 0.003 : 0.0028) * Math.max(0, z) ** 2
   }
-  const heelTurn = (y, z) => (1 - ease(Math.abs(y), 38, 92)) * ease(-z, 26, 104) * 57
+  const heelTurn = (y, z) => (1 - ease(Math.abs(y), 38, 92)) * ease(-z, 20, 76) * 64
   const on = (y, z, layer = 0) => [cup(y, z) + layer, y, z]
   const high = outfield ? 165 : pitcher ? 145 : 134
   const top = catcher ? 122 : first ? 165 : high

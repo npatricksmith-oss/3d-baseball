@@ -61,6 +61,11 @@ test('the ball seats against the leather through the whole close, on either hand
         const heel = cast([world], new Vector3(-0.4, y, z), new Vector3(1, 0, 0))
         assert.ok(heel && heel.point.x < 0.034, 'cuff exposed ' + label)
       }
+      // At a sharp wrist bend the cuff tips forward to x = 12 mm.
+      for (const y of [-0.012, 0, 0.012]) for (const z of [-0.059, -0.063]) {
+        const heel = cast([world], new Vector3(-0.4, y, z), new Vector3(1, 0, 0))
+        assert.ok(heel && heel.point.x < 0.01, 'bent wrist exposed ' + label)
+      }
       vertices.forEach((v, i) => mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld))
       let closest = Infinity
       for (let i = 0; i < index.count; i += 3) {
