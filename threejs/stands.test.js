@@ -115,20 +115,6 @@ test('field boxes add spectators without changing outfield occupancy, poses or c
     crowd(before, park, standOutline(park), .75)
     withStubDocument(() => stands(after, park, .75))
     assert.deepEqual(outfield(after), outfield(before), park.name)
-    // A tight straight-on pitch view cannot see either foul line. Neither
-    // chairs nor spectators there should reach the GPU in this view.
-    const camera = new T.PerspectiveCamera(2, 16 / 9, .1, 500)
-    camera.up.set(0, 0, 1)
-    camera.position.set(0, 130, 12)
-    camera.lookAt(0, 0, 1)
-    camera.updateMatrixWorld()
-    const view = new T.Frustum().setFromProjectionMatrix(
-      camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
-    after.updateMatrixWorld(true)
-    for (const block of after.children) {
-      if (block.name === 'field-box-seats' || block.name === 'box-spectators')
-        assert.equal(view.intersectsObject(block), false, park.name + ' ' + block.name)
-    }
     const sides = new Set()
     for (const block of after.getObjectsByProperty('name', 'box-spectators')) {
       assert.ok(block.material.defines.FIELD_BOX)
@@ -137,6 +123,52 @@ test('field boxes add spectators without changing outfield occupancy, poses or c
     assert.deepEqual(sides, new Set([-1, 1]), park.name)
     const walk = group => group.getObjectByName('concourse').instanceColor.array
     assert.deepEqual(walk(after), walk(before))
+  }
+})
+
+test('the pitch and runner cameras skip both foul lines but keep every visible section', () => {
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { park } = exportReplay(1, null, id)
+    const world = new T.Group()
+    withStubDocument(() => stands(world, park, .75))
+    const names = ['box-treads', 'side-screen', 'field-box-seats', 'box-spectators']
+    const blocks = world.children.filter(block => names.includes(block.name))
+    assert.deepEqual(new Set(blocks.map(b => b.name)), new Set(names))
+    function view(from, target, fov) {
+      const camera = new T.PerspectiveCamera(fov, 1.9, .1, 500)
+      camera.position.copy(world.localToWorld(new T.Vector3(...from)))
+      camera.up.set(0, 0, 1).transformDirection(world.matrixWorld)
+      camera.lookAt(world.localToWorld(target.clone()))
+      camera.updateMatrixWorld()
+      return new T.Frustum().setFromProjectionMatrix(
+        camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+    }
+    for (const angle of [0, -Math.PI / 2]) {
+      world.rotation.x = angle
+      world.updateMatrixWorld(true)
+      const pitch = view([0, 130, 12], new T.Vector3(0, 0, 1), 2)
+      const runner = view([3, 14, 7], new T.Vector3(0, park.base * Math.SQRT2, .92), 6.8)
+      for (const block of blocks) {
+        const label = park.name + ' ' + block.name
+        assert.equal(block.intersectsFrustum(pitch), false, 'pitch ' + label)
+        assert.equal(block.intersectsFrustum(runner), false, 'runner ' + label)
+        if (block.isInstancedMesh) {
+          const first = new T.Matrix4()
+          block.getMatrixAt(0, first)
+          const seat = new T.Vector3().setFromMatrixPosition(first)
+          assert.ok(block.intersectsFrustum(view([0, 18, 5], seat, 1)), label)
+        }
+      }
+      const net = world.getObjectByName('side-screen')
+      const stairs = world.getObjectByName('box-treads')
+      const positions = net.geometry.attributes.position
+      for (let i = 0; i < positions.count; i++) {
+        if (i % 4 >= 2) continue
+        const bottom = new T.Vector3().fromBufferAttribute(positions, i)
+        const end = view([0, 18, 5], bottom, 1)
+        assert.ok(net.intersectsFrustum(end) && stairs.intersectsFrustum(end), park.name)
+      }
+    }
   }
 })
 

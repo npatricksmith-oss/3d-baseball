@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { frontage } from './frontage.js'
 import { safetyScreen } from './safety-screen.js'
+import { useSectionBounds } from './seating-bounds.js'
 import { geometry } from './shapes.js'
 
 const V = T.Vector3
@@ -105,6 +106,8 @@ function chairs(parent, sections, color) {
     mesh.name = 'field-box-seats'
     for (const [i, { position, yaw }] of slots.entries())
       mesh.setMatrixAt(i, matrix.makeRotationZ(yaw).setPosition(position))
+    mesh.computeBoundingBox()
+    useSectionBounds(mesh, [mesh.boundingBox])
     mesh.receiveShadow = true
     parent.add(mesh)
   }
@@ -177,6 +180,7 @@ export function fieldBoxes(parent, park, layout, deckZ, beam) {
   const style = frontage(park)
   const seats = [],
     runs = new Map(),
+    bounds = [],
     panels = [],
     screens = []
   for (const [i, { a, b, n, z, w }] of sections) {
@@ -194,6 +198,12 @@ export function fieldBoxes(parent, park, layout, deckZ, beam) {
     const width = a.distanceTo(b)
     const blocks = Math.max(1, Math.round(width / 10))
     const top = 3.1
+    // Every tread, riser and net panel lies inside these four corners.
+    // Leave a millimetre for conversion to the float vertex buffers.
+    const box = new T.Box3().setFromPoints([a, b, rearA, rearB])
+    box.min.z = Math.min(z, deckZ)
+    box.max.z = Math.max(z + top, deckZ)
+    bounds.push(box.expandByScalar(0.001))
     const line = (u) => a.clone().lerp(b, u).setZ(z)
     screens.push([line(0), line(1), top])
     beam(line(0).setZ(z + top), line(1).setZ(z + top), 0.012, 0.012, '#394449')
@@ -259,8 +269,10 @@ export function fieldBoxes(parent, park, layout, deckZ, beam) {
     )
     deck.name = 'box-treads'
     deck.receiveShadow = true
+    useSectionBounds(deck, bounds)
     parent.add(deck)
-    safetyScreen(parent, 'side-screen', screens)
+    const screen = safetyScreen(parent, 'side-screen', screens)
+    useSectionBounds(screen, bounds)
     chairs(parent, runs, style.seat)
   }
   return seats

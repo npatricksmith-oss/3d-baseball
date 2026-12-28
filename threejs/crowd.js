@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { crowdResponse } from './fan-reactions.js'
+import { useSectionBounds } from './seating-bounds.js'
 
 function randomStream(seed) {
   let state = seed >>> 0
@@ -181,7 +182,7 @@ export function crowd(world, park, line, fraction, { boxes = [], upper = line, p
   for (let row = 0; row < 17; row++) {
     for (let d = rng() * 2; d < length; d += 1.4 + rng() * 2) {
       if (d % 9.5 < 1.2 || rng() > fraction * .72) continue
-      slots.push({ position: place(d / length, 1 + row * .86, 2.91 + row * .408), section: Math.floor(d / 25) })
+      slots.push({ position: place(d / length, 1 + row * .86, 2.91 + row * .408), section: Math.floor(d / 35) })
     }
   }
   const shape = new T.Object3D()
@@ -209,9 +210,9 @@ export function crowd(world, park, line, fraction, { boxes = [], upper = line, p
         seats.setColorAt(j, new T.Color(shirt))
         seats.geometry.attributes.phase.setX(j, (i * .618034) % 1)
       })
-      seats.computeBoundingSphere()
+      seats.computeBoundingBox()
       // Allow for hands overhead and the rise from a seated pose.
-      seats.boundingSphere.radius += 1.5
+      useSectionBounds(seats, [seats.boundingBox.expandByScalar(1.5)])
       world.add(seats)
     }
   }

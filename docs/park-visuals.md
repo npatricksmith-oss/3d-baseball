@@ -249,6 +249,9 @@ keep their usual attendance, and everyone between the foul poles keeps
 the same seat, shirt, shading and timing. Along the foul lines the upper
 rows move back to make room. The viewer groups the chairs and people
 into short sections so each camera can skip sections outside its view.
+The stairs and net each share one mesh across both foul lines. Each camera
+checks the individual wall sections before drawing either mesh, so a
+tight pitch or runner view can skip both without hiding a visible end.
 
 ### Three.js foul ground and center field (December 2026)
 

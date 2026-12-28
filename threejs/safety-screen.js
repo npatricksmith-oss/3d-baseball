@@ -39,4 +39,5 @@ export function safetyScreen(parent, name, panels) {
   )
   mesh.name = name
   parent.add(mesh)
+  return mesh
 }
