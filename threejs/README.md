@@ -1300,7 +1300,11 @@ baseman, or **Batter** for the hitter (issue 226).
   ball. Both levels of detail hide the hand inside the glove and follow
   the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
   keeps its original curve. During the transfer the web opens toward
-  the bare hand. The binding rolls back until the ball clears the edge.
+  the bare hand. `glove-transfer.js` samples the recorded withdrawal once
+  to choose a single opening that clears the moving ball. After the ball
+  leaves, the binding and web ease back over 105 ms. Rewinding or changing
+  detail levels gives the same result. The small model keeps the open
+  spaces between the web posts and the different finger lengths.
   The handoff in `exchange.js` or `tags.js` sets that progress for the
   leather. The glove never drives the ball. On the mound the heel also
   gives on low pickups. The fingers backing a low catch curl outside the
@@ -1320,7 +1324,9 @@ baseman, or **Batter** for the hitter (issue 226).
   the head. The bars of a mask all end on a frame that runs from the brow to the chin.
 
 `gear.test.js` checks the moving ball against the triangles of the mitt
-through the transfer, on both hands at both distances. It also checks
+through the transfer, on both hands at both distances. It checks the
+glove’s turn and travel relative to the wrist through the release,
+including throws after a tag and after the ball is out of reach. It checks
 the pocket of each mitt, the heel over the fingertips, the guard over
 the trousers of every build, the colours of the gloves, and that the fingers
 are closed round the ball after the handoff for right- and left-handed throwers.

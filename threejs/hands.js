@@ -1,14 +1,10 @@
-import { Group, Mesh, MeshLambertMaterial, Quaternion, Vector3 } from 'three'
-import { clamp, ease, lerp } from './axes.js'
+import { Group, Matrix4, Mesh, MeshLambertMaterial } from 'three'
+import { ease, lerp } from './axes.js'
+import { openForTransfer } from './glove-transfer.js'
 import { leather, pattern } from './glove-pattern.js'
 
 const distant = new MeshLambertMaterial({ vertexColors: true })
 const patterns = new Map()
-// Roll the open face toward the withdrawing wrist about the diagonal
-// from the wrist into the pocket. Only the shell moves on the hand.
-const roll = new Vector3(0.58, 0, -0.815).normalize()
-const up = new Vector3(0, 1, 0)
-const cuff = new Vector3(0.076, 0, -0.068)
 
 // A loose hand backing a low catch can point straight through the
 // heel. Fold just the free digits as the two hands meet. Do this after
@@ -21,6 +17,15 @@ export function supportHand(p) {
   if (!tuck) return p
   const arms = p.arms.slice()
   arms[i] = { ...bare, open: bare.open * (1 - tuck), fist: lerp(bare.fist ?? 0, 0.75, tuck) }
+  // On the slope, the ball can approach over the raised heel. Let the
+  // loose palm give a little at its solved wrist, away from the pocket.
+  const glove = p.arms[p.gloveArm]
+  if (p.moundLift && glove.hand.z < 0.12) {
+    const axis = bare.hand.clone().sub(bare.wrist).cross(bare.hand.clone().sub(glove.hand))
+    if (axis.lengthSq() < 1e-10) return { ...p, arms }
+    const yieldAngle = 0.56 * tuck * ease(p.moundLift, 0, 0.06) * (1 - ease(glove.hand.z, 0, 0.12))
+    arms[i].palm = new Matrix4().makeRotationAxis(axis.normalize(), yieldAngle).multiply(bare.palm)
+  }
   return { ...p, arms }
 }
 
@@ -35,58 +40,16 @@ export function mitt(parent, position, team, far = false) {
   mesh.castShadow = mesh.receiveShadow = true
   glove.add(mesh)
   parent.add(glove)
-  const wrist = new Vector3(), path = new Vector3(), inverse = new Quaternion()
   return (p, arm) => {
     glove.position.copy(arm.hand)
     glove.scale.y = p.gloveArm ? -1 : 1
     glove.quaternion.setFromRotationMatrix(p.glove.frame)
-    const hand = p.arms?.[1 - p.gloveArm]
-    const progress = p.glove.exchange ?? 0
-    // Give the web time to settle even when the hands fly apart on a
-    // quick throw. The palm stays open until the ball clears the rim.
-    const exchange = progress > 0 ? ease(progress, 0.36, 0.92) *
-      (1 - Math.min(ease(progress, 1.1, 1.72), ease(hand.hand.distanceTo(arm.hand), 0.25, 0.67))) : 0
+    const exchange = openForTransfer(mesh, p.glove)
     const low = position === 1 && p.moundLift
       ? ease(p.moundLift, 0, 0.055) * (1 - ease(arm.hand.z, 0.09, 0.25)) : 0
     const spread = Math.max(exchange, low)
     mesh.morphTargetInfluences[0] = (p.glove.close ?? 0) * (1 - spread)
     mesh.morphTargetInfluences[1] = spread
-    mesh.position.set(0, 0, 0)
-    mesh.quaternion.identity()
-    if (exchange && hand?.wrist) {
-      inverse.copy(glove.quaternion).invert()
-      wrist.subVectors(hand.wrist, arm.hand).applyQuaternion(inverse).normalize()
-      path.subVectors(hand.hand, arm.hand).applyQuaternion(inverse)
-      const distance = path.length()
-      path.normalize()
-      const follow = progress >= 1 ? ease(distance, 0.009, 0.043) : 0
-      wrist.lerp(path, follow)
-      const turn = clamp(wrist.y * glove.scale.y * 1.92, -1, 1)
-      const need = ease(wrist.x, -0.52, 0.26) * exchange
-      mesh.quaternion.setFromAxisAngle(roll, 1.62 * turn * need)
-      if (progress < 1) return
-      // In a feed over the fingers, tip the open mitt about the cuff.
-      // The ball leaves the palm over a curved rim, not a flat plane.
-      path.multiplyScalar(distance)
-      path.y *= glove.scale.y
-      path.applyQuaternion(inverse.copy(mesh.quaternion).invert())
-      const rim = Math.min(0.045, 3 * path.y ** 2 + 1.8 * Math.max(0, path.z) ** 2)
-      path.sub(cuff)
-      const arc = Math.atan2(path.z, -path.x)
-      const span = Math.hypot(path.x, path.z)
-      const limit = Math.acos(Math.min(1, (cuff.x + rim) / span))
-      const tip = clamp(arc - clamp(arc, -limit, limit), -0.42, 1.82) * exchange
-      mesh.position.copy(cuff).applyAxisAngle(up, tip).negate().add(cuff).applyQuaternion(mesh.quaternion)
-      mesh.rotateY(tip)
-      // Allow the soft edge to give as the ball brushes past it.
-      path.applyAxisAngle(up, -tip).add(cuff)
-      const give = 4.8 * path.y ** 2 + 1.6 * path.z ** 2
-      // The catcher has a short, stiff heel over a thick wrist pad.
-      // It stops flexing sooner than the long finger stalls.
-      const flex = cut === 'catcher' ? 0.017 * (1 - ease(distance, 0.09, 0.15))
-        : 0.033 * (1 - ease(distance, 0.25, 0.32))
-      mesh.translateX(clamp(path.x + give, 0, flex) * exchange)
-    }
   }
 }
 
@@ -122,26 +85,41 @@ function sew(cut, team, far) {
   const high = outfield ? 165 : pitcher ? 145 : 134
   const top = catcher ? 122 : first ? 165 : high
   const thumbTop = catcher ? 91 : first ? 108 : outfield ? 100 : 87
+  // A short, splayed little finger for quick scoops, a rounder closed
+  // crown on the pitcher's glove and a longer fan for outfield reaches.
+  const ends = outfield ? [[-103, 24], [-70, 7], [-35, 0], [2, 6]]
+    : pitcher ? [[-103, 28], [-70, 8], [-37, 0], [-2, 3]]
+    : [[-112, 43], [-75, 17], [-37, 4], [2, 0]]
+  const posts = outfield ? [0.33, 0.67] : [0.5]
 
   // The small, distant model has the same footprint and folds, with a
   // single turned edge in place of the separate stalls, piping and ties.
   if (far) {
+    // Spend one fewer ring on the back to keep the actual openings
+    // between web posts, even on a distant player.
+    const openWeb = !pitcher && !catcher
     const edge = [
       [127, 9], [122, thumbTop - 23], [100, thumbTop],
-      [61, (top + thumbTop) / 2 - (pitcher || catcher ? 0 : 12)],
+      ...(openWeb ? [[76, 37], [25, 48]] : [[61, (top + thumbTop) / 2]]),
       ...(padded
         ? [[8, top + 6], [-43, top + 4], [-95, top - 19], [catcher ? -140 : -120, top * 0.48]]
-        : [[4, top], [-18, top - 12], [-37, top - 2], [-53, top - 15],
-           [-72, top - 14], [-91, top - 33], [-110, top - 36], [-124, top - 51]]),
+        : ends.slice().reverse().flatMap(([y, dip], i) =>
+          [[y, top - dip], [y - 16, top - dip - (pitcher ? 10 : 18 + i * 2)]])),
       [catcher ? -142 : -116, 0], [-95, -60], [-60, -101], [0, -109], [57, -101], [99, -60],
     ]
     // Give the coarse triangles extra clearance along the ball's equator.
-    rings([0.01, 0.26, 0.64, 1, 1, 0.6, 0.1], edge.length, (r, c, s, i, j) => {
+    rings([0.01, 0.26, 0.64, 1, 1, 0.1], edge.length, (r, c, s, i, j) => {
       const y = r * edge[j][0], z = r * edge[j][1]
       const back = z < 0 ? 58 - 37 * ease(Math.abs(y), 45, 99) : 37
       const depth = i > 3 ? back : i === 1 ? 10 : -heelTurn(y, z)
-      return [on(y, z, depth), i < 4 ? palm : hide, [0.4, 0.56, 1, 0.64, 0.55, 1, 0.9][i]]
+      return [on(y, z, depth), i < 4 ? palm : hide, [0.4, 0.56, 1, 0.64, 0.55, 0.9][i]]
     })
+    if (openWeb) {
+      const crown = (u) => lerp(top - 13, thumbTop - 10, u)
+      for (const u of posts)
+        rings([36, crown(u)], 3, (z, c, s) => [on(6 + u * 90 + s * 12, z, 14 + c * 9), first ? trim : welt])
+      rings([0, 1], 3, (u, c, s) => [on(6 + u * 90, crown(u) - s * 14, 14 + c * 9), hide])
+    }
     return geometry(release)
   }
   // Stations along a panel: height, centre, half width, palm and back
@@ -222,12 +200,15 @@ function sew(cut, team, far) {
     // its own turned tip, back welts and a pair of crossed rawhide ties.
     const tips = []
     for (let i = 0; i < 4; i++) {
-      const y = -109 + i * 36, z = high - [36, 14, 2, 0][i]
+      const [y, dip] = ends[i], z = high - dip
+      const knuckle = -108 + i * 36
+      const width = [16, 18, 18, 20][i]
+      const curl = (outfield ? 5 : 2) - i * 1.5
       const rows = [
-        [-44, 0.61 * y + 5, 16, 20, 49], [-22, 0.73 * y + 3, 20, 6, 55],
-        [5, 0.83 * y + 1, 22, 2, 51], [35, 0.91 * y, 21, -3, 45],
-        [z * 0.66, y, 19.5, -4, 39], [z - 17, y, 17, -4, 33],
-        [z - 6, y + 1, 14, -2, 29], [z - 1, y + 2, 8, 2, 23], [z, y + 2, 3, 8, 17],
+        [-44, 0.61 * knuckle + 5, 16, 20, 49], [-22, 0.73 * knuckle + 3, 20, 6, 55],
+        [5, 0.83 * knuckle + 1, 22, 2, 51], [35, 0.91 * knuckle, 21, -3, 45],
+        [z * 0.66, lerp(knuckle, y, 0.75), width + 2, -4, 39], [z - 17, y, width, -4, 33],
+        [z - 6, y + curl * 0.5, width - 3, -2, 29], [z - 1, y + curl, width - 9, 2, 23], [z, y + curl, 3, 8, 17],
       ]
       panel(rows, hide)
       for (const s of [-0.69, 0.69]) {
@@ -269,11 +250,10 @@ function sew(cut, team, far) {
         cord(trim, 1.6, [seam(u - 0.024, -0.047), seam(u, 0.02), seam(u + 0.024, 0.05)])
     }
   } else {
-    const posts = outfield ? [0.33, 0.67] : [0.5]
     for (const u of posts)
-      rings(count(6), 8, (v, c, s) => [web(u + s * 0.137, v, 6 * c), first ? trim : welt])
+      rings(count(6), 8, (v, c, s) => [web(u + s * (outfield ? 0.12 : 0.135), v, 6 * c), first ? trim : welt])
     band(0.06, 0.29, hide)
-    band(0.74, 0.99, hide)
+    band(outfield ? 0.78 : 0.74, 0.99, outfield ? welt : hide)
     if (first) band(0.39, 0.59, hide)
   }
   cord(welt, 5.5, count(10).map((u) => web(u, 1)))

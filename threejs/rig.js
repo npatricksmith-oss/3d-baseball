@@ -238,6 +238,7 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
           }
         })
       : null
+  if (fore) fore.name = side === 1 ? 'forearm_r' : 'forearm_l'
   // The strap of the batting glove, round the heel of the hand. It turns with
   // the hand, as the glove does.
   const strap = hitter ? part(rig, ({ loft }) => {

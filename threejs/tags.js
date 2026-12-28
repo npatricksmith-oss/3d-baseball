@@ -7,6 +7,7 @@ import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
 import { across, angle, clamp, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { trackTransfer } from './glove-transfer.js'
 import { solveLeg, withinReach } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { keepsInGlove, wallPlan } from './wall-play.js'
@@ -15,13 +16,22 @@ import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
 import { wristFor } from './wrist.js'
 
+const gather = 0.12
+
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
 // In between, the same pose drives both the player and the ball.
 export function fieldingAt(play, events, t, contact, base = 27.432, park) {
-  const gather = 0.12
   const event = events.find((e) => !e.reachOnly && t >= e.at - gather && t < (e.throwAt ?? Infinity))
   if (!event) return null
+  const held = hold(play, events, event, t, contact, base, park)
+  if (held.ball && event.throwAt != null) {
+    trackTransfer(held.pose.glove, event, t, (at) => hold(play, events, event, at, contact, base, park).pose)
+  }
+  return held
+}
+
+function hold(play, events, event, t, contact, base, park) {
   const { actor, at, throwAt, tags } = event
   const pose = playerPose(play, actor, t, contact, events, base)
   if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, ball: ballInHand(pose, event, t) }
@@ -52,6 +62,7 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   const start = Math.max(tags.at(-1)?.at ?? taken.at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
   const transfer = start + Math.min(0.25, (throwAt - start) * 0.35)
   // A value of one tells the leather when the bare hand takes the ball.
+  pose.glove.exchangeAt = transfer
   pose.glove.exchange = (t - start) / Math.max(1e-6, transfer - start)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)

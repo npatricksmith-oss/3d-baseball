@@ -97,9 +97,29 @@ function clearance(position, far) {
   const { attributes, index } = mesh.geometry
   const vertices = Array.from({ length: attributes.position.count }, () => new Vector3())
   const tri = new Triangle(), hit = new Vector3()
-  return (pose, ball) => {
+  const tip = new Vector3()
+  return (pose, ball, previous, label) => {
     move(pose, pose.arms[pose.gloveArm])
     world.updateMatrixWorld(true)
+    // Work in the hand frame so an ordinary wrist swing cannot hide a
+    // jump in the leather. Follow the tips and binding through the entire
+    // return, including the part where the ball is out of reach.
+    const step = Math.ceil(vertices.length / 72)
+    if (previous.rotation) {
+      const turn = previous.rotation.angleTo(mesh.quaternion)
+      assert.ok(turn < 0.5, label + ' glove turn in 1/120 s ' + turn)
+    }
+    previous.rotation = mesh.quaternion.clone()
+    for (let i = 0; i < vertices.length; i += step) {
+      mesh.getVertexPosition(i, tip).applyMatrix4(mesh.matrix)
+      const was = previous.vertices.get(i)
+      if (was) {
+        const motion = tip.distanceTo(was)
+        assert.ok(motion < 0.09, label + ' glove movement in 1/120 s ' + motion)
+        was.copy(tip)
+      } else previous.vertices.set(i, tip.clone())
+    }
+    if (ball.distanceTo(pose.arms[pose.gloveArm].hand) > 0.34) return null
     // On the way out the heel must still cover the catcher's cuff.
     // His padded sleeve is about 34 mm thick at the strap.
     if (position === 2) {
@@ -119,11 +139,17 @@ function clearance(position, far) {
 
 test('the leather clears the moving ball through the whole exchange on either hand and at both distances', (ctx) => {
   const checks = new Map()
-  let count = 0, samples = 0
-  for (const seed of [3, 7]) {
+  let count = 0, samples = 0, returns = 0
+  const tags = new Set()
+  // Look for a tag followed by a throw as well as ordinary exchanges.
+  const games = [3, 7, 24727]
+  for (const seed of [...games, 27, 28, 29, 30, 31]) {
+    const tagsOnly = !games.includes(seed)
+    if (tagsOnly && tags.size === 2) break
     const game = wholeGame(seed)
     for (const play of game.plays) for (const side of [-1, 1]) {
       if (!play.catches?.some((c) => c.throwAt != null)) continue
+      if (tagsOnly && !review(play).events.some((e) => e.tags.length && e.throwAt)) continue
       const copy = structuredClone(play)
       for (const a of copy.actors) if (a.fielding) a.throwingSide = side
       const { timing, events } = review(copy)
@@ -132,6 +158,7 @@ test('the leather clears the moving ball through the whole exchange on either ha
         if (throwAt == null || event.reachOnly || bareHanded(event)) continue
         const position = actor.id & 127
         if (!checks.has(position)) checks.set(position, [false, true].map((far) => clearance(position, far)))
+        const previous = [0, 1].map(() => ({ vertices: new Map() }))
         let leaving = false
         for (let tick = 0; at + tick / 120 < throwAt; tick++) {
           const t = at + tick / 120
@@ -139,25 +166,33 @@ test('the leather clears the moving ball through the whole exchange on either ha
           if (!held?.ball || held.actor !== actor) continue
           const { pose, ball } = held
           const arm = pose.arms[pose.gloveArm]
-          // Beyond the longest finger and a ball radius there is no contact.
-          if (ball.distanceTo(arm.hand) > 0.25) continue
           const target = ball.clone()
           for (const [i, a] of pose.arms.entries())
             solveArm(a, shoulderCap(pose, a), i ? 1 : -1, profile(actor).stature, a === arm ? pose.glove : null)
           for (const [level, check] of checks.get(position).entries()) {
-            const gap = check(pose, ball)
-            assert.ok(gap >= -0.001, `position ${position} arm ${pose.gloveArm} level ${level} at ${t}: ${gap} m`)
+            const label = `position ${position} arm ${pose.gloveArm} level ${level} at ${t}`
+            const gap = check(pose, ball, previous[level], label)
+            if (gap == null) {
+              returns++
+              continue
+            }
+            assert.ok(gap >= -0.001, label + ' clearance ' + gap)
             samples++
           }
           assert.deepEqual(ball, target, 'fitting the glove moved the ball')
           if (ball === pose.arms[1 - pose.gloveArm].hand && ball.distanceTo(arm.hand) > 0.01) leaving = true
         }
-        if (leaving) count++
+        if (leaving) {
+          count++
+          if (event.tags.length) tags.add(side)
+        }
       }
     }
   }
   assert.ok(count, 'no transfers')
-  ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks`)
+  assert.equal(tags.size, 2, 'missing tag-to-throw exchanges on both hands')
+  assert.ok(returns, 'no release motion beyond the glove')
+  ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks, ${returns} distant release checks`)
 })
 
 test('the supporting fingertips stay clear of the ball on a two-handed pickup', (ctx) => {
@@ -199,8 +234,8 @@ test('the supporting fingertips stay clear of the ball on a two-handed pickup', 
 })
 
 test('each position gets its own web and glove outline', () => {
-  for (const arm of [0, 1]) {
-    const gloves = Array.from({ length: 9 }, (_, i) => glove(i + 1, arm))
+  for (const arm of [0, 1]) for (const far of [false, true]) {
+    const gloves = Array.from({ length: 9 }, (_, i) => glove(i + 1, arm, far))
     const sizes = gloves.map(({ bend }) => bend(0))
     const [pitcher, catcher, first, infield, , , outfield] = sizes
     assert.ok(outfield.z > infield.z + 0.025 && first.z > infield.z + 0.025)

@@ -1,0 +1,132 @@
+// Pick a single opening for a transfer. Following the instantaneous
+// bearing of the ball flips the web when the hand passes the wrist.
+// Work from the recorded motion so a seek gives the same opening.
+import { Vector3 } from 'three'
+import { shoulderCap, solveArm } from './arms.js'
+import { ease } from './axes.js'
+import { profile } from './profiles.js'
+
+const transfers = new WeakMap()
+const poses = new WeakMap()
+const edgeRoll = new Vector3(0.48, 0, -Math.sqrt(1 - 0.48 ** 2))
+const up = new Vector3(0, 1, 0)
+const cuff = new Vector3(0.076, 0, -0.068)
+
+// Defer the fit until a glove is actually drawn. Reuse it across both
+// detail levels. The probe poses never drive the hands or the ball.
+export function trackTransfer(glove, event, t, sample) {
+  if (glove?.exchange > 0.26) poses.set(glove, { event, t, sample })
+}
+
+function withdrawal(event, start, sample) {
+  const points = []
+  const size = profile(event.actor).stature
+  let wrist
+  for (let t = start; t < event.throwAt;) {
+    const pose = sample(t)
+    const i = pose.gloveArm
+    const arm = pose.arms[i], hand = pose.arms[1 - i]
+    const distance = hand.hand.distanceTo(arm.hand)
+    if (distance < 0.31 || !wrist) {
+      solveArm(arm, shoulderCap(pose, arm), i ? 1 : -1, size, pose.glove)
+      const inverse = pose.glove.frame.clone().invert()
+      const local = (p) => {
+        const v = p.clone().sub(arm.hand).applyMatrix4(inverse)
+        if (i) v.y *= -1
+        return v
+      }
+      if (!wrist) {
+        solveArm(hand, shoulderCap(pose, hand), i ? -1 : 1, size)
+        wrist = local(hand.wrist)
+      }
+      if (distance > 0.006) points.push({ t, distance, point: local(hand.hand) })
+    }
+    t += distance > 0.37 ? 0.04 : distance > 0.21 ? 0.02 : 0.008
+  }
+  return { points, wrist }
+}
+
+// Approximate the open pocket by its shallow bowl and rounded edge.
+// Prefer a small turn that clears the whole exit and faces the bare
+// fingers. Stay within a comfortable wrist roll unless the ball would
+// strike the heel. The fit only runs once per transfer.
+function fit(points, wrist, diagonal) {
+  let best = { cost: Infinity }
+  const p = new Vector3()
+  for (let i = -20; i <= 20; i++) {
+    const turn = i * 0.15
+    const reach = wrist.clone().applyAxisAngle(diagonal, -turn)
+    const strain = 0.008 * i * i + Math.max(0, Math.abs(i) - 14) ** 2 + 15 * Math.max(0, reach.x + 0.05)
+    for (const tilt of [0, 0.17, 0.46, -0.18]) {
+      const effort = strain + 1.6 * tilt ** 2
+      if (effort >= best.cost) continue
+      let pressure = 0
+      for (const { point, distance } of points) {
+        if (distance < 0.007) continue
+        p.copy(point).applyAxisAngle(diagonal, -turn).sub(cuff).applyAxisAngle(up, -tilt).add(cuff)
+        const { x, y, z } = p
+        const gap = -x - 2.6 * y * y - 1.8 * Math.max(z, 0) ** 2
+        const edge = Math.max(Math.abs(y) - 0.13, z - 0.16, -z - 0.096, 0)
+        const need = Math.abs(y) > 0.15 || z > 0.18 || z < -0.11
+          ? 0.039 - Math.hypot(Math.max(gap + 0.038, 0), edge)
+          : 0.001 - gap
+        pressure = Math.max(pressure, need)
+        if (effort + 1000 * pressure >= best.cost) break
+      }
+      const cost = effort + 1000 * pressure
+      if (cost < best.cost) best = { cost, turn, tilt, pressure }
+    }
+  }
+  return best
+}
+
+function plan(event, start, sample) {
+  const { points, wrist } = withdrawal(event, start, sample)
+  let diagonal = cuff.clone().normalize()
+  let choice = fit(points, wrist, diagonal)
+  // A throw across the body can take the ball back under the heel.
+  // Only then allow the roll to move from the wrist to its outer edge.
+  if (choice.pressure > 0.002) {
+    diagonal = edgeRoll
+    choice = fit(points, wrist, diagonal)
+  }
+  const { turn, tilt, pressure } = choice
+  // Let the edge give as the ball brushes past it. Ease the pressure
+  // over adjacent frames instead of popping back on the next sample.
+  const allowance = Math.min((event.actor.id & 127) === 2 ? 0.034 : 0.051, pressure + 0.012)
+  for (const row of points) {
+    const { x, y, z } = row.point.applyAxisAngle(diagonal, -turn).sub(cuff).applyAxisAngle(up, -tilt).add(cuff)
+    const give = x + 4 * y * y + 2 * Math.max(0, z) ** 2 + 0.014 * ease(-z, 0.04, 0.08)
+    const near = 1 - ease(row.distance, 0.21, 0.29)
+    row.lift = 0.034 * ease(pressure, 0.003, 0.027) * ease(-z, 0.038, 0.082) * ease(give, -0.01, 0.015) * near
+    row.flex = Math.min(allowance, Math.max(0, give)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
+  }
+  const settle = Math.min((points.at(-1)?.t ?? start) + 0.024, event.throwAt - 0.105)
+  return { turn, tilt, points, settle, diagonal }
+}
+
+export function openForTransfer(mesh, glove) {
+  mesh.position.set(0, 0, 0)
+  mesh.quaternion.identity()
+  const frame = poses.get(glove)
+  if (!frame) return 0
+  const { event, t, sample } = frame
+  if (!transfers.has(event)) transfers.set(event, plan(event, glove.exchangeAt, sample))
+  const { turn, tilt, points, settle, diagonal } = transfers.get(event)
+  const open = ease(glove.exchange, 0.26, 0.975) * (1 - ease(t, settle, settle + 0.105))
+  if (!open) return 0
+  const tip = tilt * open * ease(glove.exchange, 0.9, 1.16)
+  mesh.quaternion.setFromAxisAngle(diagonal, turn * open)
+  mesh.position.copy(cuff).applyAxisAngle(up, tip).negate().add(cuff).applyQuaternion(mesh.quaternion)
+  mesh.rotateY(tip)
+  let flex = 0, lift = 0
+  for (const row of points) {
+    const pulse = 1 - ease(Math.abs(t - row.t), 0.01, 0.055)
+    flex = Math.max(flex, row.flex * pulse)
+    lift = Math.max(lift, row.lift * pulse)
+  }
+  const give = open * ease(glove.exchange, 0.98, 1.06)
+  mesh.translateZ(lift * give)
+  mesh.translateX(flex * give)
+  return open
+}

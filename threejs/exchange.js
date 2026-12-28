@@ -69,6 +69,7 @@ export function gatherBall(pose, event, t) {
     pose.head += lead * (aim - offset) * (1 - own * (1 - ease(dt, 0.2, 0.45)))
   }
   // The leather follows the same handoff as the fingers and the ball.
+  pose.glove.exchangeAt = event.at + meet
   pose.glove.exchange = dt / meet
   // Close the fingers while they are in the pocket. Keep the grip
   // through separation until the release animation takes it over.
