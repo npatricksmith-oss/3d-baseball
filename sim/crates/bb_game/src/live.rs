@@ -18,6 +18,7 @@ use bb_agents::throwing::{self, SetUp};
 use crate::play::{FielderAttrs, RunnerIn, base_pos, home_positions_for, run_dist, run_time, held_tag_extra_at, tag_extra_at};
 
 mod behind_ball;
+mod behind_the_lead;
 /// Opt-in, read-only A4 evidence. Never consulted by the option evaluation.
 pub mod choice_trace;
 pub mod runner_trace;
@@ -3192,6 +3193,9 @@ struct Runner {
     /// point first, so a hold that moves out as the ball carries is a smooth run, not a surge
     /// per look (review 2026-11-30 P3-2).
     hold_from: Option<(f64, f64)>,
+    /// The hold he took behind a man ahead who has the next base, with the ball in the air
+    /// (`Sim::wait_behind_lead`).
+    behind_lead: Option<f64>,
     /// The timing-error draw of the latest advance decision (standard normal; diagnostics).
     last_timing_draw: f64,
     /// The runner has seen the catch and settled whether he owes a retouch (decided once:
@@ -7107,7 +7111,10 @@ impl<'a> Sim<'a> {
                 // Still in doubt: the hold again from this look, farther as the ball carries
                 // deeper, nearer (or back to tag up) as the catch comes closer (§6.3).
                 self.set_catch_hold(k, &paths);
-            } else if let Some(pred) = Some(look.project(self.inp.field, [0.0; 4])).filter(reads_down_fair) {
+            } else if let Some(pred) =
+                Some(look.project(self.inp.field, [0.0; 4])).filter(reads_down_fair)
+                && !self.lead_has_next_base(k)
+            {
                 // He reads it dropping in fair ground: the hold is over, and he decides as at
                 // contact, from where he is, with this look's projection for the pickup race
                 // (agent-models §6.3, "He keeps watching while it is up", 2026-12-07). Going on,
@@ -12724,7 +12731,7 @@ impl<'a> Sim<'a> {
     /// on him to it and a free base behind him.
     fn gives_way(&self, k: usize, t: usize, b: u8) -> bool {
         let standing = (self.r[t].s - b as f64 * BASE_L).abs() < 1e-6;
-        let forced_to_b = b == self.r[t].start + 1 && self.runner_forced(k, t);
+        let forced_to_b = b == self.r[t].start + 1 && self.has_to_go(k, t);
         standing && !forced_to_b && self.refuge_free(k, t, b)
     }
 
@@ -13384,6 +13391,7 @@ impl<'a> Sim<'a> {
             {
                 self.r[k].goal = (ts / BASE_L).floor() as u8;
             }
+            self.wait_behind_lead(k);
             self.runner_yields(k);
             // Heading for a base a runner ahead has stopped at (or is retreating to): go back,
             // unless this is a forced advance (then the runner ahead is forced too).
@@ -16235,6 +16243,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
             went_on_pitch: false,
             hold_s: if x.base == 0 { None } else { Some(lead_s(x.base)) },
             hold_from: None,
+            behind_lead: None,
             last_timing_draw: 0.0,
             catch_seen: false,
             off_base_at_catch: false,
@@ -16843,6 +16852,7 @@ mod tests {
     mod back_to_first_tests;
     mod backups_tests;
     mod behind_ball_tests;
+    mod behind_the_lead_tests;
     mod bag_throw_tests;
     mod beside_fielder_tests;
     mod bounce_read_tests;
