@@ -11,7 +11,8 @@ import { review } from './review.js'
 import { strideBody } from './stride.js'
 import { LOOSE_SHOULDER, playerPose } from './defense.js'
 import { HOME_S, pitchesFrom } from './delivery.js'
-import { dugoutFloorZ, dugoutSpecs, gateHalfWidth } from './dugouts.js'
+import { dugoutFloorZ, dugoutSpecs } from './dugouts.js'
+import { gateOffset, LANDING } from './dugout-layout.js'
 import { SETTLE_S, clearWay, sendBack, sendToCircle, sendToPlate, strikeoutMover, walkersOf } from './hitter-walk.js'
 
 export { moverMotion }
@@ -55,17 +56,13 @@ export function isSideChange(prevPlay, nextPlay) {
 }
 
 export function doorwayPoint(dugout, field, offsetAlong) {
-  // Aim the line through the opening, allowing shoulder and glove
-  // clearance even when approaching at an angle from the outfield.
-  const { mid, out, awayAlong, door, length } = dugout
-  const delta = field.clone().sub(mid)
-  const depth = door.clone().sub(mid).dot(out)
-  const ratio = depth / Math.max(0.1, -delta.dot(out))
-  const half = Math.max(0, gateHalfWidth(length) - 0.88)
-  const drift = delta.dot(awayAlong) * ratio
-  const crossing = clamp((offsetAlong + drift) / (1 + ratio), -half, half)
-  const start = clamp(crossing * (1 + ratio) - drift, -half, half)
-  return door.clone().addScaledVector(awayAlong, start)
+  // Head for the nearer flight. Around the middle the assigned lane
+  // splits teammates between the two gates instead of piling up at one.
+  const { mid, out, awayAlong, length } = dugout
+  const lateral = field.clone().sub(mid).dot(awayAlong)
+  const side = Math.sign(Math.abs(lateral) > 8 ? lateral : offsetAlong) || -1
+  return mid.clone().addScaledVector(out, LANDING)
+    .addScaledVector(awayAlong, side * gateOffset(length) + clamp(offsetAlong * .22, -.45, .45))
 }
 
 export function travelTime(dist, speed) {
@@ -241,7 +238,11 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
     const isCatcher = pos === 2
     const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
     const to = (pos === 1 ? pitchesFrom(actor) : new V(...actor.track[0][1])).setZ(0)
-    const from = doorwayPoint(nextFieldDugout, to, spread)
+    // Reserve the plate-side stairs for the returning bats. A catcher
+    // leaving there walks straight against them even with staggered starts.
+    const from = isCatcher && (struck || deck)
+      ? doorwayPoint(nextFieldDugout, nextFieldDugout.mid, 2)
+      : doorwayPoint(nextFieldDugout, to, spread)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
 

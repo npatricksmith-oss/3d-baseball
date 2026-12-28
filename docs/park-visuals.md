@@ -243,16 +243,33 @@ and a rewind restores the same reaction. Contact, deep drives, calls
 and runs draw a response. A close late game amplifies decisive calls.
 The same reaction controls the [crowd sound](sound.md).
 
+Field boxes add spectators with a separate random sequence for each park.
+An occupied field box leaves the original crowd in place. The upper rows
+keep their usual attendance, and everyone between the foul poles keeps
+the same seat, shirt, shading and timing. Along the foul lines the upper
+rows move back to make room. The viewer groups the chairs and people
+into short sections so each camera can skip sections outside its view.
+The stairs and net each share one mesh across both foul lines. Each camera
+checks the individual wall sections before drawing either mesh, so a
+tight pitch or runner view can skip both without hiding a visible end.
+
 ### Three.js foul ground and center field (December 2026)
 
-A continuous walkway covers the space between the low wall and the seating
-rim on both lines. The former short cap near each pole left the rest of
-the wall looking like a line on grass. The rim follows the back of each
-pit. The roof covers the full 3.2 m depth to the rear wall and keeps the
-recorded front edge and top height. Trim follows the opening over the
-central stairs. Crossing the front still takes the ball out of play even
-at the stairs. The backstop net, posts, cable and top rail face the field
-so a camera behind the screen can see home clearly.
+Four raked rows now start at the low wall along both lines and turn
+behind the dugout roofs. A dirt strip follows the pads out to each pole.
+Aisle steps, seats, seated spectators, a camera platform at the end of
+each bench and the side nets share that section. The [paired photographs
+and design notes](research/dugout-frontages.md) explain the different rails,
+stair returns, masonry, seat pitch and colors in each club's park.
+
+The straight canopy covers the rear 1.25 m of the 3.2 m pit. Players sit
+on a long wooden bench or use the padded rail in front of it. Two separate
+flights of steps rise through gaps in that rail. The recorded roof height
+and field edge stay fixed. Crossing the front still takes the ball out of
+play even at the stairs. During the animation after a foul recording ends,
+a descending ball in the open strip drops out of sight below the lip.
+The nets sit behind the field boundary. Cameras look through the backs
+of the screens without a grid across the play.
 
 The dark center-field screen rises 11 m and follows the fence. The stands
 recede behind both 7 m deep bullpens. Each has two lanes with a practice

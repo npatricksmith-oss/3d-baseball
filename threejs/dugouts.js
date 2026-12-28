@@ -4,23 +4,21 @@ import { angle, clamp, ease, forward, joint, lerp, point } from './motion.js'
 import { HIP_HALF, legTarget } from './legs.js'
 import { profile } from './profiles.js'
 import { gazeAt, neckTurn } from './crew-look.js'
+import { geometry } from './shapes.js'
+import {
+  PIT_DEEP, STEP_RUN, STEP_RISE, PIT_STEPS, PIT_FLOOR, BENCH_SEAT_Z, ROOF_THICK,
+  CANOPY_START, RAIL_TOP, RAIL_STEP, BOARD_DEPTH, BENCH_RISER, LANDING, gateOffset, gateHalfWidth, pitLevel, railRuns, stairClearance,
+} from './dugout-layout.js'
+import { frontage } from './frontage.js'
+import { safetyScreen } from './safety-screen.js'
+import { dugoutSigns } from './dugout-trim.js'
 import { furnishDugout } from './dugout-equipment.js'
 import { pitchEnd } from './tracks.js'
 
 // Dugout architecture, bench rosters (9 starters + 4 reserves + manager per side),
 // and live play-following / reaction poses (player-visuals.md §12, #263).
 export const BENCH_RESERVES = 4
-export const PIT_DEEP = 3.2
-export const STEP_RUN = 0.4
-export const STEP_RISE = 0.3
-export const PIT_STEPS = 3
-export const PIT_FLOOR = -STEP_RISE * PIT_STEPS
-export const BENCH_SEAT_Z = PIT_FLOOR + 0.45
-export const ROOF_THICK = 0.12
-// A full-height opening over the stairs. Keep the front corners of
-// the roof at the exported foul boundary and the bench under cover.
-export const STAIR_HEADROOM = STEP_RUN * PIT_STEPS + 0.52
-export const gateHalfWidth = length => Math.min(4, length * 0.23)
+export { PIT_DEEP, STEP_RUN, STEP_RISE, PIT_STEPS, PIT_FLOOR, BENCH_SEAT_Z, ROOF_THICK } from './dugout-layout.js'
 
 const FT = 0.3048
 const DEFAULT_CLEAR = 60 * FT
@@ -64,8 +62,8 @@ export function dugoutSpecs(park) {
     const fromNearPlate = from.lengthSq() < to.lengthSq()
     const plateOrigin = (fromNearPlate ? from : to).clone()
     const awayAlong = fromNearPlate ? along.clone() : along.clone().negate()
-    const door = mid.clone().addScaledVector(out, 1.5)
-    const threshold = mid.clone().addScaledVector(face, 0.55)
+    const door = mid.clone().addScaledVector(awayAlong, -gateOffset(length)).addScaledVector(out, LANDING)
+    const threshold = mid.clone().addScaledVector(awayAlong, -gateOffset(length)).addScaledVector(face, 0.55)
     const pitCorners = [
       [from.x, from.y],
       [to.x, to.y],
@@ -121,8 +119,11 @@ export function dugoutFloorZ(pos, specs) {
     const along = dx * d.awayAlong.x + dy * d.awayAlong.y
     const out = dx * d.out.x + dy * d.out.y
     if (along >= -0.1 && along <= d.length + 0.1 && out > 0 && out <= PIT_DEEP + 0.1) {
-      const steps = clamp(out / (STEP_RUN * PIT_STEPS), 0, 1)
-      return PIT_FLOOR * steps
+      // The hips travel smoothly while change-steps seats the soles on
+      // the individual treads. An abrupt 30 cm drop would snap the torso.
+      const offset = along - d.length / 2
+      if (stairClearance(d.length, offset) < 0) return pitLevel(d.length, offset, out)
+      return PIT_FLOOR * clamp(out / (STEP_RUN * PIT_STEPS), 0, 1)
     }
   }
   return 0
@@ -130,133 +131,162 @@ export function dugoutFloorZ(pos, specs) {
 
 // Build sunken concrete dugouts, steps, rear/end walls, wooden benches, roof posts and
 // protective rails. The roof opening matches foulGeometry() in field.js.
-export function buildDugouts(parent, park) {
+export function buildDugouts(parent, park, sponsors) {
   const group = new T.Group()
   group.name = 'dugouts'
   const specs = dugoutSpecs(park)
 
-  const floorMat = new T.MeshStandardMaterial({ color: '#272b30', roughness: 0.94, metalness: 0.0 })
-  const concreteMat = new T.MeshStandardMaterial({ color: '#7a7f83', roughness: 0.9, metalness: 0.0 })
-  const wallMat = new T.MeshStandardMaterial({ color: '#394047', roughness: 0.88, metalness: 0.0 })
-  const roofMat = new T.MeshStandardMaterial({
-    color: Number.isInteger(park?.wallColor) ? park.wallColor : '#163d43',
-    roughness: 0.86,
-    metalness: 0.0,
-  })
-  const benchMat = new T.MeshStandardMaterial({ color: '#764e2c', roughness: 0.72, metalness: 0.0 })
-  const steelMat = new T.MeshStandardMaterial({ color: '#2c333a', roughness: 0.5, metalness: 0.45 })
-
-  const pitWall = 0.22
+  const structure = new T.MeshStandardMaterial({ vertexColors: true, roughness: .79 })
+  const { trim, pad, handrail, guard, bays } = frontage(park)
+  const paint = park?.wallColor ?? '#163d43'
+  const classic = park?.id === 0 || park?.id === 20
+  const doubleRow = [0, 6, 9, 12, 17, 25].includes(park?.id)
+  const ledge = park?.id === 20
+  const steel = '#374348'
+  const concrete = '#9a9286'
+  const pitWall = .22
 
   for (const d of specs) {
     if (!d) continue
     const dugout = new T.Group()
     dugout.name = d.team ? 'dugout-home' : 'dugout-away'
     dugout.position.copy(d.from)
-    // (d.along, d.out, +Z) is always right-handed (det = +1) for both dugouts.
     const basis = new T.Matrix4().makeBasis(d.along, d.out, new V(0, 0, 1))
     dugout.quaternion.setFromRotationMatrix(basis)
 
-    const mapPlate = (x) => (d.fromNearPlate ? x : d.length - x)
-    const box = (a0, a1, o0, o1, z0, z1, mat, castShadow = false) => {
-      const lo = Math.min(a0, a1)
-      const hi = Math.max(a0, a1)
-      const m = new T.Mesh(new T.BoxGeometry(hi - lo, o1 - o0, z1 - z0), mat)
-      m.position.set((lo + hi) / 2, (o0 + o1) / 2, (z0 + z1) / 2)
-      m.castShadow = castShadow
-      m.receiveShadow = true
-      dugout.add(m)
-      return m
-    }
-    const boxP = (p0, p1, o0, o1, z0, z1, mat, castShadow = false) =>
-      box(mapPlate(p0), mapPlate(p1), o0, o1, z0, z1, mat, castShadow)
-
-    // Sunken floor slab.
-    box(-pitWall, d.length + pitWall, 0, PIT_DEEP + pitWall, PIT_FLOOR - 0.16, PIT_FLOOR, floorMat)
-
-    // Descending concrete steps along the full dugout opening.
-    for (let k = 0; k + 1 < PIT_STEPS; k++) {
-      box(0, d.length, k * STEP_RUN, (k + 1) * STEP_RUN, PIT_FLOOR, -STEP_RISE * (k + 1), concreteMat)
-    }
-
-    // Concrete curb along the field edge of the opening.
-    box(-pitWall, d.length + pitWall, -pitWall, 0, PIT_FLOOR, 0.015, concreteMat)
-
-    // End walls and rear wall.
-    box(-pitWall, 0, 0, PIT_DEEP + pitWall, PIT_FLOOR, d.roof, wallMat)
-    box(d.length, d.length + pitWall, 0, PIT_DEEP + pitWall, PIT_FLOOR, d.roof, wallMat)
-    box(0, d.length, PIT_DEEP, PIT_DEEP + pitWall, PIT_FLOOR, d.roof - ROOF_THICK, wallMat)
-
-    // Roof soffit/fascia directly beneath foulGeometry's top roof surface.
-    const left = d.length / 2 - gateHalfWidth(d.length)
-    const right = d.length - left
-    const fascia = (a, b, front) =>
-      box(a, b, front, PIT_DEEP + pitWall, d.roof - ROOF_THICK, d.roof - 0.004, roofMat)
-    fascia(-pitWall, left, 0)
-    fascia(left, right, STAIR_HEADROOM)
-    fascia(right, d.length + pitWall, 0)
-
-    // A light fascia stripe traces the roof edge and turns around the
-    // stair opening. It sits below the exported top of the canopy.
-    const trim = new T.MeshStandardMaterial({ color: '#ced8d5', roughness: .64 })
-    for (const [a, b, depth] of [[0, left, 0], [left, right, STAIR_HEADROOM], [right, d.length, 0]]) {
-      box(a, b, depth - .014, depth, d.roof - .084, d.roof - .041, trim)
-    }
-    for (const x of [left, right]) {
-      box(x - .014, x + .014, 0, STAIR_HEADROOM, d.roof - .084, d.roof - .041, trim)
-    }
-
-    // Front support posts standing on the top step.
-    const bays = Math.max(2, Math.round(d.length / 4.5))
-    const postH = d.roof - ROOF_THICK + STEP_RISE
-    const postGeom = new T.CylinderGeometry(0.055, 0.055, postH, 8)
-    postGeom.rotateX(Math.PI / 2)
-    for (let k = 1; k < bays; k++) {
-      const along = d.length * k / bays
-      if (along > left - 0.12 && along < right + 0.12) continue
-      const post = new T.Mesh(postGeom, steelMat)
-      post.position.set(along, 0.12, -STEP_RISE + postH / 2)
-      dugout.add(post)
-    }
-
-    // Protective dugout top-step railing with two clear walk-through openings.
-    const railZ = 0.56
-    const railSegments = [
-      [0.15, 2.2],
-      [3.8, left],
-      [right, d.length - 0.25],
-    ]
-    for (const [r0, r1] of railSegments) {
-      if (r1 - r0 < 0.6) continue
-      boxP(r0, r1, -0.04, 0.02, railZ - 0.03, railZ + 0.03, steelMat)
-      boxP(r0, r1, -0.03, 0.01, railZ - 0.26, railZ - 0.22, steelMat)
-      const count = Math.max(2, Math.ceil((r1 - r0) / 2.2) + 1)
-      for (let k = 0; k < count; k++) {
-        const px = lerp(r0, r1, k / (count - 1))
-        boxP(px - 0.025, px + 0.025, -0.04, 0.02, 0, railZ, steelMat)
+    const { length, roof: top } = d
+    const back = PIT_DEEP + pitWall, soffit = top - ROOF_THICK
+    const benchStart = 1.4, benchEnd = length - .55
+    const mapPlate = x => d.fromNearPlate ? x : length - x
+    const screens = []
+    const shell = geometry(({ add, bar, seam }) => {
+      function box(color, a, b, y, end, z, high) {
+        add(new T.BoxGeometry(Math.abs(b - a), end - y, high - z)
+          .translate((a + b) / 2, (y + end) / 2, (z + high) / 2), color)
       }
-    }
 
-    // Wooden dugout bench plank + metal leg supports along the rear wall.
-    const benchStart = 1.4
-    const benchEnd = d.length - 0.55
-    const benchO0 = PIT_DEEP - 0.54
-    const benchO1 = PIT_DEEP - 0.08
-    const plank = boxP(benchStart, benchEnd, benchO0, benchO1, BENCH_SEAT_Z - 0.06, BENCH_SEAT_Z, benchMat)
+      // Darken the floor continuously as daylight falls away under the
+      // canopy. The undercut returns frame the opening without sealing it.
+      const rubber = new T.Color('#514d49')
+      const shade = p => rubber.clone().multiplyScalar(1 - .84 * ease(p.y, 1, PIT_DEEP))
+      box(shade, -pitWall, length + pitWall, 0, back, PIT_FLOOR - .16, PIT_FLOOR)
+      box(concrete, -pitWall, length + pitWall, -pitWall, 0, PIT_FLOOR, .015)
+      // At each end the adjoining foul wall and its deck meet at the
+      // exported roof height, well above the padded rail. Return the
+      // wall at that full height right to the front plane. The inside
+      // face meets the deck without laying another top face over it.
+      for (const x of [0, length]) {
+        const sign = x === 0 ? 1 : -1
+        add(new T.PlaneGeometry(back, top - PIT_FLOOR)
+          .rotateX(Math.PI / 2).rotateZ(sign * Math.PI / 2)
+          .translate(x, back / 2, (top + PIT_FLOOR) / 2), paint)
+        box(pad, x, x + sign * .036, .004, CANOPY_START, top - .12, top)
+        box(trim, x, x + sign * .038, .004, CANOPY_START, top - .018, top + .003)
+      }
+      box('#161c23', 0, length, PIT_DEEP, back, PIT_FLOOR, soffit)
+      box('#181f23', 0, length, CANOPY_START, back, soffit, top - .006)
+      box(paint, 0, length, CANOPY_START, CANOPY_START + .08, soffit - .012, top)
+      box(trim, 0, length, CANOPY_START - .003, CANOPY_START + .03, top - .012, top)
+      box(paint, 0, length, PIT_DEEP, back, top - .006, top)
+      // The two historic parks retain exposed posts and a masonry ledge.
+      if (classic) {
+        for (const x of [1.35, length - 1.35]) {
+          bar(pad, [x, 2.04, PIT_FLOOR], [x, 2.04, soffit], .067)
+          box(steel, x - .11, x + .11, 1.97, 2.11, soffit - .08, soffit)
+        }
+      }
+
+      // Each stair crosses a break in the rail, with rounded continuous
+      // returns outside the walking width. The two flights mirror each other.
+      for (const sign of [-1, 1]) {
+        const centre = length / 2 + sign * gateOffset(length)
+        const a = centre - gateHalfWidth(length), b = centre + gateHalfWidth(length)
+        box('#515353', a, b, -.19, -.04, .015, .016)
+        for (let k = 1; k < PIT_STEPS; k++) {
+          const level = -STEP_RISE * k, y = STEP_RUN * (k - 1)
+          box(concrete, a, b, y, y + STEP_RUN, PIT_FLOOR, level)
+          box('#e1cba5', a, b, y + STEP_RUN - .055, y + STEP_RUN, level, level + .003)
+        }
+        for (const x of [a - .065, b + .065]) {
+          seam(handrail, .035, [[x, .16, .37], [x, .19, .56], [x, .25, .595],
+            [x, .36, .56], [x, 1.18, .01], [x, 1.24, -.07], [x, 1.24, PIT_FLOOR]], false, 7)
+        }
+      }
+
+      // Raised footboard at the rail. Its deck, the pads and the forearms
+      // use the same section. Keep the protective mesh behind the padding.
+      for (const [a, b] of railRuns(length)) {
+        box('#484640', a, b, 0, BOARD_DEPTH, PIT_FLOOR, RAIL_STEP)
+        box('#282e32', a, b, BOARD_DEPTH - .02, BOARD_DEPTH, RAIL_STEP - .08, RAIL_STEP)
+        const n = Math.max(1, Math.round((b - a) * bays / 5.5))
+        for (let i = 0; i <= n; i++) {
+          const x = lerp(a + .07, b - .07, i / n)
+          box(pad, x - .068, x + .068, .015, .18, -.08, RAIL_TOP - .08)
+        }
+        box(pad, a, b, .006, .202, RAIL_TOP - .18, RAIL_TOP)
+        box(trim, a, b, .017, .035, RAIL_TOP, RAIL_TOP + .003)
+        bar(pad, [a, .16, RAIL_TOP - .048], [b, .16, RAIL_TOP - .048], .055)
+        if (guard === 'sill' || doubleRow) box(pad, a, b, .012, .161, -.06, .078)
+        if (guard === 'pipe') bar(pad, [a, .11, .098], [b, .11, .098], .032)
+        screens.push([new V(a, .087, 0), new V(b, .087, 0), RAIL_TOP - .12])
+        // A second bench broken only at the landings. Leave a full aisle
+        // between this seat and the knees of the men at the back.
+        if (doubleRow || ledge) {
+          for (let j = 0; j < 4; j++) {
+            const y = .88 + j * .097
+            box(ledge ? concrete : j % 2 ? '#aa774e' : '#bd8c61', a + .14, b - .14, y, y + .093, -.29, -.23)
+          }
+          for (const x of [a + .35, (a + b) / 2, b - .35]) {
+            box(steel, x - .035, x + .035, 1.04, 1.15, PIT_FLOOR, ledge ? -.29 : -.035)
+          }
+          if (!ledge) box('#80502f', a + .14, b - .14, 1.18, 1.235, -.14, -.012)
+        }
+      }
+
+      // Raise the rear bench and its footrest together to give the
+      // seated players a view over the rail without lengthening their legs.
+      box('#292828', mapPlate(benchStart), mapPlate(benchEnd), 2.04, PIT_DEEP, PIT_FLOOR, PIT_FLOOR + BENCH_RISER)
+      box('#473f36', mapPlate(benchStart), mapPlate(benchEnd), 2.035, 2.07,
+        PIT_FLOOR + BENCH_RISER - .022, PIT_FLOOR + BENCH_RISER + .001)
+      box('#72462c', mapPlate(benchStart), mapPlate(benchEnd), PIT_DEEP - .08, PIT_DEEP - .01,
+        BENCH_SEAT_Z + .24, BENCH_SEAT_Z + .44)
+      const count = Math.max(1, Math.round((benchEnd - benchStart) / 2.4))
+      for (let k = 0; k <= count; k++) {
+        const x = mapPlate(lerp(benchStart + .25, benchEnd - .25, k / count))
+        box(steel, x - .04, x + .04, PIT_DEEP - .49, PIT_DEEP - .13, PIT_FLOOR, BENCH_SEAT_Z - .06)
+      }
+
+      // Bullpen telephone on the wall beside the clipped lineup card.
+      const x = mapPlate(2.32)
+      box('#11191d', x - .117, x + .117, 3.035, 3.17, .34, .78)
+      box('#c9c4ad', x - .085, x + .085, 3.025, 3.04, .63, .734)
+      bar('#494f4e', [x, 2.99, .42], [x, 2.99, .69], .035)
+      for (const z of [.42, .69]) bar('#24262a', [x, 2.975, z], [x, 3.045, z], .058)
+      seam('#101214', .01, [[x, 3, .42], [x + .045, 3, .2], [x + .14, 3.01, .17], [x + .1, 3.05, .4]])
+    })
+    const frame = new T.Mesh(shell, structure)
+    frame.name = 'dugout-structure'
+    frame.receiveShadow = true
+    dugout.add(frame)
+    safetyScreen(dugout, 'rail-infill', screens)
+
+    dugoutSigns(dugout, d, sponsors)
+    const plank = new T.Mesh(geometry(({ add }) => {
+      for (let i = 0; i < 4; i++) {
+        const slat = new T.BoxGeometry(benchEnd - benchStart, .112, .06)
+        add(slat.translate(0, (i - 1.5) * .116, 0), i % 2 ? '#a16e47' : '#af7c53')
+      }
+    }), structure)
+    plank.position.set(mapPlate((benchStart + benchEnd) / 2), PIT_DEEP - .31, BENCH_SEAT_Z - .03)
     plank.name = 'bench-plank'
-    // Backrest slat along the rear wall.
-    boxP(benchStart, benchEnd, PIT_DEEP - 0.08, PIT_DEEP - 0.01, BENCH_SEAT_Z + 0.24, BENCH_SEAT_Z + 0.44, benchMat)
-    const legCount = Math.max(4, Math.round((benchEnd - benchStart) / 2.4) + 1)
-    for (let k = 0; k < legCount; k++) {
-      const lx = lerp(benchStart + 0.25, benchEnd - 0.25, k / (legCount - 1))
-      boxP(lx - 0.04, lx + 0.04, benchO0 + 0.05, benchO1 - 0.05, PIT_FLOOR, BENCH_SEAT_Z - 0.06, steelMat)
-    }
+    plank.receiveShadow = true
+    dugout.add(plank)
 
     const interior = new T.Group()
     interior.name = 'dugout-interior'
     interior.position.set(mapPlate(0), PIT_DEEP, PIT_FLOOR)
     interior.scale.x = d.fromNearPlate ? 1 : -1
-    furnishDugout(interior, d.length, benchStart, benchEnd, roofMat.color)
+    furnishDugout(interior, d.length, benchStart, benchEnd, new T.Color(paint).multiplyScalar(.45))
     dugout.add(interior)
     group.add(dugout)
   }
@@ -437,6 +467,14 @@ export function dugoutRoster(plays = []) {
   return { teams, lineupsByPlay }
 }
 
+// Fixed places in roster order, measured from the plate end as a share
+// of the wall length. Leave the stair approaches free. Two reserves use
+// the rail so it is occupied even while the nine starters are fielding.
+const benchPlaces = [
+  [.175], [.424, 'lean'], [.25], [.317], [.478, 'lean'], [.903, 'stand'],
+  [.59], [.112, 'stand'], [.65], [.525, 'lean'], [.735], [.566, 'lean'], [.793],
+]
+
 // Compute the seated and standing dugout crew currently visible for `play`.
 // Never duplicates a player who is currently on the field or walking in/out.
 export function activeBenchCrew(roster, play, park, options = null) {
@@ -458,12 +496,6 @@ export function activeBenchCrew(roster, play, park, options = null) {
     if (!dugout) continue
     const { reserves, manager } = roster.teams[team]
     const lineup = roster.lineupsByPlay?.get(play.source ?? play)?.[team] ?? roster.teams[team].lineup
-    const totalSeats = lineup.length + reserves.length
-    const seatStart = 1.85
-    const seatEnd = dugout.length - 0.75
-    const room = Math.max(1, seatEnd - seatStart)
-    const gap = Math.min(0.88, room / Math.max(1, totalSeats))
-
     const teamIsFielding = teamFieldingOverride ? teamFieldingOverride.has(team) : team === fieldingTeam
 
     for (const member of [...lineup, ...reserves]) {
@@ -475,25 +507,27 @@ export function activeBenchCrew(roster, play, park, options = null) {
           continue
         }
       }
-      const dist = seatStart + gap * (member.benchIndex + 0.5)
+      const [station, rail] = benchPlaces[member.benchIndex]
+      const depth = rail === 'lean' ? .54 : rail === 'stand' ? .63 : PIT_DEEP - .48
       const spot = dugout.plateOrigin
         .clone()
-        .addScaledVector(dugout.awayAlong, dist)
-        .addScaledVector(dugout.out, PIT_DEEP - 0.48)
+        .addScaledVector(dugout.awayAlong, station * dugout.length)
+        .addScaledVector(dugout.out, depth)
       const hashId = member.playerId ?? (member.id * 2654435761) >>> 16
       const variant = Math.abs(hashId) % 3
       visible.push({
         ...member,
+        rail,
         dugout,
         spot,
         faceHeading: dugout.faceHeading,
-        floorZ: dugout.floorZ,
+        floorZ: rail ? RAIL_STEP : dugout.floorZ + BENCH_RISER,
         seatZ: dugout.seatZ,
         variant,
       })
     }
 
-    // Manager stands at the plate-near end of the dugout, well inside the pit under the roof.
+    // Manager stands at the plate-near end of the dugout, in the open aisle.
     const mgrSpot = dugout.plateOrigin
       .clone()
       .addScaledVector(dugout.awayAlong, 0.9)
@@ -699,16 +733,18 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
 
   const localOrigin = new V(spot.x, spot.y, 0)
 
-  if (actor.manager) {
-    // Manager stands at the plate-near end of the dugout facing the field.
+  if (actor.manager || actor.rail) {
+    const leaning = actor.rail === 'lean'
+    const rest = leaning ? 1 - Math.max(cheer, celebrate) : 0
     const hips = face
     const eyeWorldZ = floorZ + 1.56 * stature
     const { head, chest, look } = watch(play, t, hips, spot, eyeWorldZ)
     const lookPitch = look - 0.16 * deflate
-    const lean = 0.08 + 0.18 * anticipate + 0.06 * cheer + 0.08 * celebrate + 0.05 * deflate
+    const lean = rest * .24 + 0.08 + 0.18 * anticipate + 0.06 * cheer + 0.08 * celebrate + 0.05 * deflate
     const pelvisZ = (0.905 - 0.025 * anticipate - 0.015 * deflate) * stature
     const pelvis = point(localOrigin, hips, 0, 0.03 * anticipate, pelvisZ)
-    const neck = point(pelvis, chest, 0, 0.05 + 0.11 * lean, (0.495 - 0.02 * deflate) * stature)
+    const neck = point(pelvis, chest, 0, .05 + .11 * lean + .135 * rest,
+      (.495 - .02 * deflate - .054 * rest) * stature)
 
     const legs = [-1, 1].map((side) =>
       legTarget(
@@ -739,16 +775,24 @@ export function dugoutPose(play, actor, t, events = [], signals = []) {
       const clapHand = aim(-0.18 + clapSpread, 0.3, -0.22 * stature)
         .lerp(aim(0.14, 0.28, Math.min(0.16, roofCapZ - shoulder.z)), raised)
 
+      // Rest the forearms across the cushion at a fixed height even
+      // for different statures. Free them again when the bench cheers.
       const hand = baseHand
         .clone()
         .lerp(alertHand, anticipate)
         .lerp(clapHand, clap)
+      const padZ = RAIL_TOP - floorZ
+      const crossed = actor.benchIndex % 2
+      const over = actor.benchIndex === 9 && side < 0
+      if (rest) hand.lerp(point(localOrigin, hips, side * (crossed ? -.037 : .117),
+        over ? .62 : crossed ? .46 : .57, padZ + (side > 0 ? .088 : .046)), rest)
       hand.z = Math.min(hand.z, roofCapZ)
 
       const pole = basePole
         .clone()
         .lerp(point(new V(), chest, side * 0.75, -0.25, -0.6), Math.max(anticipate, clap))
       const elbow = joint(shoulder, hand, pole.normalize(), 0.33 * stature)
+      if (rest) elbow.lerp(point(localOrigin, hips, side * .273, .32, padZ + .065), rest)
       return {
         shoulder,
         hand,

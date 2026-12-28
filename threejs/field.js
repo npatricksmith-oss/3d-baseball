@@ -1,9 +1,11 @@
+import { frontage } from './frontage.js'
 import { moundMesh } from './mound.js'
 import * as T from 'three'
 import { stands, standOutline } from './stands.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { clay, clayRoughness, dirtMaps } from './dirt.js'
-import { buildDugouts, dugoutSpecs, gateHalfWidth, STAIR_HEADROOM, PIT_DEEP } from './dugouts.js'
+import { buildDugouts, dugoutSpecs } from './dugouts.js'
+import { CANOPY_START, PIT_DEEP } from './dugout-layout.js'
 
 const HOME_CENTER_Y = 0.216
 const WALL_PAD_WIDTH = 2.3
@@ -594,6 +596,29 @@ function turfTextures(p) {
   bctx.stroke()
   bctx.restore()
 
+  // A ten-foot foul apron meets the existing outfield cinders at the poles.
+  // The turf texture is in metres. The wall follows the centre of each
+  // stroke, so half its width is visible from the field. Chalk draws later.
+  if (p.foulWalls?.length) {
+    function apron(c, layers) {
+      c.save()
+      c.lineJoin = 'round'
+      c.beginPath()
+      c.moveTo(...p.foulWalls[0].from)
+      for (const w of p.foulWalls) c.lineTo(...w.to)
+      for (const [width, fill] of layers) {
+        c.strokeStyle = fill
+        c.lineWidth = 2 * width
+        c.stroke()
+      }
+      c.restore()
+    }
+    apron(ctx, [[3.14, 'rgba(29,44,25,.48)'], [3.048, new T.Color(frontage(p).clay).getStyle()],
+      [3.04, patterns.track], [1.72, 'rgba(245,184,126,.09)'], [.45, 'rgba(65,32,20,.17)']])
+    apron(rctx, [[3.05, '#ededed']])
+    apron(bctx, [[3.14, '#969696'], [3.04, patterns.trackBump]])
+  }
+
   return {
     map: configureCanvasTexture(mapCanvas, T.SRGBColorSpace),
     roughnessMap: configureCanvasTexture(roughCanvas, T.NoColorSpace),
@@ -1098,7 +1123,7 @@ export function park(parent, p, fraction) {
   ]
   playingSurface(parent, p, bases, grain)
   backstop(parent, p)
-  buildDugouts(parent, p)
+  buildDugouts(parent, p, localSponsors[p.id])
   const updateCrowd = stands(parent, p, fraction)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
@@ -1363,22 +1388,15 @@ export function foulGeometry(panels) {
       if (!Number.isFinite(roof) || roof <= 0 || roof > 15) throw new Error('Invalid dugout roof.')
       const dx = (PIT_DEEP * (y - v)) / length,
         dy = (PIT_DEEP * (u - x)) / length
-      // Leave the centre stairs open above the players' heads. The
-      // two front corners still meet the recorded ends of the wall.
-      const a = 0.5 - gateHalfWidth(length) / length
-      const b = 1 - a
-      const depth = STAIR_HEADROOM / PIT_DEEP
-      const start = positions.length / 3
-      for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1], [a, 0], [a, depth], [b, depth], [b, 0]]) {
-        positions.push(x + (u - x) * s + dx * t, y + (v - y) * s + dy * t, roof)
-        uv.push(s, t)
-      }
-      geometry.addGroup(indices.length, 18, 0)
-      for (const k of [0, 4, 5, 0, 5, 3, 3, 5, 6, 3, 6, 2, 6, 7, 1, 6, 1, 2])
-        indices.push(start + k)
+      // A straight canopy over the rear bench. Leave the entire rail,
+      // both stair flights and the aisle open to the sky.
+      const edge = CANOPY_START / PIT_DEEP
+      face([x + dx * edge, y + dy * edge, roof], [u + dx * edge, v + dy * edge, roof],
+        [u + dx, v + dy, roof], [x + dx, y + dy, roof], 0)
     } else {
       const pad = Math.min(height, 3.2)
-      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 0)
+      const repeats = height > pad ? 1 : Math.max(1, Math.round(length / 1.45))
+      face([x, y, 0], [u, v, 0], [u, v, pad], [x, y, pad], height > pad ? 1 : 3, repeats)
       if (height > pad)
         face([x, y, pad], [u, v, pad], [u, v, height], [x, y, height], 2, length / (height - pad))
     }
@@ -1410,10 +1428,29 @@ function screenMap() {
 // hitter's silhouette readable through the centre-field lens. Keep the pads
 // plain: any emblem here shows up right behind the bat.
 function backstop(parent, park) {
+  let pads = null
   let texture = null
   let bumpMap = null
   let roughnessMap = null
   if (typeof document !== 'undefined') {
+    // A shallow seam and rolled top on each low pad, on the recorded
+    // face itself. The roof keeps a flat finish and the backstop its brick.
+    const section = document.createElement('canvas')
+    section.width = section.height = 128
+    const c = section.getContext('2d')
+    const tint = new T.Color(park.wallColor).lerp(new T.Color(frontage(park).pad), .4)
+    c.fillStyle = tint.getStyle()
+    c.fillRect(0, 0, 128, 128)
+    c.fillStyle = 'rgba(0,0,0,.28)'
+    c.fillRect(0, 0, 2, 128)
+    c.fillRect(0, 117, 128, 11)
+    c.fillStyle = 'rgba(230,250,252,.18)'
+    c.fillRect(2, 1, 124, 3)
+    c.fillRect(2, 5, 1, 110)
+    pads = new T.CanvasTexture(section)
+    pads.wrapS = T.RepeatWrapping
+    pads.colorSpace = T.SRGBColorSpace
+
     const canvas = document.createElement('canvas')
     canvas.width = 2048
     canvas.height = 320
@@ -1515,6 +1552,7 @@ function backstop(parent, park) {
       new T.MeshStandardMaterial({ color: park.wallColor, roughness: 0.88, metalness: 0.0, side: T.DoubleSide }),
       padMat,
       new T.MeshBasicMaterial({ map: screenMap(), transparent: true, opacity: 0.6, depthWrite: false }),
+      new T.MeshStandardMaterial({ map: pads, roughness: .78 }),
     ])
     wall.receiveShadow = true
     parent.add(wall)

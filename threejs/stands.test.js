@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { crowd } from './crowd.js'
+import { frontage } from './frontage.js'
+import { boxLayout } from './field-boxes.js'
 import { exportReplay } from './replay-fixtures.js'
 import { fieldLights, lightTowerPositions, standOutline, stands } from './stands.js'
 
@@ -82,6 +85,92 @@ function segmentClear(from, to, meshes) {
   const raycaster = new T.Raycaster(from, dir.normalize(), 0.05, dist - 0.05)
   return raycaster.intersectObjects(meshes, true)
 }
+
+// The reaction phase is assigned in row order before spatial batching,
+// so it identifies the same spectator across different section sizes.
+function outfield(world) {
+  const people = new Map()
+  const m = new T.Matrix4()
+  const color = new T.Color()
+  let total = 0
+  for (const block of world.getObjectsByProperty('name', 'spectators')) {
+    const phase = block.geometry.attributes.phase
+    assert.ok(!block.material.defines?.FIELD_BOX)
+    total += block.count
+    for (let i = 0; i < block.count; i++) {
+      block.getMatrixAt(i, m)
+      if (m.elements[13] < Math.abs(m.elements[12])) continue
+      block.getColorAt(i, color)
+      people.set(phase.getX(i), [...m.elements, ...color.toArray()])
+    }
+  }
+  assert.ok(people.size > 0)
+  return { total, people }
+}
+
+test('field boxes add spectators without changing outfield occupancy, poses or colors', () => {
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { park } = exportReplay(1, null, id)
+    const before = new T.Group(), after = new T.Group()
+    crowd(before, park, standOutline(park), .75)
+    withStubDocument(() => stands(after, park, .75))
+    assert.deepEqual(outfield(after), outfield(before), park.name)
+    const sides = new Set()
+    for (const block of after.getObjectsByProperty('name', 'box-spectators')) {
+      assert.ok(block.material.defines.FIELD_BOX)
+      for (let i = 0; i < block.count; i++) sides.add(Math.sign(block.instanceMatrix.array[i * 16 + 12]))
+    }
+    assert.deepEqual(sides, new Set([-1, 1]), park.name)
+    const walk = group => group.getObjectByName('concourse').instanceColor.array
+    assert.deepEqual(walk(after), walk(before))
+  }
+})
+
+test('the pitch and runner cameras skip both foul lines but keep every visible section', () => {
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { park } = exportReplay(1, null, id)
+    const world = new T.Group()
+    withStubDocument(() => stands(world, park, .75))
+    const names = ['box-treads', 'side-screen', 'field-box-seats', 'box-spectators']
+    const blocks = world.children.filter(block => names.includes(block.name))
+    assert.deepEqual(new Set(blocks.map(b => b.name)), new Set(names))
+    function view(from, target, fov) {
+      const camera = new T.PerspectiveCamera(fov, 1.9, .1, 500)
+      camera.position.copy(world.localToWorld(new T.Vector3(...from)))
+      camera.up.set(0, 0, 1).transformDirection(world.matrixWorld)
+      camera.lookAt(world.localToWorld(target.clone()))
+      camera.updateMatrixWorld()
+      return new T.Frustum().setFromProjectionMatrix(
+        camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse))
+    }
+    for (const angle of [0, -Math.PI / 2]) {
+      world.rotation.x = angle
+      world.updateMatrixWorld(true)
+      const pitch = view([0, 130, 12], new T.Vector3(0, 0, 1), 2)
+      const runner = view([3, 14, 7], new T.Vector3(0, park.base * Math.SQRT2, .92), 6.8)
+      for (const block of blocks) {
+        const label = park.name + ' ' + block.name
+        assert.equal(block.intersectsFrustum(pitch), false, 'pitch ' + label)
+        assert.equal(block.intersectsFrustum(runner), false, 'runner ' + label)
+        if (block.isInstancedMesh) {
+          const first = new T.Matrix4()
+          block.getMatrixAt(0, first)
+          const seat = new T.Vector3().setFromMatrixPosition(first)
+          assert.ok(block.intersectsFrustum(view([0, 18, 5], seat, 1)), label)
+        }
+      }
+      const net = world.getObjectByName('side-screen')
+      const stairs = world.getObjectByName('box-treads')
+      const positions = net.geometry.attributes.position
+      for (let i = 0; i < positions.count; i++) {
+        if (i % 4 >= 2) continue
+        const bottom = new T.Vector3().fromBufferAttribute(positions, i)
+        const end = view([0, 18, 5], bottom, 1)
+        assert.ok(net.intersectsFrustum(end) && stairs.intersectsFrustum(end), park.name)
+      }
+    }
+  }
+})
 
 test('stands build railings, pole closures, roof, press box, and open-steel towers across all parks', () => {
   const ids = [...Array(30).keys(), 255]
@@ -193,7 +282,46 @@ test('stands build railings, pole closures, roof, press box, and open-steel towe
     }
 
     // Sightline check: roof, press box, railings, and pole closures must not block cameras.
-    const blockers = [frontRail, aisleRail, closures, roof, pressBox]
+    const boxes = world.children.filter(obj => obj.name === 'field-box-seats')
+    const wells = world.children.filter(obj => obj.name === 'photo-well')
+    assert.ok(boxes.length >= 2)
+    assert.equal(wells.length, 2)
+    const screen = world.getObjectByName('side-screen')
+    const stairs = world.getObjectByName('box-treads')
+    const trim = world.getObjectByName('stadium-trim')
+    assert.equal(screen.material.side, T.FrontSide)
+    assert.equal(screen.material.depthWrite, false)
+    assertFiniteGeometry(stairs, park.name)
+    const style = frontage(park)
+    const levels = [new Set(), new Set()]
+    for (const block of boxes) {
+      assert.equal(block.material.color.getHex(), style.seat)
+      const matrix = new T.Matrix4()
+      for (let i = 0; i < block.count; i++) {
+        block.getMatrixAt(i, matrix)
+        levels[Number(matrix.elements[12] > 0)].add(matrix.elements[14])
+      }
+    }
+    for (const side of levels) assert.equal(side.size, 4)
+    const { sections, upper } = boxLayout(park, outline)
+    const points = screen.geometry.attributes.position
+    assert.equal(points.count, sections.size * 4)
+    let vertex = 0
+    for (const [j, { a, b, n, z, w }] of sections) {
+      const start = new T.Vector3(...w.from)
+      const out = new T.Vector3(w.from[1] - w.to[1], w.to[0] - w.from[0], 0).normalize()
+      for (const [k, seat] of [a, b].entries()) {
+        const bottom = new T.Vector3().fromBufferAttribute(points, vertex + k)
+        assert.ok(bottom.distanceTo(seat.clone().setZ(z)) < 1e-5)
+        const offset = bottom.sub(start).dot(out)
+        assert.ok(offset > .35 && offset <= 3.401, 'net must stay behind the wall')
+        if (w.roof) assert.ok(offset >= 3.399)
+        const depth = new T.Vector3(...upper[j + k]).sub(seat).dot(n)
+        assert.ok(Math.abs(depth - 4 * style.tread) < 1e-5, 'pinched row')
+      }
+      vertex += 4
+    }
+    const blockers = [frontRail, aisleRail, closures, roof, pressBox, trim, screen, stairs, ...wells, ...boxes]
     const backY = parkBackY(park)
     const cf = Math.max(...park.fence.map(([, y]) => y))
     const maxWidth = Math.max(...park.fence.map(([x]) => Math.abs(x)))

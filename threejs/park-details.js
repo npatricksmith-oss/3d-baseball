@@ -1,3 +1,4 @@
+import { fieldBoxes } from './field-boxes.js'
 import * as T from 'three'
 import { bearing, penRun } from './pen-gate.js'
 
@@ -52,7 +53,7 @@ function hardware(parent) {
   return { beam, finish }
 }
 
-function fieldSide(parent, park, rim, beam) {
+function fieldSide(parent, park, layout, beam) {
   const deck = [],
     frame = []
   for (const [i, w] of park.foulWalls.entries()) {
@@ -63,6 +64,7 @@ function fieldSide(parent, park, rim, beam) {
     const j = park.fence.length + i
     // Join every wall section to its actual seating edge. A pole-only
     // cap left the rest looking like a thin free-standing line on grass.
+    const rim = w.height > 3.2 ? layout.upper : layout.apron
     deck.push([a, b, new V(...rim[j], h), new V(...rim[j - 1], h)])
     const out = new V(a.y - b.y, b.x - a.x, 0).normalize()
     const from = a.clone().addScaledVector(out, 0.095)
@@ -157,9 +159,10 @@ function pen(parent, park, side, beam) {
   for (const s of [-2.6, 0, 2.6]) beam(local(s, 6.24, 0), local(s, 6.24, 0.86), 0.095, 0.095, '#535957')
 }
 
-export function stadiumDetails(world, park, rim) {
+export function stadiumDetails(world, park, layout, deckZ) {
   const { beam, finish } = hardware(world)
-  if (park.foulWalls?.length) fieldSide(world, park, rim, beam)
+  if (park.foulWalls?.length) fieldSide(world, park, layout, beam)
+  const boxes = fieldBoxes(world, park, layout, deckZ, beam)
   const center = park.fence.filter((p) => bearing(p) <= 8.1)
   const eye = []
   for (let i = 1; i < center.length; i++) {
@@ -175,4 +178,5 @@ export function stadiumDetails(world, park, rim) {
   panels(world, 'batters-eye', eye, '#102421')
   if (park.foulWalls?.length) for (const side of [-1, 1]) pen(world, park, side, beam)
   finish()
+  return boxes
 }
