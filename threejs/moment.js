@@ -23,7 +23,7 @@ import { chooseSlides, slidesOut } from './slide-choice.js'
 import { review } from './review.js'
 import { swingPose } from './swing.js'
 import { leaveLane } from './tag-room.js'
-import { fieldingAt } from './tags.js'
+import { fieldingAt, prepareTransfers } from './tags.js'
 import { backToBase } from './back-to-base.js'
 import { ballAt, pitchEnd } from './tracks.js'
 import { passBehind } from './pass-behind.js'
@@ -76,7 +76,7 @@ export function stagedPlay(recorded, park, next = null) {
 }
 
 // `info` is review(play). `changing` is true while the teams change sides.
-export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false) {
+export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false) {
   const playTime = Math.min(t, play.duration)
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
@@ -88,6 +88,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const holds = received || tagged.size ? mittTime : playTime
   let fielding = changing ? null : fieldingAt(play, events, holds, contact, park.base, park)
   const mound = changing ? null : fromTheMound(play, events, contact, park)
+  if (running && !changing) prepareTransfers(play, events, holds, contact, park, mound)
   if (mound && fielding?.actor === mound.actor) {
     fielding = fieldingAt(mound.play, mound.events, holds, contact, park.base, park)
     // He holds the ball as high as the mound holds him.

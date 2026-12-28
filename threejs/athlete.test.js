@@ -189,31 +189,19 @@ test('pitchers never get a white or gray undershirt on close, far, or long-sleev
   playerRig(world, source, { id: 257, fielding: true, playerId: 3 }, 1, 0, false, [kits[0], homeKit])
   const darkExpected = new Color(homeKit.dark)
   const whiteJersey = new Color(homeKit.primary)
-  const checkedCuffs = []
-  world.traverse((obj) => {
-    if (!obj.isMesh || obj.isSkinnedMesh || obj.name || !obj.geometry.attributes.color) return
-    const pos = obj.geometry.attributes.position
-    const col = obj.geometry.attributes.color
-    if (pos.count === 0) return
-    let minZ = Infinity
-    let maxZ = -Infinity
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i)
-      if (z < minZ) minZ = z
-      if (z > maxZ) maxZ = z
+  for (const side of ['forearm_l', 'forearm_r']) {
+    const cuffs = world.getObjectsByProperty('name', side)
+    assert.equal(cuffs.length, 1, `expected one ${side} cuff`)
+    const col = cuffs[0].geometry.attributes.color
+    assert.ok(col.count > 0, `missing ${side} cuff colors`)
+    for (let i = 0; i < col.count; i++) {
+      const c = new Color().fromBufferAttribute(col, i)
+      const distDark = Math.hypot(c.r - darkExpected.r, c.g - darkExpected.g, c.b - darkExpected.b)
+      const distWhite = Math.hypot(c.r - whiteJersey.r, c.g - whiteJersey.g, c.b - whiteJersey.b)
+      assert.ok(distDark < 0.001, `expected dark cuff color, got #${c.getHexString()}`)
+      assert.ok(distWhite > 0.1, 'cuff should not use white home jersey color')
     }
-    if (minZ < -0.02 && maxZ < 0.07) {
-      for (let i = 0; i < col.count; i++) {
-        const c = new Color().fromBufferAttribute(col, i)
-        const distDark = Math.hypot(c.r - darkExpected.r, c.g - darkExpected.g, c.b - darkExpected.b)
-        const distWhite = Math.hypot(c.r - whiteJersey.r, c.g - whiteJersey.g, c.b - whiteJersey.b)
-        assert.ok(distDark < 0.001, `expected dark cuff color, got #${c.getHexString()}`)
-        assert.ok(distWhite > 0.1, 'cuff should not use white home jersey color')
-      }
-      checkedCuffs.push(obj)
-    }
-  })
-  assert.equal(checkedCuffs.length, 2, 'expected both pitcher forearm cuffs to be checked')
+  }
 })
 
 test('skinned uniforms have finite pattern coordinates and share mipmapped fabric maps', () => {

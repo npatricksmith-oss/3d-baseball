@@ -1,4 +1,4 @@
-import { canGather, gatherBall, takesItHimself } from './exchange.js'
+import { canGather, gatherBall, gathersToss, gatherToss, takesItHimself } from './exchange.js'
 import { Matrix4, Vector3 as V } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { asDrawn } from './bat-hold.js'
@@ -7,6 +7,7 @@ import { ballInHand, bareHanded } from './bare-hand.js'
 import { carryHigh } from './chase.js'
 import { across, angle, clamp, ease, fitToBase, forward, joint, lerp, point, turn } from './motion.js'
 import { divesBack, stealSlide } from './field-slide.js'
+import { prepareOpening, trackTransfer } from './glove-transfer.js'
 import { solveLeg, withinReach } from './legs.js'
 import { offTheWall } from './wall-room.js'
 import { keepsInGlove, wallPlan } from './wall-play.js'
@@ -15,13 +16,36 @@ import { poseAt } from './tracks.js'
 import { playerPose } from './defense.js'
 import { wristFor } from './wrist.js'
 
+const gather = 0.12
+
 // A held sample can jump to the fielder's centre in one tick. Use the
 // recorded flight up to the catch and again from the instant of release.
 // In between, the same pose drives both the player and the ball.
 export function fieldingAt(play, events, t, contact, base = 27.432, park) {
-  const gather = 0.12
   const event = events.find((e) => !e.reachOnly && t >= e.at - gather && t < (e.throwAt ?? Infinity))
   if (!event) return null
+  const held = hold(play, events, event, t, contact, base, park)
+  if (held.ball && event.throwAt != null) {
+    trackTransfer(held.pose.glove, event, t, (at) => hold(play, events, event, at, contact, base, park).pose)
+  }
+  return held
+}
+
+// Spend a short slice of a running frame on the next handoff. Use the
+// same ground-relative recording as momentAt when the pitcher fields it.
+export function prepareTransfers(play, events, t, contact, park, mound) {
+  for (const [i, e] of events.entries()) {
+    if (e.throwAt == null || t >= e.throwAt || e.reachOnly || bareHanded(e)) continue
+    const level = mound && e.actor === mound.actor
+    const sequence = level ? mound.events : events
+    const event = sequence[i]
+    if (!event || event.actor !== e.actor || event.throwAt == null) continue
+    if (prepareOpening(event, (at) =>
+      hold(level ? mound.play : play, sequence, event, at, contact, park.base, park).pose)) break
+  }
+}
+
+function hold(play, events, event, t, contact, base, park) {
   const { actor, at, throwAt, tags } = event
   const pose = playerPose(play, actor, t, contact, events, base)
   if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, ball: ballInHand(pose, event, t) }
@@ -51,6 +75,10 @@ export function fieldingAt(play, events, t, contact, base = 27.432, park) {
   // After a dive the ball stays in the glove until he is up.
   const start = Math.max(tags.at(-1)?.at ?? taken.at, event.diving && event.riseAt ? Math.min(event.riseAt, throwAt - 0.5) : at)
   const transfer = start + Math.min(0.25, (throwAt - start) * 0.35)
+  // A value of one tells the leather when the bare hand takes the ball.
+  pose.glove.exchangeAt = transfer
+  pose.glove.exchange = (t - start) / Math.max(1e-6, transfer - start)
+  if (gathersToss(taken)) gatherToss(pose, taken, t)
   const span = Math.min(0.1, transfer - start)
   const weight = 1 - ease(Math.abs(t - transfer), 0, span)
   const arm = pose.arms[1 - pose.gloveArm]

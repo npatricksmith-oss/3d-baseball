@@ -3,7 +3,6 @@ import { fitKneePads, legGuard } from './catcher-gear.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
-import { fieldMitt } from './distance.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
@@ -15,7 +14,7 @@ import { backCurve, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
-import { mitt } from './hands.js'
+import { mitt, supportHand } from './hands.js'
 
 const ivory = '#f8f7ed'
 
@@ -121,7 +120,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   }
 }
 
-function armModel(rig, style, kit, side, hitter, keypad) {
+function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
   const upper = part(rig, ({ add, loft }) => {
@@ -199,13 +198,23 @@ function armModel(rig, style, kit, side, hitter, keypad) {
             [0, 0.037, 0.035],
             [0.05, 0.042, 0.0405],
             [0.055, 0.039, 0.0375],
+          ] : underGlove ? [
+            // The sleeve tucks under the wrist strap. A full sweatband
+            // here would poke through the binding as the glove turns.
+            [0.008, 0.027, 0.025],
+            [0.027, 0.035, 0.032],
+            [0.052, 0.042, 0.041],
+            [0.062, 0.04, 0.038],
           ] : [
             [-0.021, 0.037, 0.034],
             [-0.006, 0.041, 0.038],
             [0.052, 0.042, 0.041],
             [0.062, 0.04, 0.038],
           ])
-          if (!hitter) loft(undershirt, [
+          if (!hitter) loft(undershirt, underGlove ? [
+            [0.021, 0.034, 0.032],
+            [0.043, 0.043, 0.042],
+          ] : [
             [0.002, 0.042, 0.039],
             [0.043, 0.043, 0.042],
           ])
@@ -229,6 +238,7 @@ function armModel(rig, style, kit, side, hitter, keypad) {
           }
         })
       : null
+  if (fore) fore.name = side === 1 ? 'forearm_r' : 'forearm_l'
   // The strap of the batting glove, round the heel of the hand. It turns with
   // the hand, as the glove does.
   const strap = hitter ? part(rig, ({ loft }) => {
@@ -272,11 +282,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     far,
   )
   const applyPose = retarget(skeleton, style, far)
-  const glove = !actor.fielding
-    ? null
-    : far
-      ? fieldMitt(rig, style.team)
-      : mitt(rig, actor.id & 127, style.team)
+  const glove = actor.fielding ? mitt(rig, actor.id & 127, style.team, far) : null
   const wear = far && !catcher ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
@@ -311,18 +317,18 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // Both levels of detail and the tucked uniform follow the same back.
     if (catcher) p = fitKneePads(p, style.build * 0.96)
     const hips = pelvisTurn(p)
-    const wrists = applyPose(p, pivot, caps, cuffs, hips)
+    const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t)
     }
   }
   // Release per-player geometry and materials between games. The GLB's
-  // detailed geometry, textures and the equipment materials are shared.
+  // detailed geometry, glove patterns, textures and gear materials are shared.
   move.dispose = () => {
     rig.removeFromParent()
     rig.traverse((part) => {
-      if (!part.isMesh) return
+      if (!part.isMesh || part.parent.name === 'mitt') return
       part.skeleton?.dispose()
       if (!far && part.skeleton === skeleton) part.material.dispose()
       else part.geometry.dispose()
@@ -335,7 +341,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror, far)
   const head = headgear(rig, style, kit, hitter, catcher, mirror, far)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
-  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
+  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hips, t) => {
     head(p, pivot)

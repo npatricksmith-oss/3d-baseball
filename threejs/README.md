@@ -1296,18 +1296,60 @@ takes over. The recorded grip and collision are unchanged.
 Open a play with `view=fielder-2` or `fielder-3` for the catcher and the first
 baseman, or **Batter** for the hitter (issue 226).
 
-- **Mitts.** The catcher wears a round padded mitt with a closed web. The first
-  baseman wears a long scoop with one post up its web. Neither has separate
-  fingers. Everyone else wears the glove with four. All three fold on the same
-  hinge around the same pocket, so catches and tags land where they did. The
-  shapes are in `hands.js`.
+- **Gloves and mitts** (#372, #507). The short infield glove has four
+  stalls and an open H-web. The outfield glove is longer, with two posts
+  and a deeper pocket. The pitcher hides his grip behind a closed web.
+  The first baseman has a long, laced scoop. The catcher has a shorter,
+  wider mitt with a padded crescent. The two mitts have no separate fingers.
+  The web, bindings and fingers all bend together around the same 74 mm
+  ball. Both levels of detail hide the hand inside the glove and follow
+  the wrist solved by `arms.js`. The tag edge on the first baseman’s thumb
+  keeps its original curve. During the transfer the web opens toward
+  the bare hand. For an ordinary gather, `glove-transfer.js` uses the
+  current hand position to flex the pocket without sampling other frames.
+  On a low pickup with time for a two-handed underhand toss, the hands
+  follow the bend of the chest as the fielder stands. That keeps both
+  hands in front of the jersey and clear of the knees at the handoff.
+  When he raises a knee on the run, the throwing elbow stays above
+  it until the hands part. This changes only the direction of the elbow.
+  The catch, handoff and release times stay the same. Rushed flips,
+  dives and tags keep their own motions.
+  For constrained throws it checks the direction of the withdrawal. When
+  the hand crosses the heel, it fits a single turn to the recorded motion.
+  A pitcher can bring his hands together again as he sets for a soft
+  return. The viewer checks the initial transfer and the start of the
+  throwing motion more closely than the intervening hold. That cuts
+  the number of poses needed to check a long return on a direct seek.
+  The viewer spreads the fit over preceding frames or finishes it on a
+  direct seek. After the ball leaves, the binding and web ease back over
+  105 ms. Rewinding or changing
+  detail levels gives the same result. The small model keeps the open
+  spaces between the web posts and the different finger lengths.
+  The handoff in `exchange.js` or `tags.js` sets that progress for the
+  leather. The glove never drives the ball. On the mound the heel also
+  gives on low pickups. The fingers backing a low catch curl outside the
+  pocket while the wrist stays put. See `hands.js` and `glove-pattern.js`.
+
+  The models and leather grain are original. Photo studies covered the
+  [infield glove](https://www.directsports.com/products/2026-wilson-a2000-classics-series-1786-11-5-infield-baseball-glove-wbw104109115),
+  [outfield pocket](https://production.rawlings.com/product/PROR3039-6SH.html),
+  [pitcher’s web](https://peligrosportsnyc.com/products/rawlings-heart-of-the-hide-rprot206-9b-12-inch-baseball-glove),
+  [first baseman’s scoop](https://sandiegobaseballsupply.com/rawlings-pro-preferred-prosdctcc-13-first-base-mitt/),
+  [catcher’s rim](https://www.justballgloves.com/product/rawlings-pro-preferred-33--baseball-catchers-mitt--proscm33brc/34616/)
+  and [a glove in use on a grounder](https://v.daum.net/v/5a2MBohVBK).
 - **Hitter.** His batting gloves are white in the palm and have the club's
   colour across the back of the hand. He wears a guard on the shin nearest the
   pitcher, and keeps it on until the next pitch. As a runner after that he has none.
 - **Helmet and cage.** The helmet is one shell over the ears and the back of
   the head. The bars of a mask all end on a frame that runs from the brow to the chin.
 
-`gear.test.js` checks the pocket of each mitt on either hand, the guard over
+`gear.test.js` checks the moving ball against the triangles of the mitt
+through the transfer, on both hands at both distances. It checks the
+glove’s turn and travel relative to the wrist through the release,
+including throws after a tag and after the ball is out of reach. It checks
+both forearms against the shirt and trouser legs during a low transfer,
+the cost in pose samples of fitting a slow return, the pocket of each
+mitt, the heel over the fingertips, the guard over
 the trousers of every build, the colours of the gloves, and that the fingers
 are closed round the ball after the handoff for right- and left-handed throwers.
 

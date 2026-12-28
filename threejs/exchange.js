@@ -1,5 +1,7 @@
 import { Vector3 } from 'three'
 import { PART as APART, softness } from './easy-throw.js'
+import { flips } from './flip-throw.js'
+import { backCurve } from './spine.js'
 import { jumps } from './jump-throw.js'
 import { across, angle, clamp, ease, joint, lerp, point, turn } from './motion.js'
 import { profile } from './profiles.js'
@@ -25,12 +27,56 @@ export function canGather(event) {
 
 // Keep the bend outside the shirt as the hand moves across the body.
 // Rebuild the pole from this frame so seeking never depends on the last elbow.
-function guide(arm, target, weight, chest, side, length, own = 0) {
+function guide(arm, target, weight, chest, side, length, own = 0, bent = 0) {
   const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)).normalize()
-  const outside = point(new Vector3(), chest, side * 0.74, -0.47, -0.81).normalize()
+  const outside = point(new Vector3(), chest, side * 0.74, -0.47 + 0.97 * bent, -0.81 + 0.55 * bent).normalize()
   pole.lerp(outside, weight * (1 - own))
   arm.hand.lerp(target, weight)
   arm.elbow = joint(arm.shoulder, arm.hand, pole, length)
+}
+
+// With time to gather before a toss, bring the ball up in front of
+// the ribs as the fielder straightens. On a backhand his shoulders can
+// still be below his belt, so the chest frame also follows his lean.
+export function gathersToss(event) {
+  return event.height < 0.35 && flips(event) && event.throwAt - event.at >= 0.5 &&
+    !event.bag && !event.tags?.length && !event.touches?.length &&
+    !event.receive && !event.diving && !event.riseAt
+}
+
+export function gatherToss(pose, event, t) {
+  const meet = pose.glove.exchangeAt
+  const leave = Math.max(meet + 0.025, event.throwAt - 0.44)
+  const end = Math.max(meet + 0.13, event.throwAt - 0.28)
+  const lift = ease(t, event.at + 0.032, Math.min(event.at + 0.17, meet - 0.02))
+  const weight = lift * (1 - ease(t, leave, end))
+  if (!weight) return
+  const { stature } = profile(event.actor)
+  const { point: centre, back, right, up } = backCurve(pose)(0.68)
+  const side = pose.gloveArm ? -1 : 1
+  const part = ease(t, meet + 0.045, Math.max(leave, meet + 0.19))
+  const peel = ease(t, meet, meet + 0.074)
+  // On the way up the knees are directly below his shoulders.
+  // Carry the pocket past them, then bring it back to his belt.
+  const bent = 1 - ease(up.z, 0.1, 0.8)
+  const pocket = centre.addScaledVector(back, -0.405 * stature)
+    .addScaledVector(up, (0.29 * bent + 0.065 * (1 - lift)) * stature)
+    .addScaledVector(right, -side * (0.024 + 0.17 * part) * stature)
+  const cover = 0.14 * (1 - ease(t, event.at + 0.08, meet))
+  const palm = pocket.clone().addScaledVector(right, side * (cover + 0.074 * peel + 0.235 * part) * stature)
+  const mitt = pose.arms[pose.gloveArm]
+  const hand = pose.arms[1 - pose.gloveArm]
+  guide(mitt, pocket, weight, pose.chest, -side, 0.343 * stature, 0, bent)
+  // A running fielder can already be upright with one knee still at
+  // the belt. Keep the throwing elbow out over that knee until the
+  // hands part. Only the elbow pole changes, never the ball target.
+  const knee = Math.max(...pose.legs.map((leg) => leg.knee.z - leg.hip.z)) / stature
+  const raised = ease(knee, -0.31, -0.12) * (1 - ease(t, meet + 0.035, meet + 0.105))
+  const elbow = lerp(bent, 1, 0.65 * raised)
+  guide(hand, palm, weight * ease(t, event.at + 0.025, meet - 0.085), pose.chest, side, 0.343 * stature, 0, elbow)
+  pose.glove.turn = lerp(pose.glove.turn ?? 0, 0, weight)
+  pose.glove.roll = lerp(pose.glove.roll, 0.19, weight)
+  pose.glove.hinge = lerp(pose.glove.hinge, 0.53, weight)
 }
 
 // When the hands part in a jump throw, from the release, and where the glove is before
@@ -68,6 +114,9 @@ export function gatherBall(pose, event, t) {
     // He looks at the ball until it is at his hip.
     pose.head += lead * (aim - offset) * (1 - own * (1 - ease(dt, 0.2, 0.45)))
   }
+  // The leather follows the same handoff as the fingers and the ball.
+  pose.glove.exchangeAt = event.at + meet
+  pose.glove.exchange = dt / meet
   // Close the fingers while they are in the pocket. Keep the grip
   // through separation until the release animation takes it over.
   const grip = ease(dt, meet - Math.min(0.084, 0.33 * meet), meet)

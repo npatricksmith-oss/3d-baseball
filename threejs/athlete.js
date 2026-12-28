@@ -173,7 +173,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     model.add(mesh)
   }
   if (far) {
-    fieldKit(pieces.Field, style, kit, hitter)
+    fieldKit(pieces.Field, style, kit, hitter, gloveArm)
     return { skeleton }
   }
   const [tone, ...usual] = faces[style.face]

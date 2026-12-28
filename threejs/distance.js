@@ -1,14 +1,13 @@
 import { BufferGeometry, Color, Float32BufferAttribute, MeshLambertMaterial } from 'three'
 import { ease } from './axes.js'
 import { cleatWhite } from './cleat.js'
-import { part } from './shapes.js'
 import { undershirtColor } from './uniform.js'
 
 // Keep the actual weighted silhouette at infield scale. The exported Field
 // mesh has one attribute per uniform panel and a cap bound to the head.
 // Only the colour buffer differs between roster slots.
 const fieldMaterial = new MeshLambertMaterial({ vertexColors: true })
-export function fieldKit(player, style, kit, hitter) {
+export function fieldKit(player, style, kit, hitter, gloveArm) {
   const { pants, dark, primary } = kit
   const undershirt = undershirtColor(kit, style.pitcher)
   const palette = [
@@ -54,13 +53,18 @@ export function fieldKit(player, style, kit, hitter) {
     shade.copy(color).multiplyScalar(light).toArray(colors, i * 3)
   }
   // Panel 8 is the field cap, including its bill. The catcher wears a
-  // separate helmet. Keep the shared Field geometry intact for everyone else.
+  // separate helmet. Panel 6 includes both hands. Hide the glove hand as
+  // on the close model, so its fingertips never emerge through the web.
+  // In the bind pose the left arm is on the positive X side.
   const geometry = new BufferGeometry()
-  if (style.catcher) {
+  if (style.catcher || gloveArm != null) {
     const indices = []
     for (let i = 0; i < original.index.count; i += 3) {
       const a = original.index.getX(i)
-      if (panels.getX(a) !== 8) indices.push(a, original.index.getX(i + 1), original.index.getX(i + 2))
+      const panel = panels.getX(a)
+      if (panel === 8 && style.catcher) continue
+      if (panel === 6 && (attributes.position.getX(a) > 0 ? 0 : 1) === gloveArm) continue
+      indices.push(a, original.index.getX(i + 1), original.index.getX(i + 2))
     }
     geometry.setIndex(indices)
   } else geometry.setIndex(original.index)
@@ -68,24 +72,4 @@ export function fieldKit(player, style, kit, hitter) {
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   player.geometry = geometry
   player.material = fieldMaterial
-}
-
-export function fieldMitt(rig, team) {
-  const glove = part(rig, ({ loft }) => {
-    loft(
-      team ? '#945039' : '#bf763c',
-      [
-        [-0.093, 0.039, 0.082, 0.053],
-        [-0.036, 0.061, 0.122, 0.043],
-        [0.076, 0.05, 0.127],
-        [0.126, 0.037, 0.084, -0.03],
-      ],
-      8,
-    )
-  })
-  glove.name = 'mitt'
-  return (p, arm) => {
-    glove.position.copy(arm.hand)
-    glove.quaternion.setFromRotationMatrix(p.glove.frame)
-  }
 }
