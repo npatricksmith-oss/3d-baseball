@@ -290,6 +290,8 @@ const EDGE = 0.014
 const LONGEST = 0.92
 const SITS_LEAST = 0.64
 const STAYS_HIGH = 0.05
+// How far his neck stays above his hips at the least, by stature.
+const HEAD_UP = 0.2
 const CHEST_DOWN = 0.07
 const ARM_OUT = 0.765 // from his neck to the ball
 
@@ -1947,6 +1949,13 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   // On a stretch he pushes his hips out toward the throw until the leg to the bag is
   // almost straight, with only the toe of that shoe on it.
   const opened = split?.stepThrough ? longStretch * (1 - recover) * ease(dt, -0.44, -0.12) : 0
+  if (split?.stepThrough) {
+    // He never sinks deeper than that on the way. For a ball in the dirt his arm goes down
+    // more than his head does. With his chest below his hips he would fall over the front foot.
+    const up = ease(event.stretchDistance, 1.2, 1.5) * (1 - recover) * ease(dt, -0.55, -0.3)
+    pelvis.z += up * Math.max(0, SITS_LEAST * style.stature - STAYS_HIGH * opened * style.stature - pelvis.z)
+    neck.z += up * Math.max(0, pelvis.z + (STAYS_HIGH * opened + HEAD_UP) * style.stature - neck.z)
+  }
   if (opened) {
     const rear = split.anchor(throwingSide, 0)
     const way = split.stride(0, -throwingSide).sub(rear).setZ(0).normalize()
@@ -1954,7 +1963,6 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
     // He stays high in the hips, so that his chest can go out over the front knee. For
     // a low ball it is the chest that goes down.
     pelvis.z += opened * STAYS_HIGH * style.stature
-    pelvis.z += opened * Math.max(0, SITS_LEAST * style.stature - pelvis.z)
     // As his heel comes up on the longest ones his ankle rolls forward over the toe.
     const roll = ease(event.stretchDistance, 1.91, 2.06)
     rear.addScaledVector(way, TOE_ROLL * roll)
