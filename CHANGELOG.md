@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1070 · The numbers ledger now has the row for the higher fly catch.
 - 2026-12-28 · #1067 · Fielders catch fly balls higher, over the cap, with the glove up and out from the body on its own side of the face.
 - 2026-12-28 · #1060 · Fielders wear gloves shaped for their positions, with fitted wrists, laced leather and pockets that fold around the ball.
 - 2026-12-28 · #1056 · Added 5-foot home-club branded on-deck circle mats on both sides of home plate, with flat warm-up gear laid beside the batting team's circle and wide-park placement fixed.
