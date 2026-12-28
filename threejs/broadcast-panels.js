@@ -29,7 +29,9 @@ function pitchFrame(runner, aspect) {
   const fov = Math.max(3.94, degrees((5.2 + extra * 1.15) / (111 * aspect)))
   // At narrow aspects the bottom ray hits turf closer to the camera.
   const down = Math.atan2(position.z - target.z, position.y - target.y)
-  const near = Math.min(88, position.z / Math.sin(down + fov * Math.PI / 360) - 1)
+  // Allow a shortstop to charge from behind second without his glove
+  // crossing the clipping plane ahead of the rest of his body.
+  const near = Math.min(80, position.z / Math.sin(down + fov * Math.PI / 360) - 1)
   return { position, target, fov, near }
 }
 

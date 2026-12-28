@@ -97,6 +97,11 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
       const end = timing?.contact ?? pitchEnd(play, events) ?? Math.min(info.ballEnd, play.ball.at(-1)[0])
       const start = playStart(play)
       const times = [start, 0, end]
+      // Keep checking until the director cuts away, including a runner's
+      // break and the short hold just after contact.
+      if (timing) times.push(timing.contact + .21)
+      else if (events.some(e => e.throwAt != null || e.tags.length))
+        for (let time = .1; time < events[0].at; time += .1) times.push(time)
       if (hasSecond) {
         hands.add(Math.sign(hitter.track[0][1][0]))
         for (let time = start + .15; time < end; time += .15) times.push(time)
@@ -160,6 +165,12 @@ test('blank bases keep both bag cameras, clear of the score and open panels', ()
       assert.ok(box.w >= 80 && box.h >= 48)
     }
     const camera = lens(main, w / (h - bottom))
+    // The near plane must clear the full depth of a middle infielder
+    // as he starts in from up to eight metres behind second.
+    for (const y of [39, 47]) {
+      const p = new V(-3, y, 1).project(camera)
+      assert.ok(p.z > -1 && p.z < 1)
+    }
     assert.ok(new V(19.4, 19.4, 0).project(camera).x < new V(-19.4, 19.4, 0).project(camera).x)
   }
   const tracking = { left: 1020, right: 1268, top: 12, bottom: 450 }

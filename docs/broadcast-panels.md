@@ -32,8 +32,8 @@ toward left field. The last column measures the margin below second base.
 The chosen angle gives more space between the lead and the mound than just
 opening the lens, while keeping the duel larger than either higher trial.
 The trade-off is a smaller pitcher, batter and ball than regular Broadcast.
-The near clipping plane moves from 100 m to at most 88 m so the runner and
-bag are in front of it. The lens opens on a narrow screen or a long break
+The near clipping plane moves from 100 m to at most 80 m to include the
+bag and a shortstop charging in behind it. The lens opens on a narrow screen or a long break
 toward third. It uses only the current lead, so it cannot give away a steal.
 
 ## Checking a change
