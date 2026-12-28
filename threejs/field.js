@@ -603,7 +603,9 @@ function turfTextures(p) {
 
 // The chalk should stay crisp right down to a shoe. Draw all
 // markings together as geometry so their width stays independent of the map.
-export function markings(poles) {
+export function markings(poles, base) {
+  const foot = 0.3048
+  const halfWidth = 0.055
   const shapes = []
   function polygon(points) {
     shapes.push(new T.Shape(points.map(([x, y]) => new T.Vector2(x, y))))
@@ -611,7 +613,7 @@ export function markings(poles) {
   function line(x, y, endX, endY) {
     const dx = endX - x,
       dy = endY - y
-    const scale = 0.055 / Math.hypot(dx, dy)
+    const scale = halfWidth / Math.hypot(dx, dy)
     const u = -dy * scale,
       v = dx * scale
     polygon([
@@ -624,6 +626,24 @@ export function markings(poles) {
   for (const [x, y] of poles) {
     const side = Math.sign(x)
     line(side * 1.3, 1.3, x, y)
+    // Along the line from home, then perpendicular into foul ground.
+    const point = (along, foul) => [side * (along + foul) / Math.SQRT2, (along - foul) / Math.SQRT2]
+    // OBR Appendix 1. Leave the dugout side open and butt the short
+    // strokes against the long one so the corners don't overlap.
+    const start = base - 20 * foot
+    const front = 15 * foot
+    line(...point(start - halfWidth, front), ...point(base + halfWidth, front))
+    for (const end of [start, base])
+      line(...point(end, front + halfWidth), ...point(end, front + 5 * foot))
+
+    if (side === 1) {
+      // Only the outer stripe is chalked. The lane also includes fair dirt.
+      const mid = base / 2
+      const stripe = 3 * foot
+      line(...point(mid - halfWidth, stripe), ...point(base, stripe))
+      line(...point(mid, halfWidth), ...point(mid, stripe - halfWidth))
+    }
+
     const inner = side * 0.38,
       outer = side * 1.58
     for (const edge of [inner, outer]) line(edge, -0.68, edge, 1.15)
@@ -1082,7 +1102,7 @@ export function park(parent, p, fraction) {
   const updateCrowd = stands(parent, p, fraction)
   const poles = [p.fence[0], p.fence.at(-1)]
   const chalkTex = chalkTextures()
-  const chalk = stdMesh(parent, markings(poles), {
+  const chalk = stdMesh(parent, markings(poles, p.base), {
     color: '#f3ede0',
     map: chalkTex.map,
     bumpMap: chalkTex.bumpMap,

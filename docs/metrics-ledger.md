@@ -77,6 +77,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 **2026-12-25, [a fielder expects a hard ground ball to skid before it rolls, and sees the mound](calibration/2026-12-25-bounce-read.md) (#143, PR #845).** Runs per team-game 4.44 → 4.41 [4.37 → 4.43], K 19.6% [19.5%], BB 11.5% [11.9%], HR/PA 2.26% [2.36%], reached on BIP 30.9% [30.6%], GB hit .270 [.269] (MLB .242), FB hit .115 [.104] (MLB .129). Before is PR #833. Two seconds after the bounce an outfielder's error on a ground ball falls from 1.9 m to 1.05 m along his line of sight. No rules warnings. See §3.
 
+**2026-12-25, measured again 2026-12-27, [computer managers warm up their relievers](calibration/2026-12-25-computer-warm-ups.md) (#817, PR #821).** Runs per team-game 4.52 → 4.38 [4.40 → 4.40], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.56% [2.53%], reached on BIP 32.4% [32.1%], GB hit .250 → .247 [.238 → .241] (MLB .242). Pitchers a team-game 4.73 → 4.68 [4.63 → 4.62], starter's pitches 83.7 → 84.3 [82.5 → 83.4]. Both versions have bunts, manager signs and PR #852. No rules warnings. See §3.
+
 **2026-12-25, [players place a ball by where it lies on the field](calibration/2026-12-25-balls-seen-against-the-field.md) (#142, PR #833).** Runs per team-game 4.45 → 4.44 [4.39 → 4.37], K 19.7% [19.5%], BB 11.5% [11.8%], HR/PA 2.33% [2.37%], reached on BIP 31.1% [30.4%], GB hit .272 [.269] (MLB .242), FB hit .110 [.106] (MLB .129). Both versions have PR #810 and PR #828. On the same MLB balls the runner on first goes to third or home 2% less often. No rules warnings. See §3.
 
 **2026-12-25, [outfielders run slower straight in and straight back under a fly](calibration/2026-12-25-catch-chance-gate.md) (#141, PR #828).** Runs per team-game 4.05 → 4.45 [4.05 → 4.39], K 19.7% [19.6%], BB 11.6% [11.7%], HR/PA 2.39% [2.38%], reached on BIP 31.1% [30.4%], FB hit .075 → .113 [.076 → .104] (MLB .129). Both versions have PR #810 and PR #815. On MLB's own balls the outfielders now catch the share MLB's do, within 3 points in each group of catch chance. No rules warnings. See §3.
@@ -1011,6 +1013,28 @@ A fielder's track of the ball slides before it rolls, for as long as the spin he
 | Pitches/game | 289 → 290 | 288 → 288 |
 
 Cause: none of the moves is larger than the spread between the sets. On 24,318 MLB balls with the same random draws, the batter reached on 9,555 instead of 9,550. The fielder's error was largest late, when the ball was close or another man fielded it, so he gets to the ball at the same time.
+
+### 2026-12-25 (computer managers warm up their relievers, #817, PR #821)
+
+The computer's relievers no longer enter ready: he must get them throwing in time, and a cold one pitches like a tired one, as for a person ([note](calibration/2026-12-25-computer-warm-ups.md)). Measured again 2026-12-27: before is main `a1878f7c`, after is the change on top of it (`16f3ba2a`); 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.52 → 4.38 | 4.40 → 4.40 |
+| K% | 19.9 → 19.8 | 19.4 → 19.4 |
+| BB% | 9.9 → 9.9 | 9.8 → 9.8 |
+| HR/PA | 2.60 → 2.56 | 2.54 → 2.53 |
+| Reached on BIP | 32.8 → 32.4 | 31.9 → 32.1 |
+| GB hit | .250 → .247 | .238 → .241 |
+| LD hit | .660 → .652 | .661 → .668 |
+| FB hit | .104 → .104 | .108 → .102 |
+| PU hit | .002 → .002 | .002 → .001 |
+| Pitchers/team-game | 4.73 → 4.68 | 4.63 → 4.62 |
+| Starter's pitches | 83.7 → 84.3 | 82.5 → 83.4 |
+| PA/team-game | 39.2 → 39.0 | 38.6 → 38.7 |
+| Pitches/game | 283 → 281 | 276 → 278 |
+
+Cause: a starter stays about a pitch and 0.05 innings longer, until a man is loose, in both sets. Runs go both ways. The same change was measured on three earlier versions of main: 4.44 → 4.47 [4.37 → 4.32] (`2d8b54e5`), 4.05 → 4.24 [4.05 → 4.01] (`f310e4de`) and 3.70 → 3.64 [3.68 → 3.70] (`9e5db65b`). The eight sets average −0.01.
 
 ### 2026-12-25 (players place a ball by where it lies on the field, #142, PR #833)
 

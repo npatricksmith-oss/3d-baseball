@@ -138,6 +138,40 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
   }
 })
 
+test('the shoulders and arms follow the collar as the pitcher steps out of his finish', () => {
+  // Tilt raises one shoulder and lowers the other. A shrug raises both.
+  const height = ({ arms, neck }, key) => mean(arms.map((a) => a[key].z - neck.z))
+  const seen = new Set()
+  for (const p of pitches) {
+    const { call, before } = p.play.pitch
+    const result = call === 'Ball' || call === 'CalledStrike' ? 'take'
+      : call === 'SwingingStrike' ? 'miss' : call === 'InPlay' ? 'hit' : null
+    if (!result) continue
+    const stretch = before.bases.some((id) => id != null)
+    seen.add([p.hand, stretch, result].join('/'))
+    // A ball coming back to him can end the delivery early. Otherwise the
+    // arms finish blending into the standing pose 1.25 s after release.
+    const first = p.events.some((e) => e.actor === p.pitcher) ? 42 : 72
+    const walking = staysPut(p)
+    let prev = p.pose(first / 60)
+    for (let frame = first + 1; frame <= 78; frame++) {
+      const t = frame / 60
+      const pose = p.pose(t)
+      const rise = height(pose, 'shoulder') - height(prev, 'shoulder')
+      assert.ok(Math.abs(rise) < 0.015, 'shoulders jump relative to the collar' + where(p, t))
+      if (walking) {
+        for (const key of ['elbow', 'hand'])
+          assert.ok(Math.abs(height(pose, key) - height(prev, key)) < 0.015, key + ' jumps' + where(p, t))
+      }
+      prev = pose
+    }
+  }
+  for (const hand of [-1, 1]) for (const stretch of [true, false]) for (const result of ['take', 'miss', 'hit']) {
+    const delivery = [hand, stretch, result].join('/')
+    assert.ok(seen.has(delivery), 'no pitch for hand/stretch/result ' + delivery)
+  }
+})
+
 test('on a ball in play he goes on from where the pitch leaves him, and not back up the mound', () => {
   const RUBBER_M = 60 * 0.3048
   const played = pitches.filter((p) => p.pitcher.track[0][1][1] < RUBBER_M - 0.6)

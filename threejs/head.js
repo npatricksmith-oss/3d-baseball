@@ -1,4 +1,5 @@
 import { Color, Euler, Group, Quaternion, Vector3 } from 'three'
+import { cage } from './catcher-gear.js'
 import { ease } from './axes.js'
 import { layout, onCloth, sew } from './lettering.js'
 import { part } from './shapes.js'
@@ -14,13 +15,15 @@ export function helmetPivot(p) {
   return pivot
 }
 
-export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
+export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false) {
   const head = new Group()
   parent.add(head)
   head.scale.set(0.87, 0.81 + (style.jaw - 1) * 0.2, 0.81)
   // A catcher's mask comes off his helmet for a pop-up, so it is a part of its own.
   const mask = catcher ? new Group() : head
   if (catcher) {
+    head.name = 'catcher-helmet'
+    mask.name = 'catcher-mask'
     parent.add(mask)
     mask.scale.copy(head.scale)
   }
@@ -55,7 +58,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
           return cloth.clone().multiplyScalar(band * (0.92 + 0.08 * Math.cos(6 * a)))
         },
         panels,
-        40,
+        far ? 12 : 40,
         (v, a) => {
           if (shell) return
           const dart = 0.0015 * Math.cos(6 * a) * Math.sin(22 * (v.z - 0.038))
@@ -77,8 +80,8 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
             oval(kit.dark, 0.13 * Math.cos(eye), 0.112 * Math.sin(eye), 0.113, 0.005, 0.005, 0.005)
         }
       }
-      oval(umpire ? '#262b33' : kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
       if (!catcher) {
+        oval(umpire ? '#262b33' : kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
         // A curved bill with a dark underside and a contrasting bound edge.
         // The plate umpire wears a shorter bill under his mask.
         const billX = plateMask ? -0.118 : -0.14
@@ -154,41 +157,52 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
           const mix = (k) => b[k] + (c[k] - b[k]) * u
           return [mix(3) + mix(1) * Math.cos(a), mix(2) * Math.sin(a), z]
         }
-        loft(crown, low, 48, (v, a, [z]) => v.set(...at(a, Math.max(z, edge(a)))))
-        seam(crown, 0.0052, Array.from({ length: 48 }, (_, i) => {
+        loft(crown, low, far ? 12 : 48, (v, a, [z]) => v.set(...at(a, Math.max(z, edge(a)))))
+        if (catcher) {
+          // Moulded ribs run from the brow over the dome to the nape.
+          for (const s of [-1, 1]) {
+            seam(kit.gear ? kit.trim : kit.primary, 0.009, [
+              [-0.121, s * 0.034, 0.054], [-0.116, s * 0.042, 0.115],
+              [-0.063, s * 0.044, 0.153], [0, s * 0.04, 0.167],
+              [0.084, s * 0.05, 0.143], [0.124, s * 0.054, 0.087],
+              [0.132, s * 0.054, 0.01],
+            ])
+            if (!far) for (const x of [-0.04, 0, 0.04])
+              oval('#090e17', x, s * (x === 0 ? 0.114 : 0.107), 0.089, 0.014, 0.005, 0.007)
+          }
+          if (far) return
+        }
+        seam(catcher ? kit.trim : crown, 0.0052, Array.from({ length: 48 }, (_, i) => {
           const a = (i * Math.PI) / 24
           return at(a, edge(a))
         }), true, 6)
         for (const s of [-1, 1]) {
           oval('#0b1727', 0.004, 0.121 * s, -0.012, 0.019, 0.005, 0.019)
-          oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
+          if (!catcher) oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
       if (plateMask) faceMask(tools)
     },
     hitter || catcher,
   )
-  if (catcher) part(mask, faceMask, true)
+  if (catcher) part(mask, (tools) => cage(tools, kit, far), true)
 
   function faceMask({ oval, bar, seam }) {
     const gear = kit.gear ?? kit.dark
-    const plateMask = Boolean(style.plateUmpire)
     // Face mask: dark chin pad, forehead pad (umpire), steel wire bars and harness.
     oval(gear, -0.101, 0, -0.113, 0.046, 0.093, 0.033)
-    if (plateMask) {
-      oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
-      // Side harness straps back behind the black cap.
-      for (const s of [-1, 1]) {
-        seam('#1d2229', 0.009, [
-          [-0.11, s * 0.104, 0.02],
-          [0.01, s * 0.122, 0.01],
-          [0.122, s * 0.06, -0.01],
-        ])
-      }
+    oval(kit.dark, -0.124, 0, 0.048, 0.024, 0.088, 0.026)
+    // Side harness straps back behind the black cap.
+    for (const s of [-1, 1]) {
+      seam('#1d2229', 0.009, [
+        [-0.11, s * 0.104, 0.02],
+        [0.01, s * 0.122, 0.01],
+        [0.122, s * 0.06, -0.01],
+      ])
     }
     // Every bar ends on a frame that runs from the brow, down in front of
     // the ears, to the chin.
-    const wire = plateMask ? '#2c323a' : '#3f4752'
+    const wire = '#2c323a'
     const frame = [[-0.05, 0.114, 0.047], [-0.044, 0.118, 0.012], [-0.047, 0.117, -0.03], [-0.062, 0.108, -0.072], [-0.086, 0.088, -0.106]]
     for (const s of [-1, 1]) seam(wire, 0.0068, frame.map(([x, y, z]) => [x, s * y, z]), false, 6)
     for (const [z, x, y] of [[-0.091, -0.074, 0.099], [-0.056, -0.055, 0.112], [-0.021, -0.046, 0.117], [0.045, -0.05, 0.114]])
@@ -200,8 +214,8 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1) {
         [x, y, z],
       ], false, 6)
     for (const s of [-1, 1]) {
-      bar(plateMask ? '#313840' : '#434b53', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
-      bar(plateMask ? '#3a414a' : '#525861', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
+      bar('#313840', [-0.157, 0.068 * s, -0.1], [-0.157, 0.068 * s, 0.054], 0.006)
+      bar('#3a414a', [-0.174, 0.014 * s, -0.105], [-0.174, 0.014 * s, -0.021], 0.005)
     }
   }
   return (p, pivot) => {

@@ -733,8 +733,9 @@ export function delivery(play, actor, now, style, pose, weight,
   }
   // He steps back out of the finish low, and stands up once his feet are
   // under him again.
+  let low = 0
   if (!throwOver) {
-    const low = s * (stay
+    low = s * (stay
       ? (b.spins ? 0.07 : 0.03) * ease(now, 0.7, 1.1) * (1 - ease(now, 1.55, HOME_S))
       : 0.06 * ease(t, 0.54, 0.8) * (1 - ease(t, 0.86, 1.03)))
     pose.pelvis.z -= low
@@ -906,7 +907,18 @@ export function delivery(play, actor, now, style, pose, weight,
     }
   }
 
-  if (!weight) return pose
+  if (!weight) {
+    // The pitching motion ends before the walk back does. Keep both arms
+    // with the collar as he steps low and settles over his feet, just as
+    // the blend below does. A man fielding a ball needs his glove on it.
+    const shift = pose.neck.clone().sub(fieldNeck)
+    for (const { shoulder, elbow, hand } of pose.arms) {
+      shoulder.add(shift)
+      elbow.addScaledVector(shift, stay ? 1 : 0.5)
+      if (stay) hand.add(shift)
+    }
+    return pose
+  }
   // Hands together at the chest until they split, then each arm by its own
   // joint angles.
   const sh = shoulders(b, style)
@@ -963,12 +975,15 @@ export function delivery(play, actor, now, style, pose, weight,
     if (free < 1) pole.lerp(bend, 1 - free)
     // Carry each arm with the rib cage through the turn to the ball.
     // A straight interpolation would shrink the shoulders on a half turn.
-    if (weight < 1) {
+    if (weight < 1 || low) {
       const fromField = fieldChest - pose.chest
       const fromPitch = b.chest - pose.chest
       const fieldBend = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
       for (const v of [arm.shoulder, arm.hand])
         v.sub(fieldNeck).applyAxisAngle(up, fromField).add(pose.neck)
+      // As he reaches for a hit, the hand leaves the moving chest for
+      // its fielding target. At zero weight it must be on that target.
+      if (!stay) arm.hand.z += low * (1 - weight)
       for (const v of [fk.shoulder, wrist])
         v.sub(b.neck).applyAxisAngle(up, fromPitch).add(pose.neck)
       pole.applyAxisAngle(up, fromPitch).lerp(fieldBend.applyAxisAngle(up, fromField), 1 - weight)

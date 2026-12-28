@@ -1,4 +1,5 @@
 import { restMotion } from './locomotion.js'
+import { fitKneePads, legGuard } from './catcher-gear.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
@@ -54,10 +55,14 @@ function shinGuard(rig, style, kit) {
   return mesh
 }
 
-function legModel(rig, style, kit, side, catcher, hitter) {
+function legModel(rig, style, kit, side, catcher, hitter, far) {
+  const shield = catcher ? part(rig, (draw) => legGuard(draw, kit, far), true) : null
+  if (shield) shield.name = side < 0 ? 'catcher-left' : 'catcher-right'
+  if (far) return ({ ankle, knee, toe, side = across(toe) }) =>
+    align(shield, ankle, knee, side, 0.45, style.build * 0.96)
   const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
   const gear = kit.gear ?? kit.dark
-  const shin = part(rig, ({ loft, oval }) => {
+  const shin = part(rig, ({ loft }) => {
     const top = style.socks ? 0.306 : 0.115
     const calf = style.socks ? 0.069 * style.body.calf : 0.052
     loft(gear, [
@@ -85,18 +90,8 @@ function legModel(rig, style, kit, side, catcher, hitter) {
         [top - 0.048, calf * 1.06, calf * 0.98, 0.008],
       ])
     }
-    if (catcher) {
-      oval(gear, -0.06, 0, 0.228, 0.043, 0.073, 0.21)
-      oval(gear, -0.057, 0, 0.437, 0.061, 0.085, 0.09)
-      oval(kit.primary, -0.108, 0, 0.426, 0.022, 0.062, 0.065)
-      for (const z of [0.113, 0.219, 0.325])
-        loft(gear, [
-          [z, 0.084, 0.074],
-          [z + 0.027, 0.083, 0.073],
-        ])
-    }
   })
-  const guard = side === 1 && hitter ? shinGuard(rig, style, kit) : null
+  const guard = shield ?? (side === 1 && hitter ? shinGuard(rig, style, kit) : null)
   const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
   shoe.name = 'cleat'
   return ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
@@ -116,7 +111,7 @@ function legModel(rig, style, kit, side, catcher, hitter) {
     belt.quaternion.copy(waist.quaternion)
     belt.scale.copy(waist.scale)
     if (guard) {
-      guard.visible = !!batting
+      guard.visible = catcher || !!batting
       guard.position.copy(shin.position)
       guard.quaternion.copy(shin.quaternion)
       guard.scale.copy(shin.scale)
@@ -262,7 +257,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   const style = profile(actor)
   style.body = fittedBody(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
-  const catcher = actor.fielding && (actor.id & 127) === 2
+  const { catcher } = style
   const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
   const rig = new Group()
   world.add(rig)
@@ -282,7 +277,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     : far
       ? fieldMitt(rig, style.team)
       : mitt(rig, actor.id & 127, style.team)
-  const wear = far ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm)
+  const wear = far && !catcher ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
     rig.traverse((obj) => {
@@ -314,10 +309,11 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     })
     if (glove) glove(p, p.arms[gloveArm])
     // Both levels of detail and the tucked uniform follow the same back.
+    if (catcher) p = fitKneePads(p, style.build * 0.96)
     const hips = pelvisTurn(p)
     const wrists = applyPose(p, pivot, caps, cuffs, hips)
     if (wear) {
-      detail(t, pixelsPerMetre)
+      detail?.(t, pixelsPerMetre)
       wear(p, pivot, caps, wrists, hips, t)
     }
   }
@@ -335,11 +331,11 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   return move
 }
 
-function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm) {
-  const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror)
-  const head = headgear(rig, style, kit, hitter, catcher, mirror)
-  const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter))
-  const arms = [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
+function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
+  const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror, far)
+  const head = headgear(rig, style, kit, hitter, catcher, mirror, far)
+  const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
+  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hips, t) => {
     head(p, pivot)

@@ -1532,6 +1532,50 @@ impl Game {
                     viz.actors.push((id, track));
                     continue;
                 }
+                // An uncaught third strike can force him ahead when the batter reaches
+                // first. The rules settle that touch without a separate steal contest.
+                // Show the advance instead of walking him back to his old lead.
+                if on.is_none()
+                    && viz.contests.iter().any(|c| c.uncaught_third)
+                    && self.pending_rules.iter().any(|e| {
+                        matches!(
+                            e,
+                            Event::RunnerAdvanced {
+                                runner,
+                                from,
+                                to,
+                                cause: bb_rules::AdvanceCause::WildPitch
+                                    | bb_rules::AdvanceCause::PassedBall
+                                    | bb_rules::AdvanceCause::OnPlay,
+                            } if *runner == id && *from == base && *to == base + 1
+                        )
+                    })
+                {
+                    let mut sh = shuffle_of(base);
+                    if going[base as usize] != OnThePitch::Go {
+                        sh.steal_go_s = t_seen;
+                    }
+                    let speed = self.runner_speed.speed(id);
+                    let tau = runner_tau(id);
+                    let advance = crate::running::Contest {
+                        runner: id,
+                        base: base + 1,
+                        t_touch: crate::steal::touch_time(
+                            base,
+                            primary(base),
+                            &sh,
+                            speed,
+                            tau,
+                            false,
+                        ),
+                        t_tag: f64::INFINITY,
+                        ..Default::default()
+                    };
+                    let track =
+                        crate::steal::slide_track(&advance, primary(base), &sh, speed, tau, 0.0);
+                    viz.actors.push((id, track));
+                    continue;
+                }
                 let mut track = crate::live::take_track(
                     base,
                     primary(base),

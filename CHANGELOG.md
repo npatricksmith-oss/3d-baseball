@@ -2,6 +2,14 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-27 · #1023 · Both dugouts now have bat racks, helmet cubbies, water coolers and more detailed benches.
+- 2026-12-27 · #1022 · The field now has chalk boxes for both base coaches and a running-lane stripe on the way to first base.
+- 2026-12-27 · #1021 · The catcher wears a ribbed helmet, wire mask, padded chest protector and leg guards that stay visible as the camera pulls back.
+- 2026-12-27 · #1020 · Pitchers keep their shoulders relaxed as they step back up the mound after a pitch.
+- 2026-12-27 · #821 · The bullpen warm-up notes now show how runs and pitching changes compared across two sets of 300 games.
+- 2026-12-27 · #1018 · The other club's relievers now have to warm up before they come in, and you can see who throws.
+- 2026-12-27 · #852 · In the 3D viewer, a fielder waiting at a base now stays clear of a runner who has dived back to it.
+- 2026-12-27 · #1017 · The undershirt ends neatly at the collar piping, leaving the front of the jersey clean.
 - 2026-12-27 · #897 · Players wear their last names above their numbers on the backs of their jerseys.
 - 2026-12-27 · #892 · The baseball looks more in proportion to the fielders on a phone, even on a wide shot.
 - 2026-12-27 · #822 · We measured again how much hitters gain against a pitcher of the other hand: in the major leagues it is a clear advantage, and in our game it is almost missing, so fixing that comes before managers play the matchups.

@@ -27,6 +27,10 @@ export function divesBack(play) {
   return backDives.get(play)
 }
 
+// He gets up off his stomach from this moment on, unless he waits longer
+// for a man who takes a ball right over him (bag-room.js).
+export const riseAt = (dive, tag) => Math.max(dive.rise ?? 0, dive.end + 0.27, tag ?? dive.end)
+
 // The recording has the path of the reaching hand separately from the
 // running track. Lay the body out behind it, then push back up over the bag.
 // `ends` is where he is once he is up: beside the bag if the throw got away and he set off.
@@ -41,7 +45,7 @@ export function diveBack(pose, dive, tag, t, style, ends = null) {
   const glide = t < end ? (t - leave) / (end - leave) : 1
   // Get the leading cleat under the body before pushing off the bag.
   // The hip travels forward into a crouch while the chest stays low.
-  const start = Math.max(end + 0.27, tag ?? end)
+  const start = riseAt(dive, tag)
   const phase = (t - start) / Math.max(0.001, up - start)
   const gather = ease(phase, 0, 0.6)
   const stand = ease(phase, 0.59, 1)
@@ -399,7 +403,10 @@ export function feetFirst(pose, actor, slide, t, style) {
       // The heel that comes up to his seat as he runs goes down before that.
       const flat = Math.hypot(from.x, from.y)
       const near = 0.64 * leg.length
-      if (flat < near) ankle.z = Math.min(ankle.z, leg.hip.z + (seat.z - leg.hip.z) * weight - Math.sqrt(near ** 2 - flat ** 2))
+      // Ease the heel down along a tangent before it passes under the hip.
+      // Following the circle all the way to its side drops it almost vertically.
+      const drop = flat < 0.6 * near ? Math.sqrt(near ** 2 - flat ** 2) : 1.25 * near - 0.75 * flat
+      if (drop > 0) ankle.z = Math.min(ankle.z, lerp(leg.hip.z, seat.z, weight) - drop)
     }
     // Put out on the way in, he slides on across the base, and his legs ride up over it. The
     // leading heel brushes the top.

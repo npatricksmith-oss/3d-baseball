@@ -209,6 +209,7 @@ export function profile(actor) {
     stature,
     team,
     pitcher,
+    catcher: Boolean(actor.fielding && slot === 2),
     manager,
     bench,
     number: actor.number ?? fallbackNumber,

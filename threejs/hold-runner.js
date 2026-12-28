@@ -3,7 +3,7 @@ import { across, angle, ease, forward, joint, lerp, point, turn } from './motion
 import { legTarget, overFeet, withinReach } from './legs.js'
 import { pitchesFrom } from './delivery.js'
 import { COME_SET_S, setTime } from './swing.js'
-import { poseAt } from './tracks.js'
+import { ballAt, poseAt } from './tracks.js'
 import { wristFor } from './wrist.js'
 
 // The first baseman who holds the runner on first (#242, #437). He stands at
@@ -35,10 +35,25 @@ const RUNNER_GOES_S = [0.25, 0.75]
 const LEAD = [[0.03, 0.31, 0.5], [0.52, 0.8, 1]]
 const TRAIL = [[0.13, 0.45, 0.5], [0.62, 0.97, 1]]
 const HOP_M = 0.1
+// He goes no faster than this from the bag, m/s. When a quick pitcher leaves him too little time
+// before he charges a bunt, he runs in from where he has got to.
+const HOPS_MPS = 2.6
 const LOW_M = 0.07
 // He gives up the target for the ball over this time before he catches it. In
 // less time the mitt has to rush down to a low throw on the far side of the bag.
 const CATCH = [-0.6, 0]
+// A throw he does not take at the bag has him off it after this long.
+const OFF_S = 0.45
+// To a ball this far to the side of the bag the mitt goes straight and starts at once. The body
+// alone would bring it there in the last instant.
+const WIDE_M = [0.35, 0.6]
+const WIDE_S = [-0.12, 0]
+const REACH_S = [-0.62, -0.03]
+// His hips stay at least this much of a leg above a shoe that he does not move.
+const CROUCH = 1.35
+// How far his weight goes past his shoes with the ball in his mitt.
+const LEAN_M = 0.2
+const SHORTEST_BACK = 0.44
 
 const plans = new WeakMap()
 // How this man holds the runner on this play, or null.
@@ -72,8 +87,13 @@ function layOut(play, actor, base) {
     // on his way to. The ball and the tag are within his reach from here.
     const mine = play.catches?.find((c) => c.id === actor.id && !c.diving && c.throwAt == null)
     const stays = mine && poseAt(track, mine.at).position.setZ(0).distanceTo(bag) < 0.3
-    if (stays) return { ...plan, ball: mine, track: [track[0]] }
-    return { ...plan, go: 0, track }
+    if (stays) {
+      const spot = ballAt(play.ball, mine.at)
+      const wide = ease(spot.clone().setZ(0).distanceTo(bag), ...WIDE_M)
+      return { ...plan, ball: { at: mine.at, spot, wide }, track: [track[0]] }
+    }
+    // The way he faces once he is off. He turns to it by one side all the way.
+    return { ...plan, go: 0, track, faces: poseAt(track, OFF_S).yaw }
   }
   // The recording has him on his fielding spot when the pitch is let go.
   const there = track.findIndex(([, p]) => new V(...p).setZ(0).distanceTo(spot) > 0.3)
@@ -81,7 +101,9 @@ function layOut(play, actor, base) {
   // The rest of the play is that of a man who has stood there all along,
   // square to the hitter like the other infielders.
   const [arrive, at, yaw] = track[there]
-  return { ...plan, go: play.deliveryCommit ?? track[there - 1][0], arrive, track: [[track[0][0], at, yaw], ...track.slice(there)] }
+  const go = play.deliveryCommit ?? track[there - 1][0]
+  const hops = go + new V(...at).setZ(0).distanceTo(plan.right) / HOPS_MPS
+  return { ...plan, go, arrive: Math.max(arrive, hops), track: [[track[0][0], at, yaw], ...track.slice(there)] }
 }
 
 // What he does with the ball on this play, for the man in `plan.stand`.
@@ -162,6 +184,14 @@ function stepAt(steps, u) {
   return { done, lift }
 }
 
+// How far he has to come up so as not to sit on one of his shoes, as far as the other leg reaches.
+const rise = ({ hip, print, length }, legs) => {
+  const over = (legs * length) ** 2 - (hip.x - print.x) ** 2 - (hip.y - print.y) ** 2
+  return over > 0 ? Math.sqrt(over) - (hip.z - print.z) : 0
+}
+const offHeels = (legs) => Math.max(0, Math.min(
+  Math.max(...legs.map((leg) => rise(leg, CROUCH))), ...legs.map((leg) => rise(leg, 2))))
+
 // Speed up over the first quarter of the way, go on evenly, and slow down over
 // the last one. `ease` alone has him rush through the middle when the pitcher
 // is quick to the plate. Returns the share of the time at which `ease` has
@@ -184,18 +214,42 @@ export function holdRunner(pose, plan, t, style, blend) {
   if (go != null && t >= (arrive ?? 0.45)) return pose
   const hold = atTheBag(pose, plan, t, style)
   if (ball) {
-    const [from, to] = CATCH.map((s) => ball.at + s)
+    const [from, to] = CATCH.map((s, i) => ball.at + s + ball.wide * WIDE_S[i])
     if (t <= from) return hold
     // Both shoes stay where they are, and his weight goes with the ball.
     const body = blend(hold, pose, (t - from) / (to - from), turn(0, pose.hips - hold.hips, 1))
     const prints = hold.legs.map((leg) => leg.print), toes = hold.legs.map((leg) => leg.toe)
     const legs = () => legsFrom({ ...body, legs: hold.legs }, prints, toes, body.hips, style)
+    // With the ball in his mitt he keeps his weight between his shoes as he turns to the runner.
+    const along = prints[1].clone().sub(prints[0]).setZ(0)
+    const out = body.pelvis.clone().sub(prints[0]).setZ(0)
+    out.addScaledVector(along, -Math.min(1, Math.max(0, out.dot(along) / along.lengthSq())))
+    lower(body, out.setLength(-ease(t, ball.at, ball.at + 0.2) * Math.max(0, out.length() - LEAN_M)))
+    lower(body, new V(0, 0, offHeels(legs())))
     lower(body, overFeet(legs()).clampLength(0, 0.4))
     body.legs = legs()
+    // Bent far over he does not get shorter.
+    const back = body.neck.clone().sub(body.pelvis)
+    const short = Math.max(0, SHORTEST_BACK * style.stature - back.length())
+    back.setLength(short)
+    for (const v of [body.neck, ...body.arms.flatMap((arm) => [arm.shoulder, arm.elbow])]) v.add(back)
+    if (ball.wide && t < ball.at) {
+      const arm = body.arms[body.gloveArm]
+      const upper = arm.shoulder.distanceTo(arm.elbow)
+      const hand = hold.arms[body.gloveArm].hand.clone().lerp(ball.spot, ease(t, ball.at + REACH_S[0], ball.at + REACH_S[1]))
+        .lerp(arm.hand, 1 - ball.wide * (1 - ease(t, ball.at - 0.1, ball.at)))
+      const pole = arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5))
+      const span = hand.sub(arm.shoulder).clampLength(0, 1.98 * upper)
+      arm.hand = arm.shoulder.clone().add(span)
+      arm.elbow = joint(arm.shoulder, arm.hand, pole, upper)
+    }
     return body
   }
   if (t <= go) return hold
-  if (arrive == null) return blend(hold, pose, t / 0.45, turn(0, pose.hips - hold.hips, 1))
+  if (arrive == null) {
+    const round = turn(0, plan.faces - hold.hips, 1)
+    return blend(hold, pose, t / OFF_S, turn(round, pose.hips - hold.hips, 1))
+  }
   const u = (t - go) / (arrive - go)
   const body = blend(hold, pose, evenly(u), turn(0, pose.hips - hold.hips, 1))
   const moves = [TRAIL, LEAD].map((steps) => stepAt(steps, u))

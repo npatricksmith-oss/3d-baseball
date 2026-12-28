@@ -54,7 +54,7 @@ import { ARRIVE, plannedRelay, relayHands, relayPlan, toThrower } from './relay-
 import { catcherDown, chaseLow, receivePitch } from './catcher.js'
 import { answerAt } from './signs.js'
 import { plannedTarget, targetAt, targetPlan } from './throw-target.js'
-import { coverHand, lineUp, lookBack } from './catch-form.js'
+import { coverHand, lineUp, lookBack, stepToBall } from './catch-form.js'
 import { bareAt, bareShare, flyHands, gloveAt, gloveShare } from './fly-hands.js'
 import { drawWaveOff } from './wave-off.js'
 import { holdRunner, holdsRunner, inHold } from './hold-runner.js'
@@ -238,10 +238,13 @@ function headingFor(actor, root, t, event, incoming, outgoing, cover, square, co
     const round = ease(Math.abs(returnTo - heading), 1.8, 2.8)
     const resume = ease(t - end, 0.21, 0.68 + 0.3 * round) * ease(distance, 0.025, 1.25)
     heading = lerp(heading, returnTo, resume)
-    // With the ball in hand and time before the tag, turn to the runner.
+    // With the ball in hand and time before the tag, turn to the runner. With
+    // little time he starts as he takes it, or his hips would whip round.
     const tag = tagAfter(event)
-    if (tag)
-      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, event.at + 0.08, tag - 0.05))
+    if (tag) {
+      const from = event.at + 0.08 * ease(tag - event.at, 0.3, 0.6)
+      heading = lerp(heading, turn(receive, angle(event.tagToward), 1), ease(t, from, tag - 0.05))
+    }
   }
   return heading
 }
@@ -1743,7 +1746,7 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   }
   const behind = event && lineUp(event)
   if (behind) {
-    const step = ease(dt, -0.82, -0.08) * (1 - ease(dt, 0.08, 0.62)) * (1 - throwMove)
+    const step = stepToBall(dt) * (1 - throwMove)
     pelvis.addScaledVector(behind, step)
     neck.addScaledVector(behind, step)
   }
