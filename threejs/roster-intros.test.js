@@ -35,6 +35,7 @@ test('every generated hitter gets his batting spot and full name in both halves 
         for (const intro of [call, walk]) {
           assert.deepEqual(intro.parts.map(part => part.key), ['order' + slot, name], name)
           assert.equal(intro.support > 0, !top)
+          assert.equal(intro.visiting, top)
           const part = intro.parts.at(-1)
           if (Object.hasOwn(calls, name)) {
             assert.equal(part.offset, calls[name][0] / 1000)
@@ -54,6 +55,12 @@ test('every generated hitter gets his batting spot and full name in both halves 
 test('the component bank has a quiet gap between every take and never guesses a partial name', () => {
   const file = new URL('./audio/roster-names.mp3', import.meta.url)
   assert.ok(readFileSync(file).length > 0)
+  for (const name of ['introductions', 'roster-names']) {
+    const standard = readFileSync(new URL(`./audio/${name}.mp3`, import.meta.url))
+    const visitor = readFileSync(new URL(`./audio/visiting-${name}.mp3`, import.meta.url))
+    assert.ok(visitor.length > 100000)
+    assert.ok(!visitor.equals(standard))
+  }
   const entries = [...Object.values(givenNames), ...Object.values(familyNames)]
   let next = 0
   for (const [start, length] of entries.sort(([a], [b]) => a - b)) {
@@ -140,4 +147,69 @@ test('a short pitching change can fit the full name on its own while keeping bot
   assert.ok(intro.at >= old.duration + .90)
   assert.ok(intro.end <= old.duration + duration - .59)
   assert.equal(batterIntro(old, next, { ...change, duration: duration - .10 }, 0), null)
+})
+
+test('the incoming lineup chooses the whole delivery, even after a seek or change of sides', async t => {
+  const previous = globalThis.window
+  t.after(() => { globalThis.window = previous })
+  globalThis.window = { OfflineAudioContext: class { decodeAudioData(data) { return data } } }
+  const [first, last] = pools[0]
+  const joined = first.flatMap(a => last.map(b => a + ' ' + b)).find(key => !Object.hasOwn(calls, key))
+  const whole = Object.keys(calls).find(key => key.includes(' '))
+  assert.ok(joined && whole)
+  const slots = [...Object.values(givenNames), ...Object.values(familyNames)]
+  const size = Math.max(...slots.map(([start, length]) => start + length)) * 16
+  let missing
+  t.mock.method(globalThis, 'fetch', async url => {
+    const file = url.pathname.split('/').at(-1)
+    const visiting = file.startsWith('visiting-')
+    const bank = { file, sampleRate: 16000 }
+    if (file.endsWith('roster-names.mp3')) {
+      const samples = new Float32Array(size).fill(visiting ? .25 : .5)
+      bank.getChannelData = () => samples
+    }
+    return { ok: file !== missing, arrayBuffer: async () => bank }
+  })
+  const starts = []
+  const ctx = {
+    currentTime: 0,
+    createBuffer(_, length) {
+      const samples = new Float32Array(length)
+      return { getChannelData: () => samples }
+    },
+    createGain: () => ({ gain: { setTargetAtTime() {} } }),
+    createBufferSource: () => ({
+      connect() { return this }, stop() {},
+      start(_, offset, duration) { starts.push({ buffer: this.buffer, offset, duration }) },
+    }),
+  }
+  for (missing of [null, 'visiting-introductions.mp3', 'visiting-roster-names.mp3']) {
+    const pa = stadiumIntroductions()
+    await pa.ready
+    for (const top of [true, false]) for (const name of [whole, joined]) {
+      const expected = top && !missing
+      const file = expected ? 'visiting-introductions.mp3' : 'introductions.mp3'
+      const play = hitter(name, top, 1)
+      const prev = hitter(name, !top, 9)
+      const change = { duration: 32, walkUpAt: 12 }
+      for (const rate of [1, 2]) for (const opening of [null, { at: -10, substitute: true }]) {
+        const intro = opening ? openingIntro(play, opening, rate) : batterIntro(prev, play, change, 1, rate, false, true)
+        if (opening) pa.select(play, null, null, 1, { opening })
+        else pa.select(prev, play, change, 1, { first: true })
+        assert.deepEqual(intro.parts.map(p => p.key), [opening ? 'pinch' : 'order1', name])
+        for (const part of intro.parts) {
+          const at = part.at + .1 * rate
+          const count = starts.length
+          pa.update(ctx, {}, true, at, rate)
+          assert.equal(pa.update(ctx, {}, false, at, rate), .32)
+          assert.equal(starts.length, count + 1)
+          const { buffer, offset, duration } = starts.at(-1)
+          if (part.pair) assert.ok(buffer.getChannelData(0).every(x => x === (expected ? .25 : .5)))
+          else assert.equal(buffer.file, file)
+          assert.ok(Math.abs(offset - part.offset - .1) < 1e-6)
+          assert.ok(Math.abs(duration - (part.end - at) / rate) < 1e-6)
+        }
+      }
+    }
+  }
 })

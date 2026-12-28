@@ -3,8 +3,10 @@
 Choose **Every pitch** at 1× and follow a change of hitters. The home
 crowd claps as the walk-up starts. The song drops under the voice and
 comes back as the stands answer the name. A close game and a runner in
-scoring position make that answer louder. Visitors get a short introduction
-without the home welcome. **Music** controls the band and DJ. The announcer
+scoring position make that answer louder. For visitors the same announcer
+reads the batting spot and name in a flat, matter-of-fact voice. He keeps
+the energetic readings for home hitters, whichever club you manage.
+**Music** controls the band and DJ. The announcer
 follows the main volume with the rest of the park.
 
 The first trip through each batting order uses the same lineup positions
@@ -46,6 +48,23 @@ together with its index. From the viewer folder, run
 `node --test roster-intros.test.js` to check the name lists against
 the game.
 
+## Visiting delivery
+
+The two `visiting-` recordings use the same words, offsets and lengths as
+the originals. Each part goes through Praat's pitch-synchronous overlap-add
+resynthesis offline. The pitch moves about 12% as far in semitones around
+a common 172 Hz center. A short volume envelope softens strong syllables.
+This preserves the consonants and spaces between words. A home hitter
+always uses the original files. If a visiting file is unavailable, the
+whole visiting introduction uses the original pair too.
+
+After updating either original file and its index, run
+`python3 threejs/audio/visiting_pa.py` from the project root with Node,
+FFmpeg (including libmp3lame), NumPy and praat-parselmouth 0.4.7 installed.
+The script checks the decoded lengths. The visiting files add about
+2.3 MB to the download and 24 MB of decoded audio. The viewer reads the
+prepared files locally and needs no speech software.
+
 Batter calls and park notices share the [stadium PA](../pa-system.js).
 A bandpass filter gives the speakers their characteristic midrange sound.
 The first reflections arrive after 31 ms. A stronger echo crosses the
@@ -54,6 +73,11 @@ travels through this speaker system. The plate umpire and players keep
 their positions on the field.
 
 ## Listening checks
+
+- Listen to both leadoff hitters. The visiting order and name should be
+  level and easy to hear. The home delivery should rise and fall over
+  the music. Repeat while managing the other team. Jump into a surname
+  and check that the announcer stays in the right register.
 
 - Watch a home strikeout with fewer than two outs. Listen for the field
   call, then the next song, voice and crowd in order.
