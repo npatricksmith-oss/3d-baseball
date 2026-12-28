@@ -1,5 +1,7 @@
 # Flies are caught at the eyes (2026-12-27)
 
+> **Revised 2026-12-28:** he now takes it over his cap, in the glove that he holds up ([note](2026-12-28-fly-above-the-eyes.md)). The function and the test named here have new names.
+
 **Result.** A man who stood and waited under a fly often caught it at his chest or belly. Now he catches it at his eyes, as real fielders do. Hits and runs do not move.
 
 ## 1. The fault

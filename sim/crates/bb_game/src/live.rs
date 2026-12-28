@@ -1517,6 +1517,14 @@ const EYE_H: f64 = 1.7;
 /// to take it just in front of the eyes, stretching only as a last-moment correction (McLeod
 /// & Dienes 1996, J. Exp. Psychol. Hum. Percept. Perform. 22:531, abstract and fn. 7).
 const PLAN_CATCH_Z: f64 = EYE_H;
+/// How high he holds his glove for a ball that comes down to him, as a share of his height [E]
+/// (agent-models §5.4, "How high he takes a fly"): 2.08 m for a man of 1.86 m. He stands where
+/// the ball comes to his eyes ([`PLAN_CATCH_Z`]) and takes it before it gets there, so the glove
+/// is up and out in front of him and he sees the ball into it. Two MLB replays of easy flies
+/// (2024, docs/calibration/2026-12-28-fly-above-the-eyes.md): the pocket is 0.1 to 0.2 m above
+/// the top of the cap at the catch. Coaches teach the same: "catch the ball right above our
+/// eyes/head to track the ball all the way to the glove".
+const GLOVE_UP_SHARE: f64 = 1.12;
 /// The σ of his angle below eye level to a ball on the ground, at grade 50, rad (agent-models
 /// §5.1, the depth of a ball seen on the ground) [E]: 3′, within 15% of the same eye's
 /// `Vision` σ_ang at grade 50 (1.0 mrad = 3.4′, agent-models §10), placing the ball against the
@@ -5322,10 +5330,10 @@ fn as_at_shoulder(h: f64, z: f64) -> f64 {
     h * (REACH + STRETCH) / feet_reach(z)
 }
 
-/// How far a ball `h` m from his body at height `z` is from where he likes to take a fly, at his
-/// eyes ([`PLAN_CATCH_Z`]).
-fn from_his_eyes(h: f64, z: f64) -> f64 {
-    m::hypot(h, z - PLAN_CATCH_Z)
+/// How far a ball `h` m from his body at height `z` is from where a man `height` m tall holds
+/// his glove up for a fly ([`GLOVE_UP_SHARE`]).
+fn from_his_glove(h: f64, z: f64, height: f64) -> f64 {
+    m::hypot(h, z - GLOVE_UP_SHARE * height)
 }
 
 /// How the glove gets to the ball (agent-models §5.3–5.4): within his reach, on his feet
@@ -10784,9 +10792,9 @@ impl<'a> Sim<'a> {
                 } else {
                     zmax_at(bn)
                 };
-                // (A fly he takes at his eyes, and one that falls steeply is soon past them.)
+                // (A fly he takes in the glove he holds up, and one that falls steeply is soon past it.)
                 let closer = if fly {
-                    from_his_eyes(hn, bn.z) < from_his_eyes(horiz, b.z)
+                    from_his_glove(hn, bn.z, fd.a.height) < from_his_glove(horiz, b.z, fd.a.height)
                 } else {
                     hn < horiz
                 };

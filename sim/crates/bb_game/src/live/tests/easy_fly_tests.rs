@@ -98,14 +98,15 @@ fn he_runs_more_slowly_to_a_higher_fly() {
     assert!(fastest[1] < 0.85 * fastest[0], "{fastest:?} m/s");
 }
 
-/// A man under a high ball takes it at his eyes, however steeply it falls (it comes down 0.3 to
-/// 0.5 m between two looks at his glove), and not when it is nearest on the ground, at his chest.
+/// A man under a high ball takes it in the glove he holds up over his cap, however steeply it
+/// falls (it comes down 0.3 to 0.5 m between two looks at his glove): not in front of his face,
+/// and not when it is nearest on the ground, at his chest.
 #[test]
-fn he_takes_a_high_fly_at_his_eyes() {
+fn he_takes_a_high_fly_over_his_cap() {
     read_trace::ON.with(|x| x.set(true));
     read_trace::take_caps();
     let mut caught = 0;
-    // Eight balls: each is at another height at the look before it comes to his eyes.
+    // Eight balls: each is at another height at the look before it comes to his glove.
     for k in 0..8 {
         let (launch, speed) = [(48.0, 39.0), (75.0, 46.0)][k % 2];
         let flies = easy_flies(launch, speed + 0.23 * k as f64, 4.0);
@@ -124,6 +125,6 @@ fn he_takes_a_high_fly_at_his_eyes() {
         .iter()
         .fold((f64::INFINITY, 0.0_f64), |(a, b), &z| (a.min(z), b.max(z)));
     eprintln!("{low:.2} to {high:.2} m, mean {middle:.2} m");
-    assert!((middle - PLAN_CATCH_Z).abs() < 0.1, "{middle:.2} m");
-    assert!(low > 1.35 && high < 2.1, "{low:.2} to {high:.2} m");
+    assert!(middle > PLAN_CATCH_Z + 0.15 && middle < 2.1, "{middle:.2} m");
+    assert!(low > 1.6 && high < CATCH_MAX_Z, "{low:.2} to {high:.2} m");
 }
