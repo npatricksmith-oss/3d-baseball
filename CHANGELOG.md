@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1036 · Fielders move more like real ones after the last out at first, on a backhand and on a tag at home.
+- 2026-12-28 · #1038 · Recorded the numbers of the corrected runner play in the metrics ledger.
+- 2026-12-28 · #1034 · On a fly ball, a runner now waits for the man ahead who goes back to tag up, and no longer runs past him and is called out. The first baseman steps to a wide pickoff throw.
+- 2026-12-28 · #1035 · Fielders step clear of a runner who gets up after a steal, and an infielder who tries for a slow ball with his bare hand and misses it is now shown doing so.
 - 2026-12-27 · #1033 · An experimental Broadcast view shows first and third in live side panels and keeps a runner at second in the main picture during pitches.
 - 2026-12-27 · #922 · The viewer has a Tracking view with pitch movement, spin, the swing path, fielders' routes, speeds and distances.
 - 2026-12-27 · #1023 · Both dugouts now have bat racks, helmet cubbies, water coolers and more detailed benches.

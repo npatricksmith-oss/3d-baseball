@@ -4,7 +4,7 @@ import { ease, forward } from './axes.js'
 import { bodyCapsules } from './body-tag.js'
 import { catchForm, lineUp, stepToBall } from './catch-form.js'
 import { reception } from './events.js'
-import { divesBack, riseAt, stealSlide } from './field-slide.js'
+import { divesBack, FEET_FIRST_UP_S, HEAD_FIRST_UP_S, riseAt, stealSlide } from './field-slide.js'
 import { coveringStance } from './footwork.js'
 import { ballAt, poseAt } from './tracks.js'
 
@@ -66,6 +66,9 @@ function flat(track, t) {
   return place.clone()
 }
 
+// When a man who stole a base is on his feet again.
+const upFrom = ({ up, end, headFirst }) => up ?? end + (headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S)
+
 // Where a runner lies on his way into a base: his feet are behind him.
 function lying(play, runner) {
   const list = []
@@ -75,6 +78,8 @@ function lying(play, runner) {
     const way = flat(runner.track, e.start).sub(flat(runner.track, e.end))
     if (way.length() > 0.1) list.push({ from: e.start, to: e.up ?? e.end + 1.2, length: BODY_M.slide, way: way.normalize() })
   }
+  const steal = stealSlide(play, runner)
+  if (steal) list.push({ from: steal.start, to: upFrom(steal), length: BODY_M[steal.headFirst ? 'dive' : 'slide'], way: forward(steal.heading).negate() })
   return list
 }
 
@@ -387,10 +392,12 @@ const sameRise = (a, b) => divesBack(a).every((e, i) => e.up === divesBack(b)[i]
 function stepOff(play, park, recorded, distances = STEPS_M) {
   const d = park.base / Math.SQRT2
   const bags = [new V(d, d, 0), new V(0, 2 * d, 0), new V(-d, d, 0)]
-  const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0])) + 0.5
   const runners = play.actors.filter((a) => !a.fielding).map((actor) => ({
     actor, down: lying(play, actor), steals: stealSlide(play, actor),
   }))
+  // After a steal the viewer goes on until the runner is up (steal-finish.js).
+  const end = Math.max(play.duration, ...play.actors.map((a) => a.track.at(-1)[0]),
+    ...runners.map(({ steals }) => (steals ? upFrom(steals) + 0.5 : 0))) + 0.5
   const downAt = ({ down }, t) => down.find((e) => t >= e.from && t <= e.to)
   // How far a spot is from him, along his whole body if he is down.
   const toBody = (runner, spot, t) => {
@@ -403,9 +410,8 @@ function stepOff(play, park, recorded, distances = STEPS_M) {
   const moves = new Map()
   for (const { actor: runner, ...rest } of runners) {
     const mine = { actor: runner, ...rest }
-    // The man who covers on a steal straddles the bag (steal-cover.js), and
-    // the pivot man has his own step off the lane (runner-finish.js).
-    if (mine.steals || play.pivotSlide?.runner === runner.id) continue
+    // The pivot man has his own step off the lane (runner-finish.js).
+    if (play.pivotSlide?.runner === runner.id) continue
     const speed = (t) => flat(runner.track, t + 0.1).distanceTo(flat(runner.track, t - 0.1)) / 0.2
     for (const bag of bags) {
       const here = (t) => {
@@ -415,6 +421,8 @@ function stepOff(play, park, recorded, distances = STEPS_M) {
       for (const fielder of play.actors) {
         const role = fielder.id & 127
         if (!fielder.fielding || role === 2) continue
+        // The man who tags a base stealer straddles the bag and steps off by himself (steal-cover.js).
+        if (mine.steals && play.catches.some((c) => c.id === fielder.id && c.tags?.some((tag) => tag.runner === runner.id))) continue
         // Without the ball he already stands beside the bag for a runner who
         // is up or slides in (footwork.js). For a dive he picks his own side.
         const beside = role <= 6 && role > 1 && !duties(play, fielder.id).length &&

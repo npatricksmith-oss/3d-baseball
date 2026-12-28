@@ -173,6 +173,22 @@ export function reachesFor(play) {
   return reached.get(play)
 }
 
+// A slow ball that an infielder went for with his bare hand and did not hold (#1027).
+// The recording has only the man and the moment. Like a dive that missed, only his body needs it.
+const fumbled = new WeakMap()
+export function bareMisses(play) {
+  if (!play.missedBareHands) return []
+  if (!fumbled.has(play))
+    fumbled.set(play, play.missedBareHands.map(({ id, at }) => {
+      const actor = play.actors.find((a) => a.id === id)
+      const event = reception(play.ball, actor, at)
+      Object.assign(event, { bare: true, fumbled: true, terminal: false, throwingSide: actor.throwingSide })
+      setForm(event)
+      return event
+    }))
+  return fumbled.get(play)
+}
+
 // When the ball lost most of its speed beside him, shortly before the catch.
 function poppedAt(ball, actor, caught) {
   const speed = (i) => Math.hypot(...ball[i][2])

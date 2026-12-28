@@ -7,8 +7,9 @@ import { review } from './review.js'
 import { poseAt } from './tracks.js'
 
 // A man who takes a throw and tags a runner who slides (low-tag.js). In most
-// games there is no such play, so three are kept: two at home and one at third,
-// from whole games 14 (main at 4894ce9f), 113 and 9 (with the relay changes).
+// games there is no such play, so five are kept: two at home and one at third,
+// from whole games 14 (main at 4894ce9f), 113 and 9 (with the relay changes), and two
+// at home where he steps out to the runner first, from whole games 216 and 257 (682f658e).
 const saved = JSON.parse(brotliDecompressSync(readFileSync('fixtures/low-tags.json.br')))
 const cases = saved.map(({ park, play: recorded }) => {
   const play = stagedPlay(recorded, park)

@@ -2,6 +2,24 @@ import { across, angle, clamp, course, ease, forward, lerp, point, receiving, tu
 import { ballAt, poseAt } from './tracks.js'
 import { Vector3 as V } from 'three'
 
+// Where a runner stands still the longest beside this base from `from` on, or null. One who came
+// round it can stop half a metre past it, on the side of the man who covers it (#1024).
+const ELBOW_ROOM = 0.95 // between the middles of two men who stand side by side, m
+function restsNear(play, bag, from) {
+  let best = null
+  for (const { fielding, track } of play.actors) {
+    if (fielding) continue
+    let since = null
+    for (let t = from; t <= play.duration; t += 0.1) {
+      const here = poseAt(track, t).position.setZ(0)
+      const still = here.distanceTo(bag) < 1 && here.distanceTo(poseAt(track, t - 0.1).position.setZ(0)) < 0.03
+      since = still ? since ?? t : null
+      if (still && t - since > (best?.time ?? 0.2)) best = { time: t - since, here }
+    }
+  }
+  return best?.here ?? null
+}
+
 // A defender backing up a base and a runner can share an exact final
 // knot. Treat the bag as the inside edge of the covering stance. Only
 // use this for players without a catch, throw or recorded base touch.
@@ -35,7 +53,13 @@ export function coveringStance(play, track, base) {
     // One who comes back to first uses the line from second. Between the two lanes is room for him.
     const comesBack = through && play.actors.some((a) => !a.fielding && a.track.some(([t, [x, y]]) =>
       t > at && y - x > 0.5 && y - x < 5 && Math.abs(x + y - 2 * d) < 0.8))
+    const middle = bag.clone()
     const stance = comesBack ? bag.add(new V(-0.85, 0, 0)) : bag.addScaledVector(through ? new V(-1, 1).normalize() : outward, 0.74)
+    if (!home) {
+      const runner = restsNear(play, middle, at)
+      const off = runner && stance.clone().sub(runner)
+      if (off && off.length() < ELBOW_ROOM && off.length() > 0.05) stance.addScaledVector(off.normalize(), ELBOW_ROOM - stance.distanceTo(runner))
+    }
     const usual = angle(outward) + Math.PI / 2 + 0.34
     // With a throw on its way from behind his back he stands the other way round.
     const ball = play.ball?.length ? ballAt(play.ball, at + 0.3) : null
@@ -119,6 +143,9 @@ const PIVOT_MIN_S = 0.26
 // as he lets go or right after it, in metres. The recording often takes him off
 // it with the throw. One who comes across it on the run can be back on it by then.
 const PIVOT_M = [0.15, 0.3]
+// How long after the catch he comes up from his stretch and off the bag. On film a man is
+// upright after about 0.7 s, and his feet are still well apart (MOTION-REFERENCES.md).
+export const COMES_UP_S = [0.1, 0.58]
 export function receivingStance(event) {
   if (!event?.bag || event.reachOnly || event.touches?.length) return null
   if (stretches.has(event)) return stretches.get(event)
@@ -251,10 +278,12 @@ export function receivingStance(event) {
     // pinned under the next step would cross the ankles.
     anchor(side, dt) {
       if (stepThrough) {
-        const u = ease(dt, 0.08, 0.46)
+        const u = ease(dt, ...COMES_UP_S)
         const ankle = point(bag, incoming, side * 0.063, edge, 0.092)
-        ankle.lerp(clearOf(point(bag, stepHeading, side * 0.19, strideLength - 0.09, 0.092).add(under)), u)
-        ankle.z += 0.19 * Math.sin(Math.PI * u)
+        // He stops with his feet still apart. The longer the stretch, the farther behind.
+        const behind = lerp(0.09, 0.42, ease(strideLength, 0.7, 1.2))
+        ankle.lerp(clearOf(point(bag, stepHeading, side * 0.2, strideLength - behind, 0.092).add(under)), u)
+        ankle.z += 0.14 * Math.sin(Math.PI * u)
         return ankle
       }
       const step = carry * ease(dt, 0.324, 0.543)

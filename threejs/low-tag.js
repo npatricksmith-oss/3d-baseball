@@ -14,7 +14,8 @@ import { poseAt } from './tracks.js'
 // Distances are metres, times are seconds.
 const LOW = 1 // a throw below this he takes on his knee
 const TIME = 0.42 // he needs this long to get down after a higher one
-const FAR = 1.1 // farther than this from the catch to that place he has to run
+const FAR = 1.1 // farther than this from the catch to that place he steps out to him
+const PACE = 4.1 // but no faster than this on the average, m/s
 const DOWN = 0.42 // how long he takes to get down, and up again
 const UP = 0.62
 const STAYS = 0.6 // after the tag
@@ -25,7 +26,7 @@ const FOOT = { side: 0.47, ahead: -0.12, open: 1.25, out: 0.95 }
 // The runner takes him along: how far his hips turn, his chest besides, in radians,
 // and how far he goes. He is carried up and over him, chest first. His other knee comes down too.
 const FOLLOWS = { hips: 0.55, chest: 0.6, along: 0.36, back: 0, up: 0.22, chestUp: 0.62 }
-const ARM = 0.95 // from his hips to the glove at the tag, along the ground
+const ARM = 1.04 // from his hips to the glove at the tag, along the ground
 const BESIDE = 0.88 // from the runner's way
 const NEARER = 0.62
 const SLIDING = 0.62 // a runner's hips are lower than this
@@ -60,13 +61,15 @@ function layOut(event, runner, runnerAt) {
   const side = Math.sign(Math.abs(off) > 0.25 ? off : event.incoming.dot(beside)) || 1
   const along = clamp(past.sub(shoe).dot(lane), 0, NEARER)
   from.copy(shoe).addScaledVector(lane, along).addScaledVector(beside, side * BESIDE)
-  if (from.distanceTo(poseAt(track, at).position) > FAR) return null
+  const gap = from.distanceTo(poseAt(track, at).position)
+  if (gap > FAR && gap > PACE * (tag - at - 0.06)) return null
+  const far = gap > FAR
   const way = shoe.clone().sub(from)
   const facing = angle(way)
   const ball = event.point.clone().sub(from).setZ(0)
   // Down before the catch only for a low ball in front of him. Any other he takes on his feet.
   const to = turn(0, angle(ball) - facing, 1)
-  const early = event.height < LOW && ball.length() < 0.95 && Math.abs(to) < 1.9
+  const early = !far && event.height < LOW && ball.length() < 0.95 && Math.abs(to) < 1.9
   if (!early && tag - at < TIME) return null
   return {
     at, tag, from, shoe, lane, facing, runnerAt, point: event.point, height: event.height, ball,
@@ -74,6 +77,8 @@ function layOut(event, runner, runnerAt) {
     open: early ? clamp(0.4 * to, -0.8, 0.8) : 0,
     go: Math.max(0, way.length() - ARM),
     start: early ? at - DOWN - 0.02 : at + 0.02,
+    // On his way out to the runner he stays low, and comes down on that knee with the tag.
+    far, down: far ? tag - at - 0.04 : DOWN,
     rises: tag + STAYS,
     end: tag + STAYS + UP,
     stands: point(from, facing, 0, -0.2, 0),
@@ -118,7 +123,7 @@ function kneeling(pose, plan, t, style, room) {
     .addScaledVector(plan.lane, FOLLOWS.along * after).addScaledVector(forward(plan.facing), -(FOLLOWS.back + room) * after)
   const low = 1 - ease(plan.height, 0.3, 1.1)
   const shown = ease(t, tag + 0.3, tag + STAYS + 0.1)
-  const lean = lerp(lerp(lerp(0.4, 0.86, low), 0.78, turned), 0.98, out) - Math.max(0.3 * shown, FOLLOWS.chestUp * after)
+  const lean = lerp(lerp(lerp(0.4, 0.86, low), 0.78, turned), 1.1, out) - Math.max(0.3 * shown, FOLLOWS.chestUp * after)
   const chest = hips - 0.12 * glove * out + plan.after * FOLLOWS.chest * after * (1 - shown)
   const neck = point(pelvis, chest, 0, 0.51 * scale * Math.sin(lean), 0.51 * scale * Math.cos(lean))
 
@@ -141,7 +146,7 @@ function kneeling(pose, plan, t, style, room) {
   })
 
   // The glove goes from the ball to a place low in front of the runner's shoe.
-  const wait = shoe.clone().addScaledVector(forward(plan.facing), -0.26).setZ(0.26)
+  const wait = shoe.clone().addScaledVector(forward(plan.facing), -0.26).setZ(0.18)
   const hand = caught.clone().lerp(wait, ease(t, at + 0.02, Math.max(at + 0.12, tag - 0.16)))
   // Both arms are out for the throw well before it comes.
   if (t < at) hand.copy(point(neck, chest, glove * 0.05, 0.5 * scale, -0.3)).lerp(caught, ease(t, at - 0.42, at - 0.14))
@@ -158,8 +163,8 @@ function kneeling(pose, plan, t, style, room) {
     const pole = point(new V(), chest, side, -0.4 * (1 - round), lerp(-0.6, 0.5, round))
     return { ...arm, shoulder, hand: palm, elbow: joint(shoulder, palm, pole, 0.343 * scale) }
   })
-  return { ...pose, pelvis, neck, hips, chest, hipPitch: 0, head: chest, look: lerp(-0.4, -0.15, shown), legs, arms, twoHands: 1 - Math.max(shown, 0.9 * after) }
+  return { ...pose, pelvis, neck, hips, chest, hipPitch: 0, head: chest, look: lerp(lerp(-0.4, -0.62, out), -0.15, Math.max(shown, 0.5 * after)), legs, arms, twoHands: 1 - Math.max(shown, 0.9 * after) }
 }
 
 // How far he is down: 0 to 1. He gets up in `afterTag` (defense.js).
-export const kneelShare = (plan, t) => clamp((t - plan.start) / DOWN, 0, 1)
+export const kneelShare = (plan, t) => clamp((t - plan.start) / plan.down, 0, 1)

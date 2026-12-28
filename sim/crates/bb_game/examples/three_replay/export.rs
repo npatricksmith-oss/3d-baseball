@@ -362,14 +362,27 @@ fn missed_dives(step: &PitchStep) -> Vec<Value> {
         .collect()
 }
 
-/// Write the dives of runners and fielders into a play, if it has any.
-pub fn add_dives(p: &mut Value, step: &PitchStep) {
-    for (name, dives) in [
+/// Tries with the bare hand that did not hold the ball: the man, and when. One that held it is in
+/// the catches (`bare`).
+fn missed_bare_hands(step: &PitchStep) -> Vec<Value> {
+    let v = &step.viz;
+    v.bare_hands
+        .iter()
+        .filter(|&&try_| !v.secured.contains(&try_))
+        .map(|&(at, id)| json!({"id": id, "at": at as f32}))
+        .collect()
+}
+
+/// Write the dives of runners and fielders, and the balls that a bare hand did not hold, into a
+/// play, if it has any.
+pub fn add_tries(p: &mut Value, step: &PitchStep) {
+    for (name, tries) in [
         ("divesBack", dives_back(step)),
         ("missedDives", missed_dives(step)),
+        ("missedBareHands", missed_bare_hands(step)),
     ] {
-        if !dives.is_empty() {
-            p[name] = json!(dives);
+        if !tries.is_empty() {
+            p[name] = json!(tries);
         }
     }
 }

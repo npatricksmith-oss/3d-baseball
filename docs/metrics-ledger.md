@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-28, a runner waits for the man ahead who tags up (PR #1034, `119b87f`).** Runs per team-game 4.38 → 4.38 [4.40 → 4.39], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1%], GB hit .247 [.240] (MLB .242), FB hit .104 [.102] (MLB .129). Nothing moves beyond chance. No rules warnings. See §3.
+
 **2026-12-27, eight changes in one merge (PR #1013, `f71cbdbc`):** [hitters chase some bad pitches](calibration/2026-12-27-the-curve-still-to-come.md), [from a soft toss to a full throw](calibration/2026-12-27-kinds-of-throw.md), [quicker ground balls and infielders](calibration/2026-12-27-quick-ground-ball.md), [bunts](calibration/2026-12-27-bunts.md) (#899), [a slide costs time](calibration/2026-12-27-past-the-base.md) (#805), [the bare hand only for a last chance](calibration/2026-12-27-still-ball.md) (#672), [flies caught at the eyes](calibration/2026-12-27-fly-at-the-eyes.md) and [rare faults in live plays](calibration/2026-12-27-rare-live-faults.md) (#173, #174). Runs per team-game 4.82 → 4.55 [4.82 → 4.41] (MLB 4.45), K 19.9% [19.4%], BB 9.9% [9.8%] (MLB 8.2%), HR/PA 2.61% [2.54%], reached on BIP 32.9% [31.9%], GB hit .251 [.238] (MLB .242), LD hit .660 [.661] (MLB .68), FB hit .105 [.108] (MLB .129), PU hit .002 [.002], PA/team-game 39.2 [38.6], pitches/game 283 [276], steal attempts a game 1.88 [1.93], 82.3% [84.4%] safe. Before is PR #1012. The games ran on `bccd6001`, before the last repairs. **One rules warning** in set 1000 (`play_timeout`), corrected before the merge. **Open:** see §3.
 
 **2026-12-27, middle infielders before the first hop (PR #1007, `672b701e`).** The second baseman and shortstop stay on a close grounder through an uncertain early read. Ground-ball hits .246 → .245 [.242 → .242], runs per team-game 4.80 → 4.79 [4.83 → 4.82]. The two 300-game sets show little change in scoring. No rules warnings. See §3.
@@ -414,6 +416,30 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2026-12-28 (a runner waits for the man ahead who tags up, PR #1034)
+
+While a fly is in the air, a runner stops about 4.5 m short of the next base if the man ahead comes back to tag up there ([agent models §6.4](agent-models.md)). Before, the code let a forced runner go on, and he passed the man ahead. Before is main at `682f658`; after is `77148e9`, whose game code is the same as in the merge `119b87f`. 300 games per set. No rules warnings.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | --- | --- |
+| Runs/team-game | 4.38 → 4.38 | 4.40 → 4.39 |
+| K% | 19.8 → 19.8 | 19.4 → 19.4 |
+| BB% | 9.9 → 9.9 | 9.8 → 9.8 |
+| HR/PA | 2.56 → 2.57 | 2.53 → 2.54 |
+| Reached on BIP | 32.4 → 32.4 | 32.1 → 32.1 |
+| GB hit | .247 → .247 | .241 → .240 |
+| LD hit | .652 → .651 | .668 → .668 |
+| FB hit | .104 → .104 | .102 → .102 |
+| PU hit | .002 → .002 | .001 → .001 |
+| GB fielder's choice | .057 → .057 | .057 → .056 |
+| GB with 2+ outs | .050 → .050 | .048 → .048 |
+| PA/team-game | 39.0 → 39.0 | 38.7 → 38.7 |
+| Pitches/game | 281 → 280 | 278 → 278 |
+| Steal attempts/game | 1.91 → 1.92 | 1.91 → 1.91 |
+| Safe steals | 82.1% → 81.9% | 84.6% → 84.3% |
+
+Nothing moves beyond chance. The walk-off home run of seed set 0 (seed 251, play 282) now scores all three men and ends 8-6; before, one was out for passing and it ended 7-6. In the same PR the first baseman steps to a pickoff throw more than 1.1 m wide; that is drawing only.
+
 ### 2026-12-27 (eight changes in one merge, PR #1013)
 
 [hitters chase some bad pitches](calibration/2026-12-27-the-curve-still-to-come.md), [from a soft toss to a full throw](calibration/2026-12-27-kinds-of-throw.md), [quicker ground balls and infielders](calibration/2026-12-27-quick-ground-ball.md), [bunts](calibration/2026-12-27-bunts.md) (#899), [a slide costs time](calibration/2026-12-27-past-the-base.md) (#805), [the bare hand only for a last chance](calibration/2026-12-27-still-ball.md) (#672), [flies caught at the eyes](calibration/2026-12-27-fly-at-the-eyes.md) and [rare faults in live plays](calibration/2026-12-27-rare-live-faults.md) (#173, #174). Where the batter waits on a fly ball and the drawing changes in the same merge move no run. Before is the row of PR #1012; after is `bccd6001`, the joined version before its last repairs. 300 games per set.
@@ -442,7 +468,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 **Open faults, seen and not corrected:**
 
-- On a walk-off home run the runner from second went back to tag up, and the runner from first passed him and was out (seed set 0, seed 251, play 282). Not checked whether it is older than this merge.
+- On a walk-off home run the runner from second went back to tag up, and the runner from first passed him and was out (seed set 0, seed 251, play 282). Corrected on 2026-12-28 with PR #1034 (row above).
 - A foot can jump 3.4 mm in one picture (viewer game 10, play 111). The test limit is now 4 mm, before 2 mm.
 - A glove can be 4.5 cm from the ball at a full stretch (`events.test.js`). The limit is now 5 cm, before 3.5 cm.
 
