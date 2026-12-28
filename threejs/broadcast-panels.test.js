@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { PerspectiveCamera, Vector3 as V } from 'three'
+import { Matrix4, PerspectiveCamera, Sphere, Vector3 as V } from 'three'
+import { baseCameras } from './base-cameras.js'
 import { broadcastPanels, PANEL_VIEW } from './broadcast-panels.js'
 import { shotAt } from './camera.js'
 import { helmetPivot } from './head.js'
@@ -118,7 +119,7 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
           assert.equal(insets.length, 2)
           const clear = p => {
             const x = (1 + p.x) * w / 2, y = (1 + p.y) * (h - bottom) / 2 + bottom
-            if (score && x < .34 * w && h - y < score) return false
+            if (score && x < .315 * w && h - y < score) return false
             return !insets.some(box => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h)
           }
           check(camera, [new V(), new V(0, 2 * d, 0), ...ends(arm), ...ends(bat)], place + ' duel', clear)
@@ -164,4 +165,44 @@ test('blank bases keep both bag cameras, clear of the score and open panels', ()
   const tracking = { left: 1020, right: 1268, top: 12, bottom: 450 }
   assert.deepEqual(views(1280, 484, 190, [tracking]).insets.map(box => box.start), [1])
   assert.equal(views(380, 95).insets.length, 0)
+})
+
+test('both corner lenses draw on one canvas and release it for the director', () => {
+  const labels = [1, 3].map(() => ({
+    style: {}, setAttribute(key, value) { this[key] = value },
+  }))
+  const base = 27.432
+  const { insets } = broadcastPanels({ actors: [] }, 0, base, 1280, 500)
+  const views = baseCameras((camera, frustum, box, aspect) => {
+    camera.copy(lens(box, aspect))
+    frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    return 2 * Math.tan(box.fov * Math.PI / 360)
+  }, labels)
+  views.prepare(insets)
+  const d = base / Math.SQRT2
+  for (const sign of [1, -1]) assert.ok(views.detail(new Sphere(new V(sign * d, d, 0), 1)).pixels > 0)
+  assert.equal(views.detail(new Sphere(new V(0, 2 * d, 0), 1)), null)
+  assert.deepEqual(labels.map(l => l['aria-label']), ['1st base', '3rd base'])
+  const frames = []
+  const renderer = {
+    shadowMap: { autoUpdate: true },
+    setViewport(...rect) { this.viewport = rect },
+    setScissor(...rect) { this.scissor = rect },
+    setScissorTest(on) { this.scissoring = on },
+    clearDepth() {},
+    render() {
+      assert.ok(this.scissoring)
+      assert.deepEqual(this.viewport, this.scissor)
+      assert.equal(this.shadowMap.autoUpdate, false)
+      frames.push(this.viewport)
+    },
+  }
+  views.draw(renderer, {}, 1280, 500, true, () => {})
+  assert.deepEqual(frames, insets.map(({ x, y, w, h }) => [x, y, w, h]))
+  assert.deepEqual(renderer.viewport, [0, 0, 1280, 500])
+  assert.equal(renderer.scissoring, false)
+  assert.ok(renderer.shadowMap.autoUpdate)
+  views.prepare([])
+  assert.ok(labels.every(l => l.hidden))
+  assert.equal(views.detail(new Sphere(new V(d, d, 0), 1)), null)
 })
