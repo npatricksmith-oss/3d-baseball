@@ -610,18 +610,45 @@ async function start(initial = null) {
     if (pending == null) pending = requestAnimationFrame(frame)
   }
   const more = byId('hud-more')
+  const toolList = byId('controls')
   function showTools(open) {
     more.setAttribute('aria-expanded', String(open))
     more.textContent = open ? 'Less' : 'More'
     schedule() // Resizing the field needs a fresh frame even while paused.
   }
+  function dismissTools() {
+    if (more.getAttribute('aria-expanded') === 'true') showTools(false)
+  }
   more.onclick = () => {
     const opening = more.getAttribute('aria-expanded') === 'false'
     if (opening) run(false)
     showTools(opening)
+    if (opening) {
+      toolList.scrollTop = 0
+      const group = getComputedStyle(toolList).display === 'contents' ? byId('extra-tools') : toolList
+      group.querySelector('button:not([hidden]), select:not([hidden])')?.focus()
+    }
   }
+  // One compact menu serves both orientations. Leave it when going to another
+  // screen or inspecting a tracked play, and keep Escape local to the menu.
+  toolList.addEventListener('click', (event) => {
+    if (event.target.closest('[aria-haspopup="dialog"], #tracking-toggle, #ratings-toggle')) dismissTools()
+  })
+  // A phone's sheet fills the picture. Reveal the chosen frame or camera,
+  // and leave Stop here accessible during a skip.
+  byId('play-tools').addEventListener('click', (event) => {
+    if (event.target.closest('button')) dismissTools()
+  })
+  toolList.addEventListener('change', (event) => {
+    if (event.target.matches('#plays, #view, #fielder-pick, #skip')) dismissTools()
+  })
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || more.getAttribute('aria-expanded') !== 'true' || document.querySelector('dialog[open]')) return
+    showTools(false)
+    more.focus()
+  })
   function run(on) {
-    if (on && more.getAttribute('aria-expanded') === 'true') showTools(false)
+    if (on) dismissTools()
     running = on
     if (on) sound.enable()
     else sound.update(false, 0, 0, elapsed)
@@ -665,6 +692,7 @@ async function start(initial = null) {
     }
     if (moment === 'after') elapsed = t = play.duration
     run(false)
+    dismissTools()
     manager.open(moment === 'before')
     return true
   }
@@ -1296,7 +1324,10 @@ async function start(initial = null) {
       return
     }
     if (inning && event.target.tagName !== 'SELECT' && trackingToggles(event)) {
-      if (!event.repeat) tracking.toggle()
+      if (!event.repeat) {
+        dismissTools()
+        tracking.toggle()
+      }
       event.preventDefault()
       return
     }

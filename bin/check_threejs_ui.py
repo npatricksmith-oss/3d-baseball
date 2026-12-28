@@ -1,0 +1,167 @@
+"""Opt-in keyboard and touch checks on the real launcher. Needs npm ci, Playwright and Chromium."""
+import shutil
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+import threejs_launcher as app
+
+
+def walkthrough(page):
+    find = page.locator
+    keys = page.keyboard
+    errors, prompts = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def confirm(dialog):
+        prompts.append(dialog.message)
+        if dialog.message.startswith("Make "):
+            dialog.accept()
+        else:
+            dialog.dismiss()
+
+    def button(name, root=page):
+        return root.get_by_role("button", name=name, exact=True)
+
+    def destination(name):
+        find("#hub-menu").tap()
+        button(name, find("#hub-tabs")).tap()
+        expect(find("#hub-title")).to_have_text(name)
+        expect(find("#hub-menu")).to_have_attribute("aria-expanded", "false")
+
+    def fits(*selectors):
+        for selector in selectors:
+            assert find(selector).evaluate("e => e.scrollWidth <= e.clientWidth"), selector
+
+    page.on("dialog", confirm)
+    expect(find("#league")).to_be_visible()
+    find("#view").select_option("birds-eye")
+    find("#speed").select_option("1")
+    find("#time").press("ArrowRight")
+    expect(find("#time")).not_to_have_value("0")
+    keys.press("Space")
+    expect(find("#toggle")).to_have_text("Pause")
+    keys.press("Space")
+    expect(find("#toggle")).to_have_text("Play")
+    expect(find("#speed")).to_have_value("1")
+    restore = {key: find(key).input_value() for key in ("#view", "#speed", "#plays", "#time")}
+    print("Paused, played and sought with the keyboard.")
+
+    page.set_viewport_size({"width": 320, "height": 568})
+    find("#hud-more").tap()
+    fits("#controls", "main")
+    keys.press("Escape")
+    expect(find("#hud-more")).to_be_focused()
+    find("#hud-more").tap()
+    find("#view").select_option("action")
+    expect(find("#hud-more")).to_have_attribute("aria-expanded", "false")
+    find("#view").select_option(restore["#view"])
+    find("#hud-more").tap()
+    find("#league").tap()
+    page.get_by_label("League name").fill("Touch check")
+    page.get_by_label("History before Season 1").select_option("none")
+    with page.expect_response(lambda r: r.url.endswith("/league") and r.request.post_data_json["action"] == "create") as created:
+        button("Create league").tap()
+    # Take the field so the starter must finish his first batter.
+    club = min(game["home"] for game in created.value.json()["nextGames"])
+    button("Choose My club").tap()
+    page.get_by_role("combobox", name="My club", exact=True).select_option(str(club))
+    button("Save club").tap()
+    expect(button("Manage this game")).to_be_visible()
+    find("#hub-menu").tap()
+    keys.press("Escape")
+    expect(find("#hub-menu")).to_be_focused()
+    destination("My club")
+    expect(find(".team-overview")).to_contain_text("Cap room")
+    destination("Roster")
+    page.get_by_label("Show players").select_option("Active pitchers")
+    pitchers = find("[data-roster]:visible")
+    expect(pitchers).to_have_count(1)
+    button("Age", pitchers).tap()
+    ages = [int(age) for age in pitchers.locator("tbody td:nth-child(3)").all_inner_texts()]
+    assert ages and ages == sorted(ages)
+    closer = pitchers.locator("tbody tr").filter(has=page.get_by_role("cell", name="Closer", exact=True))
+    name = closer.get_by_role("button")
+    name.press("Enter")
+    card = find("[data-player-card]")
+    expect(card).to_contain_text(name.inner_text())
+    expect(find("#hub-content")).not_to_have_attribute("inert", "")
+    expect(button("Close", card)).to_be_focused()
+    keys.press("Enter")
+    expect(card).to_be_hidden()
+    expect(name).to_be_focused()
+    fits("#hub", "#hub-content")
+    button("Call up a player").tap()
+    expect(page.get_by_label("Call up from the farm")).to_be_focused()
+    expect(button("Make the move")).to_be_disabled()
+    print("Opened and closed both menus. Filtered and sorted pitchers, inspected the closer and returned to his row.")
+
+    destination("Hub")
+    button("Manage this game").tap()
+    expect(find("#league")).to_have_text("Back to Hub")
+    page.set_viewport_size({"width": 844, "height": 390})
+    find("#manager-open").tap()
+    menu = find("#manager-panel")
+    expect(menu).to_be_visible()
+    changes = menu.locator('button[aria-label^="Bring in "]')
+    assert changes.count() and all(change.is_disabled() for change in changes.all())
+    expect(menu.locator(".manager-status")).not_to_be_empty()
+    menu.locator('button[aria-label^="Walk "]').tap()
+    assert "intentional walk" in prompts[-1]
+    button("Tactics", menu).tap()
+    button("Throw strikes", menu).tap()
+    expect(button("Throw strikes", menu)).to_have_attribute("aria-pressed", "true")
+    fits("#manager-panel", ".manager-body", "main")
+    print("Saw the pitching restriction, declined an intentional walk and gave a pitching order by touch.")
+
+    page.set_viewport_size({"width": 1366, "height": 768})
+    find("#league").click()
+    button("Go on in 3D").click()
+    expect(find("#league")).to_have_text("Back to Hub")
+    page.set_viewport_size({"width": 320, "height": 568})
+    find("#hud-more").tap()
+    # The opening walk-up can precede the first highlighted moment.
+    button("Setup", find("#cues")).tap()
+    expect(find("#hud-more")).to_have_attribute("aria-expanded", "false")
+    find("#view").select_option("broadcast-panels")
+    fits("#viewer-tools", "main")
+    page.set_viewport_size({"width": 1366, "height": 768})
+    find("#time").press("s")
+    expect(find("#tracking")).to_be_visible()
+    keys.press("s")
+    expect(find("#tracking")).to_be_hidden()
+    find("#league").click()
+    expect(button("Go on in 3D")).to_be_visible()
+    find("#hub-close").click()
+    for key, value in restore.items():
+        expect(find(key)).to_have_value(value)
+    assert not errors, errors
+    print("Resumed, selected Broadcast · 3 Panel, toggled Tracking and returned to the paused exhibition.")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+        app.STATE = Path(tmp)
+        app.SAVED = app.STATE / "saved-games"
+        (app.STATE / "threejs-leagues").mkdir()
+        app.threejs_flags.file_issue = lambda *_, **__: (None, "Local check.")
+        session = app.Session(open_browser=False)
+        try:
+            session.new_game("")
+            browser = pw.chromium.launch(executable_path=shutil.which("chromium"), headless=True,
+                                         args=["--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page(viewport={"width": 1366, "height": 768}, has_touch=True)
+                page.set_default_timeout(120000)
+                expect.set_options(timeout=120000)
+                page.goto(session.url)
+                walkthrough(page)
+            finally:
+                browser.close()
+        finally:
+            session.stop()
+
+
+if __name__ == "__main__":
+    main()

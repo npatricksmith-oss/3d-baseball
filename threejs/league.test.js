@@ -5,6 +5,7 @@ import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import {
   aheadDone,
+  leagueSections,
   awardRows,
   championRows,
   clubCalendar,
@@ -658,4 +659,18 @@ test('seasonCompleteSummary announces the champion, series, and clinching game b
     clincher: null,
     clincherTitle: null,
   })
+})
+
+test('League groups all destinations once and only offers a box score when one is available', () => {
+  for (const hasBox of [false, true]) {
+    const sections = new Map(leagueSections(hasBox))
+    const destinations = [...sections.values()].flat()
+    assert.equal(destinations.length, new Set(destinations).size)
+    assert.equal(destinations.includes('Box score'), hasBox)
+    for (const title of ['Hub', 'Standings', 'Schedule', 'News', 'Stats', 'History'])
+      assert.ok(sections.get('League').includes(title))
+    for (const title of ['My club', 'Roster', 'Lineups', 'Pitching', 'Front office', 'Scouting'])
+      assert.ok(sections.get('Team').includes(title))
+    assert.ok(sections.get('Saves').includes('Leagues'))
+  }
 })

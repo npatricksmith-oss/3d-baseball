@@ -31,9 +31,25 @@ def check_day(before, after):
     box = after["box"][int(result["home"] == after["myClub"])]
     batters = {p["id"]: p for p in box["batters"]}
     assert box["pitchers"][0]["id"] == starter["id"]
-    starters = [p["id"] for p in after["lineup"]["vsRight"]]
-    assert sorted(starters) == sorted(p["id"] for p in before["lineup"]["vsRight"])
-    assert set(starters) <= set(batters)
+    # scouting() delegates the morning call-ups. The box has the starters
+    # after those moves and any days off. The saved orders are for next time.
+    def hitters(view, level):
+        return {p["id"] for p in view["roster"][level] if not p["pitcher"]}
+
+    active = hitters(after, "active")
+    available = hitters(before, "active")
+    if before["office"]["autoMoves"]:
+        available |= hitters(before, "farm")
+    assert active <= available
+    starters = {}
+    for batter in box["batters"]:
+        starters.setdefault(batter["slot"], batter["id"])
+    assert set(starters) == set(range(1, 10)) and len(set(starters.values())) == 9
+    assert set(batters) <= active
+    for hand in ("vsRight", "vsLeft"):
+        order = after["lineup"][hand]
+        assert len(order) == len({p["id"] for p in order}) == 9
+        assert {p["id"] for p in order + after["lineup"]["bench"]} == active
     for order in after["lineup"].values():
         for player in order:
             line = batters.get(player["id"], {})
@@ -451,7 +467,9 @@ def play_ahead(page, capture, click, screenshot, after, result, saves):
     page.get_by_label("Saved leagues").select_option("Second try")
     with capture("open") as twin:
         click("Open league")
-    different = {"name", "revision"}
+    # News reading progress is keyed by league name and seed, outside the save.
+    assert twin.value.json()["newsRead"] == 0
+    different = {"name", "revision", "newsRead"}
     assert {k: v for k, v in twin.value.json().items() if k not in different} == \
         {k: v for k, v in later.items() if k not in different}
     assert not list(saves.glob(".copy*"))
@@ -485,6 +503,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     final = "{} {}, {} {}".format(names[result["away"]], result["runs"][0], names[result["home"]], result["runs"][1])
     window, where = page.locator("#highlights-dialog"), page.locator("#reel-where")
     place = page.input_value("#plays"), page.locator("#clock").inner_text()
+    expect(page.locator("#speed")).to_have_value("2")
     page.keyboard.press("b")
     click("Watch the highlights")
     expect(where).to_contain_text("Highlight 1 of")
@@ -497,6 +516,11 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     screenshot("highlights")
     window.locator("ol button").last.click()
     expect(where).to_contain_text(f"Highlight {shown} of {shown}")
+    # At the end of the reel the viewer pauses and reopens the list.
+    # Check this path instead of racing the last play to the exit button.
+    expect(window).to_be_visible()
+    expect(page.locator("#toggle")).to_have_attribute("data-state", "paused")
+    window.get_by_role("button", name="Back to game").click()
     click("Leave highlights")
     expect(page.locator("#clock")).to_have_text(place[1])
     assert page.input_value("#plays") == place[0]
@@ -515,6 +539,7 @@ def watch_highlights(page, click, screenshot, after, result, plays):
     expect(page.locator("#plays option")).to_have_count(plays)
     expect(page.locator("#clock")).to_have_text(place[1])
     expect(page.locator("#league")).to_have_text("Back to Hub")
+    expect(page.locator("#speed")).to_have_value("2")
     print("Watched the highlights and opened them again from the launcher.")
 
 
@@ -809,13 +834,17 @@ def walkthrough(page, session, saves):
     screenshot("box")
     statistics(page, capture, click, screenshot, after)
     read_news(page, capture, click, screenshot, result)
+    # The News screen marks the latest items as read without changing the save.
+    latest = max([after["newsRead"]] + [item["stamp"] for item in after["news"]])
+    after = {**after, "newsRead": latest}
     click("Back to game")
     expect(clock).to_have_text(paused)
     for key, value in initial.items():
         expect(page.locator(key)).to_have_value(value)
     expect(page.locator("#scoreboard")).to_be_hidden()
-    with capture("open"):
+    with capture("open") as read:
         click("League")
+    assert read.value.json() == after
     expect(page.locator("#hub-status")).to_be_empty()
     # Losing access after a successful save should offer a read of this
     # league, even if another launcher is still holding the lock.
