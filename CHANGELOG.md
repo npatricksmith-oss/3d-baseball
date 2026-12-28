@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1044 · None: docs only.
 - 2026-12-28 · #1042 · In a new league some clubs develop young players better than others, so good and bad clubs are farther apart. Front office shows how good each club is at it. Your own club is average.
 - 2026-12-28 · #1043 · The score box spells out Batter and Pitcher, shows the batting order before the name and lines up the pitch count with the position.
 - 2026-12-28 · #1041 · The game opens with a clearer score and matchup, with replay tools in Playback and conditions in Manager.
