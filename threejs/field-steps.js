@@ -236,6 +236,41 @@ const PLANTED_STRIDE = 0.95
 const HANGS = { path: HANG, toes: HANG_TOES, joins: 0.05, down: 0.2 }
 const KICKS = { path: KICK, toes: KICK_TOES, out: KICK_OUT, joins: 0.1, down: 0.12 }
 
+// After a running catch, finish on two prints under the resting hips. The
+// upper body goes on turning to watch the play. Sampling those hips for
+// another print every beat would have both shoes shuffle after the stop.
+function finishFly(event, steps, sample) {
+  const { actor, at, terminal, caughtInAir, throwAt, diving, riseAt } = event
+  if (!terminal || !caughtInAir || throwAt != null || diving || riseAt || actor.leavesAt != null ||
+      (actor.id & 127) < 7) return
+  const stop = actor.track.at(-1)[0]
+  // A replay cut mid-stride has no standing pose to plan.
+  if (stop <= at || speedOver(actor.track, stop - 0.08, stop) > 0.65) return
+  // He can still be leaning back to take the ball when the route ends.
+  // Follow that recovery with the last step, not with two trailing legs.
+  const { pelvis, hips, stature } = sample(stop + 0.75)
+  let settled = stop
+  while (settled < stop + 0.65 && sample(settled).pelvis.distanceTo(pelvis) > 0.1) settled += 0.05
+  for (const [k, list] of steps.entries()) {
+    const side = k ? 1 : -1
+    const last = list.findIndex(p => p.land >= settled - 0.25)
+    if (last < 1) continue
+    list.length = last + 1
+    const stand = list[last]
+    stand.ankle = point(pelvis, hips, side * 0.19 * stature, side * 0.045, 0).setZ(0.092)
+    stand.toe = hips + side * 0.16
+    // The final, shorter steps go straight to the new print. One shoe
+    // keeps his weight while the other comes through and settles.
+    for (let i = last; i >= 1 && list[i].land > stop - 0.55; i--) {
+      const a = list[i - 1], b = list[i]
+      b.braking = true
+      const other = steps[1 - k].findLast(p => p.land < b.land)
+      if (other && b.land - other.land < 0.25 && a.off > other.land - 0.04)
+        a.off = Math.max(a.off, Math.min(other.land + 0.015, b.land - 0.18))
+    }
+  }
+}
+
 const pickups = new WeakMap()
 // Between a soft throw and a full one his feet are between those two as well.
 function plan(event, pose, base) {
@@ -751,6 +786,7 @@ function footwork(event, pose, base, own = null) {
       print.off = off
       next.land = land
     }
+  finishFly(event, steps, sample)
   // The longer stance of a low stride must still leave that foot time
   // to swing to its next print. Give back the extra time where it does not.
   for (const list of steps)
@@ -770,7 +806,7 @@ function footwork(event, pose, base, own = null) {
   for (const [k, list] of steps.entries())
     for (let i = 0; i + 1 < list.length; i++) {
       const [a, b] = [list[i], list[i + 1]]
-      if (a.off < join - 0.5 || b.land <= a.off) continue
+      if (a.off < join - 0.5 || b.land <= a.off || b.braking) continue
       const plain = plainStride(a, b, k ? 1 : -1, sample)
       if (plain.weight && !b.swings) a.plain = plain
     }
@@ -896,6 +932,17 @@ export function pickupSteps(event, t, sample, split, base) {
       }
       const swing = { from: a, to: b, plain: a.plain, roll: heelAt }
       const u = clamp((t - a.off) / (b.land - a.off), 0, 1)
+      if (b.braking) {
+        const travel = ease(u, 0, 1)
+        const lift = Math.sin(Math.PI * u)
+        const ankle = a.ankle.clone().lerp(b.ankle, travel)
+        const toe = stepTurn(a.toe, b.toe, u, travel)
+        const length = a.ankle.distanceTo(b.ankle)
+        const clear = lift * lerp(0.045, 0.105, ease(length, 0.12, 0.95)) * ease(length, 0, 0.08)
+        const heel = 0.32 * ease(length, 0.08, 0.6) * lift ** 2 * Math.cos(Math.PI * u)
+        ankle.addScaledVector(forward(toe), studShift(heel)).setZ(soleHeight(heel) + clear)
+        return { ankle, toe, heel, clear }
+      }
       if (b.flies) {
         const release = t - event.throwAt
         const [ahead, aside, up] = curve(release, b.flies.path)

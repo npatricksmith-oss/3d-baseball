@@ -267,7 +267,10 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
   const run = weights.jog + weights.sprint
   const travel = 1 - weights.idle
   const cycle = Math.PI * phase
-  const support = -Math.cos(cycle) * travel
+  // At a walk the foot already lands close to the centre line. A smaller
+  // shift carries the belt, its tilt and the shoulders together over it.
+  const walking = 1 - ease(mover.speed, 1.8, 2.6)
+  const support = -Math.cos(cycle) * travel * (1 - 0.4 * walking)
   const elapsed = t - mover.arrive
   const turning = ease(Math.abs(yaw), 0, 0.35)
   const lead = Math.sign(yaw)
@@ -280,7 +283,9 @@ export function changeSteps(mover, t, motion, style, specs = flat) {
   )
   const place = (j) => placeAt(mover, course, stations[clamp(j, 0, last)])
   const mark = (j, side, toe = place(j).course) => {
-    const width = j <= 0 || j >= last ? 0.155 : 0.055
+    // Give a walker a little more space between his cleats. Use the
+    // route's pace so a slowing body cannot move a foot already down.
+    const width = j <= 0 || j >= last ? 0.155 : 0.055 + 0.018 * walking
     const { position: mid } = place(j)
     const foot = point(mid, toe, side * width, 0, 0)
     // Centre the whole sole, including the longer toe box, on the
