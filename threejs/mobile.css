@@ -1,16 +1,12 @@
-#hud-more {
-  display: none;
-}
-
-/* Phone screens and short windows. Give the score its own space alongside
-   the camera picker. The field and its overlays still share the middle row. */
-@media (max-width: 680px), (max-height: 540px) {
+/* Compact game. The score sits above the field. Camera and Play stay
+   at the bottom and Playback opens one vertically scrolling sheet. */
+@media (max-width: 960px), (max-height: 540px) {
   body {
-    --bug: clamp(9px, 2.6vmin, 12px);
+    --bug: clamp(9px, 2.7vmin, 12px);
     grid-template-columns: auto minmax(0, 1fr);
     -webkit-text-size-adjust: 100%;
   }
-  body > :is(canvas, aside:not(#scoreboard), #replay-alert, main) {
+  body > :is(canvas, aside:not(#scoreboard), #replay-alert, main, #walk-up-card) {
     grid-column: 1 / -1;
     min-width: 0;
   }
@@ -59,186 +55,105 @@
     }
   }
   main {
-    grid-row: 4;
-    max-height: 54dvh;
-    overflow-y: auto;
+    padding: 5px 6px;
+    max-height: 45dvh;
+    overflow: auto;
   }
   #scoreboard {
-    grid-area: 1 / 1;
-    align-self: center;
-    margin: 0;
-    width: 19.9em;
+    grid-area: 1 / 1 / 2 / -1;
+    place-self: start stretch;
     font-size: var(--bug);
+    width: auto;
+    margin: 0;
   }
   #scoreboard .bug-panel {
-    grid-template-columns: 0 8.9em 2em 8.6em;
+    grid-template-columns: 0 1fr 2.6em 1fr;
+    grid-template-rows: repeat(2, 2.6em);
   }
-  #scoreboard :is(.bug-title, .bug-logo),
-  .brand {
-    display: none;
-  }
-  /* There is no title strip. The tag hangs under the box, in the corner of the picture. */
-  #scoreboard .bug-replay {
-    top: 100%;
-  }
-  header {
-    grid-area: 1 / 2;
-    justify-content: flex-end;
-    max-height: 38dvh;
-    overflow-y: auto;
-  }
-  header, main {
-    padding: 5px 7px;
-    gap: 5px;
-  }
-  header :is(button, select), main :is(button, select) {
+  #scoreboard .bug-title, .brand { display: none; }
+  #scoreboard .bug-replay { top: 100%; }
+  #scoreboard .bug-footer div { font-size: 1.4em; }
+  main { column-gap: 5px; }
+  main :is(button,select) {
+    min-height: 44px;
     font-size: 13px;
     padding: 6px 8px;
-    min-height: 35px;
-    white-space: nowrap;
   }
-  #plays, #view, #fielder-pick {
-    order: 0;
-    min-width: 0;
-    max-width: 100%;
-    margin: 0;
+  .transport { gap: 5px; }
+  #toggle { min-width: 76px; }
+  #viewer-tools #view { flex: 1; width: 100%; margin-left: 0; }
+  #view, #plays { text-overflow: ellipsis; }
+  #scoreboard .bug-footer div {
+    grid-template-columns: 2.25em minmax(0, 1fr) 4.6em 8.8em;
   }
-  #plays {
-    flex: 1 1 155px;
-  }
-  #view {
-    width: min(100%, 160px);
-  }
-  .row {
-    gap: 6px;
-  }
-  #toggle {
-    min-width: 76px;
-  }
-  #hud-more {
-    display: block;
-    order: 1;
-    color: var(--gold);
-  }
-  #time {
-    margin: 0;
-    min-width: 52px;
-  }
-  #speed {
-    width: 82px;
-  }
-  #game-info {
-    flex-wrap: wrap;
-    gap: 2px 10px;
-    white-space: normal;
-    text-align: center;
-  }
-  #strip-mph {
-    flex-basis: auto;
-  }
-  #strip-mph:empty {
-    display: none;
-  }
-  #steps:not([hidden]) {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 4px;
-  }
-  #steps button {
-    padding-inline: 5px;
-  }
-  /* More pauses playback for the extra rows. Keep Play and Less reachable
-     when the browser's own toolbars take up most of the height. */
-  main .row:last-child {
-    position: sticky;
-    bottom: 0;
-    flex-wrap: wrap;
-    background: var(--ink);
-  }
-  body:has(#hud-more[aria-expanded='false']) {
-    #manager:has(#manager-panel[hidden]) {
-      width: auto;
-      padding: 0;
-      margin: 6px;
+  @media (max-width: 420px) {
+    #controls #view, #controls #speed, #hud-more {
+      font: 700 14px var(--display);
+      padding-inline: 4px;
     }
-    #manager-line {
-      display: none;
+  }
+  @media (min-width: 681px) {
+    #scoreboard { display: flex; }
+    #scoreboard .bug-panel { flex: none; width: 24em; }
+    #scoreboard .bug-footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      flex: 1;
+      min-width: 0;
+      margin: 0;
     }
-    header {
-      flex-wrap: nowrap;
+    #scoreboard .bug-footer div {
+      height: auto;
+      font-size: 1.25em;
+      grid-template-columns: 2.5em minmax(0, 1fr) 5em 10em;
     }
-    header > :not(#plays, #view),
-    #steps, #game-info, main .row:not(:last-child),
-    #volume, #music-control, #kit, #flag {
-      display: none;
+  }
+  body:has(#hud-more[aria-expanded=false]) {
+    #viewer-tools > :not(#league, #view, #stats, #tracking-toggle) { display: none; }
+    @media (max-width: 680px) {
+      #viewer-tools > :not(#view) { display: none; }
     }
-    main .row:last-child {
-      flex-wrap: nowrap;
+  }
+  body:has(#hud-more[aria-expanded=true]) {
+    #controls {
+      display: block;
+      position: fixed;
+      inset: 0 0 55px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      z-index: 8;
+      background: var(--ink);
     }
-    /* The score box takes the whole top row, but touches go through it to the
-       camera picker. The batter and pitcher run the full width under both. */
-    &:has(#scoreboard:not([hidden])) {
-      grid-template-columns: calc(19.9 * var(--bug)) minmax(0, 1fr);
-      #scoreboard {
-        grid-column: 1 / -1;
-        width: auto;
-        place-self: start stretch;
-      }
-      #scoreboard .bug-panel {
-        width: 19.9em;
-      }
-      /* Larger letters in rows of the same height. */
-      #scoreboard .bug-footer div {
-        height: 1.7em;
-        font-size: 1.35em;
-      }
-      header {
-        align-self: start;
-        min-height: calc(5.1 * var(--bug) + 1px);
-        background: none;
-        box-shadow: none;
-      }
-      /* Sideways there is width to spare but no height: they go beside the score. */
-      @media (min-width: 541px) and (max-height: 540px) {
-        grid-template-columns: calc(43 * var(--bug)) minmax(0, 1fr);
-        #scoreboard {
-          grid-column: 1;
-          display: flex;
-        }
-        #scoreboard .bug-panel {
-          flex: none;
-        }
-        #scoreboard .bug-footer {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
-          flex: 1;
-          min-width: 0;
-          margin: 0;
-        }
-        #scoreboard .bug-footer div {
-          height: auto;
-          font-size: 1.2em;
-        }
-        #scoreboard .bug-batter-day {
-          min-width: 0;
-          overflow-x: clip;
-          text-overflow: ellipsis;
-        }
-      }
+    #viewer-tools {
+      padding: 8px;
+      flex-wrap: wrap;
+      gap: 6px;
     }
-    @media (max-width: 640px) and (max-height: 540px) {
-      #plays {
-        display: none;
-      }
+    #viewer-tools button { background: var(--slate); }
+    #view, #fielder-pick { flex: 1 1 145px; }
+    #play-tools {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      max-height: none;
+      overflow: visible;
+      margin-top: 0;
+      padding: 8px;
     }
-    @media (max-width: 540px) {
-      #clock, #mute {
-        display: none;
-      }
-      &:has(#steps:not([hidden])) #plays {
-        display: none;
-      }
-    }
+    .timeline, .sequence, .moments, #game-info, #cues { flex-wrap: wrap; }
+    #plays { width: 100%; }
+    #time { min-width: 70px; margin: 0; padding-block: 20px; }
+    #speed { width: 88px; }
+    .timeline #clock { min-width: 5em; font-size: 13px; }
+    .moments { flex: 1 0 100%; padding: 0; border: 0; }
+    #steps { width: 100%; }
+    #steps > * { flex: 1 1 auto; }
+    #show { max-width: 100%; }
+    #cues { flex: 1 1 100%; order: 1; }
+    #game-info { gap: 4px; white-space: normal; }
+    #game-info .last-play { flex: 1 1 100%; }
+    .review-tools > * { flex: 1 1 auto; }
+    #extra-tools summary { line-height: 44px; }
+    main { z-index: 9; }
   }
 }

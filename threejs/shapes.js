@@ -155,9 +155,13 @@ export function garment(parent, draw, count, weights) {
   for (let i = 0; i < position.count; i++) {
     const all = weights(v.fromBufferAttribute(position, i)).map((w, j) => [w, j])
     if (count > 4) all.sort((a, b) => b[0] - a[0] || a[1] - b[1])
-    for (const [k, [w, j]] of all.slice(0, 4).entries()) {
+    // They add up to one. A player stands many metres from the middle of the field, so a
+    // point with a thousandth too much would come off his body by centimetres.
+    const four = all.slice(0, 4)
+    const sum = four.reduce((total, [w]) => total + w, 0)
+    for (const [k, [w, j]] of four.entries()) {
       indices[4 * i + k] = j
-      influence[4 * i + k] = w
+      influence[4 * i + k] = w / sum
     }
   }
   cloth.setAttribute('skinIndex', new T.BufferAttribute(indices, 4))

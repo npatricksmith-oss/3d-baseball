@@ -208,7 +208,7 @@ test('there is more time before a new batter, and the words fit one or many', ()
 test('the bullpen shows who is ready and who is getting ready', () => {
   const pen = [{ name: 'A', wait: 0 }, { name: 'B', wait: 1, throwing: true }, { name: 'C', wait: 9 }]
   assert.deepEqual(pen.map(warmLine), ['Ready', 'Ready in about 1 pitch', 'Not warm'])
-  assert.equal(warmNames(pen), ' · Ready: A · Warming up: B')
+  assert.equal(warmNames(pen), 'Ready: A · Warming up: B')
   assert.equal(warmNames([pen[2]]), '')
 })
 
@@ -353,6 +353,12 @@ test('managerPanel keeps controls and Play ball in a separate footer outside the
     ui.show(pitchingGame)
     ui.open(false)
     checkStructure('pitchers tab')
+    const disabled = panel.querySelector('.pen').children.flatMap((row) => row.querySelector('.pen-actions').children)
+      .filter((button) => button.textContent === 'Bring in')
+    assert.ok(disabled.length)
+    for (const change of disabled) assert.equal(change.disabled, true)
+    assert.equal(panel.querySelector('.manager-status').textContent, sampleState.stays)
+    assert.equal(panel.querySelector('summary').textContent, 'Coach & auto')
 
     // 2. Fielders tab
     const fieldersBtn = panel.children[1].querySelector('.signs').children[1]
@@ -370,11 +376,16 @@ test('managerPanel keeps controls and Play ball in a separate footer outside the
     checkStructure('fielding tactics tab', { expectPen: false })
 
     // 5. Batting view (Tactics tab default, then Bench tab)
-    const battingState = { ...sampleState, fielding: false, sign: 'free', noSteal: null }
+    const battingState = { ...sampleState, fielding: false, sign: 'free', noSteal: 'No one is on base.' }
     const battingGame = liveGame(async () => ({ state: battingState }), 'tok', battingState, battingState)
     ui.show(battingGame)
     ui.open(false)
     checkStructure('batting tactics tab', { expectPen: false })
+    const signs = panel.querySelector('[aria-label="Steal"]')
+    const unavailable = signs.children.filter((button) => button.disabled)
+    assert.ok(unavailable.length)
+    for (const button of unavailable) assert.equal(button.title, battingState.noSteal)
+    assert.equal(panel.querySelector('.unavailable').textContent, battingState.noSteal)
     const benchBtn = panel.children[1].querySelector('.signs').children[1]
     benchBtn.onclick()
     checkStructure('batting bench tab')

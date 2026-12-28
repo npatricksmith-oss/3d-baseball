@@ -68,7 +68,7 @@ export function cloth(color, hem, top) {
 // Rest coordinates run up the leg, with zero at the kneecap. Loose
 // fabric gathers above the cuff and on the inside of a bent knee.
 // A waist is an oval, wider than it is deep.
-export const BELT = { deep: 0.9, wide: 0.97 }
+export const BELT = { deep: 0.95, wide: 0.97 }
 
 export function trousers(parent, style, kit, side) {
   const hem = style.socks ? -0.144 : -0.378
@@ -100,9 +100,13 @@ export function trousers(parent, style, kit, side) {
       [0.146, 0.099, 0.086, -0.003],
       [0.199, 0.106, 0.091, -0.009],
       [0.278, 0.113, 0.096, -0.01],
+      [0.311, 0.118, 0.098, -0.007],
       [0.344, 0.121, 0.099, -0.004],
+      [0.365, 0.123, 0.1, -0.001],
       [0.385, 0.123, 0.101, 0.002],
+      [0.404, 0.121, 0.1, 0.004],
       [0.423, 0.118, 0.098, 0.006],
+      [0.441, 0.114, 0.097, 0.007],
       [0.459, 0.109, 0.096, 0.008],
       [0.474, 0.101, 0.093, 0.006],
       [0.49, 0.091, 0.086, 0.003],
@@ -136,9 +140,9 @@ export function trousers(parent, style, kit, side) {
       // and round the back, tapering to the exact belt radius on top.
       const seat = (1 - ease(v.z, 0.412, 0.492)) * (hips / waist - 1)
       const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
-      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.382) / 0.066) ** 2))
+      const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.366) / 0.08) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.017 + 0.011 * Math.sin(arc) ** 2)
+        glute * (0.017 + 0.011 * Math.sin(arc) ** 2 + 0.012 * Math.max(0, Math.cos(arc)))
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
       v.y += (side * (y - 0.102 / BELT.wide) - v.y) * blend
@@ -172,7 +176,7 @@ export function trousers(parent, style, kit, side) {
   return garment(parent, cut, 4, ({ z }) => {
     const low = 1 - ease(z, -0.14, 0)
     const high = ease(z, 0, 0.14)
-    const belt = ease(z, 0.288, 0.43)
+    const belt = ease(z, 0.262, 0.43)
     return [low, 1 - low - high, high - belt, belt]
   })
 }
@@ -396,13 +400,13 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     const shirt = [
       [0.025, 0.115, 0.156],
       [0.092, 0.148, 0.183],
-      [0.106, 0.161, 0.196],
-      [0.118, 0.167, 0.202],
-      [0.128, 0.167, 0.203],
-      [0.141, 0.159, 0.196],
-      [0.154, 0.148, 0.19],
-      [0.167, 0.15, 0.192],
-      [0.18, 0.153, 0.196],
+      [0.106, 0.157, 0.196],
+      [0.118, 0.16, 0.202],
+      [0.128, 0.16, 0.203],
+      [0.141, 0.158, 0.196],
+      [0.154, 0.155, 0.19],
+      [0.167, 0.153, 0.192],
+      [0.18, 0.152, 0.196],
       [0.195, 0.15, 0.197],
       [0.212, 0.146, 0.197],
       [0.231, 0.143, 0.198],
@@ -546,8 +550,13 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
-  const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, ({ y, z }) => {
-    const [low, middle, high] = [ease(z, 0.088, 0.19), ease(z, 0.17, 0.29), ease(z, 0.28, 0.41)]
+  const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, ({ x, y, z }) => {
+    // Over the belly it stays with the belt for longer, so that it folds under the ribs
+    // when he bends, not over the belt. A catcher's pad holds his shirt flat there.
+    const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
+    // From far away there is only the pad, which is stiff down to its edge.
+    const hem = far ? 0.055 : 0
+    const [low, middle, high] = [ease(z, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(z, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(z, 0.28 + 0.4 * belly, 0.41)]
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
@@ -579,7 +588,9 @@ function shapeJersey(geometry, body) {
     const sternum = 1 - ease(side, 0.005, 0.057)
     const front = ease(-x, 0.04, 0.123)
     const back = ease(x, 0.053, 0.121)
-    const shape = (0.007 * back - 0.008 * front) * contour + 0.004 * front * sternum * upper
+    // The cloth hangs over the hollow of the loin, from the ribs to the belt.
+    const loin = back * Math.exp(-(((z - 0.222) / 0.062) ** 2))
+    const shape = (0.007 * back - 0.008 * front) * contour + 0.004 * front * sternum * upper + 0.011 * loin
     const flank = 1 - 0.03 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
     // Slope from the trapezius into the sleeve instead of a level
     // shelf. Lower the opening at the throat, including the piping.

@@ -149,7 +149,7 @@ export function warmLine({ throwing, wait }) {
 export function warmNames(pen) {
   const names = (found) => pen.filter(found).map(({ name }) => name).join(' and ')
   const ready = names((p) => !p.wait), throwing = names((p) => p.throwing)
-  return (ready && ' · Ready: ' + ready) + (throwing && ' · Warming up: ' + throwing)
+  return [ready && 'Ready: ' + ready, throwing && 'Warming up: ' + throwing].filter(Boolean).join(' · ')
 }
 
 // Who is warming up or ready for the other club, by the hand he throws with: that is what
@@ -182,7 +182,7 @@ export function playerLine({ position, bats, bat, speed }) {
   return [position, side, bat, speed].join(' · ')
 }
 
-export function managerPanel(root, { open, play }) {
+export function managerPanel(root, { open, play, conditions, onHitter }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
@@ -213,6 +213,8 @@ export function managerPanel(root, { open, play }) {
   function close() {
     if (live && !panel.hidden) live.managed()
     panel.hidden = true
+    const options = panel.querySelector('details')
+    if (options) options.open = false
     if (live) live.timeCalled = live.early = false
     label()
   }
@@ -220,14 +222,19 @@ export function managerPanel(root, { open, play }) {
   async function send(action, fields, done, then = draw) {
     const game = live
     panel.inert = true
+    panel.setAttribute('aria-busy', 'true')
     try {
       await game.order(action, fields)
       changing = null
-      if (live === game) then(done)
+      if (live === game) {
+        if (action === 'hitter' && game.takenBack) onHitter?.(game.state.batter)
+        then(done)
+      }
     } catch (error) {
-      if (live === game) draw(error.message)
+      if (live === game) draw(error.message, true)
     } finally {
       panel.inert = false
+      panel.setAttribute('aria-busy', 'false')
       // The pressed button is gone. Keep the keyboard in the panel.
       if (live === game && !panel.hidden) panel.querySelector('.primary')?.focus()
     }
@@ -241,8 +248,10 @@ export function managerPanel(root, { open, play }) {
     el.append(text, actions)
     return el
   }
-  function named(label, title, click) {
-    const el = action(label, click)
+  function named(label, title, click, question) {
+    const el = action(label, question ? () => {
+      if (confirm(question)) click()
+    } : click)
     el.setAttribute('aria-label', title)
     return el
   }
@@ -257,6 +266,7 @@ export function managerPanel(root, { open, play }) {
   // Buttons of which one is on.
   function choices(name, entries, on) {
     const el = node('div', null, 'signs')
+    if (name === 'List') el.className += ' manager-tabs'
     el.setAttribute('role', 'group')
     el.setAttribute('aria-label', name)
     el.append(...entries.map(([value, text, click, off]) => {
@@ -272,6 +282,7 @@ export function managerPanel(root, { open, play }) {
     tab = next
     changing = null
     draw()
+    panel.querySelector('.manager-tabs')?.querySelector('[aria-pressed="true"]')?.focus()
   }
   // What My club can be told to do, as [word, button, what the menu then says].
   const TOLD = {
@@ -311,6 +322,9 @@ export function managerPanel(root, { open, play }) {
   function ask(text, entries, on) {
     const el = node('div', null, 'tactic')
     el.append(node('small', text), choices(text, entries, on))
+    // Touch users cannot hover over disabled signs to find out why.
+    const reasons = new Set(entries.map(([, , , reason]) => reason).filter(Boolean))
+    for (const reason of reasons) el.append(node('small', reason, 'unavailable'))
     return el
   }
   function tell(about, now) {
@@ -337,12 +351,14 @@ export function managerPanel(root, { open, play }) {
       named('Change', 'Change ' + p.name + ' at ' + positions[p.at - 1], () => {
         changing = p.at
         draw()
+        panel.querySelector('.manager-tabs')?.querySelector('[aria-pressed="true"]')?.focus()
       }))))]
     const out = field.find((p) => p.at === changing), place = positions[changing - 1]
     const el = list([
       ...bench.map((p) => row(p.name, ['Bench', p.position, fielderLine(p)].join(' · '),
         named('Bring in', 'Bring in ' + p.name + ' at ' + place, () =>
-          send('fielder', { player: p.id, position: out.at }, p.name + ' takes over at ' + place + '.')))),
+          send('fielder', { player: p.id, position: out.at }, p.name + ' takes over at ' + place + '.'),
+          'Replace ' + out.name + ' with ' + p.name + ' at ' + place + '?'))),
       ...field.filter((p) => p !== out).map((p) => row(p.name, ['Now ' + positions[p.at - 1], fielderLine(p)].join(' · '),
         named('Swap', 'Swap ' + p.name + ' and ' + out.name, () =>
           send('switch', { player: p.id, position: out.at }, p.name + ' and ' + out.name + ' change places.')))),
@@ -358,7 +374,8 @@ export function managerPanel(root, { open, play }) {
     const rows = pen.map((p) => {
       const bring = named('Bring in', 'Bring in ' + p.name, () =>
         send('pitcher', { player: p.id }, p.name + ' is the new pitcher.' +
-          (p.wait ? ' He is not fully warm, so he may be wild at first.' : '')))
+          (p.wait ? ' He is not fully warm, so he may be wild at first.' : '')),
+        'Replace ' + pitcher.name + ' with ' + p.name + '?' + (p.wait ? ' He is not fully warm.' : ''))
       bring.disabled = !!stays
       return row(p.name, penLine(p), ...warmUp(p), bring)
     })
@@ -368,17 +385,19 @@ export function managerPanel(root, { open, play }) {
     visit.disabled = !!noVisit
     visit.title = noVisit ?? 'Gives your bullpen half a minute more. ' + count(visits, 'visit') + ' left'
     const walk = named('Walk him', 'Walk ' + batter.name + ' on purpose', () =>
-      send('walk', { batter: batter.id }, batter.name + ' goes to first on an intentional walk.'))
+      send('walk', { batter: batter.id }, batter.name + ' goes to first on an intentional walk.'),
+      'Send ' + batter.name + ' to first on an intentional walk?')
     walk.disabled = !!noWalk
     walk.title = noWalk ?? 'Give him first base without a pitch'
     return [
+      choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')],
+        ['tactics', 'Tactics', show('tactics')]], tab),
       tab === 'tactics' ? node('div', 'Pitching now: ' + pitcherLine(pitcher))
         : row('Pitching now: ' + pitcher.name, [count(pitcher.pitches, 'pitch'), pitcher.condition,
           count(pitcher.batters, 'batter') + ' faced', count(pitcher.runs, 'run')].join(' · '), visit),
-      '',
+      noVisit && tab !== 'tactics' ? node('small', noVisit, 'unavailable') : '',
       row('At bat: ' + batter.name, playerLine(batter), walk),
-      choices('List', [['pitchers', 'Pitchers', show('pitchers')], ['fielders', 'Fielders', show('fielders')],
-        ['tactics', 'Tactics', show('tactics')]], tab),
+      noWalk ? node('small', noWalk, 'unavailable') : '',
       ...(tab === 'fielders' ? fielders(state) : [tab === 'tactics' ? fieldTactics(state) : list(rows, NO_PEN)]),
     ]
   }
@@ -398,14 +417,16 @@ export function managerPanel(root, { open, play }) {
     ], sign)
     const rows = bench.map((p) => row(p.name, playerLine(p),
       named('Bat', p.name + ' bats for ' + batter.name, () =>
-        send('hitter', { player: p.id }, p.name + ' bats for ' + batter.name + '.')),
+        send('hitter', { player: p.id }, p.name + ' bats for ' + batter.name + '.'),
+        'Send ' + p.name + ' to bat for ' + batter.name + '?'),
       ...runners.map((r) => named('Run ' + shortBase[r.base], p.name + ' runs for ' + r.name, () =>
-        send('runner', { player: p.id, base: r.base }, p.name + ' runs for ' + r.name + '.')))))
+        send('runner', { player: p.id, base: r.base }, p.name + ' runs for ' + r.name + '.'),
+        'Send ' + p.name + ' to run for ' + r.name + '?'))))
     return [
-      node('div', 'At bat: ' + batter.name),
-      node('small', playerLine(batter)),
       choices('List', [['tactics', 'Tactics', show('tactics')], ['bench', 'Bench', show('bench')],
         ['pitchers', 'Pitchers', show('pitchers')]], tab),
+      node('div', 'At bat: ' + batter.name),
+      node('small', playerLine(batter)),
       tab === 'bench' ? list(rows, 'No players are left on your bench.')
         : tab === 'pitchers' ? list(pen.map((p) => row(p.name, penLine(p), ...warmUp(p))), NO_PEN)
         : stack(signs, tell('batting', tactics), tell('running', tactics)),
@@ -438,13 +459,18 @@ export function managerPanel(root, { open, play }) {
     el.append(box, text)
     return el
   }
-  function draw(message) {
+  function draw(message, failed = false) {
     const { state } = live
     if (!(state.fielding ? ['pitchers', 'fielders', 'tactics'] : ['tactics', 'bench', 'pitchers']).includes(tab)) {
       tab = state.fielding ? 'pitchers' : 'tactics'
     }
-    const status = node('p', message ?? (state.fielding && tab === 'pitchers' ? state.stays : null) ?? '', 'manager-status')
-    status.setAttribute('role', 'status')
+    const restriction = state.fielding && tab === 'pitchers' && state.auto === 'off' ? state.stays : null
+    const status = node('p', [message, restriction].filter(Boolean).join(' '), 'manager-status')
+    status.setAttribute('role', failed ? 'alert' : 'status')
+    const heading = node('h2', 'Manager')
+    heading.append(node('small', state.auto !== 'off' ? 'Computer managing' : state.fielding ? 'Defense' : 'Offense'))
+    const weather = conditions?.()
+    if (weather) heading.append(node('span', weather, 'manager-conditions'))
     const settings = node('div', null, 'settings')
     settings.append(setting('stops', 'Stop at important moments'), setting('coach', 'Bench coach'))
     const parts = []
@@ -453,13 +479,18 @@ export function managerPanel(root, { open, play }) {
       parts.push(node('div', 'The computer manages your club ' + (state.auto === 'end' ? 'to the end of the game.' : 'for this inning.')),
         status, action('Take over', () => send('auto', { until: 'off' }, 'You manage your club again.')))
     } else {
-      const [now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
+      const [tabs, now, about, ...orders] = (state.fielding ? fieldingOrders : battingOrders)(state)
       const summary = node('div', null, 'manager-summary')
       const theirs = theirPenLine(state.theirPen)
-      summary.append(now, about, ...onBase(state), ...(theirs ? [node('small', theirs)] : []))
+      summary.append(now, about, ...onBase(state))
+      if (!state.fielding && state.pitcher) summary.append(node('small', 'Your pitcher: ' + pitcherLine(state.pitcher)))
+      if (theirs) summary.append(node('small', theirs))
       const coach = wants.coach && state.advice ? [node('p', 'Bench coach: ' + state.advice, 'coach')] : []
-      parts.push(summary, status, ...coach, ...orders)
-      footer.append(computer(), settings)
+      parts.push(tabs, status, summary, ...coach, ...orders)
+      const options = node('details')
+      options.open = !!panel.querySelector('details')?.open
+      options.append(node('summary', 'Coach & auto'), computer(), settings)
+      footer.append(options)
     }
     footer.append(action('Play ball', () => {
       close()
@@ -467,13 +498,8 @@ export function managerPanel(root, { open, play }) {
     }, 'primary'))
     const body = node('div', null, 'manager-body')
     body.append(...parts)
-    panel.replaceChildren(node('h2', 'Manager'), body, footer)
+    panel.replaceChildren(heading, body, footer)
     shown = null
-  }
-
-  const theirs = (pen) => {
-    const text = theirPenLine(pen)
-    return text && ' · ' + text
   }
 
   const api = {
@@ -518,6 +544,7 @@ export function managerPanel(root, { open, play }) {
     // The game plays on unseen. `text` says how far it is, and null that it is there.
     skipping(text, stop = null) {
       stopSkip = stop
+      button.toggleAttribute('data-skipping', !!stop)
       if (text) line.textContent = text
       shown = null
       label()
@@ -532,10 +559,11 @@ export function managerPanel(root, { open, play }) {
       if (!live || stopSkip) return
       // Only the end of the last play gives away that the game is over.
       button.hidden = !panel.hidden || (live.over && done)
+      const state = live.before(index)
+      // Only changes and actionable notices belong beside the Manager button.
       const text = notice?.index === index ? 'Now pitching: ' + notice.name
-        : (live.before(index).auto === 'off' ? '' : 'The computer manages · ') +
-          'Your pitcher: ' + pitcherLine(live.before(index).pitcher) + warmNames(live.before(index).pen) +
-          theirs(live.before(index).theirPen)
+        : [state.auto !== 'off' && 'The computer manages', warmNames(state.pen), theirPenLine(state.theirPen)]
+            .filter(Boolean).join(' · ')
       if (text !== shown) line.textContent = shown = text
     },
   }

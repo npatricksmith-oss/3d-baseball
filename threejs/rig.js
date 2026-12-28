@@ -342,7 +342,8 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
     waist.position.copy(p.pelvis)
-    waist.position.z += 0.035 * Math.max(-0.6, Math.min(1.4, pelvisPitch(p) / 0.15)) * style.stature
+    const rise = 0.035 * Math.max(-0.6, Math.min(1.4, pelvisPitch(p) / 0.15)) * style.stature
+    waist.position.z += rise
     waist.quaternion.copy(hips)
     const girth = style.build * style.body.waist
     waist.scale.set(girth * BELT.deep, girth * BELT.wide, 1)
@@ -354,7 +355,8 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       const { point, up, right, back, stretch } = curve(z / SHIRT)
       bone.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(back, right, up))
       bone.scale.set(style.build, style.build, stretch / SHIRT)
-      bone.position.copy(point).addScaledVector(up, -z * bone.scale.z)
+      // The cloth goes up with the belt, less and less toward the ribs.
+      bone.position.copy(point).addScaledVector(up, rise * Math.max(0, 1 - z / 0.33) - z * bone.scale.z)
     }
     // Inhale through the ribs without pulling on the belt or changing
     // the grip. The panels still meet the solved shoulder caps below.

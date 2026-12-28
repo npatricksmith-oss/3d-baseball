@@ -51,6 +51,28 @@ leaves the entire session untouched.
 
 ## League menu
 
+**League** pauses the exhibition. On a narrow screen, tap **Playback** first. Inside
+the league, the heading keeps the season, day and club in sight. The
+list on the left groups the schedule, standings and statistics under
+**League**, your players and staff under **Team**, and league files
+under **Saves**. On a phone, tap **Menu** for the same list. Escape
+closes the list first, then the league window.
+
+The camera, **Play** and **Playback** stay on the bottom bar. Space starts
+or stops play. The score box keeps the score, count, runners, outs,
+pitch count, speed and pitch type in sight. The hitter’s **1st** through
+**9th** is his place in the batting order, including after a substitution.
+
+**Playback** pauses the game and reveals the play list, timeline, speed,
+bookmarks and **Fielder** camera (**C**). Scroll for review tools and
+**Picture & sound** on a phone. The same panel gives access to **League**
+or **Back to Hub**, **Tracking** and **Stats** when space is tight.
+**Playback** or Escape closes it and stays paused. **Play** resumes.
+Use **S** for Tracking or select **Broadcast · 3 Panel** under
+Experimental in the regular camera list.
+
+See the [launcher screenshots and design notes](live-broadcast.md).
+
 ### First upgrade from a launcher without League
 
 The old launcher can load the new page while it is still running. If you see
@@ -75,7 +97,9 @@ In a league, the ratings are in the League menu. See [Scouting reports and the d
    and the Boston Lanterns for a quick way to find the game-day controls.
 3. Click **Choose My club**, pick your club, then **Save club** and confirm.
    The Hub shows your record, cap room and next opponent. You can also start
-   the game from **My club**.
+   the game from **My club**. That page shows the active and farm counts,
+   next starter and closer. Press a name to inspect a player. Expand
+   **Change club** to switch teams.
 4. Choose **Watch in 3D** and confirm. Keep the launcher open. It plays and
    saves the whole day once, then opens your scheduled game at the first
    pitch. This can take a few minutes. Press **Play**. Use the camera, speed,
@@ -353,7 +377,11 @@ the next league game.
 ### Call up and send down players
 
 **Roster** lists your 26 active players and your farm club, with this season's numbers at the level
-where each man is now. Choose a farm player to call up and an active player to send down, read the
+where each man is now. Use **Show players** to narrow the list to hitters
+or pitchers at either level. Press a column heading to sort. The names
+stay in view as you scroll across the numbers. Open a player and press
+**Close** to return to his row. Press **Call up a player** to jump to
+the form below the lists. Choose a farm player to call up and an active player to send down, read the
 line above the button, and press **Make the move**. The move counts from the next league day.
 Overall and Potential are your scouts' grades.
 
@@ -408,7 +436,13 @@ count, is not saved, and never changes the league.
 - Press **Manager** (or **T**) at any time the ball is not in play: after a play, between halves,
   or before the pitcher lets go of the ball. The game stops at once, and your orders apply to that
   pitch. While the ball is in play, the menu waits and opens when the play is over.
-- Give your orders, then press **Play ball**. A note says why when an order is not allowed.
+  The heading shows the game clock and conditions when recorded. You can
+  check your pitcher there even when your team is batting.
+- Choose **Tactics**, **Bench** or **Pitchers** on offense, or **Pitchers**,
+  **Fielders** or **Tactics** on defense. A note explains unavailable orders.
+  Confirm the players involved before a substitution or an intentional walk.
+  **Coach & auto** has the bench coach, automatic stops and the option to
+  let the computer manage. **Play ball** stays at the bottom as you scroll.
 - **In the field:** the list shows each reliever's role, throwing hand, how tired he looks and
   yesterday's pitches. Press **Bring in** to change pitchers. A starter must finish his first
   batter, and a reliever must face three batters or finish the half-inning. Press **Walk him** to
@@ -456,7 +490,7 @@ count, is not saved, and never changes the league.
   club. The game does not stop during that time. Open the menu and press **Take over** to manage
   again. After **This inning**, the game always stops and gives the club back to you.
   Your tactics are then back at **Normal**, and a reliever is ready if you will need one soon.
-- **What to show** (the first list under the picture): **Every pitch**, or **Balls in play and big
+- In **Playback**, use **What to show** to choose **Every pitch**, or **Balls in play and big
   moments**. See [below](#watch-less-or-skip-ahead). You still manage your club: the automatic stops
   come as usual, also after a pitch that is not shown.
 - **Skip to…** plays on without the picture, to the next half-inning, an inning or the end of the
@@ -467,12 +501,12 @@ count, is not saved, and never changes the league.
 - If the connection to the game drops for a moment, no pitch is lost or played twice. Close the
   message and press **Play**. If the answer to an order was lost, the menu says so and shows the
   game as it is now.
-- When the game is over, press **Back to Hub** in the box score. The same button at the top of the
+- When the game is over, press **Back to Hub** in the box score. The same button in the
   viewer ends the game at any time. A page reload ends it too.
 
 ### Watch less, or skip ahead
 
-The two lists under the picture work for every whole game: an exhibition, a league game or a practice game.
+Open **Playback** to find both lists in an exhibition, league game or practice game.
 
 - **Balls in play and big moments** leaves out the other balls, strikes and fouls. It shows about 80
   of the 280 plays of a game: each ball in play, hit batter, run, steal and last out of a half-inning,
@@ -505,7 +539,7 @@ The two lists under the picture work for every whole game: an exhibition, a leag
 ## Highlights
 
 At the end of a whole game, a league game or a practice game, press **Watch the highlights** in the box
-score, or **Highlights** (the **H** key) at any time. The [viewer guide](../threejs/README.md) says how the plays are chosen.
+score, or open **Playback** and choose **Highlights** (the **H** key) at any time. The [viewer guide](../threejs/README.md) says how the plays are chosen.
 
 - The launcher keeps the recordings of the key plays by itself when you reach the end of a game. You do not
   have to save anything. They are recordings, so they look the same after the game code changes, and a league
@@ -520,7 +554,7 @@ score, or **Highlights** (the **H** key) at any time. The [viewer guide](../thre
 
 ## Saved plays
 
-Press **Saved plays** at the top of the viewer to watch one kept play and then go back to your game.
+Open **Playback** and choose **Saved plays** to watch one kept play and then go back to your game.
 The [viewer guide](../threejs/README.md) says what it shows.
 
 - The list has the plays that you flagged, if the launcher kept a recording of them, and the plays in
@@ -533,7 +567,7 @@ The [viewer guide](../threejs/README.md) says what it shows.
 
 ## Flagging a play for the agents
 
-While watching, press **⚑ Flag play** (or the F key) at the moment that looks wrong. The replay
+While watching, press **F** or choose **⚑ Flag play** in **Playback** at the moment that looks wrong. The replay
 pauses. Write what the agents should look at and press **Save and send to GitHub** (or press
 Ctrl+Enter / Cmd+Enter).
 The window closes at once and a notice at the bottom of the game says when the report is
@@ -570,7 +604,7 @@ runs. Sounds missed during the interruption stay skipped.
 
 ### Reading and changing reports
 
-**Reports** in the top bar lists the open play reports (or the closed ones). A report from
+**Reports** in **Playback** lists the open play reports (or the closed ones). A report from
 the game on screen is marked **This game**. Click one to open it:
 
 - **Go to this moment** jumps to the play, time and camera. It appears only for reports
@@ -715,6 +749,13 @@ launcher with temporary saves, checks the first-upgrade notice, holds and
 releases a real lock, watches one scheduled game, plays ahead and stops, copies the league, retries a
 stale request, checks both clubs and their recorded final, returns to the
 exhibition, then replays and reloads the game. Allow several minutes.
+
+For a shorter keyboard and touch walkthrough, run `python3 bin/check_threejs_ui.py`
+with the same tools. It starts a private launcher and a new league without
+prior seasons, inspects the roster at 320 pixels wide, manages on a landscape
+phone and checks the return to the exhibition on desktop. The
+[interface study](research/in-game-ui.md#launcher-comparisons) shows the
+same views before and after the redesign.
 
 `python3 bin/test_threejs_launcher.py` covers seed and argument handling, the update
 check, one-time restart in terminal and window modes, saving and

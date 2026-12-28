@@ -30,13 +30,12 @@ npm run dev
 Open the Vite URL. The viewer runs entirely in the browser once the data
 has loaded.
 
-- On phones and short windows, the scoreboard sits above the field,
-  with the batter and pitcher lines under it (beside it when the phone is
-  sideways). Tap
-  **More** to pause and show the extra controls, including pitch and batter
-  jumps, sound and camera options. **Less** keeps the game paused. **Play**
-  returns to the compact view and resumes. Turn the phone sideways to see
-  the pitch list alongside the camera while watching a whole game.
+- **Playback** pauses and opens the play list, timeline, bookmarks, speed,
+  pitch and batter jumps, **Fielder**, saved plays and review tools.
+  Choose **Picture & sound** for lighting, the strike zone and sound options.
+  Press **Playback** again or Escape to stay paused, or **Play** to resume.
+  On short or narrow screens, scroll in Playback for more controls.
+  The score sits above the field with the matchup below it or alongside it.
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
@@ -61,8 +60,8 @@ has loaded.
   picture while the teams change sides (`change-banner.js`): the half that ended, a row
   for each club with its runs by inning (nine columns, more in extra innings), then runs,
   hits and errors, the next three hitters with their places in the
-  batting order, the pitcher they face and the time of day. No game has
-  a scheduled start yet, so first pitch is 1:05 PM in daylight and 7:05 PM under the lights
+  batting order, the pitcher they face and the time of day. The banner uses the
+  recorded first pitch when available. Otherwise it starts at 1:05 PM in daylight or 7:05 PM under the lights
   (`FIRST_PITCH_MIN`). The time since then is the recorded plays plus fixed gaps: 20 s
   between pitches and 2 min between half-innings ([data formats](../docs/data-formats.md)
   §2.2). A replay that starts partway through a game shows no time. The hitters
@@ -89,7 +88,7 @@ has loaded.
 - **Tracking** (or the **S** key) shows the measurements of each pitch, in the way of MLB's Statcast (`tracking.js`,
   `tracking-panel.js`, `tracking-lines.js`). Each number appears when it is known, the newest on top, and stays until the
   next pitch gets to the plate. It works in inning and whole-game recordings, live games and saved plays.
-  The short exhibition reel has no pitch data for Tracking. On a phone it is under **More**, and the field makes room for it.
+  The short exhibition reel has no pitch data for Tracking. In portrait it is under **Playback**, and the field makes room for it.
   - **The pitch.** Its speed from the hand and at the plate, its spin, and the part of the spin that moves it (active spin).
     The spin axis is a clock as the pitcher sees it: 12:00 is pure backspin, 6:00 pure topspin. The chart shows how far the
     spin moved each of this pitcher's pitches so far, against the same pitch with no spin, as the catcher sees it. That is
@@ -132,7 +131,7 @@ has loaded.
   League hitters get season average, home runs and runs batted in
   when those figures are available. Otherwise look for today's hits and at-bats, home runs,
   runs batted in and walks. The card works with sound off and clears before the pitch.
-- Under the picture of a whole game, choose **Every pitch** or **Balls in play and big moments**.
+- In **Playback** during a whole game, choose **Every pitch** or **Balls in play and big moments**.
   If you skip a hitter’s whole turn, the announcer skips his name and the DJ skips his walk-up song.
   Switch back to **Every pitch** during a play to get the next hitter’s entrance.
   Use **Skip to…** for the next half-inning, an inning or the end (`pacing.js`). See the
@@ -213,7 +212,7 @@ has loaded.
     after it. It prefers a view from the side of the runner and the throw, a low lens, and no umpire in the
     front of the picture. The weights are our choice. The place is on the field, away from walls and runners.
   - A flagged moment keeps the angle (`#view=close-1` or `close-2`).
-- **Fielder** (or the **C** key) turns a close-up of one fielder on and off, to check how he
+- **Fielder** in **Playback** (or the **C** key) turns a close-up of one fielder on and off, to check how he
   moves (`fielder-camera.js`). It works at any speed and while paused. **Follow the play** shows
   the man about to get the ball and cuts to the next man on a throw. A dive that misses is shown
   until he is up. The list beside the button stays with one position instead. The camera keeps
@@ -263,9 +262,9 @@ move the ball or change the timing of the play.
 ## Score box
 
 The box at the top left follows the same broadcast picture (`scoreboard.js`):
-a title strip, the badge, each club on its color with its runs, the inning
+a title strip, each club on its color with its runs, the inning
 between a top and a bottom arrow, the count, the bases, two outs and the
-pitcher's pitch count. Red marks the live half inning, the outs and the
+pitcher's pitch count. Gold marks the live half inning, the outs and the
 occupied bases. A white dot follows a runner once he leaves his base. The
 pitch count goes up as the ball leaves the hand, leaves out pickoff throws, and
 shows a dash in a recording that starts partway through a game. The box keeps
@@ -274,22 +273,25 @@ smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
 
 Two lines under the box name the men at work, each on his club's color:
 
-- **The batter:** last name, number and position, batting average and his day so far, such as
+- **The batter** shows his last name, place in the order (1st through 9th),
+  position, batting average and his day so far, such as
   “1-3, HR, 2 RBI”. His day changes when the play ends. The average is his regular season before this game, the same figure as on the
   change-of-sides banner. It shows only in league games and once he has an at-bat this season.
   Exhibition players have no season.
-- **The pitcher:** last name, number, pitches thrown and the speed and type of his last pitch, such as
+- **The pitcher** shows his last name, pitches thrown and the speed and type of his last pitch, such as
   “81 mph Slider”. They change when the ball reaches the plate or the bat, and stay until his next pitch
-  gets there. A long name or pitch type cuts off the count, which the box above also has.
+  gets there. The count and velocity have separate columns, so a long name cannot hide them.
 
-A pinch hitter's position is PH until he takes the field. A gold **Replay** tag at the top left of the
+A pinch hitter takes the same batting slot and shows PH until he takes the field.
+The slot comes from the [recorded batter ID](../docs/data-formats.md) on each play.
+An unknown slot stays blank. A gold **Replay** tag at the top left of the
 box marks a moment that has been on before: a close play shown again, a highlight, or an earlier moment of
 a live game. Stepping back through a recording shows no tag.
 
 A recording that starts partway through a game leaves out the batter's day and the pitch count.
 
-The matchup, the next three hitters of the club at bat, the last
-play and the weather are in the line under the picture. On a phone that line is under **More**. The
+**Playback** shows the full matchup with uniform numbers, the next three
+hitters of the club at bat and the last play. The
 simulator names the hitters with every play (`onDeck`), so a live game has them too.
 Over-the-fence home runs show the hitter's full name, distance and exit speed once the ball lands (during
 the trot and after), and bang-bang base outs note the close out at the umpire's
@@ -297,15 +299,17 @@ call (within 0.15 s). The line names the men: who made an error, what kind and w
 bases it gave; who was out on a fielder's choice or on the bases, and who threw to
 whom; and whom a runner passed. The game writes it from the scorer's rulings
 (`bb_game/src/describe.rs`, `credits.rs`). A man whose family name another player has
-gets his first initial. The pitch's speed and type, and the ball's
-speed and angle off the bat, are beside the named moments, or in that line on a narrow screen.
+gets his first initial. The ball’s speed and angle off the bat are
+beside the named moments in Playback. In clips without a score box the pitch details appear there too.
 
 ## Weather
 
-Choose **Day** or **Night** beside the camera. This changes the sky, shadows and stadium lights immediately, even when paused. The moving clouds follow replay time. Weather and ball flight stay the same.
+Choose **Day** or **Night** in **Playback** under **Picture & sound**. This changes the sky, shadows and stadium lights immediately, even when paused. The moving clouds follow replay time. Weather and ball flight stay the same.
 
-In an inning or whole game, the line under the picture shows temperature and
-mean wind after the matchup and the last play. Read left and right from home plate in every camera. “In from
+Open **Manager** for the recorded temperature and wind. The game clock
+starts at the recorded first pitch and uses the same elapsed time as the
+change-of-sides banner. In a recording without Manager, **Picture & sound**
+shows conditions and the first pitch time when available. Read left and right from home plate in every camera. “In from
 right” means the wind blows from right field toward home. The row adds
 rain when present and elevation at 3,000 feet or higher.
 
@@ -778,7 +782,10 @@ not from separate corrections:
   lower down the arm drops, and `fielding-body.js` bends him at the hips.
 - `footwork.js` plans the feet of a man at a base. On a long stretch the front
   foot is down early, the back leg is straight at the catch and the glove goes
-  out last (`arm-slot.test.js` checks this and the low throws).
+  out last (`arm-slot.test.js` checks this and the low throws). How deep he goes
+  depends on the throw, but his chest stays above his hips (`HEAD_UP` in
+  `defense.js`). After a long one his chest comes up first, over both feet, and
+  then the back foot leaves the bag (`comesUp`).
 
 Poses are worked out on level ground. A pitcher who fields a ball on the mound
 sees it lower by the height of the mound under him (`on-the-mound.js`), so that
@@ -1817,7 +1824,7 @@ leads “Take Me Out to the Ball Game”. Other inning breaks mix rock, pop,
 rap beats, reggaetón and country with the ballpark band. After the top of
 the first and bottom of the fourth, the stadium announcement goes first.
 **Music** adjusts just the music, down to silence at the left.
-On a phone, tap **More** to reach the sliders. **Play** resumes the game.
+Open **Playback**, then **Picture & sound** to reach the sliders. **Play** resumes the game.
 See [Stadium music](audio/music.md) and [Batter introductions](audio/introductions.md)
 for the original recordings, name coverage and listening checks.
 

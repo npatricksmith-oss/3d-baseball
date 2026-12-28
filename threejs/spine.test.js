@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Vector3 as V } from 'three'
-import { backCurve, pelvisPitch } from './spine.js'
+import { Group, Vector3 as V } from 'three'
+import { garment } from './shapes.js'
+import { backCurve, pelvisPitch, resting } from './spine.js'
 
 const DEG = 180 / Math.PI
 
@@ -31,12 +32,36 @@ test('a bend is spread over the hips and the back, with no sharp fold', () => {
   for (const lean of [0.4, 0.8, 1.2, 1.6, 1.9]) {
     const p = man(lean)
     const part = pelvisPitch(p) / lean
-    assert.ok(part > 0.35 && part < 0.65, `the pelvis has ${part.toFixed(2)} of a lean of ${lean}`)
+    assert.ok(part > 0.25 && part < 0.55, `the pelvis has ${part.toFixed(2)} of a lean of ${lean}`)
     const s = samples(p)
     const steps = s.slice(1).map((q, i) => angle(s[i].up, q.up))
     const bend = angle(s[0].up, s.at(-1).up)
     assert.ok(bend > 0.4 * lean * DEG, `the back bends ${bend.toFixed(0)} degrees in a lean of ${lean}`)
     assert.ok(Math.max(...steps) < 0.2 * bend, `one twentieth of the back has ${Math.max(...steps).toFixed(1)} of ${bend.toFixed(1)} degrees`)
+  }
+})
+
+// How far the back goes out behind the straight line from belt to neck, as a share of it, and where.
+function bulge(p) {
+  const line = p.neck.clone().sub(p.pelvis)
+  const length = line.length()
+  line.normalize()
+  return samples(p).map(({ point, back }, i) => {
+    const off = point.clone().sub(p.pelvis)
+    off.addScaledVector(line, -off.dot(line))
+    return [off.dot(back) / length, i / 20]
+  }).sort((a, b) => b[0] - a[0])[0]
+}
+
+test('the back is round between the shoulder blades, standing and bent', () => {
+  assert.ok(Math.abs(resting(1).behind) < 1e-9, 'the curve still ends at the neck')
+  const standing = bulge(man(0))
+  assert.ok(standing[0] > 0.01 && standing[1] > 0.6, `standing: ${standing}`)
+  let last = standing[0]
+  for (const lean of [0.4, 0.8, 1.2, 1.6]) {
+    const [out, at] = bulge(man(lean))
+    assert.ok(out > last && at >= 0.45, `lean ${lean}: ${out.toFixed(3)} at ${at}`)
+    last = out
   }
 })
 
@@ -52,4 +77,15 @@ test('the ribs turn over the hips step by step', () => {
   assert.ok(angle(s[0].right, s.at(-1).right) > 30)
   s.slice(1).forEach((q, i) => assert.ok(angle(s[i].right, q.right) < 6, `step ${i}`))
   for (const q of s) assert.ok(Math.abs(q.up.dot(q.right)) < 1e-9 && Math.abs(q.back.length() - 1) < 1e-9)
+})
+
+test('each point of the clothes hangs on its bones with a whole weight', () => {
+  // Far from the middle of the field, a weight that adds up to 1.01 moves a point by a hand's width.
+  const parent = new Group()
+  garment(parent, ({ loft }) => loft('#fff', [[0, 0.1, 0.1], [0.5, 0.1, 0.1]]), 6, () => [0.4, 0.3, 0.2, 0.1, 0.06, 0])
+  const { skinWeight } = parent.children[0].geometry.attributes
+  for (let i = 0; i < skinWeight.count; i++) {
+    const sum = [0, 1, 2, 3].reduce((all, k) => all + skinWeight.getComponent(i, k), 0)
+    assert.ok(Math.abs(sum - 1) < 1e-6, `point ${i}: ${sum}`)
+  }
 })

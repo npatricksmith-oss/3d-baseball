@@ -783,6 +783,15 @@ export function gameLabels(teams, result) {
   return { codes: [away.code, home.code], names: [away.nickname, home.nickname] }
 }
 
+// One set of destinations for the desktop rail and the phone menu.
+export function leagueSections(hasBox) {
+  return [
+    ['League', ['Hub', 'Schedule', ...(hasBox ? ['Box score'] : []), 'Standings', 'Stats', 'News', 'History']],
+    ['Team', ['My club', 'Roster', 'Lineups', 'Pitching', 'Scouting', 'Front office']],
+    ['Saves', ['Leagues']],
+  ]
+}
+
 // What changes a league. All of it waits while a game that he manages is in progress.
 const CHANGES = ['day', 'watch', 'season', 'club', 'lineup', 'pitching', 'move', 'automatic', 'office', 'manager',
   'trade', 'answer', 'contract', 'choose', 'history']
@@ -791,6 +800,16 @@ export function leagueMenu(pause, watch, backToExhibition) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
   const tabs = el('hub-tabs')
+  const menu = el('hub-menu')
+  function menuOpen(open) {
+    menu.setAttribute('aria-expanded', String(open))
+    menu.textContent = open ? 'Close menu' : 'Menu'
+    if (open) tabs.querySelector('[aria-current]')?.focus()
+    else menu.focus()
+  }
+  menu.onclick = () => {
+    if (!tabs.inert) menuOpen(menu.getAttribute('aria-expanded') !== 'true')
+  }
   const content = el('hub-content')
   const status = el('hub-status')
   const launch = el('league')
@@ -799,7 +818,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
   let managed = null // The live game on screen: a practice game or My club's league game.
   let newsFilter = { scope: 'all', league: null, division: null, clubId: null }
   let tableSorts = new Map()
-  let openPlayer = null
+  let rosterGroup = ''
+  let openPlayer = null, playerOrigin = null
   let draft = null
   let screen = 'Leagues'
   let sheet = null // An older box score, opened from the calendar.
@@ -873,8 +893,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     return true
   }
   el('hub-close').onclick = () => { if (mayLeave()) dialog.close() }
-  dialog.oncancel = (event) => { if (!mayLeave()) event.preventDefault() }
+  dialog.oncancel = (event) => {
+    if (menu.getAttribute('aria-expanded') === 'true' && menu.offsetWidth) {
+      event.preventDefault()
+      menuOpen(false)
+    } else if (!mayLeave()) event.preventDefault()
+  }
   dialog.onclose = () => {
+    if (menu.getAttribute('aria-expanded') === 'true') menuOpen(false)
     if (!watching) history.replaceState(null, '')
   }
 
@@ -895,7 +921,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
       search = {}
     }
     if (isNews(past.key)) past.old = true // Another day can add to it.
-    if (previous?.name !== view.name || previous.myClub !== view.myClub) front.reset()
+    if (previous?.name !== view.name || previous.myClub !== view.myClub) {
+      rosterGroup = ''
+      front.reset()
+    }
     // New orders for the front office change no player and no result, so what was read still holds.
     // Another level of scouting changes every report.
     if (orders && previous.office.scouting === view.office.scouting)
@@ -910,6 +939,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   // A lost response may still mean a successful commit. Offer a read
   // of the saved day so the player can recover without a second write.
   function failed(error, name) {
+    status.setAttribute('role', 'alert')
     status.textContent = error.message + ' '
     if (name) status.append(button('Reopen league', () => load('open', { name })))
     else status.append(button('Retry', () => load('list', {}, 'Leagues')))
@@ -967,6 +997,10 @@ export function leagueMenu(pause, watch, backToExhibition) {
   async function read(action, fields, text) {
     if (pending) return null
     pending = true
+    status.setAttribute('role', 'status')
+    // Making the card inert can move focus to the document while its
+    // statistics load. Keep the active control unless the user moved on.
+    const focus = document.activeElement
     content.inert = tabs.inert = true
     status.textContent = text
     try {
@@ -979,6 +1013,8 @@ export function leagueMenu(pause, watch, backToExhibition) {
     } finally {
       pending = false
       content.inert = tabs.inert = false
+      if (dialog.open && content.contains(focus) && [dialog, document.body].includes(document.activeElement))
+        focus.focus({ preventScroll: true })
     }
   }
 
@@ -989,6 +1025,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       return
     }
     pending = true
+    status.setAttribute('role', 'status')
     content.inert = tabs.inert = true
     const advancing = action === 'day' || action === 'watch' || action === 'finish'
     status.textContent = ['lineup', 'pitching', 'move', 'automatic', 'office', 'trade', 'answer', 'contract', 'manager'].includes(action) ? 'Saving your club…'
@@ -1053,6 +1090,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   async function live(action, fields, text) {
     if (pending) return
     pending = true
+    status.setAttribute('role', 'status')
     content.inert = tabs.inert = true
     status.textContent = text
     try {
@@ -1085,6 +1123,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function practiceForm() {
     const form = node('form')
+    form.className = 'practice-form'
     form.append(node('h2', 'Manage a practice game'),
       node('div', 'You manage ' + club.name + ': pitchers, pinch hitters and runners, fielders, steals and tactics. The game does not count and is not saved.'))
     const select = field(form, 'Opponent', node('select'))
@@ -1116,7 +1155,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function library() {
     const grid = node('div')
-    grid.className = 'hub-grid'
+    grid.className = 'hub-grid league-library'
     const open = node('form')
     open.append(node('h2', 'Continue a league'))
     if (saves.length) {
@@ -1186,7 +1225,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function fixtures(title, games) {
     content.append(node('h2', title))
     if (!games.length) return content.append(node('div', 'No games scheduled.'))
-    content.append(table(['Away', 'Score', 'Home'], games.map((g) => ({
+    content.append(tableWrap(['Away', 'Score', 'Home'], games.map((g) => ({
       mine: g.home === view.myClub || g.away === view.myClub,
       values: [teams.get(g.away).name, g.runs?.join(' – ') ?? 'vs', teams.get(g.home).name],
     }))))
@@ -1244,7 +1283,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       content.append(actions)
     }
     if (!games.length) return content.append(node('div', 'No games on this day.'))
-    content.append(table(['Away', 'Score', 'Home', ''], games.map((g) => {
+    content.append(tableWrap(['Away', 'Score', 'Home', ''], games.map((g) => {
       const box = g.runs && button('Box score', () => load('box', { ...saved(), game: g.id }, 'Box score'))
       if (box) box.disabled = Boolean(ahead)
       return {
@@ -1264,6 +1303,19 @@ export function leagueMenu(pause, watch, backToExhibition) {
     load('season', { ...saved(), season: next })
   }
 
+  function matchup(game) {
+    const heading = node('h2')
+    heading.className = 'matchup'
+    for (const id of [game.away, game.home]) {
+      const team = teams.get(id)
+      const side = node('span')
+      side.append(node('small', team.code + ' · ' + team.w + '–' + team.l), node('b', team.name))
+      if (id === game.home) heading.append(node('em', 'at'))
+      heading.append(side)
+    }
+    return heading
+  }
+
   // My club's league game that he began to manage and has not finished.
   function gameInProgress() {
     const { game: id, inning, top, score, over, changed } = view.live
@@ -1271,7 +1323,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const names = [away, home].map((id) => teams.get(id).name)
     const card = node('section')
     card.className = 'game-day'
-    card.append(node('small', 'Your game in progress · Day ' + view.nextDay), node('h2', names.join(' at ')),
+    card.append(node('small', 'Your game in progress · Day ' + view.nextDay), matchup({ away, home }),
       node('div', [over ? 'Final' : (top ? 'Top ' : 'Bottom ') + inning, names.map((name, i) => name + ' ' + score[i]).join(', ')].join(' · ')))
     const actions = node('div')
     actions.className = 'hub-actions'
@@ -1319,7 +1371,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
       const title = upcoming
         ? teams.get(upcoming.away).name + ' at ' + teams.get(upcoming.home).name
         : club ? 'No game for ' + club.name : 'Follow a club to watch its games in 3D'
-      card.append(node('h2', title))
+      card.append(upcoming ? matchup(upcoming) : node('h2', title))
       const actions = node('div')
       actions.className = 'hub-actions'
       function advance(watch) {
@@ -1332,12 +1384,13 @@ export function leagueMenu(pause, watch, backToExhibition) {
       actions.append(button('Play day ' + view.nextDay, () => advance(false)))
       actions.firstElementChild.className = 'primary'
       const further = node('div')
-      further.className = 'hub-actions'
+      further.className = 'hub-actions play-ahead'
+      further.append(node('strong', 'Play ahead'))
       further.append(button('Play a week', () => playAhead(view.day + 7)))
       if (!view.nextGames.some((g) => g.playoff)) further.append(button('Play to the playoffs', () => playAhead('playoffs')))
       further.append(button('Play to the end of the season', () => playAhead('season')))
-      card.append(actions, further, node('div', 'Each day saves automatically. Replays won’t change your record.' +
-        (upcoming ? ' A game that you manage counts, and you can stop and go on later.' : '')))
+      card.append(actions, node('div', 'Each day saves automatically. Replays won’t change your record.' +
+        (upcoming ? ' A game that you manage counts, and you can stop and go on later.' : '')), further)
       content.append(card)
     }
     if (result) {
@@ -1354,9 +1407,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
 
   function summary() {
     const bar = node('div')
-    bar.className = 'hub-bar'
+    bar.className = 'hub-bar hub-club'
     bar.append(node('h2', club ? club.name + ' · ' + club.w + '–' + club.l : 'Choose a club to follow'))
-    bar.append(button(club ? 'Change club' : 'Choose My club', () => show('My club')))
+    bar.append(button(club ? 'Change club' : 'Choose My club', () => {
+      show('My club')
+      const picker = content.querySelector('.club-choice')
+      if (picker) picker.open = true
+      content.querySelector('form select')?.focus()
+    }))
     content.append(bar)
     if (club) content.append(node('div', [club.league, club.division, view.capRoom + ' cap room'].join(' · ')))
     if (view.alerts.length) {
@@ -1403,11 +1461,44 @@ export function leagueMenu(pause, watch, backToExhibition) {
   // A name that opens the player's card. `text` may say more than the name.
   const nameButton = ({ id, name }, text = name) => button(text, () => showPlayer({ id, name }))
 
+  // Read the team from the saved orders. Opening a player or a section
+  // never submits the separate form for switching clubs.
+  function teamOverview() {
+    const section = node('section')
+    section.className = 'team-overview'
+    const label = node('small', club.league + ' · ' + club.division)
+    section.append(label, node('h2', club.name))
+    const ledger = node('dl')
+    for (const [title, value] of [
+      ['Record', club.w + '–' + club.l], ['Cap room', view.capRoom],
+      ['Active', view.roster.active.length], ['Farm', view.roster.farm.length],
+    ]) {
+      const stat = node('div')
+      stat.append(node('dt', title), node('dd', value))
+      ledger.append(stat)
+    }
+    section.append(ledger)
+    const { rotation, bullpen } = view.pitching
+    const next = nextStarter(view.pitching, rotation.map((p) => p.id))
+    const staff = node('div')
+    staff.className = 'team-staff'
+    for (const [title, player] of [
+      ['Next starter', !view.complete && rotation.find((p) => p.id === next)],
+      ['Closer', bullpen.find((p) => p.role === 'Closer')],
+    ]) {
+      if (!player) continue
+      const row = node('div')
+      row.append(node('small', title), nameButton(player), node('span', conditionOf(player)))
+      staff.append(row)
+    }
+    section.append(staff)
+    content.append(section)
+  }
+
   function myClub() {
     openCard()
     const form = node('form')
-    form.append(node('h2', club?.name ?? 'Pick your club'))
-    if (club) form.append(node('div', [club.league, club.division, club.w + ' wins', club.l + ' losses'].join(' · ')))
+    if (!club) form.append(node('h2', 'Pick your club'))
     const select = field(form, 'My club', node('select'))
     for (const c of view.clubs) select.add(new Option(c.name, c.id, false, c.id === view.myClub))
     submit(form, 'Save club', () => {
@@ -1415,9 +1506,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
       if (confirm('Make ' + teams.get(id).name + ' your club in ' + view.name + '?'))
         load('club', { name: view.name, revision: view.revision, club: id })
     })
-    content.append(form)
-    if (club) gameDay()
-    if (club) winter()
+    if (!club) return content.append(form)
+    teamOverview()
+    const change = node('details')
+    change.className = 'club-choice'
+    change.append(node('summary', 'Change club'), form)
+    content.append(change)
+    gameDay()
+    winter()
   }
 
   function winter() {
@@ -1592,6 +1688,11 @@ export function leagueMenu(pause, watch, backToExhibition) {
     bar.append(head, button('Close', () => {
       openPlayer = page = null
       card.remove()
+      if (playerOrigin?.button.isConnected) {
+        content.scrollTop = playerOrigin.scroll
+        playerOrigin.button.focus({ preventScroll: true })
+      }
+      playerOrigin = null
     }))
     card.append(bar)
     const meta = prospect ? ['Draft prospect', ...stats.playerFacts({ ...prospect, club: null, retired: null })].filter((fact) => fact !== 'Free agent')
@@ -1745,8 +1846,14 @@ export function leagueMenu(pause, watch, backToExhibition) {
     const existing = content.querySelector('[data-player-card]')
     const card = renderPlayerCard()
     if (!card) existing?.remove()
-    else if (existing) existing.replaceWith(card)
-    else content.prepend(card)
+    else if (existing) {
+      const hadFocus = existing.contains(document.activeElement)
+      existing.replaceWith(card)
+      if (hadFocus) card.querySelector('button').focus({ preventScroll: true })
+    } else {
+      content.prepend(card)
+      card.querySelector('button').focus({ preventScroll: true })
+    }
   }
 
   async function readPlayer(season, level) {
@@ -1762,6 +1869,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
   }
 
   function showPlayer(ref) {
+    if (!content.querySelector('[data-player-card]')) {
+      playerOrigin = { button: document.activeElement, scroll: content.scrollTop }
+    }
     openPlayer = ref
     page = null
     drawPlayer()
@@ -1832,6 +1942,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     }
     wrap.append(tbl)
     section.append(wrap)
+    section.className = 'stat-table'
     renderBody()
     return section
   }
@@ -2334,6 +2445,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
   function roster() {
     openCard()
     const { active, farm } = view.roster
+    const toolbar = node('div')
+    toolbar.className = 'hub-actions roster-filter'
+    const filter = field(toolbar, 'Show players', node('select'))
+    filter.add(new Option('All groups', ''))
+    content.append(toolbar)
+    let moveForm
     const jobs = new Map([
       ...view.lineup.bench.map((p) => [p.id, 'Bench']), ...view.lineup.vsRight.map((p) => [p.id, p.position]),
       ...view.pitching.rotation.map((p, i) => [p.id, 'Starter ' + (i + 1)]), ...view.pitching.bullpen.map((p) => [p.id, p.role]),
@@ -2370,7 +2487,12 @@ export function leagueMenu(pause, watch, backToExhibition) {
           (a.rookie ? ' The first contract of ' + a.name + ' starts with the first big-league game day.' : '')
       }
       form.onchange()
-      content.append(form)
+      moveForm = form
+      moveForm.className = 'club-move'
+      toolbar.append(button('Call up a player', () => {
+        moveForm.scrollIntoView({ block: 'nearest' })
+        moveForm.querySelector('select').focus()
+      }))
     }
     const groups = [
       ['Active hitters', active, false], ['Active pitchers', active, true],
@@ -2394,10 +2516,21 @@ export function leagueMenu(pause, watch, backToExhibition) {
         defaultDirs: ['asc', 'asc', 'asc', 'asc', 'desc', 'desc', ...stats.map((name) => name === 'ERA' ? 'asc' : 'desc')],
         csvName: safeFilePart(view.name) + '-s' + view.season + '-' + safeFilePart(title) + '.csv',
       })
-      shown.className = 'stat-table'
-      content.append(node('h2', title + ' (' + players.length + ')'), shown)
+      filter.add(new Option(title, title, false, title === rosterGroup))
+      const group = node('section')
+      group.dataset.roster = title
+      group.hidden = !!rosterGroup && rosterGroup !== title
+      group.append(node('h2', title + ' (' + players.length + ')'), shown)
+      content.append(group)
+    }
+    filter.onchange = () => {
+      rosterGroup = filter.value
+      for (const group of content.querySelectorAll('[data-roster]')) {
+        group.hidden = !!rosterGroup && rosterGroup !== group.dataset.roster
+      }
     }
     content.append(caption('The statistics are this season’s, at the level where the player is now. Overall and Potential are your scouts’ grades: 50 is an average big leaguer, and the range is where the truth is. Press a name for the whole report.'))
+    if (moveForm) content.append(moveForm)
   }
 
   function safeFilePart(value) {
@@ -2665,22 +2798,31 @@ export function leagueMenu(pause, watch, backToExhibition) {
     content.replaceChildren()
     tabs.replaceChildren()
     content.scrollTop = 0
-    el('hub-title').textContent = screen === 'Leagues' ? screen : view.name
+    content.dataset.screen = screen
+    el('hub-title').textContent = screen
     el('hub-season').textContent = screen === 'Leagues' ? '3D Baseball'
-      : 'Season ' + view.season + (view.day ? ' · Day ' + view.day : ' · Opening day')
+      : [view.name, 'Season ' + view.season, view.day ? 'Day ' + view.day : 'Opening day', club?.code].filter(Boolean).join(' · ')
+    menu.hidden = !view
     if (view) {
-      const screens = ['Hub', 'Standings', 'Schedule', 'My club', 'Lineups', 'Pitching', 'Roster', 'Front office', 'Scouting', 'Stats', 'News', 'History']
-      if (view.box || sheet) screens.push('Box score')
-      for (const title of [...screens, 'Leagues']) {
-        const unread = title === 'News' && title !== screen ? (view.news ?? []).filter((item) => isNew(item, view)).length : 0
-        const tab = button(title + (unread ? ' (' + unread + ' new)' : ''), () => {
-          if (title !== screen && !mayLeave()) return
-          if (title === 'Leagues') return load('list', {}, title)
-          show(title)
-        })
-        tab.disabled = title === 'Leagues' && Boolean(ahead)
-        if (title === screen) tab.setAttribute('aria-current', 'page')
-        tabs.append(tab)
+      for (const [group, screens] of leagueSections(view.box || sheet)) {
+        const section = node('div')
+        section.setAttribute('role', 'group')
+        section.setAttribute('aria-label', group)
+        section.append(node('strong', group))
+        for (const title of screens) {
+          const unread = title === 'News' && title !== screen ? (view.news ?? []).filter((item) => isNew(item, view)).length : 0
+          const tab = button(title + (unread ? ' (' + unread + ' new)' : ''), async () => {
+            if (title !== screen && !mayLeave()) return
+            if (menu.getAttribute('aria-expanded') === 'true') menuOpen(false)
+            if (title === 'Leagues') await load('list', {}, title)
+            else show(title)
+            if (!menu.offsetWidth) tabs.querySelector('[aria-current]')?.focus()
+          })
+          tab.disabled = title === 'Leagues' && Boolean(ahead)
+          if (title === screen) tab.setAttribute('aria-current', 'page')
+          section.append(tab)
+        }
+        tabs.append(section)
       }
       tabs.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
@@ -2695,7 +2837,9 @@ export function leagueMenu(pause, watch, backToExhibition) {
     if (screen === 'Standings') {
       const prefix = safeFilePart(view.name) + '-s' + view.season
       for (const [division, clubs] of divisions(view)) {
-        content.append(
+        const group = node('section')
+        group.className = 'standings-group'
+        group.append(
           node('h2', division),
           sortableTable({
             key: 'standings:' + division,
@@ -2706,6 +2850,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
             csvName: prefix + '-' + safeFilePart(division) + '.csv',
           }),
         )
+        content.append(group)
       }
       return
     }
