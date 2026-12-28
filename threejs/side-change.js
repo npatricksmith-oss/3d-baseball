@@ -238,7 +238,11 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
     const isCatcher = pos === 2
     const spread = isCatcher ? -2.0 : ((pos - 5) * 0.45)
     const to = (pos === 1 ? pitchesFrom(actor) : new V(...actor.track[0][1])).setZ(0)
-    const from = doorwayPoint(nextFieldDugout, to, spread)
+    // Reserve the plate-side stairs for the returning bats. A catcher
+    // leaving there walks straight against them even with staggered starts.
+    const from = isCatcher && (struck || deck)
+      ? doorwayPoint(nextFieldDugout, nextFieldDugout.mid, 2)
+      : doorwayPoint(nextFieldDugout, to, spread)
     const dist = Math.hypot(to.x - from.x, to.y - from.y)
     const speed = dist > 45 ? OUTFIELD_JOG_MPS : SIDE_CHANGE_JOG_MPS
 

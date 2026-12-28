@@ -171,16 +171,23 @@ export function buildDugouts(parent, park, sponsors) {
       const shade = p => rubber.clone().multiplyScalar(1 - .84 * ease(p.y, 1, PIT_DEEP))
       box(shade, -pitWall, length + pitWall, 0, back, PIT_FLOOR - .16, PIT_FLOOR)
       box(concrete, -pitWall, length + pitWall, -pitWall, 0, PIT_FLOOR, .015)
-      for (const x of [-pitWall, length]) {
-        box(paint, x, x + pitWall, 0, back, PIT_FLOOR, RAIL_TOP)
-        box(paint, x, x + pitWall, CANOPY_START, back, RAIL_TOP, soffit)
-        box(trim, x, x + pitWall, 0, CANOPY_START, RAIL_TOP, RAIL_TOP + .022)
+      // At each end the adjoining foul wall and its deck meet at the
+      // exported roof height, well above the padded rail. Return the
+      // wall at that full height right to the front plane. The inside
+      // face meets the deck without laying another top face over it.
+      for (const x of [0, length]) {
+        const sign = x === 0 ? 1 : -1
+        add(new T.PlaneGeometry(back, top - PIT_FLOOR)
+          .rotateX(Math.PI / 2).rotateZ(sign * Math.PI / 2)
+          .translate(x, back / 2, (top + PIT_FLOOR) / 2), paint)
+        box(pad, x, x + sign * .036, .004, CANOPY_START, top - .12, top)
+        box(trim, x, x + sign * .038, .004, CANOPY_START, top - .018, top + .003)
       }
       box('#161c23', 0, length, PIT_DEEP, back, PIT_FLOOR, soffit)
-      box('#181f23', -pitWall, length + pitWall, CANOPY_START, back, soffit, top - .006)
-      box(paint, -pitWall, length + pitWall, CANOPY_START, CANOPY_START + .08, soffit - .012, top)
-      box(trim, -pitWall, length + pitWall, CANOPY_START - .003, CANOPY_START + .03, top - .012, top)
-      box(paint, -pitWall, length + pitWall, PIT_DEEP, back, top - .006, top)
+      box('#181f23', 0, length, CANOPY_START, back, soffit, top - .006)
+      box(paint, 0, length, CANOPY_START, CANOPY_START + .08, soffit - .012, top)
+      box(trim, 0, length, CANOPY_START - .003, CANOPY_START + .03, top - .012, top)
+      box(paint, 0, length, PIT_DEEP, back, top - .006, top)
       // The two historic parks retain exposed posts and a masonry ledge.
       if (classic) {
         for (const x of [1.35, length - 1.35]) {

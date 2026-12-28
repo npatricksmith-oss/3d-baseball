@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Raycaster, Vector3 as V } from 'three'
+import { Group, Raycaster, Vector3 as V } from 'three'
+import { boxLayout } from './field-boxes.js'
+import { stadiumDetails } from './park-details.js'
+import { standOutline } from './stands.js'
 import { stairClearance, gateOffset, gateHalfWidth, CANOPY_START, RAIL_TOP, RAIL_STEP } from './dugout-layout.js'
 import { frontage } from './frontage.js'
 import { exportReplay } from './replay-fixtures.js'
@@ -156,4 +159,46 @@ test('only the unrecorded tail drops away through an open dugout, never the roof
       }
     }
   }
+})
+
+test('each dugout return closes the gap to the foul deck from the plate to the camera end', ctx => {
+  let rays = 0, leaks = 0, ends = 0
+  for (const id of ids) {
+    const { park } = exportReplay(1, null, id)
+    const world = new Group()
+    const pits = buildDugouts(world, park)
+    stadiumDetails(world, park, boxLayout(park, standOutline(park)), 2.44)
+    world.updateMatrixWorld(true)
+    const deck = world.getObjectByName('foul-deck')
+    const wells = world.getObjectsByProperty('name', 'photo-well')
+    for (const d of dugoutSpecs(park)) {
+      const shell = pits.getObjectByName(d.team ? 'dugout-home' : 'dugout-away').getObjectByName('dugout-structure')
+      for (const end of [d.from, d.to]) {
+        const dir = d.along.clone().multiplyScalar(end === d.from ? -1 : 1)
+        const wall = park.foulWalls.find(w => w.height && [w.from, w.to].some(p => end.distanceTo(new V(...p)) < 1e-5))
+        assert.equal(wall.height, d.roof)
+        if (end.distanceTo(d.plateOrigin) > .01)
+          assert.ok(wells.some(w => w.position.distanceTo(end.clone().setZ(d.roof)) < 1e-5))
+        for (const depth of [.012, .18, .62, 1.22, 1.89, CANOPY_START - .005, 2.4, 3.18]) {
+          const edge = end.clone().addScaledVector(d.out, depth)
+          // Right outside the opening the existing deck must meet the end
+          // wall at the exported height, even behind the equipment bay.
+          const above = edge.clone().addScaledVector(dir, .015).setZ(3)
+          const cap = new Raycaster(above, new V(0, 0, -1)).intersectObject(deck)
+          assert.ok(cap.some(hit => Math.abs(hit.point.z - d.roof) < 1e-5))
+          // From inside there must be no sightline under that deck. Stop
+          // the ray at the inner face so the camera box can't mask a gap.
+          for (const h of [.08, .555, .59, .78, 1, d.roof - .135, d.roof - .065, d.roof - .005]) {
+            const start = edge.clone().addScaledVector(dir, -.14).setZ(h)
+            if (!new Raycaster(start, dir, 0, .141).intersectObject(shell).length) leaks++
+            rays++
+          }
+        }
+        ends++
+      }
+    }
+  }
+  assert.equal(ends, 124)
+  ctx.diagnostic(ends + ' ends, ' + rays + ' sightlines, ' + leaks + ' gaps')
+  assert.equal(leaks, 0)
 })
