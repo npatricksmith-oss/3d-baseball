@@ -5231,7 +5231,7 @@ mod tests {
         use crate::trade::{Answer, Offer};
         let path = temp("offers");
         let mut league = crate::trade::tests::offered_league();
-        league.week_offer();
+        league.regular_morning();
         let x = league.open_offer().expect("an offer").clone();
         let mut save = Save::create(&path, &league).unwrap();
         save.set_my_club(0).unwrap();
