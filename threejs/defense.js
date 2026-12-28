@@ -647,7 +647,7 @@ function afterForce(event) {
           // He walks off as his hips go, not when they have left his feet behind.
           let start = t
           while (start - 0.05 > settled && gone(start) > 0.1) start -= 0.05
-          change = { next: null, start, end: start + 0.6 }
+          change = { next: null, start, end: start + 0.5 }
           break
         }
     }
