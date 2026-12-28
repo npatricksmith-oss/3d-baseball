@@ -2434,7 +2434,11 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
       heel = pivot.heel
     }
     if (toes && toes > heel) {
-      ankle.addScaledVector(forward(toe), studShift(toes) - studShift(heel))
+      const roll = forward(toe).multiplyScalar(studShift(toes) - studShift(heel))
+      ankle.add(roll)
+      // Reaching up for a fly rolls the ankle around the studs. The
+      // print hasn't moved. Keep the incoming shoe clear until it lands.
+      if (role >= 7 && event.terminal && event.caughtInAir) pulled.add(roll)
       heel = toes
     }
     if (tiptoe && !glove) {

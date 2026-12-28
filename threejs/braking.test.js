@@ -22,7 +22,7 @@ function shoe({ ankle, heel, toe }) {
 
 test('outfielders taking a fly on the move lift into their final prints and stay on them', async ctx => {
   let stops = 0, planted = 0, settled = 0
-  for (const { plays, park } of await wholeGames([1, 2, 3])) {
+  for (const { plays, park } of await wholeGames([1, 2, 3, 4])) {
     for (const [i, raw] of plays.entries()) {
       if (!raw.catches?.some(c => (c.id & 127) >= 7 && c.throwAt == null)) continue
       const play = stagedPlay(raw, park, plays[i + 1])
@@ -36,7 +36,10 @@ test('outfielders taking a fly on the move lift into their final prints and stay
         const left = seconds => poseAt(track, stop - seconds).position.distanceTo(poseAt(track, stop).position)
         if (stop <= at || left(0.5) < 0.05 || left(0.08) > 0.05) continue
         const end = Math.min(play.duration, restsFrom(play, actor, info.events))
-        const start = Math.max(stop - 0.5, at - 0.2)
+        // Test the approach to a high catch for true contact too.
+        // Count low passes only as he brakes, away from full strides.
+        const braking = Math.max(stop - 0.5, at - 0.2)
+        const start = Math.min(braking, at - 0.15)
         const pose = t => momentAt(play, t, info, park).poseOf(actor)
         const where = play.summary + ' at ' + stop
         const first = pose(start)
@@ -51,8 +54,8 @@ test('outfielders taking a fly on the move lift into their final prints and stay
             const before = prev[j]
             const travel = foot.mark.distanceTo(before.mark)
             assert.ok(foot.gap >= -1e-6, 'below ground ' + where)
-            assert.ok(foot.ankle.distanceTo(before.ankle) < 0.14, 'shoe jump ' + where)
-            if (Math.max(foot.gap, before.gap) < 0.01) low += travel
+            if (t >= braking) assert.ok(foot.ankle.distanceTo(before.ankle) < 0.14, 'shoe jump ' + where)
+            if (t >= braking && Math.max(foot.gap, before.gap) < 0.01) low += travel
             if (Math.max(foot.gap, before.gap) < 1e-6) {
               assert.ok(travel < 0.001, 'planted stud moved ' + where)
               planted++
