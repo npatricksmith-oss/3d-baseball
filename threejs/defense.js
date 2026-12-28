@@ -639,7 +639,7 @@ function afterForce(event) {
     let change = null
     if (receivingStance(relayEvent(event))?.stepThrough) {
       const { track } = event.actor
-      const settled = event.at + 0.6
+      const settled = event.at + comesUp(event).times[1] + 0.02
       const spot = poseAt(track, settled).position
       const gone = (t) => poseAt(track, t).position.distanceTo(spot)
       for (let t = settled; t < track.at(-1)[0]; t += 0.05)

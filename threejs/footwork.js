@@ -149,7 +149,7 @@ export const COMES_UP_S = [0.1, 0.58]
 // After the longest ones his chest comes up first, over feet that stay where they are. Votto
 // still has his foot at the bag 0.45 s after the catch (MOTION-REFERENCES.md).
 export const comesUp = (event) => {
-  const long = ease(event.stretchDistance, 1.4, 1.85)
+  const long = ease(event.stretchDistance, 1.25, 1.7)
   const late = 0.32 * long
   return { long, late, times: COMES_UP_S.map((s) => s + late) }
 }

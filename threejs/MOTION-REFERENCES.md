@@ -1757,3 +1757,18 @@ films are the owner's reference films and are not in the repository.
 What fresh checkers still named, after two rounds: Votto swings his free arm wide and brings his hands together at his
 chest, ours lets both arms hang; the real third baseman reaches farther out and his free arm goes higher behind him; the
 real catcher is on his knee before the ball comes, ours often has to take the throw first and then go to the runner.
+
+## Up from a long stretch (December 28)
+
+Votto on a low throw (one of the owner's reference films, not in the repository), beside ours from the same camera angle
+and moment. All angles, distances and times are **by eye**.
+
+| What the film shows | In the viewer |
+| --- | --- |
+| At the catch his chest and his head are above his hips, even with the glove near the dirt. | `HEAD_UP` in `defense.js` |
+| His chest comes up first. He pushes himself up and a little back off the front foot, and that knee opens. | `sitsUp`, `SITS_UP` in `defense.js` |
+| His back foot is still at the bag 0.45 s after the catch. Only then does he bring it in. | `comesUp` in `footwork.js` |
+| His arms hang as he comes up, with the glove low inside his front leg. | `sitsUp` in `defense.js` |
+
+What fresh checkers still named, after three rounds: his hips are lower at the catch, almost at the height of his front
+knee; his arm reaches farther out; his front foot is on its heel with the toes up, ours is flat.

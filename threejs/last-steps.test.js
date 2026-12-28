@@ -83,7 +83,7 @@ test('a man who is out at first runs through it, and one far away eases off, wit
         fitToBase(foot, base)
         assert.ok(Math.abs(cleatRise(foot, bagOffset(foot.ankle, base))) < 0.001)
         assert.ok(catchPose(e.at + 0.07).legs[back].print.distanceTo(foot.print) < 0.001)
-        assert.ok(catchPose(e.at + 0.5).legs[back].print.distanceTo(e.bag) > 0.35)
+        assert.ok(catchPose(e.at + 0.82).legs[back].print.distanceTo(e.bag) > 0.35)
       }
       const saved = run(e.at)
       for (const hz of rates) {

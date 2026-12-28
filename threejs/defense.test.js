@@ -369,8 +369,9 @@ test('the glove-side leg strides out while the other stays on first', () => {
         assert.ok(f.pelvis.clone().sub(s.pelvis).dot(toward) >= -0.12)
         // On film his chest comes up first. His back foot is still at the bag 0.45 s after the catch.
         if (i === 41) {
-          assert.ok(held.ankle.distanceTo(anchor) < 0.05, `his foot left the bag early`)
-          assert.ok(f.neck.z - f.pelvis.z > s.neck.z - s.pelvis.z + 0.1)
+          // One who went up on his toes for a high throw has come down on his heel by now.
+          if (!s.legs[1 - g].heel) assert.ok(held.print.distanceTo(s.legs[1 - g].print) < 0.03, 'his foot left the bag early')
+          assert.ok(f.neck.z - f.pelvis.z > 0.35 * stature)
         }
         if (i >= 108) {
           assert.ok(held.ankle.clone().sub(e.bag).dot(toward) > 0.5)
