@@ -5,6 +5,7 @@ import { shotAt } from './camera.js'
 import { scoreFrame, scoreHistory } from './park-board.js'
 import { review } from './review.js'
 import { caption } from './scoreboard.js'
+import { hitNumbers } from './tracking.js'
 import { umpireSignals } from './umpires.js'
 import { parseToml, readTimeline, savedPlayRecording } from './saved-play.js'
 import { dateText, listPlays, matches, openedPlay, readPlayFiles } from './saved-plays.js'
@@ -105,6 +106,24 @@ test('Broadcast, the calls and the hits fit what happened in the play', () => {
     }
   }
   assert.ok(Object.values(seen).every(Boolean), JSON.stringify(seen))
+})
+
+test('Tracking distinguishes a recorded catch in the air from a pickup without flight spin', () => {
+  let caught = 0, pickedUp = 0
+  for (const { name, data: { plays: [play] } } of opened) {
+    const first = play.catches[0]
+    if (!first || play.pitch.contact == null || play.pitch.call === 'FoulTip') continue
+    const hit = hitNumbers({ ...play, ballSpin: undefined })
+    assert.equal(hit.caught, first.caughtInAir, name)
+    if (first.caughtInAir) {
+      assert.equal(hit.landed, first.at, name)
+      caught++
+    } else {
+      assert.ok(hit.landed <= first.at, name)
+      pickedUp++
+    }
+  }
+  assert.ok(caught && pickedUp, `${caught} caught, ${pickedUp} picked up`)
 })
 
 test('the ballpark has a wall all the way round', () => {

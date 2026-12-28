@@ -8,7 +8,7 @@ import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
-import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, zoneToggles } from './keys.js'
+import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -36,6 +36,8 @@ import { onDeck } from './hitter-walk.js'
 import { breakAfter, isPitchingChange } from './pitching-change.js'
 import { review } from './review.js'
 import { ratingsPanel } from './ratings.js'
+import { trackingPanel } from './tracking-panel.js'
+import { pitchBefore } from './tracking.js'
 import { playStart } from './swing.js'
 import { batterChanged, entersToHit, firstTrip } from './batter-pa.js'
 import { kits as exhibitionKits } from './uniform.js'
@@ -217,6 +219,9 @@ async function start(initial = null) {
     open: openManager,
     play: () => run(true),
   })
+  const tracking = trackingPanel(byId('tracking'), byId('tracking-toggle'), schedule)
+  const trackingToggle = byId('tracking-toggle')
+  trackingToggle.onclick = () => tracking.toggle()
   const ratings = ratingsPanel(byId('ratings'), byId('ratings-toggle'))
   // The box score as far as the replay has shown it, and in a league game the season before it.
   const stats = statsScreen(byId('stats-dialog'), {
@@ -361,6 +366,7 @@ async function start(initial = null) {
     findHighlights()
     byId('scoreboard').hidden = byId('steps').hidden = !inning
     byId('game-info').hidden = !inning
+    trackingToggle.hidden = !inning
     // One play has no box score.
     byId('stats').hidden = !inning || !!data.saved
     showNote()
@@ -1069,6 +1075,10 @@ async function start(initial = null) {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }
+  // For the lines on the field: the last pitch to the same hitter goes beside this one.
+  function trackedPitch() {
+    return inning && tracking.on ? { previous: pitchBefore(data.plays, list.selectedIndex) } : null
+  }
   const replayTag = byId('scoreboard').querySelector('.bug-replay')
   let boardFrame
   function updateBoards(boardTime) {
@@ -1133,11 +1143,12 @@ async function start(initial = null) {
     manager.follow(list.selectedIndex, t >= play.duration && list.selectedIndex === data.plays.length - 1)
     drawSkip()
     ratings.follow(play, fielderOn ? fielderPick.value : null)
+    tracking.follow(data.plays, list.selectedIndex, play, t)
     render(play, t, camera(), info, running, dt, uniforms, weather, zoneOn && !card.visible, {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, deck, orbit,
+      sideChange, deck, orbit, tracking: trackedPitch(),
     })
     if (running) schedule()
   }
@@ -1275,6 +1286,11 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
+    if (inning && event.target.tagName !== 'SELECT' && trackingToggles(event)) {
+      if (!event.repeat) tracking.toggle()
+      event.preventDefault()
+      return
+    }
     if (event.target.tagName !== 'SELECT' && ratings.available && ratingsToggles(event)) {
       if (!event.repeat) ratings.toggle()
       event.preventDefault()
@@ -1338,7 +1354,7 @@ async function start(initial = null) {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, deck, orbit,
+      sideChange, deck, orbit, tracking: trackedPitch(),
     })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')

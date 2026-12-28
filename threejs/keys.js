@@ -54,6 +54,11 @@ export function ratingsToggles(event) {
   return plainKey(event, 'KeyR')
 }
 
+// S shows or hides the Tracking view when focus is not in a text input.
+export function trackingToggles(event) {
+  return plainKey(event, 'KeyS')
+}
+
 // H opens the highlights when focus is not in a text input.
 export function highlightsOpen(event) {
   return plainKey(event, 'KeyH')
