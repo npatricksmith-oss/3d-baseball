@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1069 · The metrics ledger now explains the "NaN" for errors in the full season of 28 December.
 - 2026-12-28 · #1066 · A full league season shows its errors and fielding percentage again: a batter who bunts foul for strike three is now the catcher's putout, and the statistics page no longer prints "NaN".
 - 2026-12-28 · #1068 · Players have a flat collar that lies on the neck, a seat without a split between the buttocks, and slimmer thighs that are straight below a man who stands.
 - 2026-12-28 · #1029 · Players now sit and lean at open dugouts with two sets of stairs, wooden benches and front-row fans along both foul lines in every ballpark.
