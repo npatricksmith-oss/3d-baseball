@@ -510,6 +510,36 @@ test('an inning song yields to the walk-up, which dips for the announcer and rec
   assert.equal(sources.length, 2)
 })
 
+test('the stretch starts once through speed changes and a deliberate replay starts it again', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, inning: 7, top: true }
+  const last = { ...play, pitch: { before, lineScore: {} } }
+  const home = { ...next, pitch: { before: { ...before, top: false, outs: 0 } } }
+  const [start, length] = musicBank.stretch
+  const selected = () => sources.filter(({ startArgs: [, offset] }) =>
+    offset >= start / 1000 && offset < (start + length) / 1000)
+  const plan = { ...change, duration: length / 1000 + 18 }
+  const [chorus, walk] = musicCues(last, home, plan, 1)
+  assert.equal(chorus.track, 'stretch')
+  assert.equal(chorus.offset, start / 1000)
+  assert.equal(walk.kind, 'walkUp')
+  music.select(last, home, plan, 1)
+  const tick = (time, rate = 1, skip = false) => music.update(context, {}, skip, time, rate)
+  assert.ok(tick(chorus.at))
+  assert.ok(tick(chorus.at + .3))
+  assert.ok(tick(chorus.at + .4, 2))
+  assert.ok(tick(chorus.at + .6))
+  assert.equal(selected().length, 1)
+  assert.ok(tick(walk.at + .1))
+  assert.equal(sources.length, 2)
+  assert.equal(selected().length, 1)
+  tick(chorus.at, 1, true)
+  assert.ok(tick(chorus.at))
+  assert.equal(selected().length, 2)
+  assert.deepEqual(selected()[1].startArgs, selected()[0].startArgs)
+})
+
 test('the stretch skips the prelude in a shorter break and preserves the ending before the next song', () => {
   const before = { ...state, inning: 7, top: true, score: [1, 1], bases: [] }
   const last = { ...play, pitch: { before, lineScore: {} } }
