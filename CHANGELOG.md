@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-28 · #1061 · Fixed the scoreboard HUD clipping the bottoms of lowercase letters in the batter and pitcher rows.
 - 2026-12-28 · #1059 · The stadium announcer reads visiting batters’ names in a flatter voice and keeps his enthusiasm for the home team.
 - 2026-12-28 · #1050 · The plate umpire now raises both hands after a pitch to show the count on his fingers, balls on his left hand and strikes on his right.
 - 2026-12-28 · #1052 · Fielders plant their last steps as they slow down, and players sway less when walking.
