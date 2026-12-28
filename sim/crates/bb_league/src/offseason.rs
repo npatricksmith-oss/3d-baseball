@@ -226,6 +226,9 @@ pub struct Front<'a> {
     pub exposure: &'a BTreeMap<PlayerId, Exposure>,
     /// Stop when this club has a choice to make that its [`WinterPlan`] does not hold.
     pub pause: Option<TeamId>,
+    /// The clubs as they were at the season's last game: the year's growth belongs to them.
+    /// None: no player moved since.
+    pub played_for: Option<&'a [Vec<PlayerId>]>,
 }
 
 /// The money rules for an owner's own signings: like every general manager he keeps the
@@ -472,15 +475,19 @@ pub fn turn_over(
     let front_picks = front.picks;
 
     // O1: development. Ages go up.
-    let club_of: BTreeMap<PlayerId, TeamId> = clubs
+    let club_of: BTreeMap<PlayerId, TeamId> = front
+        .played_for
+        .unwrap_or(clubs)
         .iter()
         .enumerate()
         .flat_map(|(t, club)| club.iter().map(move |id| (*id, t as TeamId)))
         .collect();
+    let teaching = crate::develop::teaching(seeds.stream(), teams as u16);
     for p in people.values_mut() {
         let (id, age) = (p.player.id, p.player.age(season));
         let played = share(id);
-        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, dev);
+        let dev = dev.at(&teaching, club_of.get(&id).copied());
+        let changes = develop(p.player.role, &p.blueprint, &mut p.attrs, age, played, &dev);
         let growth = Growth::new(club_of.get(&id).copied(), played, &changes);
         rep.development.insert(id, growth);
     }
@@ -1378,6 +1385,7 @@ impl League {
             fog: self.fog,
             exposure: &exposure,
             pause,
+            played_for: Some(&played_for),
         };
         let mut rep = turn_over(
             &mut self.people,
@@ -1391,7 +1399,10 @@ impl League {
             &order,
             cfg,
             &GenConfig::default(),
-            &DevConfig::default(),
+            &DevConfig {
+                my_club: self.my_club,
+                ..self.dev
+            },
             &model,
             &mut front,
         )?;
@@ -1400,13 +1411,6 @@ impl League {
             return Ok(rep);
         }
         rep.development.retain(|id, _| self.people.contains_key(id));
-        for (t, club) in played_for.iter().enumerate() {
-            for id in club {
-                if let Some(growth) = rep.development.get_mut(id) {
-                    growth.team = Some(t as TeamId);
-                }
-            }
-        }
         self.development = rep.development.clone();
         self.exposure = exposure;
         self.exposure.retain(|id, _| self.people.contains_key(id));
@@ -1603,6 +1607,7 @@ mod tests {
                 fog,
                 exposure: &exposure,
                 pause: None,
+                played_for: None,
             };
             let rep = turn_over(
                 &mut people,
@@ -1686,7 +1691,9 @@ mod tests {
         let checks: [Check; 4] = [
             ("fastball", &|l| l.fastball_mps, 0.06, 0.20, 0.25),
             ("bat speed", &|l| l.bat_speed_mps, 0.10, 0.20, 0.25),
-            ("sprint", &|l| l.sprint_mps, 0.02, 0.05, 0.06),
+            // One year of 41 comes 0.027 to 0.055 m/s from the mean, by the league's seed (six
+            // seeds, with and without clubs that teach better than others).
+            ("sprint", &|l| l.sprint_mps, 0.02, 0.06, 0.06),
             // The startup's last years are offseasons of the same clubs (GitHub issues #315
             // and #319), so the ages start where they stay.
             ("age", &|l| l.mean_age, 0.3, 0.6, 0.5),
@@ -2037,6 +2044,7 @@ mod tests {
                 fog: FogConfig::off(),
                 exposure: &BTreeMap::new(),
                 pause: None,
+                played_for: None,
             };
             // `turn_over` works in place; `League::offseason` runs it on a copy of the league.
             let rep = turn_over(&mut people, &mut clubs, &mut fa, &|_| false, &mut next, &seeds, season, &|_| 1.0, order, cfg, &generator, &dev, &model, &mut front).map_err(|e| (season, e))?;
@@ -2134,6 +2142,7 @@ mod tests {
                 fog: FogConfig::off(),
                 exposure: &BTreeMap::new(),
                 pause: None,
+                played_for: None,
             };
             let rep = turn_over(
                 &mut people,

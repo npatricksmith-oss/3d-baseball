@@ -94,6 +94,7 @@ fn skipper(league: &League, id: u32) -> Value {
 pub fn market(league: &League, club: TeamId) -> Value {
     let lens = scouting::scouts(league);
     let homes = homes(league);
+    let teaching = league.teaching();
     let clubs: Vec<_> = league
         .teams
         .iter()
@@ -104,6 +105,7 @@ pub fn market(league: &League, club: TeamId) -> Value {
             row["style"] = json!(gm.personality.name());
             row["mode"] = json!(gm.mode.name());
             row["manager"] = json!(league.managers[team.id as usize].name());
+            row["teaching"] = json!(teaching[team.id as usize]);
             if let Some(id) = league.skippers.of(team.id) {
                 row["skipper"] = skipper(league, id);
             }

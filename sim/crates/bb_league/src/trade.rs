@@ -1858,7 +1858,14 @@ pub(crate) mod tests {
         // Plain general managers, so the two sides see a player the same way.
         w.gms.iter_mut().for_each(|g| *g = Gm { personality: Personality::Balanced, mode: Mode::Balanced });
         let f = w.floor();
-        let (a, b) = (0 as TeamId, 1 as TeamId);
+        // Two clubs with as many pitchers as hitters.
+        let mut even = (0..30 as TeamId).filter(|t| {
+            let club = f.clubs[usize::from(*t)].iter();
+            club.filter(|id| f.lens.player(**id).role.is_pitcher())
+                .count()
+                == 23
+        });
+        let (a, b) = (even.next().unwrap(), even.next().unwrap());
         let by_worth = |t: TeamId| {
             let mut v = f.clubs[t as usize].clone();
             v.sort_by(|x, y| f.worth(t, *y).total_cmp(&f.worth(t, *x)).then(x.cmp(y)));
@@ -2537,6 +2544,18 @@ pub(crate) mod tests {
         other
             .offseason(&crate::offseason::OffConfig::default())
             .unwrap();
+        let levels = l.teaching();
+        assert_ne!(
+            levels[0], levels[1],
+            "two clubs that teach alike show nothing"
+        );
+        for id in rec.offer.a_gives.iter().chain(&rec.offer.b_gives) {
+            assert_eq!(
+                l.development.get(id),
+                other.development.get(id),
+                "a trade in the winter changes no man's year"
+            );
+        }
         assert_eq!(
             l.awards, other.awards,
             "a trade in the winter moves no award"

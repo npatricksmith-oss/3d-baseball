@@ -137,8 +137,6 @@ fn swap(l: &League, m: &ValueModel, s: &mut Side, arm: &str, best: bool, n: usiz
                 man.perception = new.perception;
                 man.discipline = new.discipline;
                 man.who.bats = new.who.bats;
-                (man.run_speed, man.run_tau) = (new.run_speed, new.run_tau);
-                man.jump_read_s = new.jump_read_s;
             }
             s.paper[0] = sum / SEASON;
         }
@@ -151,6 +149,9 @@ fn swap(l: &League, m: &ValueModel, s: &mut Side, arm: &str, best: bool, n: usiz
                 let new = player_spec(p, man.who.position, 0, 0);
                 man.fielder = new.fielder;
                 man.who.throws = new.who.throws;
+                // His paper has his legs in it, so he runs with them too.
+                (man.run_speed, man.run_tau) = (new.run_speed, new.run_tau);
+                man.jump_read_s = new.jump_read_s;
             }
             s.paper[1] = sum / SEASON;
         }

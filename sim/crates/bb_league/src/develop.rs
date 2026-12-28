@@ -5,6 +5,8 @@
 use crate::attr::{ATTR_COUNT, AgeFamily, Attr, Attrs, grade_of, value_of};
 use crate::player::{Blueprint, TeamId};
 use crate::role::Role;
+use crate::stream::{rng, shuffle};
+use bb_math::Purpose;
 
 /// The age a player's climb starts from (§4.2: the gap is measured at 18).
 pub const CLIMB_START_AGE: f64 = 18.0;
@@ -78,18 +80,76 @@ pub struct DevConfig {
     pub share_floor: f64,
     /// Playing time counts through this age; above it he gets all of the climb.
     pub share_age_max: i32,
+    /// How much better the best clubs teach than an average one: their young players climb this
+    /// much more of the way, and those of the worst clubs this much less [E] (#966). 0: every
+    /// club is average.
+    pub club_spread: f64,
+    /// The owner's club, which is average.
+    pub my_club: Option<TeamId>,
+    /// The part of the year's climb that a player's club gets out of him (1: an average club).
+    pub climb: f64,
 }
 
 impl Default for DevConfig {
     fn default() -> Self {
-        Self { share_floor: 0.6, share_age_max: 25 }
+        Self {
+            share_floor: 0.6,
+            share_age_max: 25,
+            club_spread: CLUB_SPREAD,
+            my_club: None,
+            climb: 1.0,
+        }
     }
 }
 
+/// [`DevConfig::club_spread`] of a new league. Set to MLB's clubs with equal payrolls
+/// (docs/calibration/2026-12-26-clubs-apart.md, section 9).
+pub const CLUB_SPREAD: f64 = 0.15;
+/// The best clubs' level; the worst have its negative.
+const BEST: i32 = 2;
+
+/// How well each club teaches its young players, from -2 to 2, with as many clubs at each level
+/// as at any other. Drawn from the league's seed (stream `ClubTeaching`), so it never changes.
+pub fn teaching(stream_seed: u64, teams: u16) -> Vec<i32> {
+    let (n, levels) = (i32::from(teams), 2 * BEST + 1);
+    let mut all: Vec<i32> = (0..n)
+        .map(|i| (2 * i + 1) * levels / (2 * n) - BEST)
+        .collect();
+    shuffle(
+        &mut rng(stream_seed, Purpose::ClubTeaching, 0, 0, 0),
+        &mut all,
+    );
+    all
+}
+
 impl DevConfig {
+    /// How well club `team` teaches, from -2 to 2. `clubs` is [`teaching`].
+    pub fn level(&self, clubs: &[i32], team: TeamId) -> i32 {
+        if self.club_spread == 0.0 || self.my_club == Some(team) {
+            0
+        } else {
+            clubs[usize::from(team)]
+        }
+    }
+
+    /// These numbers for a player of club `team` (none: a free agent, who learns as at an
+    /// average club).
+    pub fn at(&self, clubs: &[i32], team: Option<TeamId>) -> DevConfig {
+        let level = team.map_or(0, |t| self.level(clubs, t));
+        DevConfig {
+            climb: 1.0 + self.club_spread * f64::from(level) / f64::from(BEST),
+            ..*self
+        }
+    }
+
     /// The multiplier m on the year's climb for a player of `age` with playing-time `share`.
     pub fn climb_multiplier(&self, age: i32, share: f64) -> f64 {
-        if age <= self.share_age_max { self.share_floor + (1.0 - self.share_floor) * share.clamp(0.0, 1.0) } else { 1.0 }
+        let played = if age <= self.share_age_max {
+            self.share_floor + (1.0 - self.share_floor) * share.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        played * self.climb
     }
 }
 
@@ -287,6 +347,71 @@ mod tests {
         assert!(regular.grade(attr, role) < r0 - 5.0);
         // Half playing time gives 80% of the climb.
         assert!((cfg.climb_multiplier(20, 0.5) - 0.8).abs() < 1e-12 && cfg.climb_multiplier(26, 0.0) == 1.0);
+    }
+
+    /// §5.2 item 1.6: some clubs teach better than others (#966). As many clubs are good at it
+    /// as bad, the owner's club and a free agent are average, and with a spread of 0 all are.
+    #[test]
+    fn young_players_climb_more_at_a_club_that_teaches_well() {
+        let clubs = teaching(5, 30);
+        assert_eq!(clubs, teaching(5, 30));
+        assert_ne!(clubs, teaching(6, 30));
+        for level in -2..=2 {
+            assert_eq!(clubs.iter().filter(|x| **x == level).count(), 6);
+        }
+        for teams in 2..30 {
+            assert_eq!(teaching(1, teams).iter().sum::<i32>(), 0, "{teams} clubs");
+        }
+        let cfg = DevConfig {
+            club_spread: 0.2,
+            ..DevConfig::default()
+        };
+        let team = |level| clubs.iter().position(|x| *x == level).unwrap() as TeamId;
+        let climb = |cfg: DevConfig, team| cfg.at(&clubs, team).climb_multiplier(26, 1.0);
+        for (level, want) in [(2, 1.2), (1, 1.1), (0, 1.0), (-1, 0.9), (-2, 0.8)] {
+            assert!((climb(cfg, Some(team(level))) - want).abs() < 1e-12);
+        }
+        assert_eq!(climb(cfg, None), 1.0);
+        assert_eq!(
+            climb(
+                DevConfig {
+                    my_club: Some(team(2)),
+                    ..cfg
+                },
+                Some(team(2))
+            ),
+            1.0
+        );
+        assert_eq!(
+            climb(
+                DevConfig {
+                    club_spread: 0.0,
+                    ..cfg
+                },
+                Some(team(2))
+            ),
+            1.0
+        );
+
+        let (role, bp) = (1..500)
+            .map(sample)
+            .find(|(r, b)| !r.is_pitcher() && b.bloom.abs() < 0.3)
+            .unwrap();
+        let at = |level| {
+            let mut a = scheduled(role, &bp, 18);
+            (18..=26).for_each(|age| {
+                drop(develop(
+                    role,
+                    &bp,
+                    &mut a,
+                    age,
+                    1.0,
+                    &cfg.at(&clubs, Some(team(level))),
+                ))
+            });
+            a.grade(Attr::BatSpeed, role)
+        };
+        assert!(at(2) > at(0) && at(0) > at(-2));
     }
 
     /// §5.3: "for a pitcher about a quarter mph a year, then a half".

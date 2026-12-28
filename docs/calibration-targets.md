@@ -470,7 +470,7 @@ Season-level spreads are an output of attribute spread plus physical noise. They
 | B4.2 | SD of K%, batters with ≥ 500 PA | 5.5 pp | 3.5–8 pp |
 | B4.3 | League HR leader | 45–55 HR | 30–70 |
 | B4.4 | SD of ERA, pitchers with ≥ 150 IP | 0.75 | 0.5–1.1 |
-| B4.5 | SD of team win% | .070 | .050–.090 |
+| B4.5 | SD of team win% ([equal payroll cap](calibration/2026-12-26-clubs-apart.md#8-the-goal-with-equal-money): MLB's own is .071) | .063 | .050–.080 |
 | B4.6 | Correlation of player wOBA, first half vs second half (≥ 250 PA each) | ~0.35 | 0.20–0.55 |
 | B4.7 | Pythagorean exponent fit to runs scored/allowed | ~1.83 | 1.6–2.1 |
 

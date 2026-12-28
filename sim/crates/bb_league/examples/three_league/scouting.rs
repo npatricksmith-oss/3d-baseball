@@ -304,7 +304,9 @@ mod tests {
                     if skill[1].is_null() {
                         closed += 1;
                     } else {
-                        let best = holds(&skill[1], person.blueprint.peak.grade(attr, role));
+                        // A club that teaches well can bring him past the best he was born for.
+                        let born = person.blueprint.peak.grade(attr, role);
+                        let best = holds(&skill[1], born.max(person.attrs.grade(attr, role)));
                         assert!(
                             best[0] >= now[0] || best[0] == best[2],
                             "{name}: {now:?} {best:?}"

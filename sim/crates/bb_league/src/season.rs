@@ -315,6 +315,9 @@ pub struct League {
     /// Do the computer clubs give regulars days off ([`crate::rest`])? `false` only while a day
     /// from before they did is built again ([`crate::save::Save::restore_played`]).
     pub days_off: bool,
+    /// How players develop, and how far the clubs differ in it (#966). A league from before
+    /// that has clubs that are all alike ([`DevConfig::club_spread`] 0).
+    pub dev: DevConfig,
     /// Who they are, and the managers with no club. A club's manager has its style of `managers`.
     pub skippers: crate::skipper::Skippers,
     /// The rookies whose clocks started on the last day played, for the save to take. Not
@@ -916,6 +919,7 @@ impl League {
             skippers: crate::skipper::Skippers::new(seeds.stream(), &managers, season),
             managers,
             days_off: true,
+            dev: DevConfig::default(),
             debuts: Vec::new(),
             gm_cfg: crate::gm::GmConfig::default(),
             trade_cfg: crate::trade::TradeConfig::default(),
@@ -958,6 +962,18 @@ impl League {
             honor_cfg: crate::honors::HonorConfig::default(),
             arms: BTreeMap::new(),
         })
+    }
+
+    /// How well each club teaches its young players now, from -2 to 2 ([`crate::develop`]). The
+    /// owner's club is average (0).
+    pub fn teaching(&self) -> Vec<i32> {
+        let teams = self.teams.len() as u16;
+        let clubs = crate::develop::teaching(self.seeds.stream(), teams);
+        let dev = DevConfig {
+            my_club: self.my_club,
+            ..self.dev
+        };
+        (0..teams).map(|t| dev.level(&clubs, t)).collect()
     }
 
     pub fn regular_season_over(&self) -> bool {
@@ -1843,6 +1859,9 @@ impl League {
         self.managers.iter().for_each(|m| e.u8(*m as u8));
         self.skippers.encode(&mut e);
         self.encode_honors(&mut e);
+        if self.dev.club_spread != 0.0 {
+            e.u64(self.dev.club_spread.to_bits());
+        }
         e.u8(self.fog.on as u8);
         for (_, x) in self.fog.numbers() {
             e.u64(x.to_bits());

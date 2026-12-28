@@ -431,6 +431,7 @@ fn settle(
             fog,
             exposure: &exposure,
             pause: None,
+            played_for: None,
         };
         let lens = Lens::truth(people, season);
         let market = Market::new(&lens, teams, model, &money);

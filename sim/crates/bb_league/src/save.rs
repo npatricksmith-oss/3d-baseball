@@ -1227,6 +1227,10 @@ fn read_my_club(conn: &Connection) -> Result<Option<TeamId>, SaveError> {
     club.map_err(|_| SaveError::Damaged("invalid my_club".into()))
 }
 
+/// The `league_config` key of [`crate::develop::DevConfig::club_spread`], as the bits of its
+/// `f64`. A save from before 2026-12-28 does not have it: its clubs all teach alike.
+const CLUB_SPREAD: &str = "dev_club_spread";
+
 /// A yes or no of a club's front office that an older save does not have (no).
 fn own_switch(conn: &Connection, key: &str) -> Result<bool, SaveError> {
     let sql = "SELECT value FROM league_config WHERE key = ?1";
@@ -1445,6 +1449,10 @@ impl Save {
         for (k, v) in league.fog.numbers() {
             tx.execute("INSERT INTO league_config VALUES (?1, ?2)", params![k, v.to_bits() as i64])?;
         }
+        tx.execute(
+            "INSERT INTO league_config VALUES (?1, ?2)",
+            params![CLUB_SPREAD, league.dev.club_spread.to_bits() as i64],
+        )?;
         tx.execute("INSERT INTO league_state VALUES (1, ?1, 0, 0, 0, NULL, ?2)", params![league.season, league.next_player_id])?;
         for t in &league.teams {
             tx.execute("INSERT INTO team VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)", params![t.id, t.city, t.nickname, t.abbr, t.league, t.division, t.rival])?;
@@ -1752,6 +1760,10 @@ impl Save {
             gms,
             managers,
             days_off: true,
+            dev: crate::develop::DevConfig {
+                club_spread: fog_number(CLUB_SPREAD).unwrap_or(0.0),
+                ..Default::default()
+            },
             farm,
             return_day,
             pool_since,
@@ -4584,6 +4596,36 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
+    /// A new league keeps how far its clubs differ in teaching. One from before that (#966) has
+    /// clubs that all teach alike, and so has a league with the number set to 0.
+    #[test]
+    fn only_a_new_league_has_clubs_that_teach_better_than_others() {
+        let path = temp("teaching");
+        let league = League::new(5, 4, 12).unwrap();
+        assert!(league.teaching().iter().any(|level| *level != 0));
+        let mut save = Save::create(&path, &league).unwrap();
+        let owned = league.teaching().iter().position(|x| *x != 0).unwrap() as TeamId;
+        save.set_my_club(owned).unwrap();
+        save.close().unwrap();
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!((l.dev, l.digest()), (league.dev, league.digest()));
+        assert_eq!(l.teaching()[usize::from(owned)], 0);
+        assert!(l.teaching().iter().any(|level| *level != 0));
+
+        let old = format!("DELETE FROM league_config WHERE key = '{CLUB_SPREAD}';");
+        save.conn.execute_batch(&old).unwrap();
+        let tx = save.conn.unchecked_transaction().unwrap();
+        seal(&tx, league.season).unwrap();
+        tx.commit().unwrap();
+        save.close().unwrap();
+        let (save, l) = Save::open(&path).unwrap();
+        assert_eq!(l.dev.club_spread, 0.0);
+        assert_eq!(l.teaching(), [0; 4]);
+        assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
+        save.close().unwrap();
+        std::fs::remove_file(&path).ok();
+    }
+
     /// Trades made before a league is saved are in the save (review finding 10).
     #[test]
     fn a_trade_before_the_save_is_kept() {
@@ -5189,7 +5231,7 @@ mod tests {
         use crate::trade::{Answer, Offer};
         let path = temp("offers");
         let mut league = crate::trade::tests::offered_league();
-        league.week_offer();
+        league.regular_morning();
         let x = league.open_offer().expect("an offer").clone();
         let mut save = Save::create(&path, &league).unwrap();
         save.set_my_club(0).unwrap();
