@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closeupToggles, spaceToggles, statsOpens, typesText, zoneToggles } from './keys.js'
+import { closeupToggles, spaceToggles, statsOpens, trackingToggles, typesText, zoneToggles } from './keys.js'
 
 const space = (target, mods = {}) => ({ code: 'Space', key: ' ', target, ...mods })
 const zKey = (target, mods = {}) => ({ code: 'KeyZ', key: 'z', target, ...mods })
@@ -65,6 +65,9 @@ test('C toggles the fielder close-up outside text inputs and ignores modifiers',
   assert.equal(closeupToggles(cKey(body)), true)
   assert.equal(closeupToggles(zKey(body)), false)
   for (const target of textBoxes) assert.equal(closeupToggles(cKey(target)), false, target.tagName)
+  assert.equal(trackingToggles({ code: 'KeyS', target: body }), true)
+  assert.equal(trackingToggles(cKey(body)), false)
+  for (const target of textBoxes) assert.equal(trackingToggles({ code: 'KeyS', target }), false, target.tagName)
   for (const mod of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey'])
     assert.equal(closeupToggles(cKey(body, { [mod]: true })), false, mod)
 })

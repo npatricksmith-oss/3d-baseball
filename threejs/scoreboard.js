@@ -281,7 +281,7 @@ const PITCH_TYPE_NAMES = {
   Splitter: 'Splitter',
 }
 
-function formatPitchType(raw) {
+export function formatPitchType(raw) {
   if (raw == null) return ''
   if (Object.hasOwn(PITCH_TYPE_NAMES, raw)) return PITCH_TYPE_NAMES[raw]
   if (typeof raw === 'string') return raw.trim()
