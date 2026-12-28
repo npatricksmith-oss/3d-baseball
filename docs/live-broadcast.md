@@ -2,15 +2,21 @@
 
 In a 1440 × 810 window the field now has **755 pixels of height**, up from **632**. The camera, Play and Playback share one bar. The score stays above the field on phones. The same 390 × 844 and 844 × 390 screens keep 682 and 279 pixels of field height respectively.
 
+## Reading the matchup
+
+![Current score box with Batter and Pitcher spelled out and the pitch count under the position](media/live-broadcast/matchup.png)
+
+**Batter** starts with the spot in the order. **1. ROGERS 2B** means Rogers bats first and plays second base. The **Pitcher** row puts the pitch count directly below the position. The rows share a left edge for each label, player and detail, even when the pitch count reaches three digits.
+
 ## Launcher comparison
 
-These are Chromium captures from the Three.js launcher. The before and after views use the same opening matchup in fresh disposable leagues. A second game demonstrates a substitution. No personal saves were used. The earlier screen is first in each pair.
+These Chromium captures from the Three.js launcher show the initial redesign, before the matchup labels changed. The before and after views use the same opening matchup in fresh disposable leagues. A second game demonstrates a substitution. No personal saves were used. The earlier screen is first in each pair.
 
 ### Desktop, before and after
 
 ![Earlier two bars with the play list, timeline and duplicate pitcher line, followed by one bar with Playback](media/live-broadcast/desktop.webp)
 
-The leadoff hitter wears number 2. The score now says **1st 2B**, his place in the order and position. His introductory card still identifies his uniform. After the pitch, the score keeps the count, number of pitches, speed and type. Names share a left edge. Runs, pitch counts and speeds have separate right edges with tabular figures.
+The leadoff hitter wears number 2. His introductory card identifies his uniform. After the pitch, the score keeps the count, number of pitches, speed and type. Runs and speeds use right-aligned tabular figures.
 
 ![The first pitch at the plate with count and pitch details in the score](media/live-broadcast/end.webp)
 
@@ -24,7 +30,7 @@ Playback pauses the game. Choose the play, seek or step, jump to a bookmark, cha
 
 ### Pinch hitter
 
-The manager sends David Allen to bat for Angel Suarez. The score changes from **Suarez 1st DH** to **Allen 1st PH** as soon as the order is accepted. The paused scene stays on the original image until Play ball brings in the replacement. The jersey number on the walk-up card is independent of the batting order.
+The manager sends David Allen to bat for Angel Suarez. The score now changes from **1. SUAREZ DH** to **1. ALLEN PH** as soon as the order is accepted. The paused scene stays on the original image until Play ball brings in the replacement. The jersey number on the walk-up card is independent of the batting order.
 
 ![Starter and accepted substitute, both in the first batting slot](media/live-broadcast/substitution.webp)
 

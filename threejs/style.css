@@ -547,7 +547,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   color: var(--soft);
   font-size: .95em;
 }
-/* Keep both names on the same edge, even with a two-digit count or a long name. */
+/* Both rows share the same role, player and detail columns, even at 100 pitches. */
 #scoreboard .bug-footer {
   margin-top: 0.15em;
   background: var(--ink);
@@ -555,7 +555,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 }
 #scoreboard .bug-footer div {
   display: grid;
-  grid-template-columns: 2.25em minmax(0, 1fr) 4.5em 8.65em;
+  grid-template-columns: 2.85em minmax(0, 1fr) 4.6em 7.85em;
   align-items: center;
   height: 1.7em;
   padding-inline: .35em .55em;
@@ -586,12 +586,12 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #scoreboard :is(.bug-batter-about, .bug-pitcher-count) {
   grid-column: 3;
   padding-left: .35em;
+  text-align: left;
 }
-#scoreboard .bug-pitcher-count { text-align: right; }
 #scoreboard .bug-pitcher-speed {
   grid-column: 4;
   display: grid;
-  grid-template-columns: 3.5em 1fr;
+  grid-template-columns: 3.15em 1fr;
   gap: .3em;
   align-items: center;
 }

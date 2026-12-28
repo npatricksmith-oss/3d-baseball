@@ -34,6 +34,14 @@ def walkthrough(page):
         for selector in selectors:
             assert find(selector).evaluate("e => e.scrollWidth <= e.clientWidth"), selector
 
+    # Compare the text itself. Right-aligned text can shift inside two identical cells.
+    def left(selector):
+        return find(selector).evaluate("""element => {
+            const range = document.createRange()
+            range.selectNodeContents(element)
+            return range.getBoundingClientRect().left
+        }""")
+
     page.on("dialog", confirm)
     expect(find("#league")).to_be_visible()
     find("#view").select_option("birds-eye")
@@ -127,7 +135,17 @@ def walkthrough(page):
     expect(find("#league")).to_have_text("Back to Hub")
     expect(find("#weather")).to_be_hidden()
     assert "#" not in find("#scoreboard").text_content()
-    expect(find(".bug-batter-about")).to_contain_text("1st")
+    play, = recording["plays"]
+    pitch = play["pitch"]
+    slot = play["batter"] & 255
+    surname = pitch["batter"].split(" ", 1)[-1]
+    expect(find(".bug-footer .role")).to_have_text(["Batter", "Pitcher"])
+    expect(find(".bug-batter")).to_have_text(f"{slot}. {surname}")
+    expect(find(".bug-batter-about")).to_have_text(pitch["batterPosition"])
+    page.evaluate("document.fonts.ready")
+    fits(".bug-footer div:first-child .role", ".bug-footer div:last-child .role",
+         ".bug-batter-about", ".bug-pitcher-count")
+    assert abs(left(".bug-batter-about") - left(".bug-pitcher-count")) < 0.5
     expect(find(".bug-pitches")).to_have_text("P: 0")
     page.set_viewport_size({"width": 844, "height": 390})
     find("#manager-open").tap()

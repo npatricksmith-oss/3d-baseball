@@ -273,12 +273,13 @@ smaller, and the other with it. Its lettering ships with the viewer (`fonts/`).
 
 Two lines under the box name the men at work, each on his club's color:
 
-- **The batter** shows his last name, place in the order (1st through 9th),
-  position, batting average and his day so far, such as
+- **Batter** shows his place in the order (1 through 9), last name and position,
+  as in **1. ROGERS 2B**, then his batting average and his day so far, such as
   “1-3, HR, 2 RBI”. His day changes when the play ends. The average is his regular season before this game, the same figure as on the
   change-of-sides banner. It shows only in league games and once he has an at-bat this season.
   Exhibition players have no season.
-- **The pitcher** shows his last name, pitches thrown and the speed and type of his last pitch, such as
+- **Pitcher** shows his last name, pitches thrown directly under the batter’s position,
+  and the speed and type of his last pitch, such as
   “81 mph Slider”. They change when the ball reaches the plate or the bat, and stay until his next pitch
   gets there. The count and velocity have separate columns, so a long name cannot hide them.
 
