@@ -4,6 +4,7 @@
 import { Vector3 } from 'three'
 import { shoulderCap, solveArm } from './arms.js'
 import { canGather, gathersToss } from './exchange.js'
+import { PART } from './easy-throw.js'
 import { ease } from './axes.js'
 import { profile } from './profiles.js'
 
@@ -50,6 +51,7 @@ function* withdrawal(event, start, sample) {
 
   const span = event.throwAt - start
   const position = event.actor.id & 127
+  const returning = position === 1 && span >= 0.7 && event.kind === 'easy'
   // Test the direction halfway through the bare hand's 100 ms reach
   // in tags.js. When the ball heads out through the mouth, only the
   // local leather needs to flex. On a slow return from the mound the
@@ -62,8 +64,27 @@ function* withdrawal(event, start, sample) {
       if (position !== 1 || span < 0.7) return null
       const late = probe(start + 0.54 * span)
       yield
-      if (!late.point || late.point.x < -0.04) return null
+      if (!late.point || late.point.x < -0.04) {
+        if (!returning) return null
+        const apart = probe(event.throwAt + PART[0] - 0.035)
+        yield
+        if (!apart.point || apart.point.x < -0.04) return null
+      }
     }
+  }
+  // A pitcher can bring the hands back together as he sets. Resolve
+  // the exit and the turn into the throw at a finer cadence than the
+  // intervening hold, skipping ahead when the hands are well apart.
+  if (returning) {
+    const turn = event.throwAt + PART[0] - 0.12
+    for (let t = start; t < event.throwAt + PART[1];) {
+      const { distance } = probe(t, true)
+      yield
+      if (t < start + 0.085) t += 0.04
+      else if (t >= turn) t += 0.03
+      else t = Math.min(turn, t + (distance < 0.19 ? 0.08 : 0.25))
+    }
+    return { points, wrist, width: 0.095 }
   }
   // A rushed throw across the heel needs a fixed turn fitted to the
   // whole close pass. End a quick feed once the hand is out of reach.
@@ -117,7 +138,7 @@ function* plan(event, start, sample) {
   }
   const path = yield* withdrawal(event, start, sample)
   if (!path) return null
-  const { points, wrist } = path
+  const { points, wrist, width = 0.024 } = path
   let diagonal = cuff.clone().normalize()
   let choice = fit(points, wrist, diagonal)
   // A throw across the body can take the ball back under the heel.
@@ -140,8 +161,8 @@ function* plan(event, start, sample) {
     const pad = 0.008 * ease(-z, 0.055, 0.088) + scoop
     row.flex = Math.min(allowance + pad, Math.max(0, give + pad)) * (1 - ease(Math.abs(y), 0.085, 0.14)) * near
   }
-  const settle = Math.min((points.at(-1)?.t ?? start) + 0.024, event.throwAt - 0.105)
-  return { turn, tilt, points, settle, diagonal }
+  const settle = Math.min((points.at(-1)?.t ?? start) + width, event.throwAt - 0.105)
+  return { turn, tilt, points, settle, diagonal, width }
 }
 
 // Spread the probe poses over the flight. A seek straight to the throw
@@ -202,7 +223,7 @@ export function openForTransfer(mesh, pose) {
   mesh.rotateY(tip)
   let flex = 0, lift = 0
   for (const row of points) {
-    const pulse = 1 - ease(Math.abs(t - row.t), 0.01, 0.055)
+    const pulse = 1 - ease(Math.abs(t - row.t), 0.01, 0.031 + opening.width)
     flex = Math.max(flex, row.flex * pulse)
     lift = Math.max(lift, row.lift * pulse)
   }

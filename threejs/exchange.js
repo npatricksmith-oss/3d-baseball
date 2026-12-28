@@ -67,7 +67,13 @@ export function gatherToss(pose, event, t) {
   const mitt = pose.arms[pose.gloveArm]
   const hand = pose.arms[1 - pose.gloveArm]
   guide(mitt, pocket, weight, pose.chest, -side, 0.343 * stature, 0, bent)
-  guide(hand, palm, weight * ease(t, event.at + 0.025, meet - 0.085), pose.chest, side, 0.343 * stature, 0, bent)
+  // A running fielder can already be upright with one knee still at
+  // the belt. Keep the throwing elbow out over that knee until the
+  // hands part. Only the elbow pole changes, never the ball target.
+  const knee = Math.max(...pose.legs.map((leg) => leg.knee.z - leg.hip.z)) / stature
+  const raised = ease(knee, -0.31, -0.12) * (1 - ease(t, meet + 0.035, meet + 0.105))
+  const elbow = lerp(bent, 1, 0.65 * raised)
+  guide(hand, palm, weight * ease(t, event.at + 0.025, meet - 0.085), pose.chest, side, 0.343 * stature, 0, elbow)
   pose.glove.turn = lerp(pose.glove.turn ?? 0, 0, weight)
   pose.glove.roll = lerp(pose.glove.roll, 0.19, weight)
   pose.glove.hinge = lerp(pose.glove.hinge, 0.53, weight)

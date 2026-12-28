@@ -11,6 +11,8 @@ import { canGather } from './exchange.js'
 import { flips } from './flip-throw.js'
 import { prepareOpening, trackTransfer } from './glove-transfer.js'
 import { mitt } from './hands.js'
+import { stagedPlay } from './moment.js'
+import { fromTheMound } from './on-the-mound.js'
 import { reels } from './movement-fixtures.js'
 import { reel } from './pool-games.js'
 import { profile } from './profiles.js'
@@ -219,6 +221,81 @@ test('the leather clears the moving ball through the whole exchange on either ha
   ctx.diagnostic(`${count} transfers, ${samples} ball and glove checks, ${returns} distant release checks`)
 })
 
+// A pitcher setting for an easy return can brush past the heel a
+// second time. A direct seek must fit that pass without replaying
+// every 8 ms of the intervening hold. Count pose solves, not wall time.
+test('a slow pitcher return clears the ball without sampling the whole hold', (ctx) => {
+  const checks = [false, true].map((far) => clearance(1, far))
+  let count = 0, samples = 0, most = 0
+  for (const seed of [5, 29, 40, 41, 48]) {
+    const { plays, park } = wholeGame(seed)
+    for (const [i, recording] of plays.entries()) {
+      if (!recording.catches?.some((c) => c.throwAt != null)) continue
+      const returns = (e) => (e.actor.id & 127) === 1 && e.kind === 'easy' &&
+        e.throwAt - e.at >= 0.95 && !e.reachOnly && !bareHanded(e)
+      if (!review(recording).events.some(returns)) continue
+      const play = stagedPlay(recording, park, plays[i + 1])
+      const { events, timing } = review(play)
+      const contact = timing?.contact ?? 0
+      const level = fromTheMound(play, events, contact, park) ?? { play, events }
+      for (const event of level.events.filter(returns)) {
+        const { at, throwAt, actor } = event
+        const get = (t) => fieldingAt(level.play, level.events, t, contact, park.base, park)
+        let probes = 0
+        const sample = (t) => {
+          probes++
+          return get(t).pose
+        }
+        const previous = checks.map(() => ({ vertices: new Map() }))
+        for (let tick = 0; at + tick / 120 < throwAt; tick++) {
+          const t = at + tick / 120
+          const { pose, ball } = get(t)
+          trackTransfer(pose.glove, event, t, sample)
+          const arm = pose.arms[pose.gloveArm]
+          solveArm(arm, shoulderCap(pose, arm), pose.gloveArm ? 1 : -1, profile(actor).stature, pose.glove)
+          for (const [k, check] of checks.entries()) {
+            const gap = check(pose, ball, previous[k], 'pitcher return')
+            if (gap == null) continue
+            assert.ok(gap >= -0.001, 'ball through pitcher glove at ' + t)
+            samples++
+          }
+        }
+        assert.ok(probes < 24 + 14 * (throwAt - at), 'too many probes on a direct seek ' + probes)
+        most = Math.max(most, probes)
+        count++
+      }
+    }
+  }
+  assert.ok(count && most && samples, 'no constrained pitcher returns')
+  ctx.diagnostic(`${count} pitcher returns, ${samples} ball checks, at most ${most} probes`)
+})
+
+// Check the solved forearms against the triangles of the bent shirt
+// and both trouser legs. A hand outside the jersey can still leave an
+// elbow buried in a raised knee. Sample a 40 mm radius along the arm.
+function checkForearms(mesh, arms, label, panels) {
+  const { position } = mesh.geometry.attributes
+  const index = mesh.geometry.index
+  const vertices = Array.from({ length: position.count }, (_, i) =>
+    mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld))
+  const tri = new Triangle(), box = new Box3(), point = new Vector3(), near = new Vector3()
+  for (const { elbow, wrist } of arms) {
+    const bounds = new Box3().setFromPoints([elbow, wrist]).expandByScalar(0.04)
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i)
+      // The distant jersey (0) and trousers (1) share one mesh with the limbs.
+      if (panels && panels.getX(a) > 1) continue
+      tri.set(vertices[a], vertices[index.getX(i + 1)], vertices[index.getX(i + 2)])
+      if (!bounds.intersectsBox(box.setFromPoints([tri.a, tri.b, tri.c]))) continue
+      for (let k = 0; k <= 12; k++) {
+        point.lerpVectors(elbow, wrist, k / 12)
+        tri.closestPointToPoint(point, near)
+        assert.ok(near.distanceTo(point) >= 0.04, 'forearm through clothing ' + label)
+      }
+    }
+  }
+}
+
 // Prove separation from the actual bent shirt. Checking just the pocket
 // against the ball can miss a handoff that goes right through the ribs.
 test('low underhand transfers stay in front of the jersey on both hands at both distances', (ctx) => {
@@ -250,7 +327,13 @@ test('low underhand transfers stay in front of the jersey on both hands at both 
         const arm = side > 0 ? 0 : 1
         const world = new Group(), small = new Group()
         const draw = playerRig(world, athlete, actor, 1, arm)
-        const distant = mitt(small, position, 0, true)
+        const distant = playerRig(small, athlete, actor, 1, arm, true)
+        const panels = scene.getObjectByName('Field').geometry.attributes._panel
+        const legs = []
+        world.traverse((o) => {
+          if (o.isSkinnedMesh && o.skeleton.bones.length === 4 && (!o.name || o.name === 'trousers')) legs.push(o)
+        })
+        assert.equal(legs.length, 2)
         const shirt = world.getObjectByName('jersey')
         const gloves = [world, small].map((group) => group.getObjectByName('mitt').children[0])
         for (let tick = -4; tick <= 10; tick++) {
@@ -261,9 +344,15 @@ test('low underhand transfers stay in front of the jersey on both hands at both 
           assert.equal(pose.glove.exchangeAt, meet, label)
           assert.equal(ball, pose.arms[tick < 0 ? arm : 1 - arm].hand, label)
           draw(pose, t)
-          distant(pose, pose.arms[arm])
+          distant(held(t).pose, t)
           world.updateMatrixWorld(true)
           small.updateMatrixWorld(true)
+          // Follow both forearms through the gather until the free hand
+          // has cleared the glove and is swinging down into the toss.
+          if (tick <= 0 || pose.arms[0].hand.distanceTo(pose.arms[1].hand) < 0.34) {
+            for (const mesh of [shirt, ...legs]) checkForearms(mesh, pose.arms, label)
+            checkForearms(small.getObjectByName('Field'), pose.arms, label, panels)
+          }
           const front = backCurve(pose)(0.68).back.negate()
           const chest = edge(shirt, front, true)
           for (const mesh of gloves) assert.ok(edge(mesh, front, false) > chest, 'glove behind shirt ' + label)
@@ -272,6 +361,7 @@ test('low underhand transfers stay in front of the jersey on both hands at both 
           samples++
         }
         draw.dispose()
+        distant.dispose()
         transfers++
         roles.add(position)
       }

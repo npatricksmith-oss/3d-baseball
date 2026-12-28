@@ -1305,11 +1305,17 @@ baseman, or **Batter** for the hitter (issue 226).
   On a low pickup with time for a two-handed underhand toss, the hands
   follow the bend of the chest as the fielder stands. That keeps both
   hands in front of the jersey and clear of the knees at the handoff.
+  When he raises a knee on the run, the throwing elbow stays above
+  it until the hands part. This changes only the direction of the elbow.
   The catch, handoff and release times stay the same. Rushed flips,
   dives and tags keep their own motions.
   For constrained throws it checks the direction of the withdrawal. When
   the hand crosses the heel, it fits a single turn to the recorded motion.
-  The viewer spreads that fit over preceding frames or finishes it on a
+  A pitcher can bring his hands together again as he sets for a soft
+  return. The viewer checks the initial transfer and the start of the
+  throwing motion more closely than the intervening hold. That cuts
+  the number of poses needed to check a long return on a direct seek.
+  The viewer spreads the fit over preceding frames or finishes it on a
   direct seek. After the ball leaves, the binding and web ease back over
   105 ms. Rewinding or changing
   detail levels gives the same result. The small model keeps the open
@@ -1336,7 +1342,9 @@ baseman, or **Batter** for the hitter (issue 226).
 through the transfer, on both hands at both distances. It checks the
 glove’s turn and travel relative to the wrist through the release,
 including throws after a tag and after the ball is out of reach. It checks
-the pocket of each mitt, the heel over the fingertips, the guard over
+both forearms against the shirt and trouser legs during a low transfer,
+the cost in pose samples of fitting a slow return, the pocket of each
+mitt, the heel over the fingertips, the guard over
 the trousers of every build, the colours of the gloves, and that the fingers
 are closed round the ball after the handoff for right- and left-handed throwers.
 
