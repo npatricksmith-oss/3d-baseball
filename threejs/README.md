@@ -88,8 +88,8 @@ has loaded.
   ratings existed have none either.
 - **Tracking** (or the **S** key) shows the measurements of each pitch, in the way of MLB's Statcast (`tracking.js`,
   `tracking-panel.js`, `tracking-lines.js`). Each number appears when it is known, the newest on top, and stays until the
-  next pitch gets to the plate. It works in every recording, live games and saved plays too, because everything comes from
-  the recorded movements. On a phone it is under **More**, and the field makes room for it.
+  next pitch gets to the plate. It works in inning and whole-game recordings, live games and saved plays.
+  The short exhibition reel has no pitch data for Tracking. On a phone it is under **More**, and the field makes room for it.
   - **The pitch.** Its speed from the hand and at the plate, its spin, and the part of the spin that moves it (active spin).
     The spin axis is a clock as the pitcher sees it: 12:00 is pure backspin, 6:00 pure topspin. The chart shows how far the
     spin moved each of this pitcher's pitches so far, against the same pitch with no spin, as the catcher sees it. That is
@@ -105,6 +105,9 @@ has loaded.
     air. The first man to the ball: how far he ran, how straight, and his top speed. Each throw's speed and length. When the
     play is over, each runner's top speed. Top speed is a man's fastest second, as in Statcast: 27 ft/s is average there.
     The routes are drawn as in **Straight down, with routes**, in every wide view.
+  - **Older recordings.** Without contact measurements, the first recorded velocity can understate the speed of a hard
+    grounder. Without spin data, the panel leaves out spin figures. For hits with no recorded flight segment it uses
+    a marked catch in the air or estimates the first bounce from changes in the ball's velocity.
 - **Stats** (or the **B** key) opens the statistics screen (`stats.js`). It holds the replay while
   it is open; **Back to game** or Escape goes on from there. **Box score** shows the line score, every
   batter, substitute and pitcher up to the moment on screen, so it never gives away the play being

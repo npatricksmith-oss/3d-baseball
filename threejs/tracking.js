@@ -246,12 +246,16 @@ export const hitNumbers = once((play) => {
   if (contact == null || !play.pitch || play.pitch.call === 'FoulTip') return null
   const off = exitMetrics(play, contact)
   if (!off) return null
-  const caught = play.catches?.find((c) => c.at > contact)?.at ?? Infinity
+  const first = play.catches?.find((c) => c.at > contact)
+  const secured = first?.at ?? Infinity
   // The spin of each flight ends where the flight does. Older recordings do not have it.
   const flight = play.ballSpin?.find(([from, to]) => from >= contact - 1e-3 && to > contact)
+  // In old saves the ball can slow just before it reaches the glove. A recorded
+  // catch in the air gives its exact time. A pickup still needs the first bounce.
+  const touch = flight?.[1] ?? (first?.caughtInAir ? secured : firstTouch(play.ball, contact))
   // A home run is measured down to the level of the field, as on its graphic (home-run-card.js).
   const gone = homeRunCallAt(play)
-  const landed = gone ?? Math.min(caught, flight?.[1] ?? firstTouch(play.ball, contact), play.ball.at(-1)[0])
+  const landed = gone ?? Math.min(secured, touch, play.ball.at(-1)[0])
   const spot = ballAt(play.ball, landed)
   let top = 0
   for (const [t, p] of play.ball) if (t >= contact && t <= landed) top = Math.max(top, p[2])
@@ -261,7 +265,7 @@ export const hitNumbers = once((play) => {
     feet: gone ? homeRunDistanceFt(play, contact) : Math.hypot(spot.x, spot.y) * FEET,
     up: Math.max(top, spot.z) * FEET,
     hang: landed - contact,
-    caught: landed === caught,
+    caught: landed === secured && first?.caughtInAir !== false,
   }
 })
 
