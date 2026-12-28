@@ -41,6 +41,10 @@ test('fans call for the right side, leave new hitters alone and finish the claps
           assert.equal(section.phrase, top ? 'Strike him out!' : runner == null ? "Let's go!" : 'Bring him home!')
           assert.equal(cues.filter(c => c.kind === 'chant').length, runner == null ? 1 : 2)
           phrases.add(section.phrase)
+        } else if (section.kind === 'organ') {
+          assert.ok(!top && runner != null)
+          assert.deepEqual(cues.map(c => c.kind), ['rallyClap', 'rallyClap'])
+          assert.ok(cues[0].at > section.at + 3.14)
         } else {
           assert.ok(cues.length >= 4)
           assert.ok(cues.at(-1).level > cues[0].level)
@@ -48,10 +52,43 @@ test('fans call for the right side, leave new hitters alone and finish the claps
         }
       }
     }
-    assert.equal(crowdLead({ index, pitch: { before: tight } }).phrase, 'One more!')
   }
   assert.equal(phrases.size, 3)
   assert.ok(rhythms > 0)
+})
+
+test('home encouragement builds with pressure and leaves space through repeated two-strike fouls', () => {
+  function turns(before) {
+    const leads = []
+    let last = -10, voice = -10
+    for (let index = 0; index < 120; index++) {
+      const play = { index, pitch: { before, call: 'Foul' } }
+      const lead = crowdLead(play)
+      assert.deepEqual(lead, crowdLead({ index, pitch: { before, call: 'InPlay' } }))
+      if (!lead) continue
+      assert.ok(index - last >= 2)
+      last = index
+      if (lead.kind === 'chant') {
+        assert.ok(index - voice >= 5)
+        voice = index
+      }
+      leads.push(lead)
+    }
+    return leads
+  }
+  const routine = turns({ ...tight, top: false, inning: 2, bases: [], balls: 1 })
+  const rally = turns({ ...tight, top: false })
+  const defense = turns(tight)
+  assert.ok(routine.some(c => c.phrase === "Let's go!"))
+  assert.ok(rally.length > routine.length)
+  for (const group of [rally, defense]) {
+    assert.ok(group.filter(c => c.kind === 'chant').length >= 20)
+    assert.ok(group.some(c => c.kind === 'rallyClap'))
+    assert.ok(group.length <= 60)
+  }
+  assert.ok(rally.some(c => c.kind === 'organ'))
+  assert.ok(defense.every(c => c.kind === 'rallyClap' || c.phrase === 'One more!'))
+  assert.equal(turns({ ...tight, score: [0, 8] }).length, 0)
 })
 
 test('two-strike fouls extend the battle, and a lost game stays quiet through the final card', () => {
@@ -141,7 +178,7 @@ test('the home crowd holds the walk-off to the last frame, while a visiting home
 })
 
 test('whole games keep the umpire signals, crowd and field mix in step across both halves and after seeking', t => {
-  const counts = { homeOut: 0, awayOut: 0, finalOut: 0, pressure: 0, ordinary: 0, foul: 0, chant: 0, rallyClap: 0 }
+  const counts = { homeOut: 0, awayOut: 0, finalOut: 0, pressure: 0, ordinary: 0, foul: 0, chant: 0, rallyClap: 0, organ: 0 }
   let pitches = 0
   for (let seed = 1; seed <= 8; seed++) {
     const { plays, park } = wholeGame(seed)
@@ -156,7 +193,11 @@ test('whole games keep the umpire signals, crowd and field mix in step across bo
         counts[crowd.lead.kind]++
         assert.ok(crowd.lead.at > playStart(p))
         assert.ok(!scene.lull(-2))
-        assert.ok(scene.reactions.some(c => c.at === crowd.lead.at && c.kind === crowd.lead.kind))
+        if (crowd.lead.kind === 'organ') {
+          assert.equal(before.top, false)
+          assert.ok(before.bases.some(id => id != null))
+          assert.ok(scene.reactions.some(c => c.coordinated && c.kind === 'rallyClap' && c.at > crowd.lead.at))
+        } else assert.ok(scene.reactions.some(c => c.at === crowd.lead.at && c.kind === crowd.lead.kind))
       }
       const hearing = at => scene.levels(at, reaction(p, at, info, calls), .82)
       const start = hearing(-1)
@@ -238,7 +279,6 @@ test('a lopsided finish stays quiet between pitches and saves the roar for the w
   const before = { ...tight, score: [1,9] }
   for (let index = 0; index < 30; index++) {
     assert.equal(crowdLead({ index, pitch: { before } }), null)
-    assert.equal(crowdLead({ index, pitch: { before: tight } }).phrase, 'One more!')
   }
   const pitch = { before, after: { ...before, outs: 3 }, lineScore: { final: true } }
   const short = { pitch, duration: 1 }

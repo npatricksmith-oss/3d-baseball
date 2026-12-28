@@ -1,3 +1,4 @@
+import { crowdLead } from './fan-reactions.js'
 import { fieldBank, noticeDelay, noticeIndex } from './sound-bank.js'
 
 // One mono recording, decoded once at 24 kHz. Start and length in ms, with
@@ -73,7 +74,8 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   const next = nextPlay?.pitch?.before
   if (!before?.score || !next?.score || !change || play.pitch.lineScore?.final || !(rate > 0 && rate <= 2)) return []
   const half = before.inning * 2 - Number(before.top)
-  const close = before.inning >= 7 && Math.abs(before.score[0] - before.score[1]) <= 2
+  const tight = Math.abs(before.score[0] - before.score[1]) <= 2
+  const close = before.inning >= 7 && tight
   const runners = state => state.bases?.filter(id => id != null).length ?? 0
   const scored = next.score.some((runs, i) => runs > before.score[i])
   const slot = (nextPlay.batter & 127) || 1
@@ -108,10 +110,13 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
     if (play.pitch.hitBatter || play.pitch.call === 'HitByPitch') return []
     let delay = Math.max(1.35 * rate, change.walkUp.depart ?? 0)
     if (next.top) {
-      // Play the defense off after an out, never cheer a visiting hit.
-      // A late, close call or a runner in scoring position gets more air.
-      if (!scored && next.outs > before.outs && !(close && runners(next)) &&
-          (next.outs === 2 || (game + before.inning) % 3 !== 0)) {
+      // A strikeout with the tying run stranded is a big home moment.
+      // Stay quiet on a visiting score, advance or new runner, even
+      // if the play also recorded an out.
+      const advanced = next.bases?.some((id, base) => id != null && before.bases?.[base] !== id)
+      const bigOut = next.outs === 2 || (tight && (runners(before) || play.pitch.call?.endsWith('Strike')))
+      if (!scored && !advanced && next.outs > before.outs &&
+          (bigOut || (game + before.inning) % 3 !== 0)) {
         // Save the Can-Can for one two-out opportunity per game.
         const out = next.outs === 2 ? ['hop', 'jab', 'run', 'swell'][key % 4] : answer
         const galop = next.outs === 2 && before.inning === 2 + game % 4
@@ -119,7 +124,8 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       }
     } else {
       if (scored) delay = Math.max(3.7 * rate, delay)
-      if (!scored && !change.pitchers && runners(next) && next.outs === before.outs) {
+      const homeScored = next.score[1] > before.score[1] && Math.abs(next.score[0] - next.score[1]) <= 2
+      if (!change.pitchers && (homeScored || (!scored && runners(next) && next.outs === before.outs))) {
         // Reserve the transition and the shortest cut of this hitter's
         // song, with at least five seconds for the introduction.
         const finish = add('rally', delay, end - Math.max(5, shortest(signature) + .28) * rate,
@@ -178,7 +184,7 @@ async function loadMusic() {
 }
 
 export function stadiumMusic(volume) {
-  let recording, plan, speed, cues, playing, previous, finish
+  let recording, plan, speed, cues, playing, previous, finish, prompt
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
     if (!playing) return
@@ -189,9 +195,20 @@ export function stadiumMusic(volume) {
     level.setTargetAtTime(0, now, .005)
     source.stop(now + .035)
   }
-  function select(play, nextPlay, change, seed) {
+  function select(play, nextPlay, change, seed, opening) {
     stop()
-    plan = change && (rate => musicCues(play, nextPlay, change, seed, rate))
+    // Keep this short answer separate from the post-play queue. A speed
+    // change must end it immediately and leave the next entrance intact.
+    const lead = !opening && crowdLead(play)
+    prompt = null
+    if (lead?.kind === 'organ') {
+      // Step the selection forward each turn through the section rhythm.
+      const key = (Number(seed) >>> 0) + play.index + Math.floor(play.index / 15)
+      const track = organ[key % organ.length]
+      const [ms, duration] = musicBank[track]
+      prompt = { at: lead.at, offset: ms / 1000, length: duration / 1000 }
+    }
+    plan = (change || prompt) && (rate => musicCues(play, nextPlay, change, seed, rate))
     finish = play.duration + (change?.duration ?? 0)
     speed = cues = previous = null
   }
@@ -232,7 +249,10 @@ export function stadiumMusic(volume) {
       }
       speed = rate
     }
-    const cue = cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
+    // Like the section's answering claps, book the pre-pitch organ on
+    // the audio clock before the next frame. Break music still waits.
+    const cue = rate === 1 && prompt && elapsed < prompt.at + prompt.length
+      ? prompt : cues.find(c => elapsed >= c.at && elapsed < c.at + c.length)
     if (playing && playing.cue !== cue) stop()
     if (!cue || !recording) {
       stop()
@@ -241,7 +261,7 @@ export function stadiumMusic(volume) {
     // Joining halfway through a break (resume, seek, late download) starts
     // at the corresponding note. Never catch up over the next pitch.
     if (!playing) {
-      const age = (elapsed - cue.at) / rate
+      const age = Math.max(0, elapsed - cue.at) / rate
       const remaining = cue.length / rate - age
       if (remaining < .2) return false
       const source = context.createBufferSource()
@@ -249,7 +269,8 @@ export function stadiumMusic(volume) {
       const gain = context.createGain()
       gain.gain.value = 0
       source.connect(gain).connect(master)
-      source.start(0, cue.offset + age, remaining)
+      const when = cue.at > elapsed ? context.currentTime + (cue.at - elapsed) / rate : 0
+      source.start(when, cue.offset + age, remaining)
       playing = { context, source, level: gain.gain, cue }
     }
     if (elapsed < cue.at + cue.length - .035 * rate)

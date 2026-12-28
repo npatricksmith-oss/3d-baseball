@@ -11,9 +11,15 @@ to listen. To go back to a break, select the **last** pitch before it and
 use the **Next hitter**, **New pitcher** or **Change sides** button, then
 press **Play**.
 
-- Listen for the organ after the home defense gets an out. With two outs,
-  listen for a short rising riff or the Can-Can. Late
-  in a close game with runners on, the organist lets the crowd take over.
+- Listen for the organ after the home defense gets an out. A strikeout
+  that holds a runner in a tight game can earn a reply after the first
+  cheer. With two outs, listen for a short rising riff or the Can-Can.
+  The organ stays quiet when a visitor reaches, advances or scores on
+  the same play.
+- At 1×, with a runner on for the home side, the organ sometimes takes
+  a turn between pitches while the pitcher looks in. Two handclaps
+  answer it. Each phrase ends at least 1.5 seconds before release.
+  A speed change ends the phrase and leaves the next walk-up intact.
 - Each of the nine home batting slots has a different walk-up song. When
   the lineup comes around, listen for the same drum groove, brass, guitar
   or marimba. Each game, one home spot gets **Neon Cleats**, a country-pop
@@ -22,8 +28,10 @@ press **Play**.
   song. A hit or walk can get a quick organ reply before the next
   hitter's music starts.
   If there's only room for one, the hitter gets his song.
-  After a run, the music waits for the first wave of cheering. A hit
-  batter or an unusually short break can leave the entrance silent.
+  After a run, the music waits for the first wave of cheering. If
+  the score is close and the walk is long enough, the organ can answer
+  the home team scoring before the next song. A hit batter or
+  an unusually short break can leave the entrance silent.
 - At a home pitching change, listen for the bass and brass as the pitcher
   heads in. A visiting rally can leave this break quiet.
 - Music plays at every change of sides, both in the middle and at the

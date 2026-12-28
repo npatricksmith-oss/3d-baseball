@@ -666,11 +666,19 @@ async function start(initial = null) {
     showTools(false)
     more.focus()
   })
+  // A slow first draw can take the whole windup. Start or cancel the
+  // section on the control gesture, before waiting for another frame.
+  function windupSound(dt = 0) {
+    if (running && elapsed < 0 && !card.visible)
+      sound.update(rate <= 2, 0, attendance(data), elapsed, rate, dt)
+  }
   function run(on) {
     if (on) dismissTools()
     running = on
-    if (on) sound.enable()
-    else sound.update(false, 0, 0, elapsed)
+    if (on) {
+      sound.enable()
+      windupSound()
+    } else sound.update(false, 0, 0, elapsed)
     toggle.textContent = on ? 'Pause' : atEnd() ? 'Replay' : 'Play'
     toggle.dataset.state = on ? 'playing' : 'paused'
     last = performance.now()
@@ -1224,8 +1232,9 @@ async function start(initial = null) {
   }
   function changeSpeed(to) {
     // The time that has passed was at the old speed.
-    advance(performance.now())
+    const dt = advance(performance.now())
     setSpeed(to)
+    windupSound(dt)
     schedule()
   }
   speed.onchange = () => changeSpeed(speed.value)

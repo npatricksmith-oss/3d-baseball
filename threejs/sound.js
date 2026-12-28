@@ -45,7 +45,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   let pendingResume, retryAt = 0
   let muted = false
   const sources = new Set(), fallback = new Map()
-  let chant
+  const section = new Map()
   const defaults = new Map()
   let local = new Map(), kit = defaults
   let cues = [], seed = 0, callSeed = 0, previous, nextIndex, nextSeed, end
@@ -70,9 +70,16 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     }
     if (context) installCrowd()
   }
+  function stopSection() {
+    for (const source of section.values()) {
+      if (sources.delete(source)) source.stop()
+    }
+    section.clear()
+  }
   function stopEffects() {
     for (const source of sources) source.stop()
     sources.clear()
+    section.clear()
   }
   function needsResume() {
     return context.state === 'suspended' || context.state === 'interrupted'
@@ -106,6 +113,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     // (for example, while writing a play report). Keep the kit and cue clock.
     if (!context || context.state === 'closed') {
       sources.clear()
+      section.clear()
       layers.clear()
       lastTick = undefined
       pendingResume = null
@@ -196,7 +204,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
     }
   }
   function planMusic(play, nextPlay, change, gameSeed, introductionsForPlay) {
-    music?.select(play, nextPlay, change, gameSeed)
+    music?.select(play, nextPlay, change, gameSeed, introductionsForPlay?.opening)
     introductions?.select(play, nextPlay, change, gameSeed, introductionsForPlay)
   }
   return {
@@ -214,7 +222,10 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       const follows = options.continuous && (nextIndex == null || play.index === nextIndex) &&
         gameSeed === nextSeed && previous >= end - .05
       if (!follows) stopEffects()
-      else if (sources.has(announcement)) announcement.stop()
+      else {
+        stopSection()
+        if (sources.has(announcement)) announcement.stop()
+      }
       nextIndex = nextPlay?.index
       nextSeed = gameSeed
       end = play.duration
@@ -234,7 +245,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       if (audible && (context.state === 'closed' ||
         (needsResume() && !pendingResume && performance.now() >= retryAt))) enable()
       const time = context.currentTime
-      if (rate !== 1 && sources.delete(chant)) chant.stop()
+      if (rate !== 1 && section.size) stopSection()
       // A slow draw advances the replay by the same amount as its frame
       // clock. Only an unexplained jump should interrupt the band and PA.
       const step = elapsed - from
@@ -243,13 +254,23 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       if (skip) stopEffects()
       else for (let i = 0; i < cues.length; i++) {
         const cue = cues[i]
+        // Schedule the whole response on the audio clock, so a slow
+        // draw between beats cannot drop or bunch the claps. Never
+        // catch up old beats when joining in the middle of a windup.
+        if (cue.coordinated) {
+          if (rate !== 1 || section.has(cue) || cue.at <= from || elapsed - cue.at > .2) continue
+          const when = time + Math.max(0, cue.at - elapsed)
+          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, seed, when)
+          if (source) {
+            section.set(cue, source)
+            track(source)
+          }
+          continue
+        }
         if (!(cue.at > from && cue.at <= elapsed)) continue
         // Keep recent impacts on a slow frame, but never catch up a whole
         // backlog when a tab comes back from the background.
         if (step > .5 && elapsed - cue.at > .75 * rate) continue
-        // The words and responding claps must keep the same real-time
-        // rhythm and come to rest before the pitch leaves the hand.
-        if (cue.coordinated && (rate !== 1 || elapsed - cue.at > .2)) continue
         if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
         const plate = /^umpire\/(ball|strike)/.test(cue.kind)
         const key = plate ? callSeed :
@@ -258,9 +279,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
           announcement = standEffect(context, pa, kit, cue, hashSeed(nextSeed, 0) + cue.message)
           track(announcement)
         } else if (cue.level != null) {
-          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key)
-          if (cue.kind === 'chant') chant = source
-          track(source)
+          track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key))
         } else {
           track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
         }

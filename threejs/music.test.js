@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { crowdLead } from './fan-reactions.js'
 import { fieldBank } from './sound-bank.js'
 import { musicBank, musicCue, musicCues, stadiumMusic } from './music.js'
 import { stagedPlay } from './moment.js'
@@ -267,7 +268,7 @@ test('one home slot gets the country-pop song per game and visitors get no perso
   assert.equal(all.size, 10)
 })
 
-test('the organ backs the defense after an out, leaving visiting hits and late threats alone', () => {
+test('the organ backs a home out and stays quiet when a visiting hitter reaches', () => {
   const walk = { duration: 11, walkUp: { depart: .4 } }
   const changeHitter = (inning, outs, bases) => {
     const before = { ...state, inning, outs: 1 }
@@ -278,6 +279,34 @@ test('the organ backs the defense after an out, leaving visiting hits and late t
   assert.equal(cue.kind, 'organ')
   assert.deepEqual(changeHitter(3, 1, [7]), [])
   assert.deepEqual(changeHitter(9, 2, [7]), [])
+})
+
+test('a late home stop earns the organ, an advancing visitor or visiting run does not', () => {
+  const walk = { duration: 11, walkUp: { depart: .4 } }
+  const before = { ...state, inning: 9, outs: 1, bases: [null, 0, null] }
+  const out = { ...play, pitch: { before, call: 'SwingingStrike' } }
+  const cues = after => musicCues(out, { pitch: { before: { ...before, outs: 2, ...after } } }, walk, 1)
+  const [answer] = cues({})
+  assert.equal(answer.kind, 'organ')
+  assert.ok(answer.at >= play.duration + 3.4)
+  assert.deepEqual(cues({ bases: [null, null, 0] }), [])
+  assert.deepEqual(cues({ bases: [1, null, null] }), [])
+  assert.deepEqual(cues({ bases: [], score: [1, 1] }), [])
+})
+
+test('a tying run leaves the cheer first, then a rally answer only with room for the home entrance', () => {
+  const before = { ...state, top: false, score: [2, 1] }
+  const last = { ...play, pitch: { before } }
+  const hitter = { ...next, pitch: { before: { ...before, score: [2, 2], bases: [] } } }
+  for (const rate of [1, 2]) {
+    const cues = seconds => musicCues(last, hitter, { duration: seconds * rate, walkUp: { depart: .4 } }, 1, rate)
+    const [answer, song] = cues(14)
+    assert.equal(answer.kind, 'rally')
+    assert.ok(answer.at >= play.duration + 3.7 * rate)
+    assert.ok(answer.at + answer.length < song.at)
+    assert.equal(song.kind, 'walkUp')
+    assert.deepEqual(cues(9).map(c => c.track), [song.track])
+  }
 })
 
 test('a rally never crowds out a home song that fits by itself', () => {
@@ -326,6 +355,44 @@ function audio(t) {
   music.select(play, next, change, 1)
   return { recording, sources, context, music, volume, cue }
 }
+
+test('the organ takes a turn between pitches, yielding to a pinch hitter, speed or interruption', async t => {
+  const { music, sources, context } = audio(t)
+  await music.ready
+  const before = { ...state, top: false, balls: 1, strikes: 1 }
+  const candidates = Array.from({ length: 100 }, (_, index) => ({ ...play, index, pitch: { before } }))
+  const cuts = new Set()
+  const tick = (at, rate = 1, skip = false) => music.update(context, {}, skip, at, rate)
+  for (const p of candidates) {
+    const lead = crowdLead(p)
+    music.select(p, null, null, 1)
+    if (lead?.kind !== 'organ') {
+      assert.equal(tick(-3), false)
+      continue
+    }
+    assert.ok(tick(lead.at - .75))
+    const [when, offset, length] = sources.at(-1).startArgs
+    assert.equal(when, context.currentTime + .75)
+    const count = sources.length
+    assert.ok(tick(lead.at))
+    assert.equal(sources.length, count)
+    cuts.add(offset)
+    assert.ok(lead.at + length < -1.5)
+    assert.equal(tick(lead.at + .2, 2), false)
+    assert.equal(sources.at(-1).level.value, 0)
+    assert.equal(tick(lead.at + .3, .5), false)
+    assert.ok(tick(lead.at + .4))
+    assert.ok(Math.abs(sources.at(-1).startArgs[1] - offset - .4) < 1e-6)
+    assert.equal(tick(lead.at + .5, 1, true), false)
+    assert.equal(sources.at(-1).level.value, 0)
+    assert.ok(tick(lead.at))
+    assert.equal(sources.at(-1).startArgs[1], offset)
+    assert.equal(tick(-1.5), false)
+    music.select(p, null, null, 1, { substitute: true })
+    assert.equal(tick(lead.at), false)
+  }
+  assert.ok(cuts.size >= 5)
+})
 
 test('a pause, seek, skipped break or game change releases music and the slider only adjusts its own gain', async t => {
   const { recording, sources, context, music, volume, cue } = audio(t)

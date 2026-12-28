@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { crowdLead } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
 
 // The flag dialog pauses at the current moment. The browser can interrupt
@@ -271,14 +272,50 @@ test('a section starts and answers at normal speed, then stops chanting when pla
     assert.equal(heard().length, 0)
   }
   start()
+  const rhythm = [chant, clap, clap, chant, clap, clap]
   tick(-50, -44, 1)
-  assert.deepEqual(heard().map(n => n.buffer), [chant])
+  assert.deepEqual(heard().map(n => n.buffer), rhythm)
+  assert.deepEqual(heard().map(n => Math.round(n.at * 100)), [26, 156, 186, 241, 371, 401])
   tick(-43, 0, 2)
-  assert.ok(heard()[0].stopped)
-  assert.equal(heard().length, 1)
+  assert.ok(heard().every(n => n.stopped))
+  assert.equal(heard().length, rhythm.length)
   start()
   tick(-50, 0, 1)
-  assert.deepEqual(heard().slice(1).map(n => n.buffer), [chant, clap, clap, chant, clap, clap])
+  assert.deepEqual(heard().slice(rhythm.length).map(n => n.buffer), rhythm)
+  // A slow draw leaves the scheduled beats alone. A seek cancels
+  // everything and a replay starts only the beats still to come.
+  start()
+  tick(-50, -50, 1)
+  const pending = heard().slice(-6)
+  sound.update(true, 0, .9, -2.7, 1, 2300)
+  assert.ok(pending.every(n => !n.stopped))
+  assert.equal(heard().length, 3 * rhythm.length)
+  sound.update(true, 0, .9, -1.5)
+  assert.ok(pending.every(n => n.stopped))
+  tick(-14, 0, 1)
+  assert.deepEqual(heard().slice(3 * rhythm.length).map(n => n.buffer), [clap, clap])
+})
+
+test('a speed change stops both answering hands and a new announcement takes their place', async t => {
+  const { contexts, sound, files } = mixer(t)
+  const clap = 'kit/sfx/rallyClap/hands.wav'
+  await load(files, clap)
+  const before = { inning: 7, top: false, balls: 2, strikes: 1, outs: 1, bases: [0], score: [2, 2] }
+  const play = Array.from({ length: 40 }, (_, index) =>
+    ({ index, pitch: { before, after: before }, ball: [], duration: 4 }))
+    .find(p => crowdLead(p)?.kind === 'organ')
+  assert.ok(play)
+  const heard = () => contexts.at(-1).nodes.filter(n => n.buffer === clap)
+  function answer(opening) {
+    sound.select(play, { events: [] }, {}, null, 1, null, { opening })
+    for (let i = -16; i <= -11; i++) sound.update(true, 0, .9, i / 10)
+  }
+  answer({ substitute: true })
+  assert.equal(heard().length, 0)
+  answer(null)
+  assert.equal(heard().length, 2)
+  sound.update(true, 0, .9, -1, 2)
+  assert.ok(heard().every(n => n.stopped))
 })
 
 test('the last reaction fades into the final card, with normal volume on replay and immediate mute', t => {

@@ -54,14 +54,23 @@ export function crowdLead(play) {
     (margin > 0 ? close || margin <= runners + 1 : margin === 0 && balls === 3 && runners > 0)
   const chance = margin < 0 && -margin <= runners + 1
   if (!lastStrike && !close && !(chance && !top)) return null
-  if (top ? strikes !== 2 : !(runners || inning >= 7 || balls === 3)) return null
-  // A row gets another turn about once every dozen pitches, unless
-  // the home pitcher is one strike from a win or a late escape.
-  const phase = lastStrike ? 0 : (play.index + Math.floor(play.index / 17)) % 13
-  if (phase === 6) return { kind: 'rallyClap', at: -2.84 }
-  if (phase !== 0) return null
-  const needOne = inning >= 7 && outs === 2
+  if (top && strikes !== 2) return null
+  // One shared rhythm keeps the organ and the section from talking over
+  // each other. Leave a whole pitch between responses and five pitches
+  // between chant starts, even if he keeps fouling off the payoff pitch.
+  // Use the recorded index so a seek or a live append gives the same turn.
+  const turn = play.index % 15
   const inRange = bases[1] != null || bases[2] != null
+  const pressure = inning >= 7 || balls === 3 || (top ? outs === 2 || inRange : runners > 0)
+  if (turn === 8 || (pressure && (turn === 3 || turn === 13))) {
+    // With a runner taking his lead there's time for an organ response
+    // while the pitcher looks in. Save the other turns for the hands.
+    if (!top && runners && (turn === 8 || (inRange && turn === 3)))
+      return { kind: 'organ', at: -4.74 }
+    return { kind: 'rallyClap', at: -2.84 }
+  }
+  if (turn % 5 !== 0 || (turn === 5 && !pressure)) return null
+  const needOne = inning >= 7 && outs === 2
   const phrase = top ? (needOne ? 2 : 3) : (inRange ? 1 : 0)
   // While the pitcher checks the runner, there's room for a second call.
   return { kind: 'chant', at: runners ? -4.74 : -2.84, phrase: chants[phrase] }
@@ -74,12 +83,16 @@ function leadSection(cues, lead, index, tension) {
   function clap(at, level) {
     cues.push({ kind: 'rallyClap', at, level: level * volume * .65, take: hand++, coordinated: true })
   }
-  if (phrase) {
+  if (lead.kind === 'organ') {
+    // Two handclaps answer even the longest (3.14 s) organ phrase.
+    clap(-1.48, 1.25)
+    clap(-1.16, 1.45)
+  } else if (phrase) {
     const call = chants.indexOf(phrase) * 2
     const repeats = at < -4 ? 2 : 1
     for (let i = 0; i < repeats; i++) {
       const t = at + 2.15 * i
-      cues.push({ kind: 'chant', at: t, take: call + i,
+      cues.push({ kind: 'chant', at: t, take: call + (repeats === 1 ? Math.floor(index / 5) % 2 : i),
         level: volume * (i ? 1.1 : .93), coordinated: true })
       clap(t + 1.30, 1.25)
       clap(t + 1.60, 1.45)
