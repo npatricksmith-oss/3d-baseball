@@ -166,9 +166,11 @@ fn his_errors_across_and_in_height_go_together_as_he_believes() {
         sum[0],
         zz / sum[5]
     );
+    // Tilting the spin toward the throwing arm trades lift for sideways
+    // movement. Arm-side x is negative in world coordinates for a righty.
     assert!(
-        believed > 0.1,
-        "expected positive arm-side correlation, got {believed}"
+        real < -0.1 && believed < -0.1,
+        "expected negative arm-side correlation, got {real} and {believed}"
     );
     assert!(
         (real - believed).abs() < 0.15,

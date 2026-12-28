@@ -8,7 +8,8 @@
 //! A change takes one cause away, with side effects: `pursuit` (the batter's eyes never fall behind
 //! the ball), `break` (no pitch moves sideways: it is turned to straight up or straight down, so a
 //! changeup also moves more up and down), `release` (over the middle of the rubber, which is also
-//! about 20 cm higher) or `both` (`break` and `release`).
+//! about 20 cm higher), `both` (`break` and `release`), `axis` (no initial spin-axis error)
+//! or `late` (no systematic bias from the remaining bend).
 
 use bb_game::pa::{Knobs, Matchup, PaResult, simulate_pa};
 use bb_observe::Hand;
@@ -30,6 +31,12 @@ fn main() {
     ] {
         let mut mu = Matchup::for_hands(throws, bats);
         mu.knobs = Knobs::calibrated_m3();
+        if change == "late" {
+            mu.knobs.late_curve = 0.0;
+        }
+        if change == "axis" {
+            mu.model_error.as_mut().unwrap().spin_axis_deg = 0.0;
+        }
         if change == "pursuit" {
             mu.perception.pursuit_limit = 1e6;
         }
@@ -47,6 +54,7 @@ fn main() {
         let (mut pitches, mut swings, mut whiffs, mut zone) = (0u32, 0u32, 0u32, 0u32);
         let (mut spray, mut n_spray) = (0.0, 0u32);
         let (mut exit, mut launch, mut hard, mut ground) = (0.0, 0.0, 0u32, 0u32);
+        let mut popups = std::collections::BTreeMap::new();
         for i in 0..n {
             let pa = simulate_pa(&mu, seed, i * bb_game::pa::PA_PLAY_STRIDE);
             match pa.result {
@@ -64,6 +72,10 @@ fn main() {
             }
             if pa.result == PaResult::InPlay {
                 if let Some((ev, la, s)) = pa.pitches.last().and_then(|p| p.batted) {
+                    let ty = pa.pitches.last().unwrap().ty;
+                    let counts = popups.entry(format!("{ty:?}")).or_insert((0, 0));
+                    counts.0 += u32::from(la.to_degrees() >= 50.0);
+                    counts.1 += 1;
                     let mph = ev / 0.44704;
                     exit += mph;
                     hard += (mph >= 95.0) as u32;
@@ -93,5 +105,8 @@ fn main() {
             launch / n_spray.max(1) as f64,
             pct(ground, n_spray)
         );
+        for (ty, (count, balls)) in popups {
+            println!("  {ty} pop-ups {count}/{balls}");
+        }
     }
 }
