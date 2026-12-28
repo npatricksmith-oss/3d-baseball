@@ -15,6 +15,7 @@ import {
   formatMatchup,
   matchupDetails,
   nameFit,
+  pendingHitter,
   pitchCounts,
   pitchReadout,
   pitchesThrown,
@@ -733,6 +734,27 @@ test('batting order belongs to the offensive slot on that play, even for a repla
   for (const batter of [undefined, null, 0, -1, 2.5, 10, 0x81, 0x100, 0x10a, 0x181, 0x201]) {
     assert.equal(battingSlot({ batter, pitch: { batterNumber: 5 } }), null)
   }
+})
+
+test('a pending pinch hitter changes only the unseen matchup and keeps his place when the user looks back', () => {
+  const box = fakeBoard()
+  for (const selector of ['.bug-batter', '.bug-batter-average', '.bug-batter-about']) box.cells[selector] = {}
+  const before = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [], score: [0, 0] }
+  const plays = ['Ball', 'Strike'].map(call => ({
+    batter: 1, actors: [{ id: 1, playerId: 44, number: 32 }],
+    pitch: { before, after: before, call, batter: 'Starter', batterNumber: 32, batterPosition: 'RF', pitcher: 'Pitcher' },
+  }))
+  const unchanged = structuredClone(plays)
+  const preview = pendingHitter(plays, { id: 48, name: 'Replacement' })
+  const show = scoreboard(preview, box.board, undefined, undefined, { batting: { 44: [1, 4], 48: [1, 3] } })
+  for (const i of [1, 0, 1]) {
+    const { matchupText } = show(i, false)
+    assert.equal(box.text('.bug-batter'), i ? 'Replacement' : 'Starter')
+    assert.equal(box.text('.bug-batter-about'), i ? '1st PH' : '1st RF')
+    assert.equal(box.text('.bug-batter-average'), i ? '.333' : '.250')
+    assert.equal(matchupText, i ? 'PH Replacement vs Pitcher' : '#32 RF Starter vs Pitcher')
+  }
+  assert.deepEqual(plays, unchanged)
 })
 
 test('scoreboard updates optional matchup, batter-day, due-up and club color slots', () => {

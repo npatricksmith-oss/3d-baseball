@@ -182,7 +182,7 @@ export function playerLine({ position, bats, bat, speed }) {
   return [position, side, bat, speed].join(' · ')
 }
 
-export function managerPanel(root, { open, play, conditions }) {
+export function managerPanel(root, { open, play, conditions, onHitter }) {
   const find = (id) => root.querySelector('#' + id)
   const line = find('manager-line'), button = find('manager-open'), panel = find('manager-panel')
   let live = null, notice = null, shown
@@ -226,7 +226,10 @@ export function managerPanel(root, { open, play, conditions }) {
     try {
       await game.order(action, fields)
       changing = null
-      if (live === game) then(done)
+      if (live === game) {
+        if (action === 'hitter' && game.takenBack) onHitter?.(game.state.batter)
+        then(done)
+      }
     } catch (error) {
       if (live === game) draw(error.message, true)
     } finally {

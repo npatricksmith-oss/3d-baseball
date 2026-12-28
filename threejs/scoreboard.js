@@ -424,6 +424,18 @@ function battingPlace(play, position) {
   return [order, position].filter(Boolean).join(' ')
 }
 
+// An accepted pinch hitter can replace the batter before the simulator sends
+// the new pitch. Only the score box sees this copy. Keep the batting slot and
+// every earlier pitch, and never carry the old hitter's number or stats over.
+export function pendingHitter(plays, hitter) {
+  const play = plays.at(-1)
+  const batter = play?.actors?.find((a) => !a.fielding && a.id === play.batter)
+  if (!hitter || !batter || hitter.id === batter.playerId) return plays
+  const actors = play.actors.map((a) => a === batter ? { ...a, playerId: hitter.id, number: null } : a)
+  const pitch = { ...play.pitch, batter: hitter.name, batterNumber: null, batterPosition: 'PH' }
+  return [...plays.slice(0, -1), { ...play, actors, pitch }]
+}
+
 // Structured batter and pitcher matchup details from explicit play/actor fields.
 // Omits uniform numbers and positions when the recording does not supply them.
 export function matchupDetails(play) {

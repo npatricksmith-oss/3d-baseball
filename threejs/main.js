@@ -22,7 +22,7 @@ import { halfAfter, landing, nextShown, reached, skipChoices, worthWatching } fr
 import { catcherDone } from './catcher.js'
 import { cardFor, lineScoreCard, nextAfterCard } from './linescore.js'
 import { gameWeather } from './weather.js'
-import { clubText, isReplay, pitchReadout, scoreboard } from './scoreboard.js'
+import { clubText, isReplay, pendingHitter, pitchReadout, scoreboard } from './scoreboard.js'
 import { resolveView } from './camera.js'
 import { FIELDER_VIEW, START_ORBIT, orbitBy } from './fielder-camera.js'
 import { createViewer } from './scene.js'
@@ -217,6 +217,12 @@ async function start(initial = null) {
   let cardDone = -1
   const manager = managerPanel(byId('manager'), {
     open: openManager,
+    onHitter(hitter) {
+      const preview = pendingHitter(data.plays, hitter)
+      list.options[preview.length - 1].textContent = playTitle(preview.at(-1), pitchTotal())
+      setBoard(preview)
+      schedule()
+    },
     conditions: () => {
       // Same game clock as the change-of-sides banner. A visual lighting
       // override does not change the recorded start time or weather.
@@ -317,11 +323,11 @@ async function start(initial = null) {
   const pitchTotal = () => data.plays.filter((p) => p.pitch.call !== 'Pickoff').length
   const gameTitle = () =>
     data.title ?? (data.practice ? 'Practice game' : gameCodes && data.day != null ? 'League game · Day ' + data.day : data.saved ? 'Saved play' : 'Exhibition game')
-  function setBoard() {
+  function setBoard(display = data.plays) {
     const [visitors, hosts] = uniforms ?? exhibitionKits
     // A home uniform is white: its club color is on the numerals.
     clubColors = [visitors.primary, hosts.numeral ?? hosts.primary]
-    board = scoreboard(data.plays, byId('scoreboard'), gameCodes, data.park.base, {
+    board = scoreboard(display, byId('scoreboard'), gameCodes, data.park.base, {
       strip: byId('game-info'),
       title: gameTitle(),
       colors: clubColors,
