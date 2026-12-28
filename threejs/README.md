@@ -1653,9 +1653,9 @@ A new `*.test.js` file is included without a change to the workflow.
 - `bare-hand.test.js` follows three saved slow rollers that an infielder takes with
   his bare hand (`fixtures/bare-hands.json.br`): play 94 of whole game 1, play 302 of
   game 6 and play 45 of game 11. His hand is on the ball, the glove is out on the other
-  side, the ball stays in that hand, and nothing jumps. A fourth one
-  (`fixtures/bare-hand-miss.json.br`, play 43 of whole game 45740) gets away from it:
-  his hand is at the ball, does not keep it, and the glove picks it up later.
+  side, the ball stays in that hand, and nothing jumps. It also
+  reads whole games until some have a bare hand that does not hold the ball, and checks
+  each of those: his hand is at the ball, and he comes out of the try without a jump.
 - `jump-throw.test.js` follows two saved throws in the air from deep in the hole
   (`fixtures/jump-throws.json.br`): play 365 of whole game 3003 and play 279 of game 3008.
   He goes up from the foot on his glove side, the other leg kicks out behind him, both feet

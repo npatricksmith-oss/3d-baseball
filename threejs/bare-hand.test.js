@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { brotliDecompressSync } from 'node:zlib'
 import { bareMisses } from './events.js'
 import { momentAt, stagedPlay } from './moment.js'
+import { gamesUntil } from './movement-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 
@@ -52,27 +53,35 @@ test('the ball stays in that hand until he throws, and nothing jumps', () => {
   }
 })
 
-test('a bare hand that does not hold the ball is still drawn at it, and the play goes on', () => {
-  const { park, play: recorded } = JSON.parse(brotliDecompressSync(readFileSync('fixtures/bare-hand-miss.json.br')))
-  const play = stagedPlay(recorded, park)
-  const info = review(play)
-  const [miss] = bareMisses(play)
-  assert.ok(miss && !info.events.some((e) => e.at === miss.at), 'a try that is not a catch')
-  const next = info.events.find((e) => e.actor.id === miss.actor.id && e.at > miss.at)
-  assert.ok(next, 'he has the ball later')
-  const at = (t) => {
-    const pose = momentAt(play, t, info, park).poseOf(miss.actor)
-    return { hand: pose.arms[1 - pose.gloveArm].hand, glove: pose.arms[pose.gloveArm].hand, neck: pose.neck, pelvis: pose.pelvis }
-  }
-  const { hand, glove } = at(miss.at)
-  assert.ok(hand.distanceTo(miss.point) < 0.07, `his hand is ${hand.distanceTo(miss.point)} m from the ball`)
-  assert.ok(glove.distanceTo(miss.point) > 0.5, `his glove is ${glove.distanceTo(miss.point)} m from the ball`)
-  assert.ok(at(next.at).glove.distanceTo(next.point) < 0.1, 'then he takes it with his glove')
-  let last = at(miss.at - 0.7)
-  for (let t = miss.at - 0.7 + 1 / 60; t < next.at + 0.5; t += 1 / 60) {
-    const now = at(t)
-    for (const part in now)
-      assert.ok(now[part].distanceTo(last[part]) * 60 < 16, `${part} ${(t - miss.at).toFixed(2)} s: ${now[part].distanceTo(last[part]) * 60} m/s`)
-    last = now
+test('a bare hand that does not hold the ball is still drawn at it, and the play goes on', async () => {
+  const missed = (play) => play.missedBareHands?.length > 0
+  const games = await gamesUntil([1, 2, 3, 4], [({ plays }) => plays.some(missed)])
+  const tries = games.flatMap(({ park, plays }) => plays.filter(missed).flatMap((recorded) => {
+    const play = stagedPlay(recorded, park)
+    const info = review(play)
+    return bareMisses(play).map((miss) => ({ play, park, info, miss }))
+  }))
+  assert.ok(tries.length, 'a bare hand that misses')
+  for (const { play, park, info, miss } of tries) {
+    assert.ok(!info.events.some((e) => e.actor.id === miss.actor.id && e.at === miss.at), 'a try that is not a catch')
+    const at = (t) => {
+      const pose = momentAt(play, t, info, park).poseOf(miss.actor)
+      return { hand: pose.arms[1 - pose.gloveArm].hand, glove: pose.arms[pose.gloveArm].hand, neck: pose.neck, pelvis: pose.pelvis }
+    }
+    const { hand, glove } = at(miss.at)
+    assert.ok(hand.distanceTo(miss.point) < 0.07, `his hand is ${hand.distanceTo(miss.point)} m from the ball`)
+    assert.ok(glove.distanceTo(miss.point) > 0.5, `his glove is ${glove.distanceTo(miss.point)} m from the ball`)
+    // Whoever has the ball next, he comes out of the try without a jump.
+    const next = info.events.find((e) => e.actor.id === miss.actor.id && e.at > miss.at)
+    // Up to the throw, where the arm is meant to be fast.
+    const end = Math.min(play.duration, (next?.at ?? miss.at + 1) + 0.5, (next?.throwAt ?? Infinity) - 0.15)
+    if (next && !next.bare) assert.ok(at(next.at).glove.distanceTo(next.point) < 0.1, 'then he takes it with his glove')
+    let last = at(miss.at - 0.7)
+    for (let t = miss.at - 0.7 + 1 / 60; t < end; t += 1 / 60) {
+      const now = at(t)
+      for (const part in now)
+        assert.ok(now[part].distanceTo(last[part]) * 60 < 16, `${part} ${(t - miss.at).toFixed(2)} s: ${now[part].distanceTo(last[part]) * 60} m/s`)
+      last = now
+    }
   }
 })
