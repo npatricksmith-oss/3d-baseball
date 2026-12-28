@@ -681,68 +681,192 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 #league-upgrade button {
   margin-top: 10px;
 }
+/* League and team share the same destinations and a stable season line. */
 #hub {
-  width: min(940px, 96vw);
-  height: min(690px, 92dvh);
+  --page-space: clamp(16px, 2vw, 30px);
+  width: min(1240px, 96vw);
+  height: min(920px, 95dvh);
   max-width: none;
   max-height: none;
-  background: linear-gradient(135deg, #172f42, var(--ink) 52%);
-  color: inherit;
-  padding: clamp(14px, 3vw, 32px);
-  border: 1px solid #426076;
-  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
   box-shadow: 0 16px 80px #02142099;
 }
 #hub[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
 }
-#hub::backdrop {
-  background: #020d18b8;
-}
+#hub::backdrop { background: #020d18c7; }
 .hub-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
+#hub > .hub-bar {
+  grid-column: 1 / -1;
+  padding: 12px var(--page-space);
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+}
 #hub-title {
-  font-size: clamp(21px, 4vw, 32px);
-  letter-spacing: -0.035em;
-  margin: 3px 0;
-  overflow-wrap: anywhere;
-}
-#hub-season {
+  margin: 2px 0 0;
+  font: 700 32px/1 var(--display);
   text-transform: uppercase;
-  color: var(--gold);
-  letter-spacing: 0.12em;
-  font-weight: 750;
+  letter-spacing: .025em;
 }
-#hub-close {
-  flex: none;
+#hub-season, #hub-tabs strong, .play-ahead strong {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
+#hub-season { color: var(--gold); overflow-wrap: anywhere; }
+#hub-close, #hub-menu { flex: none; }
+#hub-menu { display: none; }
 #hub-tabs {
-  flex: none;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #ffffff26;
+  grid-area: 2 / 1 / 4 / 2;
+  display: block;
+  padding: 10px;
+  overflow: auto;
+  border-right: 1px solid var(--rule);
+  background: #0f1f2f;
 }
-#hub-tabs:empty, #hub-status:empty {
-  display: none;
+#hub-tabs strong { padding: 10px 10px 6px; }
+#hub-tabs button {
+  width: 100%;
+  min-height: 35px;
+  font-size: 14px;
+  text-align: left;
+  white-space: normal;
 }
-#hub-status, #hub .mine {
+#hub-tabs [aria-current] {
+  background: var(--slate);
+  box-shadow: inset 4px 0 var(--link);
+  color: white;
+}
+#hub-tabs:empty, #hub-status:empty { display: none; }
+#hub-status {
+  grid-area: 2 / 2;
   color: var(--gold);
+  background: var(--surface);
+  max-height: 30dvh;
+  overflow: auto;
+  padding: 10px var(--page-space);
+  border-left: 4px solid currentColor;
 }
-#hub-tabs [aria-current], #hub form button, #hub .primary {
+#hub-status[role=alert] { color: var(--warning); }
+#hub .mine { color: var(--gold); }
+#hub form button, #hub .primary {
   background: var(--gold);
   color: var(--ink);
 }
+#hub form button:hover, #hub .primary:hover { background: #ffdf96; }
 #hub-content {
+  grid-area: 3 / 2;
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
-  padding: 0 6px 10px 0;
-  color: #cbd8e4;
+  padding: var(--page-space);
+  color: #d6e2ec;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+#hub-content[inert] { cursor: progress; }
+#hub-tabs:empty ~ :is(#hub-content, #hub-status) { grid-column: 1 / -1; }
+#hub .league-library { align-items: start; }
+#hub .league-library form { border-top: 3px solid var(--link); }
+#hub .league-library form:first-child { border-top-color: var(--gold); }
+#hub .league-library form h2 { font: 700 24px/1.2 var(--display); }
+#hub .practice-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  margin-top: 18px;
+}
+#hub .practice-form :is(h2, div) { grid-column: 1 / -1; margin: 0; }
+#hub .practice-form label { margin: 0; }
+#hub .practice-form select { margin-bottom: 0; }
+#hub .practice-form button { background: var(--slate); color: var(--paper); }
+#hub .hub-club { margin-bottom: 2px; }
+#hub .hub-club h2 { margin: 0; }
+#hub .hub-club button { flex: none; color: var(--link); background: transparent; }
+#hub .hub-club + div { color: var(--soft); font-size: 14px; }
+#hub .play-ahead {
+  align-items: center;
+  margin-bottom: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+#hub .play-ahead button { background: transparent; }
+#hub .play-ahead button:hover, #hub .practice-form button:hover { background: #304b60; }
+#hub .game-day h2.matchup {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-block: 10px 16px;
+}
+#hub .matchup span { display: grid; gap: 4px; }
+#hub .matchup small { color: var(--soft); font: 700 13px system-ui, sans-serif; }
+#hub .matchup b { font: 700 clamp(27px, 3vw, 42px)/1.05 var(--display); }
+#hub .matchup em { color: var(--gold); font: 700 18px var(--display); text-transform: uppercase; }
+#hub .game-day .hub-actions:first-of-type button { min-height: 44px; }
+#hub .hub-actions button { max-width: 100%; }
+@media (pointer: coarse), (max-width: 900px), (max-height: 540px) {
+  #hub :is(button,select,summary) { min-height: 44px; }
+  #hub-tabs button { min-height: 44px; }
+}
+@media (max-width: 900px), (max-height: 540px) {
+  #hub {
+    --page-space: 14px;
+    width: 100vw;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+    font-size: 14px;
+  }
+  #hub[open] { grid-template-columns: 0 minmax(0, 1fr); }
+  #hub > .hub-bar { padding: 6px 10px; gap: 8px; }
+  #hub > .hub-bar > div { flex: 1; min-width: 0; }
+  #hub-title { font-size: 22px; }
+  #hub-season { font-size: 11px; letter-spacing: .025em; }
+  #hub-menu:not([hidden]) { display: block; color: var(--link); }
+  #hub-tabs { display: none; }
+  #hub:has(#hub-menu[aria-expanded=true]) #hub-tabs {
+    grid-area: 3 / 2;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr));
+    align-items: start;
+    border: none;
+    gap: 8px;
+  }
+  #hub:has(#hub-menu[aria-expanded=true]) #hub-content { display: none; }
+  #hub button { font-size: 14px; padding-inline: 8px; }
+  #hub .game-day { margin-top: 8px; padding: 12px; }
+  #hub .game-day h2.matchup { gap: 9px; margin-block: 4px; }
+  #hub .hub-actions { gap: 6px; margin-block: 8px; }
+  #hub .matchup b { font-size: 25px; }
+  #hub .practice-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  #hub > .hub-bar { flex-wrap: wrap; }
+  #hub > .hub-bar > div { flex: 1 1 100%; order: -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #hub-season { text-align: right; order: 1; }
+  #hub-title { flex: none; }
+  #hub > .hub-bar button { padding-block: 5px; }
+  #hub .game-day .hub-actions button { flex: 1 1 auto; }
+  #hub .play-ahead strong { flex: 1 0 100%; }
+  #hub .matchup span { flex: 1; }
+  #hub .matchup b { font-size: 22px; }
+  #hub .matchup small { font-size: 12px; }
 }
 #hub-content h2 {
   color: #fafaf7;
@@ -803,9 +927,6 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   background: #ffca5710;
 }
 @media (max-width: 550px) {
-  .brand:has(+ #league:not([hidden])) strong {
-    display: none;
-  }
   #hub-content span {
     display: block;
     margin-top: 6px;
@@ -813,10 +934,11 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
 }
 #hub .game-day {
   margin-top: 16px;
-  padding: clamp(14px, 3vw, 24px);
-  background: linear-gradient(110deg, #20495a, #122c3d);
-  border: 1px solid #ffffff20;
-  border-radius: 10px;
+  padding: clamp(12px, 1.5vw, 22px);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--gold);
+  border-radius: 5px;
   font-size: 14px;
 }
 .game-day small {
@@ -1559,7 +1681,7 @@ canvas, #scoreboard, #line-score, #runner-inset, #runner-third, #manager, #ratin
   width: min(520px, 94vw);
   background: linear-gradient(135deg, #172f42, var(--ink) 60%);
   color: inherit;
-  padding: clamp(14px, 3vw, 24px);
+  padding: clamp(12px, 1.5vw, 22px);
   border: 1px solid #426076;
   border-radius: 12px;
   box-shadow: 0 16px 80px #02142099;
@@ -2659,8 +2781,11 @@ body:has(#manager-panel:not([hidden])) #tracking {
     font-size: 11px;
   }
 }
-#hub button:disabled {
-  opacity: 0.35;
+#hub button:disabled, #hub form button:disabled {
+  color: var(--soft);
+  background: var(--ink);
+  border: 1px dashed var(--rule);
+  cursor: not-allowed;
 }
 /* My club, staff, roster and individual players. Keep the name in view
    while moving across a season's worth of statistics. */
