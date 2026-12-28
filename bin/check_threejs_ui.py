@@ -120,7 +120,8 @@ def walkthrough(page):
     expect(find("#league")).to_have_text("Back to Hub")
     page.set_viewport_size({"width": 320, "height": 568})
     find("#hud-more").tap()
-    find("#cues button[aria-current=step]").tap()
+    # The opening walk-up can precede the first highlighted moment.
+    button("Setup", find("#cues")).tap()
     expect(find("#hud-more")).to_have_attribute("aria-expanded", "false")
     find("#view").select_option("broadcast-panels")
     fits("#viewer-tools", "main")
