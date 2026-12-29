@@ -2144,6 +2144,30 @@ have it.
 
 **Still different:** no centre seam and no back pockets; a catcher's seat is wide and very round.
 
+## The shirt over the belt
+
+Three fresh checkers in a row (rounds 16, 18 and 20) named the same thing: the shirt met the belt in a hard level
+line, as a tight vest, where a real tucked shirt swells over the belt at the front and the back and hides its top
+edge. The roll of cloth above the belt is now twice as full (`BLOUSE` 0.2 in `uniform.js`, 3 cm at the front and
+the back, less at the sides where the forearms hang), its fullest line is 1 cm higher (9 cm above the hem, so the
+swell is above the belt and not on it), and the ledge where the cloth comes out is 2 mm lower (`shirtRows`). With
+the ledge 8 mm lower the cloth hid half of the buckle. At the front the roll is 0.6 as full: it stays with the belt
+when a man bends forward, and a full one hung in front of his thighs as a lip (checker round 21).
+
+## The catcher's pad in a squat
+
+A fresh checker (round 20) saw the chest protector as a dark mass whose rows did not show. With each row of foam
+marked in its own colour, the cause was plain: when the catcher squats, the front of his trunk is 10 cm shorter,
+and the two rows at mid-chest were pressed to lines while the other four kept their height. The catcher's front
+had been left out of the even change from bone to bone ("The front of the shirt of a man who bends"). It is in
+now, so each row gives the same share and all six show.
+
+**Tried, worse:** a plate in the club's colour on each row. Before this correction only three of them showed, as
+a ladder on the belly.
+
+**Still different:** the pad is one dark colour with thin trim at its sides; real pads have panels with edges in
+a second colour, and flat shoulder caps.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour

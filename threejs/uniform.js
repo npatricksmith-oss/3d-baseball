@@ -490,7 +490,7 @@ function collarInset(add, shirt, front, insert) {
 // The rows of the shirt from the belt to the collar: height, half its depth, half its width,
 // and how far its middle is behind the line of the back (less than 0 is in front of it).
 function shirtRows(catcher) {
-  // The cloth stands out over the top of the belt and hangs 1 cm down over it. From the side
+  // The cloth stands out over the top of the belt and hangs 1.2 cm down over it. From the side
   // the trunk goes in from the chest to the belt, and the back goes in from the shoulder
   // blades: it was a box, 31 cm deep at the waist and 27 cm at the chest (MOTION-REFERENCES.md,
   // "Trunk, neck, hair, cap and sleeves"). At the waist the shirt is as wide as the belt.
@@ -499,8 +499,10 @@ function shirtRows(catcher) {
     // The cloth comes out over the belt in 1.5 mm of height, as a ledge. It came out in 5 mm,
     // and that slope went through the wall of the belt in a line of teeth, seen from below
     // when a man leans away. At the sides the cloth was inside the top of the belt.
-    [0.0785, 0.1382, 0.175, -0.0045],
-    [0.08, 0.151, 0.186, -0.005],
+    // The ledge is 2 mm lower than it was, and the roll above it is twice as full (`BLOUSE`):
+    // the shirt ended in a neat level line at the top of the belt, as a tight vest.
+    [0.0765, 0.1382, 0.175, -0.0045],
+    [0.078, 0.151, 0.186, -0.005],
     [0.089, 0.155, 0.187, -0.005],
     [0.103, 0.156, 0.184, -0.005],
     [0.118, 0.155, 0.181, -0.005],
@@ -723,7 +725,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // Toward the front it stays with the belt for longer. A catcher's pad holds his shirt
     // flat there.
     const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
-    const front = catcher || far ? 0 : ease(-x, 0.02, 0.11)
+    // A catcher's pad is on this front too. With the cloth's old change from bone to bone, two of
+    // its six rows of foam were pressed to nothing at mid-chest when he squats, and the other
+    // four kept their height: a stiff pad gives the same at each of its rows.
+    const front = far ? 0 : ease(-x, 0.02, 0.11)
     // From far away there is only the pad, which is stiff down to its edge.
     const hem = far ? 0.055 : 0
     // A shoulder panel of a man who stands is `STANDS` below its place in the pattern, and the
@@ -860,7 +865,7 @@ const YOKE_RISE = 0.043
 // shoulder blades, where the body came out through the cloth, and it made the chest a keel.
 // How deep a fold of the shirt is, and how far the cloth stands out above the belt, as a
 // share of the body's half width there (about 17 cm).
-const FOLD = 0.045, BLOUSE = 0.1
+const FOLD = 0.045, BLOUSE = 0.2
 // How much darker the bottom of a fold is. Less light comes into a fold, and without this
 // shade a fold of 1.5 cm does not show on dark cloth in soft light.
 const FOLD_SHADE = 0.38
@@ -960,8 +965,10 @@ function shapeJersey(geometry, body, padded, rows, shaped = () => 0) {
     // under the shirt comes through. The placket and the number on the back stay flat.
     // The roll of cloth over the belt is fullest at the front and the back. At the sides the
     // forearms hang near it.
-    const blouse = BLOUSE * Math.exp(-(((z - 0.082) / 0.028) ** 2)) * (0.7 + 0.3 * Math.sin(4.3 * Math.atan2(y, x) + 0.6)) *
-      (1 - 0.5 * ease(side, 0.1, 0.17))
+    // At the front it is 0.6 of that: when a man bends forward the roll stays with the belt, and
+    // a full one hung in front of his thighs as a lip.
+    const blouse = BLOUSE * Math.exp(-(((z - 0.09) / 0.03) ** 2)) * (0.7 + 0.3 * Math.sin(4.3 * Math.atan2(y, x) + 0.6)) *
+      (1 - 0.5 * ease(side, 0.1, 0.17)) * (1 - 0.4 * ease(-x, 0.03, 0.1))
     // A catcher's pad lies on the front of the shirt: no folds there.
     const valley = padded && x < 0 ? 0 : foldValley(x, side, z)
     const loose = 1 - FOLD * valley + blouse
