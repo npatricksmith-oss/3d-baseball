@@ -72,9 +72,11 @@ music, so you can turn it down and still hear people nearby.
 
 ## Timing and source
 
-Most walks to the plate last 8 to 12 seconds. A shorter break can start a song on
-a later beat so listeners still hear its full ending. The player leaves
-at least half a real second of space before the next play. At 2× the
+Most walks to the plate last 8 to 12 seconds. The home hitter's music
+fades over the last 0.65 seconds before he reaches the box, even when
+the pitcher or fielders take longer. With less than 1.2 seconds for the
+song, the DJ skips it. The music always leaves at least 0.55 seconds
+before the next play. At 2× the
 organist can play a short reply when the full inning song won't fit.
 The music keeps its original tempo and pitch.
 Change speed during a song and it carries on from the same note.
@@ -119,7 +121,14 @@ seconds from the start of the recording for that piece. Check these
 against the beat when replacing a track. At 120 beats per minute, the
 24.54-second country song can start one to six bars in, in two-second
 steps. The 7.46-second country-pop walk-up at 132 beats per minute can
-start one or two bars in. Each version keeps the band's final stop.
+start one or two bars in. Intermission cuts keep the band's final stop.
+
+For a walk with a known arrival time, the player repeats the opening
+two bars of the home song with a 60 ms crossfade at the join. It uses
+the second entry point, or twice the first when only one is marked.
+The loop has its own buffer so it never runs into the next track.
+A seek returns to the corresponding beat. Without an arrival time,
+the DJ still picks a recorded cut that fits the break.
 
 Leave a 100 ms gap after each piece, including the last. The file uses
 gapless metadata, 24 kHz mono and FFmpeg libmp3lame quality 2. The

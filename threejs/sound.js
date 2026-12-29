@@ -40,7 +40,7 @@ function hashSeed(gameSeed, playIndex) {
 export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   const introductions = musicVolume && stadiumIntroductions()
   const music = musicVolume && stadiumMusic(musicVolume)
-  let context, master, pa, field, scene, fallbackCrowd
+  let context, master, musicBus, pa, field, scene, fallbackCrowd
   const layers = new Map()
   let pendingResume, retryAt = 0
   let muted = false
@@ -133,6 +133,10 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       } else master.connect(context.destination)
       field = fieldMixer(context, master)
       pa = paSystem(context, master)
+      if (music) {
+        musicBus = context.createGain()
+        musicBus.connect(master)
+      }
       installCrowd()
     }
     if (needsResume()) {
@@ -286,8 +290,8 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       }
       const levels = scene?.levels(elapsed, strength, attendance)
       const quiet = skip || sources.has(announcement)
-      const duck = introductions?.update(context, pa, quiet, elapsed, rate, levels, attendance)
-      const song = music?.update(context, master, quiet, elapsed, rate, duck)
+      const duck = introductions?.update(context, pa, quiet, elapsed, rate, levels, attendance, musicBus.gain)
+      const song = music?.update(context, musicBus, quiet, elapsed, rate)
       if (!skip && !song && (duck ?? 1) === 1 && levels) nearby(time, elapsed, attendance, Math.max(strength, levels.roar))
       lastTick = skip ? undefined : time
       // Let the last whistle and roar recede before the final card.

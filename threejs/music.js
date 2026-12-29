@@ -66,6 +66,14 @@ const starts = {
 
 const shortest = track => musicBank[track][1] / 1000 - (starts[track]?.at(-1) ?? 0)
 
+// Regular and pinch hitters have their own walkUp. A leadoff hitter is
+// among the movers, and other players can still be walking after he arrives.
+// A skipped entrance clears walkUpAt but leaves those movers in the scene.
+function incoming(change) {
+  return change?.walkUp ?? (change?.walkUpAt != null
+    ? change.movers?.find(m => m.kind === 'enter-batter') : null)
+}
+
 // A change of sides can have two songs: the longer intermission and the
 // first home hitter's own entrance. During a rally a short organ cue can
 // pass the baton to a walk-up. All times are on the viewer's play clock.
@@ -87,6 +95,16 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
   const signature = slot - 1 === game % entrances.length ? 'countryPop' : entrances[(slot - 1) % entrances.length]
   const cues = []
   const end = change.duration - .55 * rate
+  const hitter = incoming(change)
+  const stepIn = Math.min(end, hitter?.arrive ?? end)
+  function entranceSong(delay) {
+    // Older plans without a path still use a cut with a recorded ending.
+    if (hitter?.arrive == null) return add('walkUp', delay, end, signature)
+    const seconds = (stepIn - delay) / rate
+    if (seconds < 1.2) return
+    cues.push({ kind: 'walkUp', track: signature, at: play.duration + delay,
+      length: seconds * rate, seconds, stepIn: play.duration + hitter.arrive })
+  }
   function add(kind, delay, until, ...choices) {
     const at = play.duration + delay
     for (const track of choices) {
@@ -128,11 +146,11 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       if (!change.pitchers && (homeScored || (!scored && runners(next) && next.outs === before.outs))) {
         // Reserve the transition and the shortest cut of this hitter's
         // song, with at least five seconds for the introduction.
-        const finish = add('rally', delay, end - Math.max(5, shortest(signature) + .28) * rate,
+        const finish = add('rally', delay, stepIn - Math.max(5, shortest(signature) + .28) * rate,
           key % 2 ? 'climb' : 'bounce', answer, 'slide')
         if (finish) delay = finish + .28 * rate
       }
-      add('walkUp', delay, end, signature)
+      entranceSong(delay)
     }
   } else if (!change.pitchers) {
     // Every change of sides has music. Give the crowd a little longer
@@ -149,7 +167,12 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
     const entrance = Math.max(change.walkUpAt ?? 0, change.duration - room, delay + minimum + gap)
     const leadoff = !next.top && change.walkUpAt != null &&
       entrance + Math.max(4.6, shortest(signature)) * rate <= end
-    const until = leadoff ? entrance - gap : end
+    // Keep the full stretch at normal speed. For other changes reserve
+    // room before arrival, even if the rest of the field takes longer.
+    const walking = !next.top && hitter?.arrive != null
+    const latest = Math.min(entrance, stepIn - 4.6 * rate)
+    const reserve = walking && !stretch && latest >= delay + minimum + gap
+    const until = reserve ? latest - gap : leadoff ? entrance - gap : end
     if (stretch) {
       add('change', delay, until, 'stretch')
     } else {
@@ -158,7 +181,10 @@ export function musicCues(play, nextPlay, change, gameSeed, rate = 1) {
       const song = intermissions[pick] === 'roll' && game % 2 === 0 ? 'boardwalk' : intermissions[pick]
       add('change', delay, until, song, 'shuffle', answer, 'skip')
     }
-    if (leadoff) add('walkUp', entrance, end, signature)
+    if (walking) {
+      const song = cues[0]
+      if (song) entranceSong(Math.max(hitter.depart ?? change.walkUpAt, song.at - play.duration + song.length + gap))
+    } else if (leadoff) entranceSong(entrance)
   }
   return cues
 }
@@ -183,7 +209,38 @@ async function loadMusic() {
   } catch { return null } // Losing music must not silence the field.
 }
 
+// Repeat two bars of the hitter's own instrumental at its recorded tempo.
+// Crossfade around the return beat inside a private buffer. Even a long
+// wait or a seek many bars in cannot reach another track in the bank.
+function walkLoop(context, recording, track) {
+  const marks = starts[track]
+  const period = marks[1] ?? 2 * marks[0]
+  const hz = recording.sampleRate
+  const samples = Math.round(period * hz)
+  const blend = Math.round(.06 * hz)
+  const start = Math.round(musicBank[track][0] * hz / 1000)
+  const buffer = context.createBuffer(1, samples + blend, hz)
+  const data = buffer.getChannelData(0)
+  data.set(recording.getChannelData(0).subarray(start, start + data.length))
+  for (let i = 0; i < blend; i++) {
+    const mix = i / (blend - 1)
+    data[samples + i] += (data[i] - data[samples + i]) * mix
+  }
+  return { buffer, period, overlap: blend / hz }
+}
+
+function fadeWalk(playing, remaining) {
+  const { context, fade, source } = playing
+  const now = context.currentTime
+  const end = now + remaining
+  fade.cancelScheduledValues(now)
+  fade.setValueAtTime(Math.min(1, remaining / .65), Math.max(now, end - .65))
+  fade.linearRampToValueAtTime(0, end)
+  source.stop(end)
+}
+
 export function stadiumMusic(volume) {
+  const loops = new Map()
   let recording, plan, speed, cues, playing, previous, playEnd, finish, prompt
   const ready = loadMusic().then(buffer => { recording = buffer })
   function stop() {
@@ -234,9 +291,12 @@ export function stadiumMusic(volume) {
         const walk = started.kind !== 'walkUp' && cues.find(c => c.kind === 'walkUp')
         const scale = rate / speed
         started.at = from + (started.at - from) * scale
-        const until = walk ? walk.at : finish - .55 * rate
+        const until = walk ? walk.at : Math.min(started.stepIn ?? Infinity, finish - .55 * rate)
         started.length *= scale
-        if (started.at + started.length > until) {
+        if (started.stepIn != null && started.at + started.length > from && until > elapsed) {
+          started.length = until - started.at
+          if (playing) fadeWalk(playing, (until - elapsed) / rate)
+        } else if (started.at + started.length > until) {
           // Enforce a shortened break on the audio clock too, even if
           // the next animation frame is late.
           started.length = until - started.at
@@ -271,13 +331,27 @@ export function stadiumMusic(volume) {
       const remaining = cue.length / rate - age
       if (remaining < .2) return false
       const source = context.createBufferSource()
-      source.buffer = recording
       const gain = context.createGain()
       gain.gain.value = 0
-      source.connect(gain).connect(master)
       const when = cue.at > elapsed ? context.currentTime + (cue.at - elapsed) / rate : 0
-      source.start(when, cue.offset + age, remaining)
       playing = { context, source, level: gain.gain, cue, endsAt: (when || context.currentTime) + remaining }
+      if (cue.stepIn != null) {
+        if (!loops.has(cue.track)) loops.set(cue.track, walkLoop(context, recording, cue.track))
+        const { buffer, period, overlap } = loops.get(cue.track)
+        source.buffer = buffer
+        source.loop = true
+        source.loopStart = overlap
+        source.loopEnd = buffer.duration
+        const envelope = context.createGain()
+        source.connect(gain).connect(envelope).connect(master)
+        playing.fade = envelope.gain
+        source.start(when, age < buffer.duration ? age : overlap + (age - overlap) % period)
+        fadeWalk(playing, remaining)
+      } else {
+        source.buffer = recording
+        source.connect(gain).connect(master)
+        source.start(when, cue.offset + age, remaining)
+      }
     }
     if (elapsed < cue.at + cue.length - .035 * rate)
       playing.level.setTargetAtTime(Number(volume.value) * .42 * duck, context.currentTime, .016)

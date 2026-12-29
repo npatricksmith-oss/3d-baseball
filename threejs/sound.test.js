@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { crowdLead } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
+import { calls } from './batter-bank.js'
+import { openingIntro } from './batter-pa.js'
 
 // The flag dialog pauses at the current moment. The browser can interrupt
 // audio while the note is open, even though the replay clock is stopped.
-function mixer(t) {
+function mixer(t, musicVolume) {
   const contexts = []
   class AudioContext {
     sampleRate = 8000
@@ -16,7 +18,10 @@ function mixer(t) {
     constructor() { contexts.push(this) }
     async resume() { this.state = 'running' }
     createGain() {
-      const gain = { setTargetAtTime(value) { this.value = value } }
+      const gain = {
+        setTargetAtTime(value) { this.value = value },
+        cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {},
+      }
       this.master ??= gain
       return { gain, connect() {} }
     }
@@ -26,16 +31,20 @@ function mixer(t) {
       return {
         playbackRate: {},
         connect(gain) { return gain },
-        start(at) { this.at = at; nodes.push(this) },
+        start(at, offset, length) { Object.assign(this, { at, offset, length }); nodes.push(this) },
         stop() { this.stopped = true },
       }
     }
   }
   globalThis.window = { AudioContext }
+  if (musicVolume) {
+    globalThis.window.OfflineAudioContext = AudioContext
+    t.mock.method(globalThis, 'fetch', async url => ({ ok: true, arrayBuffer: async () => url.pathname }))
+  }
   t.after(() => { delete globalThis.window })
   const mute = { setAttribute() {} }
   const files = {}
-  const sound = stadiumSound(mute, { value: '.37' }, {}, files)
+  const sound = stadiumSound(mute, { value: '.37' }, {}, files, musicVolume)
   const wallContacts = [{ at: .1, speed: 12 }, { at: .3, speed: 8 }]
   sound.select({ ball: [], wallContacts }, { events: [] }, {})
   sound.enable()
@@ -84,6 +93,36 @@ test('a slow frame keeps recent field sounds while jumps and old events stay sil
   sound.update(false, 0, .7, .15)
   sound.update(true, 0, .7, 1.15, 2, 500)
   assert.equal(count(), before + 2, 'compare the frame and clock at the selected speed')
+})
+
+test('decoding between frames books both opening takes and a real jump cancels them', async t => {
+  const { sound, contexts } = mixer(t, { value: '.5' })
+  const ctx = contexts.at(-1)
+  const name = Object.keys(calls).find(key => key.includes(' '))
+  for (const top of [true, false]) {
+    const before = { top, inning: 1, outs: 0, bases: [], score: [0, 0] }
+    const play = { batter: 1, pitch: { before, after: before, batter: name }, ball: [], duration: 4 }
+    const opening = { at: -4.95, first: true }
+    const plan = openingIntro(play, opening, 1)
+    sound.select(play, { events: [] }, {}, null, 1, null, { opening })
+    const start = ctx.currentTime
+    sound.update(true, 0, .8, opening.at)
+    ctx.currentTime += .05
+    await sound.ready
+    const file = top ? '/visiting-introductions.mp3' : '/introductions.mp3'
+    const sources = ctx.nodes.filter(n => typeof n.buffer === 'string' && n.buffer.endsWith(file))
+    assert.equal(sources.length, 2)
+    for (const [i, part] of plan.parts.entries()) {
+      const source = sources[i]
+      assert.ok(Math.abs(source.at - start - (part.at - opening.at)) < 1e-6)
+      assert.equal(source.offset, part.offset)
+    }
+    ctx.currentTime = start + 2.5
+    sound.update(true, 0, .8, opening.at + 2.5, 1, 2500)
+    assert.ok(sources.every(n => !n.stopped))
+    sound.update(true, 0, .8, opening.at + 3.2, 1, 16)
+    assert.ok(sources.every(n => n.stopped))
+  }
 })
 
 test('recovering audio leaves a muted game silent until Unmute', t => {

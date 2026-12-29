@@ -154,16 +154,77 @@ async function loadCalls() {
   return { home, visiting }
 }
 
+function duckAt(call, elapsed, rate) {
+  return .32 + .68 * Math.min(1, Math.max(0, (call.at - elapsed) / (.24 * rate), (elapsed - call.end) / (.45 * rate)))
+}
+
 export function stadiumIntroductions() {
-  let banks, plan, speed, intro, active, previous, finish
-  const ready = loadCalls().then(loaded => { banks = loaded })
+  let banks, plan, speed, intro, previous, finish, output, duckGain
+  const scheduled = new Map()
+  let onLoad
+  const ready = loadCalls().then(loaded => {
+    banks = loaded
+    onLoad?.()
+    onLoad = null
+  })
+
+  function cancel(part) {
+    const voice = scheduled.get(part)
+    if (!voice) return
+    scheduled.delete(part)
+    if (output.state === 'closed') return
+    const now = output.currentTime
+    voice.gain.setTargetAtTime(0, now, .005)
+    voice.source.stop(voice.when > now ? now : now + .03)
+  }
   function stop() {
-    if (!active) return
-    const { context, source, gain } = active
-    active = null
-    if (context.state === 'closed') return
-    gain.setTargetAtTime(0, context.currentTime, .005)
-    source.stop(context.currentTime + .03)
+    for (const part of scheduled.keys()) cancel(part)
+    if (duckGain && output.state !== 'closed') {
+      duckGain.cancelScheduledValues(output.currentTime)
+      duckGain.setValueAtTime(1, output.currentTime)
+    }
+    output = duckGain = onLoad = null
+  }
+
+  // Book both takes against the same audio time, even if the next draw
+  // will be after the order and halfway through the name. Only joining a
+  // call in progress (e.g. a seek or resume) uses a partial recording.
+  function schedule(context, pa, elapsed, rate, musicGain) {
+    output = context
+    duckGain = musicGain
+    const now = context.currentTime
+    const time = at => now + Math.max(0, at - elapsed) / rate
+    if (duckGain) {
+      duckGain.cancelScheduledValues(now)
+      duckGain.setValueAtTime(1, now)
+    }
+    for (const call of intro) {
+      if (!call || call.end + .45 * rate <= elapsed) continue
+      const recording = call.visiting ? banks.visiting : banks.home
+      if (!recording.original) continue
+      for (const part of call.parts) {
+        if (scheduled.has(part) || part.end <= Math.max(elapsed, part.at) || part.pair && !recording.names) continue
+        const source = context.createBufferSource()
+        source.buffer = part.pair ? joinName(context, recording.names, part.pair) : recording.original
+        const level = context.createGain()
+        level.gain.value = part === call.parts[0] && call.parts.length > 1 ? .47 : .42
+        source.connect(level).connect(pa)
+        const when = time(part.at)
+        const age = Math.max(0, elapsed - part.at) / rate
+        source.start(when, part.offset + age, (part.end - part.at) / rate - age)
+        scheduled.set(part, { source, gain: level.gain, when })
+      }
+      // Use a separate gain so neither the slider nor a slow frame can
+      // overwrite the dip under the words or the release through the echo.
+      if (duckGain) {
+        duckGain.setValueAtTime(duckAt(call, elapsed, rate), time(call.at - .24 * rate))
+        if (call.end > elapsed) {
+          duckGain.linearRampToValueAtTime(.32, time(call.at))
+          duckGain.setValueAtTime(.32, time(call.end))
+        }
+        duckGain.linearRampToValueAtTime(1, time(call.end + .45 * rate))
+      }
+    }
   }
   function select(play, next, change, seed, { pinch, opening, first } = {}) {
     stop()
@@ -171,22 +232,31 @@ export function stadiumIntroductions() {
     finish = play.duration + (change?.duration ?? 0)
     plan = rate => [openingIntro(play, opening, rate), batterIntro(play, next, change, seed, rate, pinch, first)]
   }
-  function update(context, pa, skip, elapsed, rate, levels, attendance) {
+  function update(context, pa, skip, elapsed, rate, levels, attendance, musicGain) {
     const from = previous
     previous = elapsed
-    if (elapsed < from || (skip && elapsed !== from && rate <= 2)) speed = intro = null
+    if (output && output !== context) stop()
+    if (elapsed < from || (skip && elapsed !== from && rate <= 2)) {
+      stop()
+      speed = intro = null
+    }
     if (skip || !plan || !(rate > 0 && rate <= 2)) {
       stop()
       return 1
     }
-    if (speed !== rate) {
+    const changed = speed !== rate
+    if (changed) {
       const fresh = plan(rate)
       // The opening hitter and the next one have separate introductions.
       // Re-plan only an unspoken call. Move the timing of the current
       // words and their crowd response together, keeping the source live.
       const move = at => from + (at - from) * rate / speed
       intro?.forEach((call, i) => {
-        if (!call || call.at > from) return
+        if (!call) return
+        if (call.at > from) {
+          call.parts.forEach(cancel)
+          return
+        }
         const until = i === 0 ? -.65 * rate : finish - .60 * rate
         call.entrance = move(call.entrance)
         call.at = move(call.at)
@@ -196,7 +266,9 @@ export function stadiumIntroductions() {
           part.end = move(part.end)
           if (part.end > until) {
             part.end = until
-            if (part === active?.part && active.context === context && until > elapsed) {
+            const active = scheduled.get(part)
+            if (part.at >= until || until <= elapsed) cancel(part)
+            else if (active) {
               const cutoff = context.currentTime + (until - elapsed) / rate
               active.gain.setTargetAtTime(0, Math.max(context.currentTime, cutoff - .03), .005)
               active.source.stop(cutoff)
@@ -208,9 +280,18 @@ export function stadiumIntroductions() {
       speed = rate
       intro = fresh
     }
+    if (!banks && (!onLoad || changed)) {
+      // The recordings can finish decoding between Play and the first
+      // slow draw. Book them immediately, unless playback was interrupted.
+      const start = context.currentTime
+      onLoad = () => {
+        if (context.state === 'closed') return
+        const at = elapsed + (context.currentTime - start) * rate
+        schedule(context, pa, at, rate, musicGain)
+      }
+    } else if (banks && (!output || changed)) schedule(context, pa, elapsed, rate, musicGain)
     const call = intro.find(c => c && elapsed >= c.entrance && elapsed < c.end + 2.4 * rate)
     const part = call?.parts.find(p => elapsed >= p.at && elapsed < p.end)
-    if (active && (active.part !== part || active.context !== context)) stop()
     if (!call) return 1
     if (levels && call.support) {
       // Hands as the music starts, voices as the announcer lands the name.
@@ -230,19 +311,7 @@ export function stadiumIntroductions() {
     // change of sides. The managed club and replay speed are irrelevant.
     const recording = call.visiting ? banks?.visiting : banks?.home
     if (!recording?.original || (part?.pair && !recording.names)) return 1
-    if (part && !active) {
-      const source = context.createBufferSource()
-      source.buffer = part.pair ? joinName(context, recording.names, part.pair) : recording.original
-      const level = context.createGain()
-      // Keep the opening words above the first burst of applause.
-      level.gain.value = part === call.parts[0] && call.parts.length > 1 ? .47 : .42
-      source.connect(level).connect(pa)
-      source.start(0, part.offset + (elapsed - part.at) / rate, (part.end - elapsed) / rate)
-      active = { part, context, source, gain: level.gain }
-    }
-    // Keep music about 10 dB below its usual level under either lineup,
-    // then ease it back up through the PA echo.
-    return .32 + .68 * Math.min(1, Math.max(0, (call.at - elapsed) / (.24 * rate), (elapsed - call.end) / (.45 * rate)))
+    return duckAt(call, elapsed, rate)
   }
   return { ready, select, update, stop }
 }
