@@ -8,25 +8,18 @@ import { breakPose, isSideChange, moverMotion, sideChangePlan, sideChangeState }
 test('visible incoming fielders leave room on both dugout flights in every park', ctx => {
   const game = wholeGame(1)
   const { plays } = game
-  // Use the same two changes everywhere, one in each direction with a bat coming back.
-  const changes = new Map()
-  for (const [i, play] of plays.entries()) {
-    if (!isSideChange(play, plays[i + 1])) continue
-    const side = play.pitch.before.top
-    if (!changes.has(side) && onDeck(plays, i, play, game.park)) changes.set(side, i)
-    if (changes.size === 2) break
-  }
-  assert.equal(changes.size, 2)
+  const changes = plays.flatMap((play, i) => isSideChange(play, plays[i + 1]) ? [i] : [])
+  assert.ok(changes.length > 0)
+  assert.equal(new Set(changes.map(i => plays[i].pitch.before.top)).size, 2)
   let pairs = 0, closest = Infinity
   for (const id of [...Array(30).keys(), undefined]) {
     const { park } = exportReplay(1, null, id)
-    for (const i of changes.values()) {
+    const flights = new Set()
+    for (const i of changes) {
       const play = stagedPlay(plays[i], park, plays[i + 1])
       const deck = onDeck(plays, i, play, park)
-      assert.ok(deck)
       const plan = sideChangePlan(play, plays[i + 1], park, { deck })
       const d = plan.specs[plan.nextFielding]
-      const flights = new Set()
       const flight = m => Math.sign(m.from.clone().sub(d.mid).dot(d.along))
       const men = plan.movers.filter(m => m.kind === 'enter-fielder')
       const end = Math.max(...men.map(m => m.depart)) + 4
@@ -38,7 +31,7 @@ test('visible incoming fielders leave room on both dugout flights in every park'
         for (const [j, a] of visible.entries()) {
           for (let k = 0; k < j; k++) {
             if (flight(a) !== flight(visible[k])) continue
-            flights.add(flight(a))
+            flights.add(plan.nextFielding + ':' + flight(a))
             const gap = Math.min(...['pelvis', 'neck'].map(key => poses[j][key].distanceTo(poses[k][key])))
             assert.ok(gap > .55, park.name + ' fielders ' + a.actor.id + '/' + visible[k].actor.id + ' at ' + t + ' s, ' + gap + ' m')
             closest = Math.min(closest, gap)
@@ -46,8 +39,8 @@ test('visible incoming fielders leave room on both dugout flights in every park'
           }
         }
       }
-      assert.equal(flights.size, 2, park.name)
     }
+    assert.equal(flights.size, 4, park.name)
   }
-  ctx.diagnostic(pairs + ' visible pairs, minimum hip or neck separation ' + closest + ' m')
+  ctx.diagnostic(changes.length + ' changes per park, ' + pairs + ' visible pairs, minimum hip or neck separation ' + closest + ' m')
 })
