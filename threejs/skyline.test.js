@@ -54,10 +54,8 @@ function scoreBox(width, page) {
 const pages = [[1280, 690], [1280, 800], [1720, 1330], [3440, 1330], [1920, 1080], [1366, 768]]
 
 // A level eye-height look out from just behind the catcher: the old Action
-// cam pitch view, which the city layouts were tuned for. The Action cam now
-// tilts down at the infield (Nathan, 2026-12-21), so it no longer shows the
-// city during the pitch, but a look out from behind home still must not put
-// a landmark behind the score box.
+// cam pitch view, which the city layouts were tuned for. Keep this fixed reference
+// for landmark clearance as the live Action camera changes with the window.
 function behindHome(width, height, side) {
   const fit = Math.max(1, 1.28 / (width / height))
   const camera = new T.PerspectiveCamera(50, width / height, 1, 1e5)
