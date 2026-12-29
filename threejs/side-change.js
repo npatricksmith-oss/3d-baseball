@@ -472,7 +472,7 @@ export function sideChangePose(mover, changeT, plan) {
     const arm = strideArm(shoulder, heading, side,
       { body: swung, right: swung, armSpeed: motion.speed, speed: motion.speed, drive, weights, bank: 0, shuffle: 0, runOut: 1 }, style)
     if (gather && !carryBat && gloveArm != null) {
-      arm.hand.lerp(aim(mitt ? -0.093 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
+      arm.hand.lerp(aim(mitt ? -0.113 : -0.102, 0.248, mitt ? -0.36 : -0.38), gather)
       const pole = point(new V(), heading, side * 0.51, -0.81, -0.38).normalize()
       arm.elbow.lerp(joint(shoulder, arm.hand, pole, 0.34 * stature), gather)
     }
