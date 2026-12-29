@@ -706,15 +706,33 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
   const weights = ({ x, y, z }) => {
-    // Over the belly it stays with the belt for longer, so that it folds under the ribs
-    // when he bends, not over the belt. A catcher's pad holds his shirt flat there.
+    // Toward the front it stays with the belt for longer. A catcher's pad holds his shirt
+    // flat there.
     const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
+    const front = catcher || far ? 0 : ease(-x, 0.02, 0.11)
     // From far away there is only the pad, which is stiff down to its edge.
     const hem = far ? 0.055 : 0
-    const [low, middle, high] = [ease(z, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(z, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(z, 0.28 + 0.4 * belly, 0.41)]
-    const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
+    // A shoulder panel of a man who stands is `STANDS` below its place in the pattern, and the
+    // cloth that it holds is lower by its share of that. The bones of the back hold each
+    // point by that height, where it is on the man. By its height in the pattern, the cloth
+    // at the side of the chest went with the top of the chest, and the cloth at the same
+    // height in the middle went with the ribs, so the two did not bend at the same height.
+    const reach = panelReach(y, z)
+    const stood = z + STANDS * reach
+    const zones = [ease(stood, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(stood, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(stood, 0.28 + 0.4 * belly, 0.41)]
+    // On the front, each bone lets go of the cloth at an even rate from its own height to the
+    // height of the next bone (`FRONT`). When a man bends forward, the front of his shirt is
+    // 10 cm shorter. With a short change from one bone to the next, half of that was in 5 cm
+    // of cloth below the chest: one hard shelf across the shirt.
+    const ramp = (k) => Math.max(0, Math.min(1, (stood - FRONT[k]) / (FRONT[k + 1] - FRONT[k])))
+    const even = [ramp(0), ramp(1), ramp(2)]
+    const [low, middle, high] = zones.map((zone, k) => zone + (even[k] - zone) * front)
+    // A panel turns with the top of the chest, so it holds no more than the top of the chest
+    // does. The rest of its share is in the shape of the cloth (`shapeJersey`).
+    const lift = Math.min(reach, high)
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   }
+  const shaped = (point) => { const w = weights(point); return panelReach(point.y, point.z) - w[4] - w[5] }
   const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, weights)
   body.parent.name = 'jersey'
   const { geometry } = body.parent
@@ -722,7 +740,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   // The cloth over a shoulder (shoulder.js) starts on it, and moves with it there.
   const rings = fineTop(kit.cut === 'yoke' ? splitAt(shirtRows(catcher), YOKE_Z) : shirtRows(catcher))
   const pattern = far ? null : geometry.attributes.position.array.slice()
-  shapeJersey(geometry, style.body, catcher, shirtRows(catcher))
+  shapeJersey(geometry, style.body, catcher, shirtRows(catcher), shaped)
   const shirt = far ? null : { at: clothAt(geometry, pattern, rings.map((row) => row[0])), weights, bones: [hem, loin, ribs, body, left, right] }
   if (shirt) cutArmholes(geometry, pattern, rings, shirt, shirtRows(catcher))
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
@@ -854,7 +872,15 @@ const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
 const SHOULDER_END = 0.2
 
-function shapeJersey(geometry, body, padded, rows) {
+// The heights on the front of the shirt where the belt, the loin, the ribs and the top of the
+// chest each hold all of the cloth.
+const FRONT = [0.1, 0.19, 0.27, 0.45]
+// The cloth that a shoulder panel holds, by its place in the pattern, and how far a panel of a
+// man who stands is below its place in the pattern (the pattern has the shoulders high).
+const STANDS = -0.077
+const panelReach = (y, z) => ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
+
+function shapeJersey(geometry, body, padded, rows, shaped = () => 0) {
   const p = geometry.attributes.position
   const rowAt = (z) => {
     const found = rows.findIndex((row) => row[0] >= z)
@@ -866,6 +892,7 @@ function shapeJersey(geometry, body, padded, rows) {
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i)
     const z = p.getZ(i)
+    const stays = shaped({ x, y, z })
     // The corners of the oval go out. The middle of the back, of the chest and of each side stay.
     const square = ease(z, 0.2, 0.36) * (1 - ease(z, 0.505, 0.55))
     if (square > 0) {
@@ -924,7 +951,7 @@ function shapeJersey(geometry, body, padded, rows) {
     // A catcher's pad lies on the front of the shirt: no folds there.
     const valley = padded && x < 0 ? 0 : foldValley(x, side, z)
     const loose = 1 - FOLD * valley + blouse
-    p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end)
+    p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end + stays * STANDS)
   }
   geometry.computeVertexNormals()
 }

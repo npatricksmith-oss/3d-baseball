@@ -2088,6 +2088,33 @@ The digits of the back number were 25 cm high on a man of 1.90 m and ended near 
 
 **Still different:** the cloth does not lie on the top of the arm and hang below it; it is a tube round the arm.
 
+## The front of the shirt of a man who bends
+
+A fresh checker (round 19: 13 sheets against 36 photos) put the heavy man in a throw first: a barrel chest with two
+chest muscles through the shirt, as a bodybuilder. His size was not the cause. Against tall men of 108 to 125 kg in
+ANSUR II, with tall men of 86 to 102 kg as 1, our heaviest man has a chest girth of 1.12 (real 1.11), a waist girth
+of 1.17 (real 1.15) and a seat girth of 1.13 (real 1.09). Only the line of his shoulders is too wide (1.09 against
+1.03), which is 1.6 cm over the sleeves.
+
+The cause was in the skin weights of the shirt, on each man who bends forward. Then the front of the shirt is 10 cm
+shorter from the chest to the belt. The cloth went from the bone of the ribs to the bone of the chest in 11 cm of
+its pattern, with a slow start and a slow end, so half of the 10 cm was in 5 cm of cloth below the chest: the cloth
+was in a pile there, a hard shelf across the shirt, and the chest above it stood out. On the front (`front`, not on
+a catcher's pad) each bone now lets go of the cloth at an even rate from its own height to the height of the next
+(`FRONT`), and the front gets shorter by the same share at each height.
+
+The bones also hold each point by the height that it has on the man, not by its height in the pattern (`stood`). A
+shoulder panel of a man who stands is 7.7 cm below its place in the pattern (`STANDS`), and the cloth at the side of
+the chest is lower by its share of that (`panelReach`), so the side of the chest went with the top of the chest
+where the middle at the same height went with the ribs. A panel holds no more of a point than the chest bone does;
+the rest of its share is in the shape of the cloth (`shapeJersey`, `shaped`), so a man who stands is as he was.
+
+Not the cause, each tested: the valleys of the folds, the fold shapes of a turn, the flat chest, and the moves of
+the shoulder panels (with the panels held at their standing place the shelf stayed).
+
+**Still different:** a crease from the armpit to the buttons of a throwing arm, and the back of a heavy man who
+bends is not smooth.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
