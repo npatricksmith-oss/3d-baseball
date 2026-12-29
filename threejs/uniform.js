@@ -93,6 +93,7 @@ const SEAT_SLACK = 0.014
 const KNEECAP = 0.007
 export function trousers(parent, style, kit, side, tapered = false) {
   const hem = style.socks ? -0.144 : LONG_HEM
+  let surface
   function cut({ add, loft, seam }) {
     const rows = [
       // Trousers to the knee end in a band that holds them on the calf. Long ones hang
@@ -219,6 +220,17 @@ export function trousers(parent, style, kit, side, tapered = false) {
       // The kneecap, under the cloth.
       v.x -= KNEECAP * Math.max(0, -depth) ** 2 * Math.exp(-(((v.z - 0.008) / 0.034) ** 2))
     }
+    // A point of the cloth of this leg, by its angle round the leg and its height (seat.js).
+    surface = (theta, z) => {
+      const found = rows.findIndex((row) => row[0] >= z)
+      const i = Math.max(1, found < 0 ? rows.length - 1 : found)
+      const lo = rows[i - 1], hi = rows[i]
+      const u = Math.max(0, Math.min(1, (z - lo[0]) / (hi[0] - lo[0])))
+      const [deep, wide, middle] = [1, 2, 3].map((k) => (lo[k] ?? 0) + ((hi[k] ?? 0) - (lo[k] ?? 0)) * u)
+      const v = new Vector3(middle + deep * Math.cos(theta), wide * Math.sin(theta), z)
+      drapeLeg(v, theta)
+      return v
+    }
     loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, drapeLeg)
     if (kit.cut === 'pins' && kit.pants === kit.primary)
       pinstripes(add, rows, drapeLeg, pinColor(kit), 14, hem + 0.02, 0.48)
@@ -235,14 +247,16 @@ export function trousers(parent, style, kit, side, tapered = false) {
       }),
     )
   }
-  const bones = garment(parent, cut, 4, ({ x, y, z }) => {
+  const weights = ({ x, y, z }) => {
     const low = 1 - ease(z, -KNEE_BEND, 0)
     const high = ease(z, 0, KNEE_BEND)
     // The middle of the seat stays with the belt, so that a stride does not open it.
     const rear = ease(x, 0.04, 0.13) * (1 - ease(Math.abs(y + side * MIDDLE), 0.02, 0.13))
     const belt = ease(z, 0.262 - 0.03 * rear, 0.43 - 0.085 * rear)
     return [low, 1 - low - high, high - belt, belt]
-  })
+  }
+  const bones = garment(parent, cut, 4, weights)
+  bones.cloth = { surface, weights, tint: kit.pants }
   // The two legs meet in the middle of the seat and of the front. Light them there as one
   // piece of cloth: a normal that leans to the other leg draws a dark line between them.
   bones[0].parent.name = 'trousers'
