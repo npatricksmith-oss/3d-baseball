@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1113 · The Action camera starts closer to home plate so the batter looks bigger and sits lower in the picture.
 - 2026-12-29 · #1115 · The hem of long trousers goes round the heel of the shoe, so the top of the shoe does not come out through the cloth.
 - 2026-12-29 · #1110 · Playback now stays open below the field until you close it and remembers your choice between games.
 - 2026-12-29 · #1106 · The catcher's back straps join as a "Y" with flat, wider webbing, and his chest protector is thinner, reaches the throat and has a binding round its edge. The wire of his mask is thinner.
