@@ -234,11 +234,14 @@ const TAG_ACROSS = 0.04
 const TAG_ALONG = [-0.08, -0.18]
 // How far off the arm the pocket stops with the leather just on the
 // sleeve. The reference sleeve was fitted at 0.92 on a standard arm. The
-// `stature` term is a small correction measured across the eight builds.
-// rig.test.js holds these to the millisecond on every build.
-const TAG_OFF = [0.1992, 0.1853]
-const TAG_OFF_SLEEVE = 0.086
-const TAG_OFF_STATURE = -0.015
+// `stature` term is a small correction measured across the eight builds, for each hand.
+// rig.test.js holds these to the millisecond on every build. Measured again when the sleeve
+// became wider and longer and the arm thicker (MOTION-REFERENCES.md, "Real proportions").
+// And again when its hem came 1 cm nearer the arm ("The side outline"): each of the 294 cases
+// of the test then has 4 mm or more to spare on each side.
+const TAG_OFF = [0.199, 0.1858]
+const TAG_OFF_SLEEVE = 0.0923
+const TAG_OFF_STATURE = [0.0013, 0.025]
 // The mitt's fingers lie across the arm, turned this far back toward
 // the shoulder, in radians. Its web faces straight down onto the sleeve.
 const TAG_FINGERS = 0.35
@@ -261,7 +264,7 @@ function diveTag(play, runner, at, event, base, gloveArm) {
     .clone()
     .addScaledVector(across, TAG_ACROSS)
     .addScaledVector(along, TAG_ALONG[gloveArm])
-    .addScaledVector(off, TAG_OFF[gloveArm] + TAG_OFF_SLEEVE * (sleeve - 1) + TAG_OFF_STATURE * (stature - 1))
+    .addScaledVector(off, TAG_OFF[gloveArm] + TAG_OFF_SLEEVE * (sleeve - 1) + TAG_OFF_STATURE[gloveArm] * (stature - 1))
   return { heading: dive.chest, target, arm: new Matrix4().makeBasis(across, along, off) }
 }
 
