@@ -316,8 +316,10 @@ function cutAt(events, i) {
 // Earliest moment after contact that the Action cam should start gliding out
 // from behind the catcher so a steep pop-up or sharp foul never exits frame.
 export function chaseAt(play, { contact, finish }) {
-  const { position, target, fov } = framing(play, contact, { mode: 'action-pitch' }, boxAspect, [])
-  const camera = new PerspectiveCamera(fov, boxAspect)
+  // Use the wide landscape view with the least headroom for a pop-up.
+  const aspect = 3
+  const { position, target, fov } = framing(play, contact, { mode: 'action-pitch' }, aspect, [])
+  const camera = new PerspectiveCamera(fov, aspect)
   camera.up.set(0, 0, 1)
   camera.position.copy(position)
   camera.lookAt(target)
@@ -667,27 +669,31 @@ export function panLimit(bearing, limit = PAN_LIMIT) {
   return Math.sign(bearing) * (PAN_KNEE + room * Math.tanh((a - PAN_KNEE) / room))
 }
 
-// Action cam before contact: a raised, longer lens from behind home plate.
-// The lens is only as wide as needed for both corner bags to fit across the
-// frame, and the view tilts down so second base sits near the top edge and the
-// outfield stays out of the picture. The camera always stays in front of the
-// backstop.
-const ACTION_HEIGHT = 4.0
-const ACTION_BACK = 12
-const ACTION_SECOND_BASE_ROW = 0.74
-
+// Fit the corner bags across the picture, with the plate umpire's heels
+// (about 2.1 m behind home) 5% above the bottom. On a tall phone move in
+// a little farther to keep the batter large as the lens opens.
 function actionStartFrame(side, aspect, { base, backY }) {
   const d = base / Math.SQRT2
-  const y = Math.max(-ACTION_BACK, backY + 1.6)
-  const position = new V(-0.3 * side, y, ACTION_HEIGHT)
-  // Half-width tangent that puts first and third base at 90% of the frame.
-  const across = d / (d - y) / 0.9
-  const fov = clamp((2 * Math.atan(across / aspect) * 180) / Math.PI, 24, 62)
-  const half = (fov * Math.PI) / 360
-  const second = Math.atan2(ACTION_HEIGHT, 2 * d - y)
-  const pitch = second + Math.atan(ACTION_SECOND_BASE_ROW * Math.tan(half))
-  const target = new V(0, y + 30 * Math.cos(pitch), ACTION_HEIGHT - 30 * Math.sin(pitch))
-  return { position, target, fov }
+  const portrait = 1 - ease(aspect, 0.6, 1.2)
+  const back = Math.min(8.5 - 2.25 * portrait, -backY - 1.6)
+  // Lower the camera with the shorter setback, and on extra-wide screens
+  // where looking down too steeply pushes third up under the score.
+  const height = Math.min(3.7 - 0.7 * portrait, Math.max(3.1, 8.25 / aspect))
+  const position = new V(-0.1 * side, -back, height)
+  const feet = Math.atan2(height, back - 2.1)
+  // Tilting changes the depth of the bags along the sight line. Refine the
+  // fit with that depth, keeping enough height on wide screens for the
+  // infield to clear the score box.
+  let pitch = 0
+  const across = d / ((0.9 + 0.04 * portrait) * aspect)
+  let tanHalf
+  for (let i = 0; i < 4; i++) {
+    const depth = (d + back) * Math.cos(pitch) + height * Math.sin(pitch)
+    tanHalf = Math.max(0.28, across / depth)
+    pitch = feet - Math.atan(0.9 * tanHalf)
+  }
+  const target = new V(0, 30 * Math.cos(pitch) - back, height - 30 * Math.sin(pitch))
+  return { position, target, fov: (Math.atan(tanHalf) * 360) / Math.PI }
 }
 
 // --- Moving cameras: work out the whole move once, then read it at any time ---
@@ -1027,7 +1033,7 @@ function outfieldPlan(play, first, analysis, aspect, mount, normal, { watching, 
 }
 
 const ACTION_REACH = 0.85
-const ACTION_FOV = 62 // the widest lens, in degrees
+const ACTION_FOV = 62 // widest tracking lens, in degrees
 const ACTION_TURN = 0.7
 const CALLER_TURN = 0.35
 const SAVE_REACH = 0.4
@@ -1189,9 +1195,12 @@ function planAction(play, events, aspect, base, metrics) {
     (t) => new V(...glide(moves, t, ACTION_REACH, true)))
   const moveAt = (t) => {
     let v = glide(moves, t, ACTION_REACH, true)
+    // Only the pitch lens can start wider than the tracking limit. Follow
+    // its glide down to 62° without changing the cap on later runner shots.
+    const limit = Math.max(ACTION_FOV, v[6])
     const [weight, ...seen] = watching?.(t) ?? [0]
     if (weight > 0) v = v.map((x, i) => lerp(x, seen[i], weight))
-    return { position: new V(v[0], v[1], v[2]), target: new V(v[3], v[4], v[5]), fov: v[6] }
+    return { position: new V(v[0], v[1], v[2]), target: new V(v[3], v[4], v[5]), fov: v[6], limit }
   }
 
   // 2. Turn the smoothed shot toward a ball that would leave it, and open the
@@ -1199,16 +1208,16 @@ function planAction(play, events, aspect, base, metrics) {
   // Turn by angle: pulling the aim point toward a ball beside the camera spins it.
   const saves = planPath(from, play.duration, (t) => {
     const { live } = balls(t)
-    const { position, target, fov } = moveAt(t)
+    const { position, target, fov, limit } = moveAt(t)
     const look = target.clone().sub(position).normalize()
     const ball = live.clone().sub(position)
     const distance = ball.length()
     const off = look.angleTo(ball)
-    const lens = Math.min(ACTION_FOV, fov) // as it is drawn
+    const lens = Math.min(limit, fov) // as it is drawn
     const over = Math.max(0, off - (lens * Math.PI / 180) * 0.34 * Math.min(1, aspect)) *
       ease(distance, 1, 6)
-    // The lens opens only to ACTION_FOV: turn by all that it cannot take in.
-    const room = 0.5 * (ACTION_FOV - lens) * (Math.PI / 180) * Math.min(1, aspect)
+    // Turn by all that the lens cannot take in.
+    const room = 0.5 * (limit - lens) * (Math.PI / 180) * Math.min(1, aspect)
     if (over > 0) look.applyAxisAngle(look.clone().cross(ball).normalize(), Math.max(ACTION_TURN * over, over - room))
     // Under a high pop-up, open far enough for the man who called for it too.
     const call = callerPull(first, analysis, t) * (1 - ease(t, first?.at ?? 0, (first?.at ?? 0) + 0.5))
@@ -1221,7 +1230,7 @@ function planAction(play, events, aspect, base, metrics) {
   })
   const opens = crest({ from, values: saves.values.map((v) => [v[3]]) }, 0.2)
   return (t) => {
-    const { position, target, fov } = moveAt(t)
+    const { position, target, fov, limit } = moveAt(t)
     const [x, y, z] = glide(saves, t, SAVE_REACH)
     const [open] = glide(opens, t, SAVE_REACH)
     // Both look ahead, so let them in gently as the camera leaves the catcher.
@@ -1229,7 +1238,7 @@ function planAction(play, events, aspect, base, metrics) {
     const look = target.clone().sub(position)
     const distance = look.length()
     look.divideScalar(distance).lerp(new V(x, y, z).normalize(), begin).normalize()
-    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(ACTION_FOV, fov + begin * open) }
+    return { position, target: position.clone().addScaledVector(look, distance), fov: Math.min(limit, fov + begin * open) }
   }
 }
 

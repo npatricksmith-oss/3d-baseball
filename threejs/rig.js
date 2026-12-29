@@ -13,6 +13,7 @@ import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColo
 import { backCurve, chestTop, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
 import { shoulderCloth, SLEEVE, SLEEVE_TOP, sleeveCrease } from './shoulder.js'
+import { seatWeb } from './seat.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
 import { mitt, supportHand } from './hands.js'
@@ -82,7 +83,8 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   if (shield) shield.name = side < 0 ? 'catcher-left' : 'catcher-right'
   if (far) return ({ ankle, knee, toe, side = across(toe) }) =>
     align(shield, ankle, knee, side, 0.45, style.build * 0.96)
-  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side, hitter)
+  const leg = trousers(rig, style, kit, side, hitter)
+  const [calf, bend, thigh, belt] = leg
   const gear = kit.gear ?? kit.dark
   const shin = part(rig, ({ loft }) => {
     const top = style.socks ? 0.306 : 0.115
@@ -116,7 +118,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   const guard = shield ?? (side === 1 && hitter ? shinGuard(rig, style, kit) : null)
   const shoe = part(rig, (draw) => drawCleat(draw, kit))
   shoe.name = 'cleat'
-  return ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
+  const move = ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
     align(thigh, knee, hip, hinge, 0.45, style.build * 0.96)
     align(shin, ankle, knee, hinge, 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
@@ -141,6 +143,8 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
     shoe.position.copy(ankle)
     shoe.rotation.set(bank, -heel, -toe, 'ZYX')
   }
+  move.cloth = { thigh, belt, ...leg.cloth }
+  return move
 }
 
 // The poses were made for a back that is too short: the base of the neck is 0.83 of the way up
@@ -365,6 +369,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const { hem, back, body, shoulders, waist, folds, shirt } = uniform(rig, style, kit, catcher, mirror, far)
   const head = headgear(rig, style, kit, hitter, catcher, mirror, far)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
+  const seat = far || kit.umpire ? null : seatWeb(rig, legs[0].cloth, legs[1].cloth, legs[0].cloth.tint)
   const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm, shirt))
   waist.name = 'waist'
   // `panels` is where the shoulders of the shirt are: at the arms' joints, or below them when
@@ -412,6 +417,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       folds[1] = Math.max(0, Math.min(1, compression + bias))
     }
     legs.forEach((move, i) => move(p.legs[i], waist, p.batting))
+    seat?.()
     panels.forEach((cap, i) => {
       const panel = shoulders[i]
       panel.quaternion.copy(body.quaternion)

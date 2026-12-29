@@ -2,6 +2,15 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1113 · The Action camera starts closer to home plate so the batter looks bigger and sits lower in the picture.
+- 2026-12-29 · #1115 · The hem of long trousers goes round the heel of the shoe, so the top of the shoe does not come out through the cloth.
+- 2026-12-29 · #1110 · Playback now stays open below the field until you close it and remembers your choice between games.
+- 2026-12-29 · #1106 · The catcher's back straps join as a "Y" with flat, wider webbing, and his chest protector is thinner, reaches the throat and has a binding round its edge. The wire of his mask is thinner.
+- 2026-12-29 · #1104 · Visiting hitters now get a calmer introduction with natural emphasis on their names, while home hitters keep their familiar welcome.
+- 2026-12-29 · #1100 · Pitchers who spin off the mound regain their footing on the first step back to the rubber.
+- 2026-12-29 · #1101 · A tucked shirt swells over the belt as on real players, and all rows of the catcher's chest pad show when he squats.
+- 2026-12-29 · #1103 · Agents test only what they changed and let GitHub run the full tests, and changes to how players look or move come with slow-motion clips.
+- 2026-12-29 · #1096 · The seat of the trousers is one piece of cloth when a player crouches or strides: the split between the two legs is gone.
 - 2026-12-29 · #1087 · Broadcast moves closer as an outfielder fields the ball so the play is as easy to see as a grounder on the infield.
 - 2026-12-29 · #1094 · The front of a player's shirt stays smooth when he bends forward in a throw, with no hard shelf below the chest.
 - 2026-12-29 · #1076 · The game now saves the whole highlights reel even when a pickoff has no play number.

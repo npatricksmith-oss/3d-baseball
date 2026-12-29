@@ -613,6 +613,50 @@ made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
 
+### Stepping out of a spin-off
+
+For [#1099](https://github.com/npatricksmith-oss/3d-baseball/issues/1099),
+two MLB center-field views from May 1, 2025, studied frame by frame.
+Times in the table are on the clips.
+
+| Pitcher | What to watch |
+| --- | --- |
+| [Yusei Kikuchi, left-handed, 0:05.5–0:07.3](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/65d6549f-c36719e4-c4131fec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | The left leg swings high and comes across in front. He turns side-on. The left foot takes his weight and the right comes free almost at once. He steps out, then turns back toward the plate. |
+| [Brad Lord, right-handed, 0:03.6–0:05.7](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/104dff03-2aabddcd-e5b9ba0b-csvm-diamondgcp-asset-4000K.mp4) | He comes down on the right toe, still turned to his glove side. The left foot steps through as he rises. He keeps walking to the side. |
+
+Watch the belt as the drive shoe takes the weight. Both men rise and
+carry the turn through the shoulders. The stride thigh swings under the
+hip with little daylight under the shoe. In the viewer he turns back
+toward the plate sooner and backs up the slope to meet the catcher's
+throw. The drive shoe lands about a shoe length nearer the plate than
+the stride shoe. The belt and shoulders turn together as he steps out,
+then the arms swing a little against the legs. The path, the 4.5 cm
+foot lift and the timing are estimates [E]. The steps still end at
+1.21, 1.60 and 1.91 s after release. He is set at 1.92 s.
+See the [viewer comparisons](../docs/media/motion/).
+
+To check the silhouette against 3D movement, I measured both legs at
+120 Hz in the [CMU motion capture database](http://mocap.cs.cmu.edu/)
+(NSF EIA-0196217), using the [BVH files](https://github.com/una-dinosauria/cmu-mocap/tree/master/data).
+The walks are 02_01, 02_02 and 07_01. For the return after the first
+pitch I used frames 535–643 of 124_01 and 535–649 of 124_02, counting
+from zero. These are peaks in a small sample. The last column rounds
+them up for the viewer's three steps on a slope [E].
+
+| Angle | Walk | Pitch recovery | Test limit |
+| --- | ---: | ---: | ---: |
+| Thigh out of the plane perpendicular to the belt | 13.3° | 20.6° | 22° |
+| Knee direction away from the toes | 31.9° | 31.8° | 32° |
+| Thigh away from straight down | 42.0° | 42.0° | 45° |
+| Knee bend from straight | 78.1° | 64.0° | 79° |
+
+For knee direction, project the leg's hinge axis onto the ground and
+take its perpendicular toward the kneecap. Compare with the horizontal
+direction from ankle to toe base. In the captures I left out bends of
+15° or less and feet pitched more than 45° for this angle because the
+directions get hard to read. The viewer test checks every frame from
+first toe-off and also limits sole clearance above the slope to 6 cm [E].
+
 ### Side by side with real pitchers
 
 On 2026-12-26 Nathan asked for a check of small things, such as the grip and an
@@ -1820,6 +1864,10 @@ were left. Its sizes from pixels were checked on the surface of the model before
   the ground: a pipe. Now it is 46 cm round at the hem, the hem is 4 cm lower at the heel than on the laces
   (`HEM_HEEL`), and the cloth above it lies in folds 5 mm deep (`HEM_FOLD`). Trousers to the knee and a hitter's
   tapered leg did not change.
+  The heel of the shoe is 12 cm high, and it stood 1 to 1.4 cm behind the cloth from 6 to 10 cm above the ground: its
+  top came out through the back of the leg. The hem now goes 2 cm out to the rear, round the heel (`HEM_BEHIND`),
+  as long trousers lie on a real shoe. Clips of a right fielder who runs to the wall and throws, main beside the
+  change: `docs/media/motion/1115-trouser-hem-close.mp4`, `1115-trouser-hem-broadcast.mp4`.
 - **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
   about 1.4 cm high now, with soft edges, and the skin shows through a little.
 - **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
@@ -2114,6 +2162,91 @@ the shoulder panels (with the panels held at their standing place the shelf stay
 
 **Still different:** a crease from the armpit to the buttons of a throwing arm, and the back of a heavy man who
 bends is not smooth.
+
+## One cloth between the legs
+
+Each leg of the trousers is its own skinned piece, and above where the legs part the two lie on one another. When
+the thighs went apart or one went forward (a shortstop's ready crouch, a pitcher's stride, a catcher's squat), each
+leg took its half of the seat with it: from behind the seat was two lobes with a split between them, as tights
+(owner, December 28: no split between the buttocks; checker round 19, fault 3). Real trousers are one piece of
+cloth there.
+
+`seat.js` adds that piece. Its edge on each leg starts on the inner side at the top of the seat, where the legs
+touch, goes out to 30 degrees from the rearmost line of the leg, and comes back to the inner side at the crotch
+(`TOP`, `OUT`, `CROTCH`). So it has no width at its two ends, a man who stands shows no piece at all, and below the
+crotch there is nothing between the thighs, as on real trousers. Each point of it is held by the left leg's thigh
+and belt bones at one edge and by the right leg's at the other, in even steps across, so it is always a straight
+sheet from leg to leg. Its light at each edge is the leg's own (`outOf`). The far body and the umpires do not
+have it.
+
+**Tried, worse (do not repeat):**
+
+- A filler shape at the middle of each leg: a lump below the crotch of a man who stands.
+- The piece along the inner edge of each leg, up the front too: a flat band from thigh to thigh in a crouch seen
+  from the front, and the split behind stayed (the edge was down in the valley, 45 degrees behind the inner side).
+- The same piece from near the rearmost line with a top edge and a light of its own: a panel with hard edges on
+  the seat of a man who stands.
+- A part below the seat, from the lowest line of the back part forward to the crotch: a fresh checker (round 20)
+  saw it first of all faults, as a flat brown sheet between the legs of a man who stands, strides or crouches
+  (it faces down and takes the colour of the ground), and the seat in a crouch had a straight lower edge.
+
+**Still different:** no centre seam and no back pockets; a catcher's seat is wide and very round.
+
+## The shirt over the belt
+
+Three fresh checkers in a row (rounds 16, 18 and 20) named the same thing: the shirt met the belt in a hard level
+line, as a tight vest, where a real tucked shirt swells over the belt at the front and the back and hides its top
+edge. The roll of cloth above the belt is now twice as full (`BLOUSE` 0.2 in `uniform.js`, 3 cm at the front and
+the back, less at the sides where the forearms hang), its fullest line is 1 cm higher (9 cm above the hem, so the
+swell is above the belt and not on it), and the ledge where the cloth comes out is 2 mm lower (`shirtRows`). With
+the ledge 8 mm lower the cloth hid half of the buckle. At the front the roll is 0.6 as full: it stays with the belt
+when a man bends forward, and a full one hung in front of his thighs as a lip (checker round 21).
+
+## The catcher's pad in a squat
+
+A fresh checker (round 20) saw the chest protector as a dark mass whose rows did not show. With each row of foam
+marked in its own colour, the cause was plain: when the catcher squats, the front of his trunk is 10 cm shorter,
+and the two rows at mid-chest were pressed to lines while the other four kept their height. The catcher's front
+had been left out of the even change from bone to bone ("The front of the shirt of a man who bends"). It is in
+now, so each row gives the same share and all six show.
+
+**Tried, worse:** a plate in the club's colour on each row. Before this correction only three of them showed, as
+a ladder on the belly.
+
+**Still different:** the pad is one dark colour with thin trim at its sides; real pads have panels with edges in
+a second colour, and flat shoulder caps.
+
+## The catcher's chest protector and harness against photos
+
+A fresh checker (round 21) put our catcher beside twelve photos of real catchers, front and back (reference set,
+not in the repository). Three more fresh checks followed, one after each change.
+
+- **The harness was an "H".** Two upright straps stood beside the digits, a frame round the number. On real
+  harnesses the two shoulder straps come together between the shoulder blades and one strap goes down to the band
+  round the ribs, across the number: a "Y". Ours joins at the middle of the number (`JOIN`) on the near and the far
+  body, and the near body has a flat pad there.
+- **The webbing was 2 cm wide,** a thin line at a game camera. It is 3.7 cm: seven cords so near to each other that
+  the strap is flat. Four cords further apart showed as a bundle of cords. The band round the back is 3 cm.
+- **The straps go over the shoulder beside the neck** (`NECK_SIDE`), not at the shoulder point. At the shoulder
+  point the cloth turns so quickly that the cords came apart into loose tips.
+- **The pad was a slab 5 cm deep whose rows stood 6 to 7 cm off the chest.** The near pad lies on the shirt, 2.4 cm
+  deep (`THICK`) with rows of foam 1.2 cm more (`FOAM`). Its top is 5 cm higher, at the base of the throat, and its
+  lower end is 1 cm higher.
+- **The dark pad had no edge on the dark undershirt.** One binding in the trim colour goes up each side and across
+  the top, round the throat.
+- **The wire of the mask was 11 mm thick, with four bars across.** A real cage has wire of 6 to 7 mm and two bars
+  above the eyes (flickr-catcher-026, -080 in the reference set). The near wire is 8 mm, and one more bar is above
+  the eyes. The far mask keeps its thick wire, which is all that shows at that size.
+
+Slow-motion clips of one pitch and the throw back, main beside this change, are in `docs/media/motion/`
+(`1106-catcher-broadcast.mp4`, `1106-catcher-front-side.mp4`, `1106-catcher-back-side.mp4`).
+
+**Tried, worse:** a flat plate for the shoulder cap on top of the shoulder. Its edge in the folds of the cloth was
+ragged. The cap is a round pod again, a little higher and smaller. A part that is half in the cloth has a clean
+edge only if it is thick enough to cross the cloth in one line.
+
+**Still different:** the pad is one dark colour without panels in a second colour; the caps are pods in front of
+the shoulder, where real caps lie on top of it; the far body keeps its old pad and caps.
 
 ## The far body
 

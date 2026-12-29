@@ -83,6 +83,8 @@ const MIDDLE = 0.102 / BELT.wide
 const LONG_HEM = -0.45
 // How deep the folds above an open hem are, and how much lower the hem is at the heel, m.
 const HEM_FOLD = 0.005, HEM_HEEL = 0.042
+// How far the hem of long trousers stands out behind the leg, round the heel of the shoe, m.
+const HEM_BEHIND = 0.02
 
 // How far above and below the kneecap the cloth turns from the thigh to the shin, m. With 14 cm
 // a bent leg was a hose with no knee.
@@ -93,6 +95,7 @@ const SEAT_SLACK = 0.014
 const KNEECAP = 0.007
 export function trousers(parent, style, kit, side, tapered = false) {
   const hem = style.socks ? -0.144 : LONG_HEM
+  let surface
   function cut({ add, loft, seam }) {
     const rows = [
       // Trousers to the knee end in a band that holds them on the calf. Long ones hang
@@ -204,6 +207,9 @@ export function trousers(parent, style, kit, side, tapered = false) {
         v.x += depth * push
         v.y += Math.sin(theta) * push
         v.z -= HEM_HEEL * (0.5 + 0.5 * depth) ** 1.4 * (1 - ease(height, 0.02, 0.2))
+        // The cloth goes round the back of the shoe. The heel of the shoe is 12 cm high and stood
+        // 1 to 1.4 cm behind the cloth: its top came out through the back of the leg.
+        v.x += HEM_BEHIND * Math.max(0, depth) ** 2 * (1 - ease(height, 0.05, 0.13))
       }
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =
@@ -218,6 +224,17 @@ export function trousers(parent, style, kit, side, tapered = false) {
       v.y += Math.sin(theta) * fold
       // The kneecap, under the cloth.
       v.x -= KNEECAP * Math.max(0, -depth) ** 2 * Math.exp(-(((v.z - 0.008) / 0.034) ** 2))
+    }
+    // A point of the cloth of this leg, by its angle round the leg and its height (seat.js).
+    surface = (theta, z) => {
+      const found = rows.findIndex((row) => row[0] >= z)
+      const i = Math.max(1, found < 0 ? rows.length - 1 : found)
+      const lo = rows[i - 1], hi = rows[i]
+      const u = Math.max(0, Math.min(1, (z - lo[0]) / (hi[0] - lo[0])))
+      const [deep, wide, middle] = [1, 2, 3].map((k) => (lo[k] ?? 0) + ((hi[k] ?? 0) - (lo[k] ?? 0)) * u)
+      const v = new Vector3(middle + deep * Math.cos(theta), wide * Math.sin(theta), z)
+      drapeLeg(v, theta)
+      return v
     }
     loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, drapeLeg)
     if (kit.cut === 'pins' && kit.pants === kit.primary)
@@ -235,14 +252,16 @@ export function trousers(parent, style, kit, side, tapered = false) {
       }),
     )
   }
-  const bones = garment(parent, cut, 4, ({ x, y, z }) => {
+  const weights = ({ x, y, z }) => {
     const low = 1 - ease(z, -KNEE_BEND, 0)
     const high = ease(z, 0, KNEE_BEND)
     // The middle of the seat stays with the belt, so that a stride does not open it.
     const rear = ease(x, 0.04, 0.13) * (1 - ease(Math.abs(y + side * MIDDLE), 0.02, 0.13))
     const belt = ease(z, 0.262 - 0.03 * rear, 0.43 - 0.085 * rear)
     return [low, 1 - low - high, high - belt, belt]
-  })
+  }
+  const bones = garment(parent, cut, 4, weights)
+  bones.cloth = { surface, weights, tint: kit.pants }
   // The two legs meet in the middle of the seat and of the front. Light them there as one
   // piece of cloth: a normal that leans to the other leg draws a dark line between them.
   bones[0].parent.name = 'trousers'
@@ -476,7 +495,7 @@ function collarInset(add, shirt, front, insert) {
 // The rows of the shirt from the belt to the collar: height, half its depth, half its width,
 // and how far its middle is behind the line of the back (less than 0 is in front of it).
 function shirtRows(catcher) {
-  // The cloth stands out over the top of the belt and hangs 1 cm down over it. From the side
+  // The cloth stands out over the top of the belt and hangs 1.2 cm down over it. From the side
   // the trunk goes in from the chest to the belt, and the back goes in from the shoulder
   // blades: it was a box, 31 cm deep at the waist and 27 cm at the chest (MOTION-REFERENCES.md,
   // "Trunk, neck, hair, cap and sleeves"). At the waist the shirt is as wide as the belt.
@@ -485,8 +504,10 @@ function shirtRows(catcher) {
     // The cloth comes out over the belt in 1.5 mm of height, as a ledge. It came out in 5 mm,
     // and that slope went through the wall of the belt in a line of teeth, seen from below
     // when a man leans away. At the sides the cloth was inside the top of the belt.
-    [0.0785, 0.1382, 0.175, -0.0045],
-    [0.08, 0.151, 0.186, -0.005],
+    // The ledge is 2 mm lower than it was, and the roll above it is twice as full (`BLOUSE`):
+    // the shirt ended in a neat level line at the top of the belt, as a tight vest.
+    [0.0765, 0.1382, 0.175, -0.0045],
+    [0.078, 0.151, 0.186, -0.005],
     [0.089, 0.155, 0.187, -0.005],
     [0.103, 0.156, 0.184, -0.005],
     [0.118, 0.155, 0.181, -0.005],
@@ -709,7 +730,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // Toward the front it stays with the belt for longer. A catcher's pad holds his shirt
     // flat there.
     const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
-    const front = catcher || far ? 0 : ease(-x, 0.02, 0.11)
+    // A catcher's pad is on this front too. With the cloth's old change from bone to bone, two of
+    // its six rows of foam were pressed to nothing at mid-chest when he squats, and the other
+    // four kept their height: a stiff pad gives the same at each of its rows.
+    const front = far ? 0 : ease(-x, 0.02, 0.11)
     // From far away there is only the pad, which is stiff down to its edge.
     const hem = far ? 0.055 : 0
     // A shoulder panel of a man who stands is `STANDS` below its place in the pattern, and the
@@ -846,7 +870,7 @@ const YOKE_RISE = 0.043
 // shoulder blades, where the body came out through the cloth, and it made the chest a keel.
 // How deep a fold of the shirt is, and how far the cloth stands out above the belt, as a
 // share of the body's half width there (about 17 cm).
-const FOLD = 0.045, BLOUSE = 0.1
+const FOLD = 0.045, BLOUSE = 0.2
 // How much darker the bottom of a fold is. Less light comes into a fold, and without this
 // shade a fold of 1.5 cm does not show on dark cloth in soft light.
 const FOLD_SHADE = 0.38
@@ -946,8 +970,10 @@ function shapeJersey(geometry, body, padded, rows, shaped = () => 0) {
     // under the shirt comes through. The placket and the number on the back stay flat.
     // The roll of cloth over the belt is fullest at the front and the back. At the sides the
     // forearms hang near it.
-    const blouse = BLOUSE * Math.exp(-(((z - 0.082) / 0.028) ** 2)) * (0.7 + 0.3 * Math.sin(4.3 * Math.atan2(y, x) + 0.6)) *
-      (1 - 0.5 * ease(side, 0.1, 0.17))
+    // At the front it is 0.6 of that: when a man bends forward the roll stays with the belt, and
+    // a full one hung in front of his thighs as a lip.
+    const blouse = BLOUSE * Math.exp(-(((z - 0.09) / 0.03) ** 2)) * (0.7 + 0.3 * Math.sin(4.3 * Math.atan2(y, x) + 0.6)) *
+      (1 - 0.5 * ease(side, 0.1, 0.17)) * (1 - 0.4 * ease(-x, 0.03, 0.1))
     // A catcher's pad lies on the front of the shirt: no folds there.
     const valley = padded && x < 0 ? 0 : foldValley(x, side, z)
     const loose = 1 - FOLD * valley + blouse

@@ -16,6 +16,7 @@ import { finishRunners } from './runner-finish.js'
 import { finishScorers } from './scorer-finish.js'
 import { playStart } from './swing.js'
 import { firstCoachBox } from './third-coach.js'
+import { umpirePose, umpires } from './umpires.js'
 import { ballAt, poseAt } from './tracks.js'
 
 const defaultReel = reel()
@@ -703,40 +704,79 @@ test('the first baseman does not screen the runner taking his lead', (t) => {
   t.diagnostic(checked + ' frames with a lone runner at first')
 })
 
-// Nathan, 2026-12-21: a longer lens from a few feet higher, tilted down so
-// the frame holds the infield from third to first base and ends past second.
-test('Action cam pitch view fits the infield bags and leaves out the outfield', () => {
-  let checked = 0
-  for (const { plays, park } of sample) {
+test('Action cam brings the batter closer and frames the plate and infield in every park (#1112)', () => {
+  const wide = 1280 / 576
+  const sides = new Set()
+  const plateUmp = umpires()[0]
+  for (const id of [...Array(30).keys(), undefined]) {
+    const { plays, park } = exportReplay(1, null, id)
     const d = park.base / Math.SQRT2
     const backY = Math.min(...park.foulWalls.flatMap((w) => [w.from[1], w.to[1]]))
-    const cf = Math.max(...park.fence.map(([, y]) => y))
     for (const play of plays) {
       const { timing, events } = review(play)
-      for (const aspect of [16 / 9, 2.5, 2.9]) {
+      const batter = play.actors.find((a) => a.id === play.batter)
+      sides.add(Math.sign(batter.track[0][1][0]))
+      const { legs } = umpirePose(play, plateUmp, 0, events, park.base, timing)
+      for (const [aspect, minShare] of [[wide, 0.27], [16 / 9, 0.22], [390 / 682, 0.13], [844 / 279, 0.35]]) {
         const frame = framing(play, 0, shotAt('action', 0, timing, events, play), aspect, events, {
-          base: park.base,
-          park,
+          base: park.base, park,
         })
-        checked++
-        assert.ok(frame.fov < 50, `fov ${frame.fov} is as wide as the old lens`)
-        assert.ok(frame.position.z > 3, 'camera is raised above the old 2 m')
         assert.ok(frame.position.y > backY + 1, 'camera stays in front of the backstop')
         const camera = makeCamera(frame, aspect)
-        for (const bag of [new Vector3(d, d, 0), new Vector3(-d, d, 0)]) {
-          const p = bag.project(camera)
-          assert.ok(Math.abs(p.x) < 0.98 && Math.abs(p.y) < 0.98, `corner bag at ${p.toArray()}`)
+        const check = (point, label) => {
+          const p = point.project(camera)
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.98 && Math.abs(p.z) < 1,
+            `${label} at ${p.toArray()} in ${park.name}, aspect ${aspect}`)
+          return p
         }
-        const second = new Vector3(0, 2 * d, 0).project(camera)
-        assert.ok(second.y > 0.3 && second.y < 0.95, `second base at ${second.y}`)
-        // The view tilts down: the center-field wall is at or past the top edge.
-        const wall = new Vector3(0, cf, 0).project(camera).y
-        assert.ok(wall > 0.85, `wall at ${wall} aspect ${aspect} fov ${frame.fov}`)
-        assert.ok(pitchDegrees(frame) < -10, 'camera tilts down at the infield')
+        for (const { ankle } of legs) {
+          const foot = check(ankle.clone().setZ(0), 'umpire foot')
+          assert.ok(foot.y < -0.82, `too much grass behind umpire at ${foot.y}`)
+        }
+        for (const x of [-d, d]) {
+          const bag = check(new Vector3(x, d, 0), 'corner bag')
+          // With the last at-bat row the score reaches 174 px down this picture.
+          if (aspect === wide && x < 0) assert.ok((1 - bag.y) * 288 > 174, 'third behind the score')
+        }
+        check(new Vector3(0, 2 * d, 0), 'second base')
+        for (const role of [1, 4, 6]) {
+          const actor = play.actors.find((a) => a.fielding && (a.id & 127) === role)
+          const root = poseAt(actor.track, 0).position
+          for (const z of [0, 2.2]) check(root.clone().setZ(z), `fielder ${role}`)
+        }
+        const root = poseAt(batter.track, 0).position
+        const foot = check(root.clone().setZ(0), 'batter foot')
+        const head = check(root.clone().setZ(1.85), 'batter head')
+        // At 12 m this 1.85 m reference filled 23.6% on the wide screen,
+        // 18.9% at 16:9, and 12.8% / 32% on the phone.
+        const share = (head.y - foot.y) / 2
+        assert.ok(share > minShare, `batter fills only ${(100 * share).toFixed(1)}% at aspect ${aspect}`)
       }
     }
   }
-  assert.ok(checked > 0, 'need plays to check')
+  assert.deepEqual(sides, new Set([-1, 1]))
+})
+
+test('Action cam glides from the pitch lens through contact even on an upright phone', () => {
+  const { plays, park } = defaultReel
+  let checked = 0
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    if (!timing) continue
+    for (const aspect of [1280 / 576, 390 / 682]) {
+      const at = (t) => framing(play, t, shotAt('action', t, timing, events, play), aspect, events, { park })
+      const start = at(timing.contact)
+      const next = at(timing.contact + 1 / 60)
+      assert.ok(start.position.distanceTo(next.position) < 0.05)
+      assert.ok(Math.abs(start.fov - next.fov) < 0.1)
+      assert.ok(makeCamera(start, aspect).quaternion.angleTo(makeCamera(next, aspect).quaternion) < 0.01)
+      if (play.duration > timing.contact + 2) {
+        assert.ok(at(timing.contact + 2).fov <= 62, 'the wider pitch lens carried into the play')
+      }
+      checked++
+    }
+  }
+  assert.ok(checked > 0, 'need a batted ball')
 })
 
 test('Action cam starts slightly above behind catcher, glides smoothly, and zooms closer on fly catches than on hits', (t) => {

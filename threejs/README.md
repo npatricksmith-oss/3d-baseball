@@ -33,8 +33,11 @@ has loaded.
 - **Playback** pauses and opens the play list, timeline, bookmarks, speed,
   pitch and batter jumps, **Fielder**, saved plays and review tools.
   Choose **Picture & sound** for lighting, the strike zone and sound options.
-  Press **Playback** again or Escape to stay paused, or **Play** to resume.
-  On short or narrow screens, scroll in Playback for more controls.
+  Press **Play** to resume. When Playback fits below the field, it stays open
+  until you press **Playback** again or Escape. The viewer remembers that choice
+  across games and reloads. Reopening it automatically leaves playback and focus alone.
+  On short or narrow screens, scroll in Playback for more controls. The sheet
+  closes when you resume or choose a play, moment or camera so you can see the field.
   The score sits above the field with the matchup below it or alongside it.
 - **Settings** (or the **,** key) opens the game settings screen (`settings.js`, `settings-bridge.js`).
   It pauses while open, keeps its choices across reloads, and stays in step with the playback speed,
@@ -206,7 +209,12 @@ has loaded.
     marked where its line would have crossed. **Zone** and **Z** hide it too
     (`pitch-marker.js`).
   - **Broadcast · 3 Panel** (experimental) keeps the normal pitch picture with nobody on. With runners aboard, it includes second base in the pitch picture and shows first on the left. A runner at third gets a matching inset on the right at the same height. In portrait the bags sit below the picture, with first filling the row when third is empty. Normal Broadcast cuts take over the full screen for fielding and tags. [Camera comparisons and limitations](../docs/broadcast-panels.md).
-  - **Action cam** starts about 4 m (13 ft) up and 12 m behind home plate, always in front of the backstop. It uses a long lens that is only as wide as needed to show first and third base, and tilts down so second base is near the top of the picture and the outfield stays out. The catcher, batter, plate and pitcher stay in view. After contact it glides smoothly along the field toward the fielder making the play. It zooms in closer on a fielder attempting to catch a fly ball and stays further away on a hit or when there is action elsewhere on the bases.
+  - **Action cam** starts 8.5 m (28 ft) behind home plate and about 3.7 m (12 ft) up, in front of the backstop.
+    The batter fills more of the lower part of the picture, with a small strip of dirt below the plate
+    umpire's shoes. The lens fits first and third base across the picture and keeps the pitcher and
+    middle infielders in sight. On an upright phone the camera moves closer and opens the lens wider.
+    On extra-wide screens it sits a little lower to keep third below the score box. After contact it
+    glides toward the play, moving in for a fly-ball catch and staying wider for hits and runners.
   - **Stands** offers three fixed lower-bowl spectator seats (**Left field side**, **Behind home**, and **Right field side**) positioned inside each ballpark's seating bowl, with the spectator's gaze turning naturally toward live action.
   - **Birds-eye view** holds a static zoomed-out view of the entire field—from the catcher through both foul poles, the outfield wall, and partial center-field bleachers—with relaxed fog and a small glint on a far ball so every player and the ball remain easy to follow.
   - **Straight down, with routes** is the second Birds-eye view (`overhead.js`). The camera looks straight
@@ -375,9 +383,9 @@ park and paused frame. Hover over the seed or matchup to see the park name.
 Cedar Hollow and older recordings have no city.
 Seen from behind home at eye level, no landmark goes behind
 the score box at the owner's usual window sizes; `node --test skyline.test.js`
-checks that for every city from a fixed low camera behind the catcher. The
-Action cam now tilts down at the infield during the pitch, so it shows little
-or none of the city until it follows a ball into the outfield. See [City skylines](../docs/park-visuals.md#city-skylines).
+checks that for every city from a fixed low camera behind the catcher. How much
+of the skyline you see during the pitch in Action cam depends on the shape
+of the window. See [City skylines](../docs/park-visuals.md#city-skylines).
 
 League Hub gets the park from the scheduled home club. A saved league
 game from before named fields uses Cedar Hollow and its original weather.
@@ -1611,7 +1619,9 @@ A new `*.test.js` file is included without a change to the workflow.
   walk back to first in the reels of seeds 1, 2, 3, 97 and 108. Each walk
   back at that pace must land a step on the heel. Seed 3's left-handed
   hitters don't yet, so their walks run as a todo check.
-  The Action cam test checks every frame at 60 Hz for balls that rise above
+  The Action cam checks in `camera.test.js` cover the umpire's feet, batter size and infield
+  framing in all 31 parks and the first step away from the plate after contact.
+  The Action cam test in `review.test.js` checks every frame at 60 Hz for balls that rise above
   10 metres, including fouls, at 16:9, 4:3 and portrait sizes. It covers
   the first inning of seeds 1, 6, 18, 22 and 23 and the third inning of seed 1.
   `npm run build` exports seed 1 and builds the site in `dist/`.

@@ -635,6 +635,15 @@ async function start(initial = null) {
   }
   const more = byId('hud-more')
   const toolList = byId('controls')
+  // Only the panel below the field is a display choice. A phone's sheet
+  // covers the field, so it starts closed and never changes that choice.
+  const playbackKey = '3d-baseball.playback.v1'
+  let keepOpen = false
+  try {
+    keepOpen = localStorage.getItem(playbackKey) === 'on'
+  } catch { /* Storage may be unavailable. */ }
+  const isSheet = () => getComputedStyle(toolList).getPropertyValue('--playback-sheet') === '1'
+  let sheet = isSheet()
   function showTools(open) {
     more.setAttribute('aria-expanded', String(open))
     if (!open) {
@@ -643,36 +652,41 @@ async function start(initial = null) {
     }
     schedule() // Resizing the field needs a fresh frame even while paused.
   }
-  function dismissTools() {
-    if (more.getAttribute('aria-expanded') === 'true') showTools(false)
+  function chooseTools(open) {
+    showTools(open)
+    if (sheet) return
+    keepOpen = open
+    try {
+      localStorage.setItem(playbackKey, open ? 'on' : 'off')
+    } catch { /* Keep the choice for this visit. */ }
   }
+  function dismissTools() {
+    if (sheet && more.getAttribute('aria-expanded') === 'true') showTools(false)
+  }
+  if (!sheet && keepOpen) showTools(true)
   more.onclick = () => {
     const opening = more.getAttribute('aria-expanded') === 'false'
     if (opening) run(false)
-    showTools(opening)
+    chooseTools(opening)
     if (opening) {
       toolList.scrollTop = 0
       byId('play-tools').scrollTop = 0
       time.focus({ preventScroll: true })
     }
   }
-  // One compact menu serves both orientations. Leave it when going to another
-  // screen or inspecting a tracked play, and keep Escape local to the menu.
+  // Dismiss the sheet when another screen, frame or camera needs the picture.
   toolList.addEventListener('click', (event) => {
     if (event.target.closest('[aria-haspopup="dialog"], #tracking-toggle, #ratings-toggle')) dismissTools()
   })
-  // A phone's sheet fills the picture. Reveal the chosen frame or camera,
-  // and leave Stop here accessible during a skip.
   byId('play-tools').addEventListener('click', (event) => {
     if (event.target.closest('#steps button, #cues button')) dismissTools()
   })
   toolList.addEventListener('change', (event) => {
-    if (event.target.matches('#view, #fielder-pick, #skip') ||
-        event.target === list && getComputedStyle(toolList).position === 'fixed') dismissTools()
+    if (event.target.matches('#view, #fielder-pick, #skip, #plays')) dismissTools()
   })
   window.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || more.getAttribute('aria-expanded') !== 'true' || document.querySelector('dialog[open]')) return
-    showTools(false)
+    chooseTools(false)
     more.focus()
   })
   // A slow draw can span an entire phrase. Sync pending music and PA
@@ -1160,9 +1174,9 @@ async function start(initial = null) {
     if (!active || active.getAttribute('aria-current') === 'step') return
     list.querySelector('[aria-current]')?.removeAttribute('aria-current')
     active.setAttribute('aria-current', 'step')
-    // On a narrow screen the later moments are outside the visible strip.
+    // Follow the current moment without scrolling Picture & sound out of view.
     if (list.scrollWidth > list.clientWidth) {
-      active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' })
     }
   }
   // For the lines on the field: the last pitch to the same hitter goes beside this one.
@@ -1287,7 +1301,14 @@ async function start(initial = null) {
     schedule()
   })
   zoneToggle.onclick = () => setZone(!zoneOn)
-  window.addEventListener('resize', schedule)
+  window.addEventListener('resize', () => {
+    const next = isSheet()
+    if (next !== sheet) {
+      sheet = next
+      showTools(!sheet && keepOpen)
+    }
+    schedule()
+  })
   // Keep one renderer, one frame loop and one set of controls for both
   // recordings. The exhibition always comes back to its paused frame.
   async function watch(recording, codes, kits, names, game = null) {

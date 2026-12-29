@@ -140,6 +140,10 @@ main:has(#hud-more[aria-expanded=true]) #play-tools { display: grid; }
   header :is(button,select), #steps :is(button,select) { padding: 8px; font-size: 13px; }
   #show { width: 142px; }
   #skip { width: 116px; }
+  /* Leave the play at first visible below the scrolling panels on the shorter field. */
+  body:has(#hud-more[aria-expanded=true]) :is(#ratings, #tracking) { max-height: 60%; }
+  /* Keep moments and the field steady as calls and exit speeds change. */
+  #phase { flex: 0 0 155px; line-height: 1.15; }
   #steps { flex-wrap: nowrap; }
   #steps button { flex: none; }
   #steps button[data-move] { border-radius: 0; }
@@ -153,7 +157,8 @@ main:has(#hud-more[aria-expanded=true]) #play-tools { display: grid; }
     .brand svg { display: none; }
     .brand { grid-template-columns: auto; }
     .brand { max-width: 165px; }
-    #steps:not([hidden]) + .moments #phase { max-width: 84px; font-size: 10px; }
+    #steps:not([hidden]) + .moments #phase { flex-basis: 105px; font-size: 10px; }
+    #steps:not([hidden]) + .moments #play-detail { max-width: 90px; font-size: 13px; }
   }
 }
 nav {
