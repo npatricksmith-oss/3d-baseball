@@ -175,6 +175,45 @@ function trunkAndLegs(world, far) {
   return triangles
 }
 
+test('the far body stays in one piece where its panels meet', async () => {
+  const { scene } = await new GLTFLoader().parseAsync(
+    Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
+    '',
+  )
+  // Points that the model has in the same place, on the same bones: one point of the surface,
+  // which two panels of colour share.
+  const model = scene.getObjectByName('Field').geometry.attributes
+  const joined = new Map()
+  for (let i = 0; i < model.position.count; i++) {
+    const key = [model.position, model.skinIndex, model.skinWeight]
+      .map((a) => Array.from({ length: a.itemSize }, (_, k) => a.getComponent(i, k).toFixed(5)).join())
+      .join(';')
+    joined.set(key, [...(joined.get(key) ?? []), i])
+  }
+  const seams = [...joined.values()].filter((points) => points.length > 1)
+  assert.ok(seams.length > 20, 'the model has no shared edges')
+  const game = wholeGame(2)
+  const neutral = Object.fromEntries(Object.keys(physique({ id: 1, fielding: true })).map((key) => [key, 1]))
+  const kinds = new Set()
+  let reshaped = 0
+  for (const actor of [...game.plays[0].actors, ...umpires()]) {
+    const world = new Group()
+    const man = actor.umpireRole == null ? { ...actor, physique: neutral } : actor
+    const move = playerRig(world, { scene, maps: {} }, man, 1, undefined, true)
+    const drawn = world.getObjectByName('Field').geometry.attributes.position
+    kinds.add(actor.umpireRole == null ? 'player' : 'umpire')
+    const at = (i) => new Vector3().fromBufferAttribute(drawn, i)
+    for (const points of seams) {
+      const first = at(points[0])
+      for (const i of points) assert.ok(at(i).distanceTo(first) < 1e-4, `a crack at height ${model.position.getY(i).toFixed(2)}`)
+      if (first.distanceTo(new Vector3().fromBufferAttribute(model.position, points[0])) > 0.003) reshaped++
+    }
+    move.dispose()
+  }
+  assert.deepEqual([...kinds].sort(), ['player', 'umpire'])
+  assert.ok(reshaped, 'no shared edge is in a part that the game gives a new shape')
+})
+
 test('a man of the usual size has the thighs, the seat and the belt of an athlete at both distances', async () => {
   const { scene } = await new GLTFLoader().parseAsync(
     Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,

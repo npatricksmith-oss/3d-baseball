@@ -163,7 +163,8 @@ function fullSeat(position, panels) {
   const shaped = position.clone()
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
-    if (panels.getX(i) > 1 || Math.abs(x) > 0.25 || y < SEAT[0] || y > WAIST[3]) continue
+    // The dark piece at the waist (panel 2) shares its edge with the shirt and the trousers.
+    if (panels.getX(i) > 2 || Math.abs(x) > 0.25 || y < SEAT[0] || y > WAIST[3]) continue
     const waist = 1 + WAIST[4] * swell(WAIST, y)
     shaped.setX(i, x * (1 + HIPS[4] * swell(HIPS, y)) * waist)
     const deep = z < SEAT_MIDDLE ? SEAT_MIDDLE + (z - SEAT_MIDDLE) * (1 + SEAT[4] * swell(SEAT, y)) : z
