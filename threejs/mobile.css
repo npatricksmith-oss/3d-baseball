@@ -107,6 +107,7 @@
     }
     #scoreboard .bug-footer .bug-last-ab { min-height: 0; font-size: 1.25em; }
   }
+  #controls { --playback-sheet: 1; }
   body:has(#hud-more[aria-expanded=false]) {
     #viewer-tools > :not(#league, #view, #stats, #tracking-toggle) { display: none; }
     @media (max-width: 680px) {
