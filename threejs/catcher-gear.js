@@ -3,9 +3,24 @@
 const lining = '#171c26'
 const steel = '#929ba5'
 
-// Half the thickness of a strap of the harness, m.
-const STRAP = 0.011
-export function chestProtector({ loft, seam, oval }, kit, far) {
+// The harness: the height of the band round the back in the shirt's pattern (below the digits
+// of the number), half the width of the webbing, and how far it lies off the cloth, m.
+const CROSS = 0.213, WEB = 0.012, LIES = 0.007
+// Half the depth and half the width of the shirt at a height, and its middle, from its rows.
+function shirtAt(rows, z) {
+  const found = rows.findIndex((row) => row[0] >= z)
+  const i = Math.max(1, found < 0 ? rows.length - 1 : found)
+  const a = rows[i - 1], b = rows[i]
+  const u = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0])))
+  return [1, 2, 3].map((k) => (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u)
+}
+// A point `off` outside the shirt's pattern, `y` from the middle, on the back or on the front.
+function onShirt(rows, z, y, off, front) {
+  const [deep, wide, middle] = shirtAt(rows, z)
+  const sin = Math.max(-1, Math.min(1, y / (wide + off)))
+  return [middle + (deep + off) * Math.sqrt(1 - sin * sin) * (front ? -1 : 1), (wide + off) * sin, z]
+}
+export function chestProtector({ loft, seam, oval }, kit, far, shirt) {
   const shell = kit.gear ?? kit.dark
   // The yoke had the colour of the shirt when the club has no gear colour. The pad then seemed
   // to end a hand below the collar. It has the pad's colour there; the piping stays in the trim.
@@ -27,19 +42,24 @@ export function chestProtector({ loft, seam, oval }, kit, far) {
     [0.506, 0.013, 0.134, -0.113],
   ]
   loft(shell, outline, far ? 12 : 32, wrap)
+  // The harness is flat webbing that lies on the shirt: one band round the back below the
+  // number, and a strap from it over each shoulder, outside the digits. The straps were round
+  // tubes on fixed points, 2 to 3 cm off the back, and stood round the catcher as a hoop.
+  // The far body is slimmer than the shirt of the near body.
+  const lies = far ? -0.014 : LIES
+  const [deep, wide, middle] = shirtAt(shirt, CROSS)
+  loft(shell, [
+    [CROSS - WEB, deep + lies - 0.005, wide + lies - 0.005, middle], [CROSS - WEB + 0.001, deep + lies, wide + lies, middle],
+    [CROSS + WEB - 0.001, deep + lies, wide + lies, middle], [CROSS + WEB, deep + lies - 0.005, wide + lies - 0.005, middle],
+  ], far ? 12 : 32)
   for (const s of [-1, 1]) {
-    // A continuous harness closes behind the ribs, leaving the number free. Its straps are
-    // webbing that lies on the shirt, outside the number. They were round beams 3 to 4.5 cm
-    // thick, across the digits, and stood above the shoulder as a handle.
-    seam(shell, STRAP, [
-      [-0.122, s * 0.146, 0.27], [0, s * 0.199, 0.259],
-      [0.124, s * 0.128, 0.26], [0.143, 0, 0.255],
-    ])
-    seam(shell, STRAP, [
-      [0.124, s * 0.128, 0.26], [0.113, s * 0.134, 0.43],
-      [0.085, s * 0.14, 0.505], [0, s * 0.142, 0.552],
-      [-0.092, s * 0.136, 0.5], [-0.135, s * 0.12, 0.43],
-    ])
+    for (const edge of far ? [0] : [-1, 1]) {
+      const y = (z) => 0.12 + 0.012 * Math.min(1, (z - CROSS) / 0.3) + edge * 0.0042
+      seam(shell, far ? 0.01 : 0.0052, [
+        ...[CROSS, 0.27, 0.33, 0.39, 0.45, 0.5, 0.53, 0.544].map((z) => onShirt(shirt, z, s * y(z), lies * (far ? 0.5 : 1), false)),
+        ...[0.544, 0.53, 0.5, 0.46].map((z) => onShirt(shirt, z, s * y(z), lies + 0.004, true)),
+      ])
+    }
     oval(shell, -0.074, s * 0.193, 0.489, 0.058, 0.085, 0.064, 0, -s * 0.38)
   }
   // Overlapping rows of foam with rolled edges and a contrasting yoke.
