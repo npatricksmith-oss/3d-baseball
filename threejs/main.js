@@ -8,7 +8,9 @@ import { scorersDone } from './scorer-finish.js'
 import { tagsShown } from './body-tag.js'
 import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
-import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
+import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
+import { createSettingsStore } from './settings.js'
+import { connectViewerSettings, halfBreakAction } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -608,6 +610,7 @@ async function start(initial = null) {
     startTime,
     maxTime,
     sideChange = null,
+    breakRealS = 0,
     // The live play that is still on while the first pitch of the next half is known.
     goingIn = null,
     deck = null,
@@ -941,6 +944,7 @@ async function start(initial = null) {
   function seek(at) {
     card.hide()
     cardDone = -1
+    breakRealS = 0
     // A pitch that was taken back is never shown.
     const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
     t = Math.max(startTime, Math.min(end, at))
@@ -1005,6 +1009,7 @@ async function start(initial = null) {
     goingIn = null
     card.hide()
     cardDone = -1
+    breakRealS = 0
     // Another play, chosen by hand, ends the highlights.
     if (reel && picks[reel.at].at !== list.selectedIndex) reel = null
     again = null
@@ -1092,7 +1097,12 @@ async function start(initial = null) {
             : Math.max(play.duration, end + nextWait(play))
           if (elapsed >= done && !(manager.stops() && openManager())) nextLivePitch(true)
         } else if (sideChange) {
-          if (elapsed >= maxTime) goOn(index, true)
+          const check = halfBreakAction({
+            sideChange, elapsed, playDuration: play.duration, maxTime,
+            holdSeconds: settings.holdSeconds(), breakRealS, dtMs: dt, running,
+          })
+          breakRealS = check.breakRealS
+          if (check.done) goOn(index, true)
         } else {
           let action = advancePitch(data.plays, index, elapsed)
           // Let a man who won the game walk away from the plate before the replay stops.
@@ -1100,8 +1110,18 @@ async function start(initial = null) {
           // The next pitch waits until the pitcher has the ball back and the runners are on their bases.
           if (action !== 'play' && elapsed < Math.max(play.returnThrow?.end ?? 0, play.walkedBack ?? 0)) action = 'play'
           if (action !== 'play' && cardFor(data.plays, index) && cardDone !== index) {
-            card.show(play, gameNames, running)
-            return dt
+            const holdS = settings.holdSeconds()
+            if (holdS <= 0) {
+              if (cardFor(data.plays, index).final) {
+                endCard(false)
+                run(false)
+                return dt
+              }
+              cardDone = index
+            } else {
+              card.show(play, gameNames, running, holdS)
+              return dt
+            }
           }
           // The card has taken the place of the usual pause before the next batter.
           if (action === 'hold' && cardDone === index) action = 'next'
@@ -1337,7 +1357,10 @@ async function start(initial = null) {
     // A speed key works on a focused list too: there it would only jump to an entry with that number.
     const to = speedForKey(event, rate)
     if (to != null) {
-      if (to !== rate) changeSpeed(to)
+      if (to !== rate) {
+        changeSpeed(to)
+        settings.syncSpeed(rate)
+      }
       event.preventDefault()
       return
     }
@@ -1377,6 +1400,11 @@ async function start(initial = null) {
       event.preventDefault()
       return
     }
+    if (event.target.tagName !== 'SELECT' && settingsOpens(event)) {
+      if (!event.repeat) byId('settings').click()
+      event.preventDefault()
+      return
+    }
     if (event.altKey || event.metaKey || event.ctrlKey || event.target.tagName === 'SELECT') return
     if (live && event.code === 'KeyT') {
       if (!event.repeat) manager.toggle()
@@ -1395,6 +1423,20 @@ async function start(initial = null) {
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) run(false)
+  })
+  const settings = connectViewerSettings({
+    dialog: byId('settings-dialog'),
+    button: byId('settings'),
+    store: createSettingsStore(),
+    sound,
+    muteButton: byId('mute'),
+    volumeSlider: byId('volume'),
+    speedSelect: speed,
+    setSpeed,
+    changeSpeed,
+    pause: hold,
+    resume: () => run(true),
+    teamNote: 'Team choices are saved here; starting a new exhibition with custom teams is not supported from the viewer yet (use League for club and practice games).',
   })
   loadOwn(exhibition, exhibitionWarnings)
   select()
@@ -1435,7 +1477,7 @@ async function start(initial = null) {
     return copy.toDataURL('image/jpeg', 0.85)
   }
   goTo(parseFlagLink(location.hash))
-  leagueMenu(() => run(false), watch, backToExhibition)
+  leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
   flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
     () => visiting ? null : ({

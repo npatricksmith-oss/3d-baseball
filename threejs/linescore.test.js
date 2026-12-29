@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CARD_SECONDS, cardFor, cardRows, cardTitle, holdLeft, nextAfterCard } from './linescore.js'
+import { CARD_SECONDS, cardFor, cardRows, cardTitle, holdLeft, lineScoreCard, nextAfterCard } from './linescore.js'
 
 // A card as the sim exports it on the play that ends a half.
 function play({ inning, top, runs, final = false, hits = [0, 0], errors = [0, 0] }) {
@@ -74,4 +74,33 @@ test('Enter on a card goes on to the next half, and on the final card only close
   assert.equal(nextAfterCard(plays, 5), null)
   // No card, no next play.
   assert.equal(nextAfterCard(plays, 0), null)
+})
+
+test('lineScoreCard honors custom holdSeconds while defaulting to CARD_SECONDS', () => {
+  const prev = globalThis.document
+  const el = (tag) => ({
+    tagName: tag.toUpperCase(),
+    textContent: '',
+    className: '',
+    hidden: false,
+    children: [],
+    append(...items) { this.children.push(...items) },
+    replaceChildren(...items) { this.children = items },
+    createTHead() { return { insertRow: () => el('tr') } },
+    createTBody() { return { insertRow: () => el('tr') } },
+  })
+  globalThis.document = { createElement: el }
+  try {
+    const root = el('aside')
+    const card = lineScoreCard(root)
+    const sample = play({ inning: 2, top: true, runs: [[0, 1], [0]] })
+    card.show(sample, ['AWY', 'HOM'], true, 2)
+    assert.equal(card.tick(1500, true), false)
+    assert.equal(card.tick(500, true), true)
+
+    card.show(sample, ['AWY', 'HOM'], true, 0)
+    assert.equal(card.tick(0, true), true)
+  } finally {
+    globalThis.document = prev
+  }
 })

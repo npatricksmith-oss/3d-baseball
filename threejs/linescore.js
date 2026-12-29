@@ -68,7 +68,7 @@ export function lineScoreCard(root) {
     get visible() {
       return open != null
     },
-    show(play, codes, running) {
+    show(play, codes, running, holdSeconds = CARD_SECONDS) {
       const { columns, rows } = cardRows(play, codes)
       const table = document.createElement('table')
       const head = table.createTHead().insertRow()
@@ -93,7 +93,8 @@ export function lineScoreCard(root) {
       const line = cell('div', '', 'note')
       root.replaceChildren(title, table, line)
       root.hidden = false
-      open = { left: CARD_SECONDS, running, line, final: play.pitch.lineScore.final }
+      const left = Math.max(0, Number.isFinite(holdSeconds) ? holdSeconds : CARD_SECONDS)
+      open = { left, running, line, final: play.pitch.lineScore.final }
       line.textContent = note()
     },
     // Counts down; true once the five seconds are used up.
