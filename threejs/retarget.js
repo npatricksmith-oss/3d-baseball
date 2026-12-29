@@ -140,7 +140,7 @@ function fingers(bones, rest, side, suffix) {
 // How thick the neck is drawn, for each 1 of the base model. The base of the usual man's neck
 // is then 44 cm round, as in ANSUR II. It was 40, the girth of a neck at its thinnest place,
 // and the neck stood as a post in the collar.
-const NECK = 1.09
+const NECK = 1.15
 
 // How thick the upper arm is drawn, for each 1 of the base model. The usual man then has an
 // arm of 34 cm round at the middle (ANSUR II: 37 with the muscle tight). The sleeve is 45.

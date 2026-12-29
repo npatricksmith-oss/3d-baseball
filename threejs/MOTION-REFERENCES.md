@@ -1730,14 +1730,132 @@ Other changes that came with it:
 **Checks.** Two fresh checkers compared the fixed views (side, front, three-quarter, back; standing and bent) with
 the photos. The second found no hump in any view. What it still named is in the list below.
 
+**Still different** (the arms, the sleeve line and the hair were corrected after this, see the next section):
+
+- The shirt has no folds. Trousers have no folds and no pockets.
+- The far body is a simple shape for men who are small in the picture. Near the camera it has rough edges.
+
+## Trunk, neck, hair, cap and sleeves
+
+The owner compared the side view with a photo of a real player and with a 3D model of another maker, and it was still
+wrong. The fixed set of pictures for each round is his six pictures and 15 photos from Wikimedia Commons (reference
+only, in the project files, not in the repository). The numbers are from
+[ANSUR II](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv), now 222 men of 1.83 to 1.93 m and 86
+to 102 kg.
+
+**Cause in the side view.** The trunk was a box. Measured on the standing man of 1.90 m: the shirt was 31 cm deep at
+the waist and 27 cm at the chest, and its back was farthest out at the belt (15 cm behind the hip joints, 11 cm at the
+shoulder blades). On the measured men the waist is 24 cm deep, the chest 26 cm and the seat 25 cm, and a back goes in
+from the shoulder blades to the belt.
+
+| What | Real | Before | Now | In the viewer |
+| --- | --- | --- | --- | --- |
+| Depth at the belt | 24 cm (ANSUR II) | 27 cm | 25 cm | `BELT.deep` 0.87 in `uniform.js` (the seat goes with it: 27.5 to 25.5 cm) |
+| Shirt above the belt, back | in front of the shoulder blades | 4 cm behind them | 1 cm behind them | rows of `shirtRows` up to 0.27; the push at the loin is 2 mm, not 11 |
+| Shirt width at the waist | waist 33.5 cm wide (ANSUR II) | 39 cm | 35 cm | the same rows; `body-angles.js` has the new outline |
+| Upper chest from the side | the chest is farthest forward at the nipples and goes back to the collarbones (photos; the owner: "chest is protruding") | as far forward below the collar as at the nipples: 23 cm deep at the collarbones | goes back 3 cm from the nipples to the collar | rows of `shirtRows` from 0.38 up: the front goes back, the back stays |
+| Neck | players' necks are thicker than soldiers' (photos); 40 cm on the measured men | 40 cm | 42 cm | `NECK` 1.15 in `retarget.js`, **by eye** |
+| Neck to shoulder | the neck gets wide from above the collar in one slope, and the collar lies close on it (photos) | a column down to the collar | wider from 4 cm above the collar | `neckSlope` in `athlete.js`, up to 1.2 cm each side, **by eye**. A trial with 2.4 cm and a wider collar gave a cone of bare neck |
+| Head | ear above the shoulder joint | 2 cm in front of it | above it | `HEAD_AHEAD` -1 cm in `rig.js` |
+| Sleeve | the hem is 4 to 8 cm above the elbow and hangs near the arm (photos) | hem 8 cm above the elbow, 46 cm round | 6 cm, 44 cm round | sleeve rows in `rig.js`; three wide folds, not six narrow ones. A trial with 4 cm and 47 cm was a bell. The arm is 33 cm round there, the folds go out only, and the arm piece is thin from the hem up (`tuckedArm`, `athlete.js`), so that no skin comes through. Check the catcher: his bent arm came through first |
+| Seat from the side | stands behind the belt (photos) | 1.5 cm behind the belt | 2 cm | `glute` in `seat` (`uniform.js`). A trial with 2.6 cm was a ball on a heavy man |
+| Hands of a standing man | at the seams of the trousers | the bare hand 9 cm out from the thigh | 4 cm out; the hand in the glove is 3.5 cm nearer | `HANG_THIGH` and the standing angles in `strideArm` (`gait.js`). Only an arm that hangs: a swing keeps `PAST_THIGH` |
+| Cap | the band is on the top of the ear, the bill slopes down (photos) | 2 cm above the ear, bill 7.5 degrees down | 0.7 cm lower, bill 9.5 degrees down | `CAP_DOWN`, `BILL_DOWN`, `nape` in `head.js` (a trial with 12 degrees put the eyes in shadow); the crown is 6 mm farther forward so that the brow stays under it |
+
+**Hair.** The base model's hair has one mass and 21 loose strands. With a cut-out texture the strands were patches
+with hard edges round the ear, and the mass went 6 cm down the neck to a point. Now only the mass is drawn, it stops
+at the nape and round the ear (`shortHair`, `athlete.js`), and the skin has the colour of the hair where short hair
+grows (`scalp`, `skinWithHair`): over the ear, in front of it and at the nape.
+
+**Skin.** The neck part of each skin picture had another tone than the head part, which gave a patch with a hard edge
+on the side of the neck. The neck part of `skin0` to `skin8` now has the tone of the head at the line where they meet.
+
+**Other changes that came with it:**
+
+- The shirt ends at the point of the shoulder and the head of the sleeve is the surface from there (`SHOULDER_END`,
+  `uniform.js`). The chest goes round toward the armpit, so there is no hard fold between chest and sleeve.
+- The collar ring and neckband are fitted to the thicker neck.
+- The back of the shirt has a softer corner at the sides (`FLAT_BACK` 2.7, was 3.2): the corner was a hard
+  upright line behind the arm.
+- The glove of a dive tag was fitted again to the new sleeve (`TAG_OFF`, `TAG_OFF_STATURE` in `tags.js`, measured
+  on the 288 cases of `rig.test.js`).
+
+**Cloth that hangs.** A fresh checker said that the shirt lay on the body like paint, with the shoulder blades as
+hard lumps and a clean line at the belt. Now the shirt has folds from below the chest to the belt, at the sides and at
+the front beside the buttons, and its edge over the belt is uneven (`FOLD`, `BLOUSE` in `shapeJersey`, `uniform.js`).
+The folds are valleys of up to 8 mm, so nothing under the shirt comes through, and the buttons and the number stay
+flat. The shoulder blades show 4 mm, not 7 mm. This is **by eye** against the photos; real cloth moves, and ours does
+not.
+
+**Looser cloth, collar and eyes (second group).** Folds of 8 mm did not show on dark cloth in soft light. The folds
+are now up to 15 mm deep (`FOLD` 0.09) and the cloth's own colour is 30% darker at the bottom of a fold (`FOLD_SHADE`,
+`foldValley`; the trim, the number and the letters keep their colour, and a catcher's pad has no folds). The roll of
+cloth over the belt stands 1.5 cm out at the front and the back and half of that at the sides, where the forearms
+hang (`BLOUSE` 0.1): on the photos a tucked shirt hangs over the top of the belt.
+
+The top of the shirt, its piping and the undershirt inset were level, 2 cm above the undershirt's neckband at the
+throat, because only the neckband was made lower at the throat on 28 December. The line of the collar on the neck
+was flat, and the two top corners of the inset showed as dark points on the skin at the sides of the neck. Now all
+three stay below the top edge of the neckband (`belowNeckband`, `uniform.js`), so the undershirt is a round crew neck
+that goes under the collar at the sides.
+
+The iris of the eye picture (`public/models/eyes.webp`) was a saturated red. It is brown now.
+
+**Shoulders, collar, trousers and eye black (third group).** A fresh checker, with 19 photos, ranked the faults that
+were left. Its sizes from pixels were checked on the surface of the model before a change: the standing arms are 7 to
+11 degrees out from the trunk, as on the photos, and did not change.
+
+- **Shoulders.** A trial made the top of the sleeve head lean 3 cm to the neck and put the end of the shirt down into
+  it. From the front and the back the shoulder was rounder, but from the front quarter and the side the corner of the
+  shirt on the shoulder showed above the sleeve head as a pointed flap. It is out. Shirt and sleeve are two pieces
+  that overlap; the next step is one connected cloth over the shoulder.
+- **Collar and neck.** The collar and the neckband are 6 to 7 mm nearer the neck at each side, and the neck base is
+  0.7 cm wider at each side (`NECK_SLOPE`; 1.2 cm gave a cone of bare neck in a wide collar). The top edge of the
+  neckband turns in to the neck. The collar stays below the neckband only at the front (`belowNeckband`): at the
+  sides and the back the neckband is inside the collar, because a neckband above the collar showed from the side as
+  a dark flap. From the top of the V to the side of the neck the piping goes round the edge of the shirt. Below the collar the skin of the base model goes out to the shoulders at the height
+  of the collar's own edge, and points of the collar came out through it at the sides of the neck; that part of the
+  skin is 2 cm lower now (`NECK_UNDER`, `athlete.js`).
+- **Trousers.** An open leg was as wide at the hem as at the calf (53 cm round) and ended in a level edge 8 cm above
+  the ground: a pipe. Now it is 46 cm round at the hem, the hem is 4 cm lower at the heel than on the laces
+  (`HEM_HEEL`), and the cloth above it lies in folds 5 mm deep (`HEM_FOLD`). Trousers to the knee and a hitter's
+  tapered leg did not change.
+- **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
+  about 1.4 cm high now, with soft edges, and the skin shows through a little.
+- **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
+- **Side piping.** A fold on the line of the side piping was deeper than the cloth between its two nearest columns
+  of points, and the piping showed in short pieces. The folds stay off that line now (`foldValley`).
+
 **Still different:**
 
-- A man who stands holds his arms 12 to 15 degrees out from his sides and stands with his weight on both feet. This is
-  the pose, not the body.
-- The shirt has no folds and its hem is a level edge over the belt. Trousers have no folds and no pockets.
-- The line where the sleeve goes into the shirt is not a clean seam when the camera is very near.
-- The hair has hard edges.
-- The far body is a simple shape for men who are small in the picture. Near the camera it has rough edges.
+- The folds of the shirt and the trousers do not move.
+- The cap, the catcher's pad, the lower leg in high socks and the hands are not corrected yet.
+- The far body has no name, buttons, stripes or face.
+
+The hard fold between sleeve and chest was a step, not light: the front of the sleeve head stood 2.5 cm in front of the chest beside it (shirt 9 to 10 cm in front of the middle at 16 to 18 cm from the middle line, sleeve 11 cm), and its back was 1 cm inside the back of the shoulder. The sleeve head is now 1.4 cm farther back (`HEAD_BACK`, `rig.js`), so its front is level with the chest. Two trials that changed only the light (normals of the sleeve and of the shirt at the join) gave no visible change and are out.
+
+A trial that held the chest and the back flat into a deeper sleeve head, to hide the fold between sleeve and chest, made a lump at each side of the chest. It is out.
+
+## The far body
+
+A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
+for each part (`distance.js`). At the largest size it has in a game (124 pixels high on a 1080 screen) it was plainly
+another man than the near body: the edges of the shirt, the sleeves, the collar and the trousers were the edges of
+its few triangles, so they were torn; it had no belt, no number and no hair; long trousers were tight on the calf and
+stopped above a dark ankle; and the feet were bare, with toes.
+
+| What | Near body | Far body before | Far body now |
+| --- | --- | --- | --- |
+| Edges of shirt, sleeves, collar, knee trousers | straight | torn (edges of triangles) | straight lines in the rest pose: each point has the colour of the other side and its distance to the line (`other`, `cut`) |
+| Belt | 4.3 cm, dark | none | a band of the same height (`belt`, `band`) |
+| Number on the back | 19 cm high | none | drawn from seven bars for each digit, same place and height (`numeral`); the right way round on a mirrored man |
+| Hair | from the cap to the nape | bare head | the colour of the hair on the back of the head |
+| Long trousers | straight to the shoe | tight calf, dark ankle | straight to the shoe (`longTrousers`) |
+| Feet | shoes | bare feet with toes | one round cap over the toes (`shoes`) |
+
+Still different: the far body has no name, no buttons, no stripes on sleeves and trousers and no face. The lines of
+its kit are where the near body has them on the standing man (`BELT_TOP`, `SLEEVE_END`, `KNEE_HEM`, `NUMBER_TOP`).
+When the near body's sleeve, belt or number moves, move these too.
 
 ## Before the pitch
 
