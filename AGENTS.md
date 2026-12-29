@@ -48,10 +48,17 @@ This repository is worked on concurrently across multiple cloud agent environmen
 
 9. **Tests never depend on a particular play or outcome (Nathan, 2026-12-18).** Code changes are allowed to change how games play out. A test must not pick a play by its seed and play number, a player's name or a fixed index, and must not expect a game to keep a particular result. Find the plays to check by what happens in them (for example every long stretch at first, every solo home run), check all of them, and fail if none are found. This applies to fixes for a play Nathan reported too: test the behaviour, not that play. Same version plus same seed must still give the same game, and saves must still load.
 
-10. **Rust checklist.** For changes to `sim/`, its reference data or Rust checks, follow [Rust testing](docs/rust-testing.md). Record results for the final revision in the PR. A completed GitHub Actions run on that revision counts.
-    - [ ] From `sim/`, run `cargo test --workspace --locked --no-fail-fast`. Preserve same-seed repeatability, recording parity and save compatibility.
-    - [ ] Run the separate example tests from `sim/` with `cargo test --locked --no-fail-fast -p bb_game --example three_replay --example throw_choice_probe`.
-    - [ ] From `sim/`, run the league save and replay tests with `cargo test --locked --no-fail-fast -p bb_league --example three_league`.
-    - [ ] From the repo root, run `python3 bin/check-rust-quality.py origin/main` to check rustfmt and Clippy against the base. Fix increases without reformatting unrelated code.
-    - [ ] For changes that can affect gameplay, compare both 300-game sets before and after, following the [metrics ledger](docs/metrics-ledger.md). Record matching game digests if they justify skipping the runs.
-    - [ ] Report passes, failures, ignored tests and anything skipped, with reasons. Include the relevant longer checks when changing what they exercise.
+10. **Run the tests for what you changed. GitHub runs the rest (Nathan, 2026-12-29).** This covers builds, fixes and reviews by every agent, on any machine.
+    - Run only the focused tests for the files and behaviour you changed, plus any new tests you wrote. Don't run the full suites (`cargo test --workspace` in `sim/`, `npm test` in `threejs/`) yourself. GitHub Actions runs them on every PR, on your change merged with `main`, and again on `main` after the merge.
+    - GitHub does not run the Python tests in `bin/` (`bin/test_*.py`, such as the launcher's). When you change the launcher or another script there, run its tests yourself.
+    - Before you call a PR finished, push it and list the focused tests you ran with their pass and fail counts. If a GitHub check fails because of your change, fix it.
+    - Don't restart work or repeat tests because `main` moved. Merge `main` into your branch only when GitHub shows a conflict or you need something from it.
+    - Reviewers follow the same rule: focused tests and small checks of their own, not the full suites.
+
+11. **Movement and looks need clips (Nathan, 2026-12-29).** When a change affects how people in the Three.js viewer look or move, stills and passing tests are not enough. Add short slow-motion before and after clips from the real viewer to the PR (quarter speed, `.mp4`, in `docs/media/motion/` with the issue number in the name, at most 4 clips and about 6 MB in all), from Broadcast and a side view where it helps. Go through your own after clips frame by frame before marking the PR ready: limbs crossing or passing through each other, sliding or floating shoes, popping knees or hips, stiff arms, cloth poking through or folding oddly.
+
+12. **Rust checklist.** For changes to `sim/`, its reference data or Rust checks, follow [Rust testing](docs/rust-testing.md).
+    - [ ] Run the focused tests for the crates and modules you changed. Preserve same-seed repeatability, recording parity and save compatibility.
+    - [ ] Leave the full workspace, example and league save tests and the formatting and Clippy comparison to GitHub's **Tests** and **Quality** checks. Both must pass on the PR's final commit.
+    - [ ] For changes that can affect gameplay, compare both 300-game sets before and after, following the [metrics ledger](docs/metrics-ledger.md). GitHub does this only when you start it (**Actions → Rust → Run workflow**, calibration option). Record matching game digests if they justify skipping the runs.
+    - [ ] Report what you ran, with passes, failures, ignored tests and anything skipped, with reasons.

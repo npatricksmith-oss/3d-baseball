@@ -11,8 +11,12 @@ On a fresh Linux x86-64 cloud machine, `bin/cloud-setup.sh --force` installs tha
 toolchain and sets it as the rustup default. Add Cargo to your shell's PATH as
 printed by the script. On the owner's laptop, use the [job queue](job-queue.md).
 
-From the repository root, after fetching the latest `origin/main`, run each check
-even if an earlier one fails.
+While you work, run only the focused tests for the crates and modules you changed,
+for example `cargo test --locked -p bb_game --lib running`. GitHub runs everything
+below on every pull request that touches the simulator, on your change merged with
+`main`, so don't run the full set yourself
+([rule 10](../AGENTS.md#tests)). Use single commands from it to reproduce a failed
+GitHub check. From the repository root:
 
 ```bash
 (cd sim && cargo test --workspace --locked --no-fail-fast)
@@ -27,7 +31,7 @@ python3 bin/check-rust-quality.py origin/main
    across threads, recording parity and old saves.
 2. **Examples** cover the Three.js exporter, throw choices and the league save and
    scheduled replay. The workspace command builds examples but skips their tests.
-   Run both commands even if one fails. Add new example targets here, in the
+   Add new example targets here, in the
    workflow and in the repository checklist.
 3. **Quality** compares the working tree with the named Git revision using Python
    3.12 or newer. Each revision gets a fresh temporary Cargo target directory
@@ -56,8 +60,8 @@ The [Viewer workflow](../.github/workflows/viewer.yml) also plays games of the
 changed simulator through the viewer and runs its tests. See the
 [viewer's checks](../threejs/README.md#reproduce-the-checks).
 
-In the PR, give the tested revision, totals for each suite including ignored tests,
-the quality result and reasons for any skipped checks. For a reported play, test
+In the PR, give the tested revision, the focused tests you ran with their totals,
+including ignored tests, and reasons for any skipped checks. For a reported play, test
 every matching event and fail if none were found, as described in
 [rule 9](../AGENTS.md#tests). A fixed seed can test repeatability within one build.
 Allow a new version to produce different plays and scores.
