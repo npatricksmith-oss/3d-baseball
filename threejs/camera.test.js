@@ -6,7 +6,7 @@ import { CHANGE_CAMERAS, FOUL_PAN_LIMIT, HIGH_FOV, PAN_LIMIT, PITCH_CAM, PRESS_B
 import { playerPose } from './defense.js'
 import { dugoutSpecs } from './dugouts.js'
 import { flyCallAt } from './events.js'
-import { stagedPlay } from './moment.js'
+import { momentAt, stagedPlay } from './moment.js'
 import { firstWith, gamesUntil } from './movement-fixtures.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
 import { review } from './review.js'
@@ -290,7 +290,7 @@ test('Broadcast base and pickoff cameras stay on the home side without flipping 
   t.diagnostic(`1b=${counts['1b']}, 2b=${counts['2b']}, 3b=${counts['3b']}, dp-pivot=${counts['dp-pivot']}, plus synthetic pickoffs/home/crowded-DP; min forward.y=${minFy.toFixed(2)}`)
 })
 
-test('Broadcast first-base cuts use Low Third clear of the first-base coach and show the catch and runner (#547)', (t) => {
+test('Broadcast looks down on the catch and feet at first, clear of the coach (#547, #932)', (t) => {
   let playsChecked = 0
   let throwsChecked = 0
   let closeRunners = 0
@@ -311,9 +311,15 @@ test('Broadcast first-base cuts use Low Third clear of the first-base coach and 
         if (shot.mode !== 'broadcast-base') continue
         playsChecked++
         const prev = i > 0 ? events[i - 1] : null
-        for (const aspect of [16 / 9, 4 / 3]) {
+        const { poseOf } = momentAt(play, e.at, review(play), park)
+        const feet = ({ legs, mirror }) => legs.map(({ ankle }) => new Vector3(ankle.x * mirror, ankle.y, ankle.z))
+        const receiverFeet = feet(poseOf(e.actor))
+        const runnerFeet = feet(poseOf(batter))
+        for (const aspect of [16 / 9, 4 / 3, 390 / 660, 844 / 280]) {
           const frame = framing(play, e.at, shot, aspect, events, { base: park.base, park })
-          // Low Third sits on the third-base side with the 1B coach behind the bag.
+          // Enough angle to see the top of the bag and separate the two feet.
+          assert.ok(pitchDegrees(frame) < -14)
+          // The coach stays behind the bag.
           assert.ok(frame.position.x < 0, `expected 3B-side 1B camera, got x=${frame.position.x.toFixed(1)}`)
           assert.ok(
             coach.distanceTo(frame.position) > bag.distanceTo(frame.position),
@@ -322,6 +328,8 @@ test('Broadcast first-base cuts use Low Third clear of the first-base coach and 
           const cam = makeCamera(frame, aspect)
           for (const [label, pt] of [
             ['bag', bag],
+            ['stretch', e.point],
+            ...receiverFeet.map(p => ['receiver foot', p]),
             ['first baseman', poseAt(e.actor.track, e.at).position.setZ(1)],
             ['ball', ballAt(play.ball, e.at)],
           ]) {
@@ -334,11 +342,13 @@ test('Broadcast first-base cuts use Low Third clear of the first-base coach and 
           const runnerPos = poseAt(batter.track, e.at).position.setZ(1)
           const runnerDist = Math.hypot(runnerPos.x - bag.x, runnerPos.y - bag.y)
           if (runnerDist < (aspect >= 1.7 ? 8 : 6)) {
-            const rp = runnerPos.project(cam)
-            assert.ok(
-              Math.abs(rp.x) < 0.95 && Math.abs(rp.y) < 0.95,
-              `close runner out of frame on "${play.summary}" (dist=${runnerDist.toFixed(1)} m): ${rp.toArray()}`,
-            )
+            for (const point of [runnerPos, ...runnerFeet]) {
+              const rp = point.clone().project(cam)
+              assert.ok(
+                Math.abs(rp.x) < 0.95 && Math.abs(rp.y) < 0.95,
+                `close runner out of frame on "${play.summary}" (dist=${runnerDist.toFixed(1)} m): ${rp.toArray()}`,
+              )
+            }
             if (aspect === 16 / 9) closeRunners++
           }
           if (aspect === 16 / 9 && prev && prev.point.x < bag.x - 5) {
@@ -356,7 +366,7 @@ test('Broadcast first-base cuts use Low Third clear of the first-base coach and 
       }
     }
   }
-  // Confirm Low Third stays on the field side of the third-base dugout wall in all 31 parks.
+  // Confirm the first-base camera stays on the field side of the third-base dugout wall in all 31 parks.
   for (const id of [...Array(30).keys(), undefined]) {
     const { park, plays } = exportReplay(1, null, id)
     const d = park.base / Math.SQRT2
@@ -373,7 +383,7 @@ test('Broadcast first-base cuts use Low Third clear of the first-base coach and 
       { base: park.base, park },
     )
     const perp = f.position.clone().sub(dg3.from).dot(dg3.out)
-    assert.ok(perp < 0, `park ${park.name}: Low Third sits behind 3B dugout wall (perp=${perp.toFixed(1)} m)`)
+    assert.ok(perp < 0, `park ${park.name}: first-base camera sits behind 3B dugout wall (perp=${perp.toFixed(1)} m)`)
   }
   assert.ok(playsChecked > 0, 'need first-base cut plays')
   assert.ok(throwsChecked > 0, 'need infield throws to first base')
