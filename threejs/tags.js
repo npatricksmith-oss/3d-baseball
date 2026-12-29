@@ -240,10 +240,11 @@ const TAG_ALONG = [-0.08, -0.18]
 // And again when its hem came 1 cm nearer the arm ("The side outline"), and when the hem
 // became 44 cm round with its hem 6 cm above the elbow ("Trunk, neck, hair, cap and
 // sleeves"), and when the sleeve stopped turning over on an arm that points to the side ("One
-// cloth over the shoulder"): each case of the test then has 3 mm or more to spare on each side.
-const TAG_OFF = [0.1853, 0.1745]
-const TAG_OFF_SLEEVE = 0.0923
-const TAG_OFF_STATURE = [0.0013, -0.003]
+// cloth over the shoulder"), and when its hem went up to 10 cm above the elbow ("Sleeve
+// length"): each case of the test then has 7 mm to spare on each side.
+const TAG_OFF = [0.1831, 0.1731]
+const TAG_OFF_SLEEVE = 0.0715
+const TAG_OFF_STATURE = [-0.0151, -0.0255]
 // The mitt's fingers lie across the arm, turned this far back toward
 // the shoulder, in radians. Its web faces straight down onto the sleeve.
 const TAG_FINGERS = 0.35

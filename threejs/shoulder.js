@@ -16,16 +16,17 @@ export const HEAD_BACK = 0.014
 // Rows of the sleeve, from the elbow: [height, half depth, half width, middle].
 // Fold the cloth back inside the cuff. The opening contracts to
 // the upper arm instead of ending in a flat disc at the stripe.
-// The hem is 6 cm above the elbow, as on the players of today, and is 44 cm round: loose,
-// but not a bell (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves"). It was 8 cm
-// above the elbow and 46 cm round.
+// The hem is 44 cm round: loose, but not a bell (MOTION-REFERENCES.md, "Trunk, neck, hair, cap
+// and sleeves"). It is 10 cm above the elbow, three quarters of the way down the upper arm,
+// as on most players in the photos (MOTION-REFERENCES.md, "Sleeve length"). It was 6 cm above
+// the elbow: the sleeve ended at the elbow, which two fresh checks named as the first fault.
+export const HEM = 0.09
 export const SLEEVE = [
-  [0.088, 0.047, 0.047, -0.004],
-  [0.077, 0.056, 0.056, -0.004],
-  [0.061, 0.066, 0.066, -0.004],
-  [0.058, 0.071, 0.07, -0.004],
-  [0.098, 0.074, 0.072, -0.002],
-  [0.108, 0.075, 0.073, -0.001],
+  [HEM + 0.03, 0.047, 0.047, -0.004],
+  [HEM + 0.019, 0.056, 0.056, -0.004],
+  [HEM + 0.003, 0.066, 0.066, -0.004],
+  [HEM, 0.071, 0.07, -0.004],
+  [0.112, 0.0735, 0.0718, -0.002],
   [0.135, 0.076, 0.074, 0.001],
   [0.19, 0.081, 0.078, 0.002],
   [0.241, 0.085, 0.08, 0.003],
@@ -47,7 +48,7 @@ const OUTSIDE = 3
 
 // Three wide, soft folds hang from the shoulder to the hem. They were six narrow ones.
 export const sleeveCrease = (side) => (v, a) => {
-  const fold = 0.0065 * (0.6 + Math.sin(3 * a + 13 * v.z + 0.8)) * ease(v.z, 0.05, 0.2) * (1 - ease(v.z, 0.33, 0.41))
+  const fold = 0.0065 * (0.6 + Math.sin(3 * a + 13 * v.z + 0.8)) * ease(v.z, HEM - 0.008, 0.2) * (1 - ease(v.z, 0.33, 0.41))
   v.x += fold * Math.cos(a)
   v.y += fold * Math.sin(a)
   v.y -= side * 0.006 * (1 - ease(v.z, 0.2, 0.32))
