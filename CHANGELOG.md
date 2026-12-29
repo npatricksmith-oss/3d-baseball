@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1074 · The players' bodies and uniforms agree better with real players: flat shoulders with a sleeve seam, a shorter neck, thicker arms, wider sleeves, straight long trousers down on the shoe, a round cap and a smaller buckle.
+- 2026-12-29 · #1080 · Players who stand no longer have a hump behind the neck, and the back, shoulders, neck and arms of the drawn body are nearer to real players.
 - 2026-12-29 · #1073 · Fielders give one another room on the dugout stairs between innings.
 - 2026-12-28 · #1070 · The numbers ledger now has the row for the higher fly catch.
 - 2026-12-28 · #1067 · Fielders catch fly balls higher, over the cap, with the glove up and out from the body on its own side of the face.
