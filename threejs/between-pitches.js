@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 as V } from 'three'
 import { setsOff } from './at-ease.js'
 import { handOver } from './defense.js'
 import { backToHold, holdsRunner } from './hold-runner.js'
@@ -10,7 +11,7 @@ import { playStart, swingBat, swingPose } from './swing.js'
 // Throw-overs have no bat samples. Look through consecutive attempts for
 // the same hitter's setup. In a live game try his preceding pitch instead.
 function pitchAtPlate(play, next, plays) {
-  if (next?.bat?.length) return next
+  if (next?.batter === play.batter && next.bat?.length) return next
   if (!plays) return null
   const index = plays.indexOf(play)
   if (index < 0) return null
@@ -23,10 +24,39 @@ function pitchAtPlate(play, next, plays) {
   return null
 }
 
+// There may be no pitch for this man yet, or only the throw-over in
+// the viewer. Use the default stance in swing.rs, mirrored about home
+// and scaled to his frame. A stationary bat supports the normal
+// pre-pitch waggle, including the hand positions and the bat itself.
+function waitingHitter(play, pitch, base) {
+  const hitter = play.actors.find(a => a.id === play.batter)
+  if (!hitter) return null
+  const match = pitch?.actors.find(a => a.id === hitter.id && a.playerId === hitter.playerId)
+  let batting = match && review(pitch).batting
+  if (!batting) {
+    const [x, y] = hitter.track[0][1]
+    const side = Math.sign(x) || 1
+    const knob = [x - side * 0.27, y - 0.24, 0.74 * 1.82 * profile(hitter).stature]
+    const axis = new V(side * 0.527, 0.055, 0.848).normalize()
+    const rotation = new Quaternion().setFromUnitVectors(new V(1, 0, 0), axis)
+    pitch = { ...play, bat: [0, 0.4].map(t => [t, knob, rotation.toArray()]) }
+    batting = { take: true, launch: 0.5, contact: 0.55, finish: 0.4 }
+  }
+  const start = playStart(pitch)
+  return t => {
+    const at = start + (t - play.duration)
+    return { ...swingPose(pitch, hitter, at, batting, base), carriedBat: swingBat(pitch, hitter, at) }
+  }
+}
+
 // Same batter, same men on base. A new hitter, steal or change of sides
 // has its own walk. In live play we only know the count and who stayed.
 export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
   const { before, after, call, hitBatter } = play.pitch ?? {}
+  // He needs his bat even if an out ends the play before a throw back.
+  if (call === 'Pickoff' && !play.bat?.length) {
+    play = { ...play, waitingHitter: waitingHitter(play, pitchAtPlate(recorded, next, plays), base) }
+  }
   if ((!play.walkedBack && !play.returnThrow) || !after || !before || hitBatter ||
       after.outs !== before.outs || play.pitch.lineScore || next && next.batter !== play.batter ||
       !['Ball', 'CalledStrike', 'SwingingStrike', 'FoulTip', 'Pickoff'].includes(call) ||
@@ -44,15 +74,9 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
     : Math.max(0.85, Math.min((runner?.turnsBack ?? 1.6) - 0.35, end - 2.9))
   const ready = Math.min(end, Math.max(play.returnThrow?.end ?? 0, (runner?.backOn ?? end) + 0.25))
   const movers = new Map()
-  const pitch = play.toss && pitchAtPlate(recorded, next, plays)
-  const hitter = pitch && pitch.actors.find(a => a.id === play.batter)
-  const batting = hitter && review(pitch).batting
+  const targets = new Map()
 
   function reset(actor, pose, t) {
-    if (batting && actor.id === play.batter && actor.playerId === hitter.playerId) {
-      const at = playStart(pitch) + (t - play.duration)
-      return { ...swingPose(pitch, hitter, at, batting, base), carriedBat: swingBat(pitch, hitter, at) }
-    }
     const role = actor.fielding ? actor.id & 127 : 0
     if (role === 1 || role === 2) {
       // The throw can be over while the runner is still walking back.
@@ -69,11 +93,18 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
     const from = first || (role && play.pitch.bunt) ? start
       : role ? end - 1.1 : Math.max(actor.backOn ?? 0, end - 0.75)
     if (t <= from) return pose
-    const to = setup.pose(actor, base)
-    if (t >= end) return to
+    // The target is fixed. The renderer fits the arms to the glove
+    // and the legs to the bag. Keep those edits out of later seeks.
+    if (!targets.has(actor)) targets.set(actor, setup.pose(actor, base))
+    const to = targets.get(actor)
+    const settled = () => ({
+      ...to, glove: { ...to.glove }, arms: to.arms.map(arm => ({ ...arm })),
+      legs: to.legs.map(leg => ({ ...leg, ankle: leg.ankle.clone(), knee: leg.knee.clone() })),
+    })
+    if (t >= end) return settled()
     const gap = pose.pelvis.distanceTo(to.pelvis)
     if (first && !play.toss && gap > 1.4 && gap < 3) {
-      if (t >= ready) return to
+      if (t >= ready) return settled()
       return backToHold(pose, to, (t - from) / (ready - from), profile(actor), handOver)
     }
 
@@ -95,7 +126,10 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
       settle = end - 0.65
       if (t <= settle) return pose
     }
-    return handOver(pose, to, (t - settle) / (end - settle), turn(0, to.hips - pose.hips, 1))
+    // After throwing back, clear the right shoe to the bag first.
+    // The left shoe needs the space the right just vacated.
+    const lead = first && play.toss ? 1 : to.gloveArm
+    return handOver(pose, to, (t - settle) / (end - settle), turn(0, to.hips - pose.hips, 1), lead)
   }
   return { ...play, reset }
 }

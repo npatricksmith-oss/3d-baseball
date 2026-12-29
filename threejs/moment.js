@@ -129,12 +129,15 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // A runner returning to a base can outlast a stationary hitter's bat track.
   // A hitter who held up his swing is still bringing the bat back.
   const waits = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-  const resets = Boolean(waits && (play.returnThrow || play.reset) && playTime > batting.finish)
+  // On a loose ball stepAside owns the hitter's exit. Its first pose is
+  // the held finish, not a swing already rewound for the next pitch.
+  const resets = Boolean(waits && !play.pitch.loose && (play.returnThrow || play.reset) && playTime > batting.finish)
   const hitterTime = resets ? hitterReset(batting, playTime, play.reset ? play.duration - 0.05 : 0) : waits ? Math.min(playTime, batting.finish) : playTime
 
   // The body of one of the play's own actors.
   const mask = maskPlan(play, events, contact)
   function poseOf(actor) {
+    if (actor === hitter && play.waitingHitter) return play.waitingHitter(playTime)
     const body = actor === fielding?.actor ? bodyOf(actor) : atEase(play, actor, bodyOf(actor), t, events)
     return actor === mask?.catcher ? withoutMask(body) : play.reset?.(actor, body, playTime) ?? body
   }

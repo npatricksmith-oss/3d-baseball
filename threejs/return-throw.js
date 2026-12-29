@@ -1,5 +1,6 @@
 import { Vector3 as V } from 'three'
 import { segmentDistance } from './arms.js'
+import { RESET_ROCK_S } from './bat-arm.js'
 import { CATCHER, readPitch } from './catcher.js'
 import { handOver, playerPose } from './defense.js'
 import { kneelingThrow } from './knee-throw.js'
@@ -249,7 +250,7 @@ export function hitterReset({ finish }, t, end = 0) {
   const wait = end - ready
   if (wait > 1 && t > ready && t < end) {
     const rock = Math.sin(Math.PI * (t - ready) / wait)
-    return -Math.min(1.3, wait / Math.PI) * rock * rock
+    return -Math.min(RESET_ROCK_S, wait / Math.PI) * rock * rock
   }
   return lerp(finish, 0, ease(t, from, ready))
 }

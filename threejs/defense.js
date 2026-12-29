@@ -1313,7 +1313,9 @@ function poseFor(play, actor, t, contact, event, base, steps, rhythm = steps?.rh
   const present = receive * ease(dt, lerp(-0.71, -0.5, lifts), lerp(-0.27, -0.2, lifts)) * (1 - ease(dt, -0.028, 0.023))
   const cushion = receive * ease(dt, 0, 0.103) * (1 - ease(dt, 0.103, 0.257)) * (1 - throwMove)
   // Until the ball is hit he waits, bends and hops into his stance.
-  const pitched = role > 2 && !actor.hold && play.pitch && play.pitch.call !== 'Pickoff'
+  // Before the pitcher commits, the other fielders cannot tell a
+  // throw-over from a pitch. Keep their usual waiting stance for both.
+  const pitched = role > 2 && !actor.hold && play.pitch && (play.pitch.call !== 'Pickoff' || t < contact)
   const prep = !pitched ? null
     : t < contact ? prepStep(actor.playerId ?? actor.id, role, throwingSide, t, contact,
       poseAt(actor.track, contact).position.distanceTo(origin) < 0.05)
