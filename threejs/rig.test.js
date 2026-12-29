@@ -954,7 +954,7 @@ test('the base of the neck stays in the collar when the head turns', () => {
 // had no neck. The drawn shoulder of a low arm goes down the trunk, and nothing that a hand does
 // changes: MOTION-REFERENCES.md, "Shoulders in play".
 test('a low arm lets its shoulder down, and the hand, the wrist and a straight elbow stay as they were', (ctx) => {
-  let arms = 0, lowered = 0, kept = 0, most = 0
+  let arms = 0, lowered = 0, kept = 0, most = 0, held = 0
   const bendOf = (cap, arm) => arm.elbow.clone().sub(cap).angleTo(arm.wrist.clone().sub(arm.elbow))
   for (const play of plays) {
     const { timing, events } = review(play)
@@ -990,6 +990,11 @@ test('a low arm lets its shoulder down, and the hand, the wrist and a straight e
           const trunk = p.pelvis.clone().sub(p.neck)
           const level = p.arms.reduce((sum, a) => sum + a.shoulder.clone().sub(p.neck).dot(trunk), 0) / 2 / trunk.lengthSq()
           assert.ok(level + settle[i].length() / trunk.length() < 0.1261, `${where}: ${level} and ${settle[i].length()}`)
+          // The shirt's shoulder is at the arm's joint or below it, and never below the at-ease level.
+          const cloth = settle[i].cloth
+          assert.ok(cloth.length() < 1e-9 || cloth.clone().normalize().dot(trunk) > 0.999 * trunk.length(), `${where}: cloth ${cloth.toArray()}`)
+          assert.ok(level + (settle[i].length() + cloth.length()) / trunk.length() < 0.1261, `${where}: cloth ${cloth.length()}`)
+          if (cloth.length() > 0.02) held++
           most = Math.max(most, cap.distanceTo(before.cap))
           if (cap.distanceTo(before.cap) > 0.03) lowered++
           // The same pose drawn again gives the same arm.
@@ -999,6 +1004,6 @@ test('a low arm lets its shoulder down, and the hand, the wrist and a straight e
       }
     }
   }
-  assert.ok(arms > 100 && lowered > arms / 5 && kept > 10 && most > 0.05, `${arms} arms, ${lowered} lowered, ${kept} straight, most ${most}`)
-  ctx.diagnostic(`${arms} arms, ${lowered} lowered by more than 3 cm, ${kept} straight ones kept, most ${most.toFixed(3)} m`)
+  assert.ok(arms > 100 && lowered > arms / 5 && kept > 10 && most > 0.05 && held > 5, `${arms} arms, ${lowered} lowered, ${kept} straight, most ${most}, ${held} held`)
+  ctx.diagnostic(`${arms} arms, ${lowered} lowered by more than 3 cm, ${kept} straight ones kept, most ${most.toFixed(3)} m, shirt shoulder held down for ${held}`)
 })

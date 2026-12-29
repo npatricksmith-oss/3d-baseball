@@ -51,7 +51,22 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
       const crown = shell || umpire ? gear : kit.cap ?? kit.primary
       // A helmet is a shell with straight sides. A cloth cap is a dome: from the band it goes
       // in to the button at its top (MOTION-REFERENCES.md, "Real proportions").
-      const panels = shell ? [
+      // The dome of a batter's helmet is round. It had the straight sides of the catcher's
+      // shell up to 12 cm and a flat top above them, as a bucket has, and looked large on
+      // the head. Its front stays where it was, for the mark on it.
+      const panels = hitter ? [
+        [0.038, 0.127, 0.112, 0.007],
+        [0.048, 0.13, 0.114, 0.006],
+        [0.06, 0.132, 0.116, 0.006],
+        [0.083, 0.134, 0.116, 0.005],
+        [0.103, 0.1295, 0.112, 0.0015],
+        [0.12, 0.1215, 0.105, -0.0025],
+        [0.133, 0.109, 0.096, -0.003],
+        [0.145, 0.093, 0.083, -0.002],
+        [0.155, 0.075, 0.067, -0.001],
+        [0.164, 0.052, 0.047],
+        [0.17, 0.028, 0.027],
+      ] : shell ? [
         [0.038, 0.127, 0.112, 0.007],
         [0.048, 0.13, 0.114, 0.006],
         [0.06, 0.132, 0.116, 0.006],
@@ -230,7 +245,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         for (const s of [-1, 1]) {
           // The hole at the ear is flat in the shell. It stood 4 mm out of it, as a knob.
           if (catcher || s > 0) oval('#0b1727', 0.004, 0.1213 * s, -0.012, 0.019, 0.002, 0.019)
-          if (!catcher) oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.106 * s, 0.094, 0.026, 0.008, 0.008)
+          if (!catcher) oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.105 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }
       if (plateMask) faceMask(tools)
