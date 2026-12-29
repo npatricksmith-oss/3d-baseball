@@ -9,6 +9,7 @@ import { flyCallAt } from './events.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { firstWith, gamesUntil } from './movement-fixtures.js'
 import { exportReplay, fieldPlays, wholeGame, reel } from './pool-games.js'
+import { wholeGame as exhibition } from './replay-fixtures.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
 import { finishRunners } from './runner-finish.js'
@@ -503,6 +504,7 @@ test('Broadcast High Home zooms in after contact and stops panning short of the 
     for (const play of plays) {
       const { timing, events } = review(play)
       if (!timing) continue
+      const maxLens = highLensLimit(play, events, park)
       let first = true
       for (let time = timing.contact + 0.25; time <= play.duration; time += 0.1) {
         const shot = shotAt('broadcast', time, timing, events, play)
@@ -515,7 +517,7 @@ test('Broadcast High Home zooms in after contact and stops panning short of the 
           firsts++
           first = false
         }
-        assert.ok(fov <= HIGH_FOV.max + 1e-9)
+        assert.ok(fov <= maxLens + 1e-9)
         // The pan never turns past the limit toward either corner, except
         // after a foul ball, which has a wider limit and its own test.
         if (play.pitch?.call === 'Foul' || play.summary === 'Foul') continue
@@ -1043,13 +1045,23 @@ function popupMaxSpanDeg(play, events, park) {
   return maxSpan
 }
 
+// The ball and an outfielder can be more than 40° apart. Allow room
+// around that measured span only on these very high outfield pops.
+function highLensLimit(play, events, park) {
+  if ((events[0]?.actor.id & 127) >= 7) {
+    const span = popupMaxSpanDeg(play, events, park)
+    if (span > 32) return span / 0.7
+  }
+  return HIGH_FOV.max
+}
+
 test('Broadcast keeps high flies above the press box below the top edge', () => {
   let checked = 0
   let popupsSkipped = 0
   for (const { plays, park } of [...sample, wholeGame(1), wholeGame(2)]) for (const play of plays) {
     const { timing, events } = review(play)
-    // High pop flies that exceed the lens's vertical span stay on the calling fielder (#569).
-    if (popupMaxSpanDeg(play, events, park) > 32) {
+    // Infield popups stay on the caller (#569). Keep checking the outfield.
+    if ((events[0]?.actor.id & 127) < 7 && popupMaxSpanDeg(play, events, park) > 32) {
       popupsSkipped++
       continue
     }
@@ -1081,6 +1093,7 @@ test('Broadcast focuses on the calling fielder during high fair and foul pop fli
       const first = events[0]
       if (!timing || !first?.caughtInAir) continue
       if (popupMaxSpanDeg(play, events, park) <= 32) continue
+      const maxLens = highLensLimit(play, events, park)
       if (play.pitch?.fair === false) foulPopups++
       else fairPopups++
 
@@ -1092,13 +1105,15 @@ test('Broadcast focuses on the calling fielder during high fair and foul pop fli
           const shot = shotAt('broadcast', t, timing, events, play)
           assert.equal(shot.mode, 'broadcast-high', `unexpected cut ${shot.mode} on "${play.summary}"`)
           const frame = framing(play, t, shot, aspect, events, { base: park.base, park })
-          assert.ok(frame.fov <= HIGH_FOV.max + 1e-9, `fov ${frame.fov.toFixed(1)} exceeded max`)
+          assert.ok(frame.fov <= maxLens + 1e-9, `fov ${frame.fov.toFixed(1)} exceeded max`)
           const cam = makeCamera(frame, aspect)
           if (t >= timing.contact + 1.05) {
-            assert.ok(
-              pitchDegrees(frame) < 0,
-              `tilted up (${pitchDegrees(frame).toFixed(1)} deg) on "${play.summary}" at t=${t.toFixed(2)}`,
-            )
+            if ((first.actor.id & 127) >= 7) {
+              const ball = ballAt(play.ball, t).project(cam)
+              assert.ok(Math.max(Math.abs(ball.x), Math.abs(ball.y)) < 0.95, 'lost high outfield popup')
+            } else {
+              assert.ok(pitchDegrees(frame) < 0, 'tilted up on an infield popup')
+            }
             const pos = poseAt(first.actor.track, t).position
             const feet = pos.clone().setZ(0).project(cam)
             const head = pos.clone().setZ(1.85).project(cam)
@@ -1177,6 +1192,99 @@ test('Broadcast tightens on routine infield pickups but keeps the play in view (
     t.diagnostic(`${lenses.length} pickups at aspect ${aspect.toFixed(2)}, mean lens ${mean.toFixed(1)}°`)
     assert.ok(mean < (aspect < 1 ? 39 : 20))
   }
+})
+
+function outfieldGames() {
+  return [1, 2, 3].map(exhibition)
+}
+
+// Project the same standing height so the fielder's crouch, leap and model
+// proportions don't count as a change in camera magnification.
+function heightShare(camera, actor, at) {
+  const feet = poseAt(actor.track, at).position.setZ(0)
+  const top = feet.clone().setZ(1.85)
+  return (top.project(camera).y - feet.project(camera).y) / 2
+}
+
+const screens = [16 / 9, 844 / 280, 390 / 660]
+
+test('Broadcast matches outfield catches and pickups to infield grounders (#1086)', ctx => {
+  const median = values => {
+    values.sort((a, b) => a - b)
+    const mid = Math.floor(values.length / 2)
+    return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2
+  }
+  const games = outfieldGames()
+  for (const aspect of screens) {
+    const grounders = []
+    const groups = new Map()
+    for (const { plays, park } of games) for (const play of plays) {
+      const { timing, events } = review(play)
+      const [first] = events
+      if (!timing || !first) continue
+      const position = first.actor.id & 127
+      const shot = shotAt('broadcast', first.at, timing, events, play)
+      if (shot.mode !== 'broadcast-high') continue
+      const cam = makeCamera(framing(play, first.at, shot, aspect, events, { park }), aspect)
+      const height = heightShare(cam, first.actor, first.at)
+      if (position < 7) {
+        // Same routine grounders as #931.
+        if (!first.caughtInAir && first.at >= timing.contact + 1.6 &&
+            Math.abs(first.point.x) <= 0.6 * first.point.y &&
+            !play.actors.some(a => !a.fielding && a.id !== play.batter)) grounders.push(height)
+        continue
+      }
+      for (const group of [position, first.caughtInAir ? 'catch' : 'pickup']) {
+        if (!groups.has(group)) groups.set(group, [])
+        groups.get(group).push(height)
+      }
+    }
+    assert.ok(grounders.length)
+    const target = median(grounders)
+    for (const group of [7, 8, 9, 'catch', 'pickup']) {
+      const values = groups.get(group)
+      assert.ok(values?.length, 'need ' + group)
+      const ratio = median(values) / target
+      ctx.diagnostic(`${aspect.toFixed(2)} · ${group} · ${values.length} plays, ${ratio.toFixed(2)} of infield height`)
+      assert.ok(ratio > 0.82 && ratio < 1.18)
+    }
+  }
+})
+
+test('Broadcast keeps the ball inside the picture from High Home through the outfield return (#1086)', ctx => {
+  let frames = 0, high = 0, returns = 0, arrivals = 0
+  for (const { plays, park } of outfieldGames()) for (const play of plays) {
+    const { timing, events } = review(play)
+    const [first, receiver] = events
+    if (!timing || !first || (first.actor.id & 127) < 7) continue
+    for (const aspect of screens) {
+      const frame = t => framing(play, t, shotAt('broadcast', t, timing, events, play), aspect, events, { park })
+      const pickup = frame(first.at)
+      for (let t = timing.contact + 0.22; t <= play.duration; t += 1 / 30) {
+        if (shotAt('broadcast', t, timing, events, play).mode !== 'broadcast-high') continue
+        const current = frame(t)
+        assert.deepEqual(current.position, pickup.position)
+        const ball = ballAt(play.ball, t)
+        if (ball.z > 15) high++
+        const camera = makeCamera(current, aspect)
+        if (first.throwAt != null && t > first.throwAt) {
+          returns++
+          if (receiver && t > receiver.at - 0.4 && t <= receiver.at) {
+            const p = poseAt(receiver.actor.track, t).position.setZ(1).project(camera)
+            assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y)) < 0.97, 'return arrived off screen')
+            arrivals++
+          }
+        }
+        const { x, y, z } = ball.project(camera)
+        assert.ok(Math.max(Math.abs(x), Math.abs(y)) < 0.95 && Math.abs(z) < 1,
+          `lost ball at ${t} on ${play.summary} (${aspect})`)
+        frames++
+      }
+      assert.deepEqual(frame(first.at), pickup, 'rewinding changed the catch')
+    }
+  }
+  assert.ok(high && returns && arrivals)
+  ctx.diagnostic(`${frames} frames, ${high} high, ${returns} after release`)
 })
 
 test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {
