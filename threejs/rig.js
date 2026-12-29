@@ -91,7 +91,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
     }
   })
   const guard = shield ?? (side === 1 && hitter ? shinGuard(rig, style, kit) : null)
-  const shoe = part(rig, (draw) => drawCleat(draw, kit), false, true)
+  const shoe = part(rig, (draw) => drawCleat(draw, kit))
   shoe.name = 'cleat'
   return ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
     align(thigh, knee, hip, hinge, 0.45, style.build * 0.96)
@@ -139,6 +139,8 @@ const YOKE_SHARE = 0.5
 // middle, its front stood 2.5 cm in front of the chest beside it and its back was 1 cm inside
 // the back of the shoulder. The step at the front gave a hard fold between sleeve and chest.
 const HEAD_BACK = 0.014
+// From what height the top of the sleeve head leans to the neck, how far, and how much lower it is, m.
+const HEAD_FROM = 0.35, HEAD_LEAN = 0.03, HEAD_DROP = -0.004
 
 function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
@@ -190,6 +192,12 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
       v.x += fold * Math.cos(a)
       v.y += fold * Math.sin(a)
       v.y -= side * 0.006 * (1 - ease(v.z, 0.2, 0.32))
+      // The top of the sleeve head leans to the neck and is lower, so the line of the shoulder
+      // goes down from the collar to the arm. As a level dome it gave a square shoulder: 3 cm
+      // too high at its outer end and 2 cm too wide on each side (bideltoid breadth, ANSUR II).
+      const top = ease(v.z, HEAD_FROM, 0.455)
+      v.y -= side * HEAD_LEAN * top
+      v.z -= HEAD_DROP * top
     }
     loft(cloth(fabric, 0.043, 0.22), rows, 24, crease)
     if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.098, 0.362)

@@ -127,6 +127,9 @@ function fullForearm({ geometry, skeleton, name }) {
 // collar and gets wide only below it, under the shirt. On a player the neck gets wide from
 // 4 cm above the collar, in one slope to the shoulder (MOTION-REFERENCES.md, "Trunk, neck,
 // hair, cap and sleeves"). The throat stays as it is.
+// How much wider the base of the neck is at each side, m. With 1.2 cm the neck was a cone in a
+// wide collar; the collar now lies nearer and hides the rest of the slope.
+const NECK_SLOPE = 0.007
 const sloped = new WeakSet()
 function neckSlope(geometry) {
   if (sloped.has(geometry)) return
@@ -136,7 +139,7 @@ function neckSlope(geometry) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
     const low = (1 - ease(y, 1.53, 1.585)) * ease(y, 1.495, 1.52)
     const side = ease(Math.abs(x), 0.012, 0.045) * (1 - ease(z, 0.02, 0.06))
-    if (low * side > 0) position.setX(i, x + Math.sign(x) * 0.012 * low * side)
+    if (low * side > 0) position.setX(i, x + Math.sign(x) * NECK_SLOPE * low * side)
   }
   position.needsUpdate = true
 }

@@ -373,12 +373,12 @@ const LOIN = 0.16, RIBS = 0.28
 // The ribbed neckband of the undershirt: its rows, how much higher it is at the back of the
 // neck than at the throat, and how far the inset below it stays under its top edge.
 const NECKBAND = [
-  [0.522, 0.075, 0.1, -0.01],
-  [0.54, 0.0735, 0.091, -0.0045],
-  [0.55, 0.0675, 0.086, -0.0035],
-  [0.553, 0.0655, 0.084, -0.0035],
+  [0.522, 0.075, 0.094, -0.01],
+  [0.54, 0.0735, 0.085, -0.0045],
+  [0.55, 0.0675, 0.08, -0.0035],
+  [0.553, 0.0655, 0.078, -0.0035],
 ]
-const neckbandLift = (angle) => 0.014 * Math.cos(angle) - 0.006
+const neckbandLift = (angle) => 0.012 * Math.cos(angle) - 0.002
 // The height of a point of the collar, kept `under` below the top edge of the neckband. The
 // neckband is lower at the throat than at the back of the neck. The top of the shirt, its
 // piping and the inset were level, 2 cm above the neckband at the throat: the line of the
@@ -456,8 +456,8 @@ function shirtRows(catcher) {
     [0.519, 0.086, 0.232, -0.007],
     [0.534, 0.0795, 0.203, -0.0085],
     [0.545, 0.079, 0.16, -0.005],
-    [0.552, 0.0745, 0.124, -0.0015],
-    [0.556, 0.0715, 0.095, 0.0005],
+    [0.552, 0.0745, 0.118, -0.0015],
+    [0.556, 0.0715, 0.088, 0.0005],
   ]
   // A catcher's pad holds his shirt flat on his belly and chest.
   if (catcher) for (const row of shirt) if (row[0] > 0.07 && row[0] < 0.35) row[1] -= row[0] < 0.15 ? 0.011 : 0.006
@@ -567,7 +567,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }
     // The ribbed neckband tucks into the jersey instead of sitting
     // on a horizontal disc at the top of the shoulders.
-    loft(insert, NECKBAND, 36, (v, a) => { v.z += neckbandLift(a) })
+    // Its top edge turns in to the neck. An upright band met the skin at a small angle, in a
+    // ragged line with dark points up the side of the neck.
+    const [bandTop, , , bandMid] = NECKBAND[NECKBAND.length - 1]
+    loft(insert, [...NECKBAND, [bandTop - 0.002, 0.052, 0.062, bandMid]], 36, (v, a) => { v.z += neckbandLift(a) })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
       const v = new Vector3(x + depth * Math.cos(theta), y, z)
@@ -581,7 +584,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
       const panel = [...shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002)),
-        [-0.002, side * 0.097, 0.557], [0.05, side * 0.07, 0.558], [0.074, 0, 0.559],
+        [-0.002, side * 0.09, 0.557], [0.05, side * 0.067, 0.558], [0.074, 0, 0.559],
       ].map(([x, y, z]) => [x, y, kit.umpire ? z : belowNeckband(x, y, z, 0.004)])
       seam(piping, 0.0033, panel)
       // Raise the braid over its dark backing where it turns into the V.
@@ -646,6 +649,9 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
 const COLLAR_TILT = 0.026
 // How far the cloth goes up to lie on the top of the shoulder, m.
 const YOKE_RISE = 0.043
+// How much of that rise is taken off at the point of the shoulder, so that the line of the
+// shoulder goes down to the arm.
+const YOKE_SLOPE = 0.75
 
 // Sculpt the complete garment once in its bind pose so the buttons,
 // crest, piping and number follow the same chest and waist as the cloth.
@@ -726,8 +732,11 @@ function shapeJersey(geometry, body, padded, rows) {
     const tilt = COLLAR_TILT * ease(z, 0.462, 0.55) * ease(-x, -0.08, 0.075) * (1 - ease(side, 0.1, 0.17))
     // The cloth lies on the top of the shoulder, out to its point. It was 2 cm below the
     // body there, and the shoulder had the shape of a ball that came out of a slope.
-    const yoke = YOKE_RISE * ease(side, 0.085, 0.175) * ease(z, 0.41, 0.52)
-    const drop = throat * (0.006 + 0.017 * front) + tilt - yoke
+    const yoke = YOKE_RISE * ease(side, 0.085, 0.175) * ease(z, 0.41, 0.52) * (1 - YOKE_SLOPE * ease(side, 0.15, 0.2))
+    // At its end the shirt goes down steeply into the head of the sleeve, so the two cross
+    // in one clean line, as a seam.
+    const tuck = 0.022 * ease(side, 0.172, 0.202) * ease(z, 0.44, 0.5)
+    const drop = throat * (0.006 + 0.017 * front) + tilt - yoke + tuck
     // The shirt ends at the point of the shoulder, and from there the head of the sleeve is the
     // surface. The shirt went 4 cm farther out, nearly level with the sleeve head, and the line
     // between the two was ragged.
