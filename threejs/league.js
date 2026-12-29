@@ -796,7 +796,7 @@ export function leagueSections(hasBox) {
 const CHANGES = ['day', 'watch', 'season', 'club', 'lineup', 'pitching', 'move', 'automatic', 'office', 'manager',
   'trade', 'answer', 'contract', 'choose', 'history']
 
-export function leagueMenu(pause, watch, backToExhibition) {
+export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
   const tabs = el('hub-tabs')
@@ -934,6 +934,7 @@ export function leagueMenu(pause, watch, backToExhibition) {
     points = view.points ?? points
     teams = new Map(view.clubs.map((team) => [team.id, team]))
     club = teams.get(view.myClub)
+    onTeams?.(view.clubs.map(({ id, name }) => ({ id, name })))
   }
 
   // A lost response may still mean a successful commit. Offer a read

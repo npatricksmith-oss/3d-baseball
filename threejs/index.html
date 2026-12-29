@@ -62,6 +62,13 @@
       <div id="reports-status" role="status"></div>
       <div id="reports-body"></div>
     </dialog>
+    <dialog id="settings-dialog" aria-labelledby="settings-title" hidden>
+      <div class="settings-bar">
+        <h2 id="settings-title">Game settings</h2>
+        <button type="button" id="settings-close">Back to game</button>
+      </div>
+      <div id="settings-body"></div>
+    </dialog>
     <aside id="flag-toast" role="status" hidden></aside>
     <aside id="shot-bar" hidden>
       <span>Choose the moment and camera, then take the picture.</span>
@@ -194,6 +201,7 @@
           <button id="tracking-toggle" type="button" aria-pressed="false" aria-controls="tracking" title="Show or hide the measurements of each pitch, swing, hit and run (S)" hidden>Tracking</button>
           <button id="ratings-toggle" type="button" aria-pressed="false" aria-controls="ratings" title="Show or hide the players' ratings (R)" hidden>Ratings</button>
           <button id="mute" aria-pressed="false">Mute</button>
+          <button id="settings" type="button" aria-haspopup="dialog" title="Game settings (,)">Settings</button>
         </header>
         <section id="play-tools" aria-label="Playback">
           <div class="row timeline">

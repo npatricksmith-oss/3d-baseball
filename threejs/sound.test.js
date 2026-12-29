@@ -362,3 +362,81 @@ test('a jump stops the home crowd’s groan and replay brings it back only after
   play(1.1)
   assert.equal(active().length, 0, 'skipping over the call must not queue missed reactions')
 })
+
+test('applySettings syncs mute and volume, scales crowd layers without altering weather, and stops/gates voices', async t => {
+  const contexts = []
+  class AudioContext {
+    sampleRate = 8000
+    currentTime = 0
+    state = 'running'
+    nodes = []
+    gains = []
+    constructor() { contexts.push(this) }
+    decodeAudioData(data) { return data }
+    async resume() { this.state = 'running' }
+    createGain() {
+      const gain = { value: 0, setTargetAtTime(value) { this.value = value } }
+      this.master ??= gain
+      this.gains.push(gain)
+      return { gain, connect() { return this } }
+    }
+    createBuffer(_, n) { return { getChannelData: () => new Float32Array(n) } }
+    createBufferSource() {
+      const nodes = this.nodes
+      return {
+        playbackRate: {},
+        connect(target) { this.targetGain = target.gain; return target },
+        start(at) { this.at = at; nodes.push(this) },
+        stop() { this.stopped = true },
+      }
+    }
+  }
+  globalThis.window = { AudioContext }
+  t.after(() => { delete globalThis.window })
+  const mute = { attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v) }, textContent: 'Mute' }
+  const slider = { value: '0.55' }
+  const files = {}
+  const sound = stadiumSound(mute, slider, {}, files)
+  sound.enable()
+  await load(files, 'kit/umpire/strike.wav', 'kit/sfx/rain/rain.wav', 'kit/sfx/crowd/crowd.wav')
+
+  const take = index => ({ index, ball: [], wallContacts: [{ at: .3, speed: 12 }], duration: .6, pitch: { call: 'CalledStrike', decision: .45 } })
+  sound.select(take(1), { events: [] }, { weather: { rain: true, windMph: 10 } })
+  const ctx = contexts.at(-1)
+  const loopFor = buf => ctx.nodes.find(n => n.loop && n.buffer === buf)?.targetGain
+
+  sound.update(true, 0, .8, .2)
+  const fullCrowd = loopFor('kit/sfx/crowd/crowd.wav').value
+  const fullRain = loopFor('kit/sfx/rain/rain.wav').value
+  assert.ok(fullCrowd > 0 && fullRain > 0)
+
+  // crowdVolume scales crowd ambient layer while rain stays untouched.
+  sound.applySettings({ volume: 0.4, crowdVolume: 0.25 })
+  assert.equal(slider.value, '0.4')
+  assert.equal(ctx.master.value, 0.4)
+  sound.update(true, 0, .8, .22)
+  assert.ok(Math.abs(loopFor('kit/sfx/crowd/crowd.wav').value - fullCrowd * 0.25) < 1e-6)
+  assert.equal(loopFor('kit/sfx/rain/rain.wav').value, fullRain)
+
+  // Disabling voices stops an active voice call and prevents future ones, while impacts still play.
+  sound.update(true, 0, .8, .6)
+  const activeVoice = ctx.nodes.find(n => !n.loop && n.buffer === 'kit/umpire/strike.wav')
+  assert.ok(activeVoice && !activeVoice.stopped)
+  sound.applySettings({ voices: false })
+  assert.equal(activeVoice.stopped, true)
+
+  sound.select(take(2), { events: [] }, { weather: { rain: true, windMph: 10 } })
+  sound.update(true, 0, .8, .2)
+  sound.update(true, 0, .8, .6)
+  assert.equal(ctx.nodes.filter(n => n.buffer === 'kit/umpire/strike.wav').length, 1)
+  assert.ok(ctx.nodes.some(n => !n.loop && n.buffer !== 'kit/umpire/strike.wav' && !n.stopped))
+
+  // Mute via applySettings updates #mute button and silences master gain.
+  sound.applySettings({ muted: true })
+  assert.equal(mute.attrs['aria-pressed'], 'true')
+  assert.equal(mute.textContent, 'Unmute')
+  assert.equal(ctx.master.value, 0)
+  sound.applySettings({ muted: false })
+  assert.equal(mute.attrs['aria-pressed'], 'false')
+  assert.equal(mute.textContent, 'Mute')
+})
