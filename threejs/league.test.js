@@ -5,7 +5,6 @@ import { fakeBoard } from './board-fixture.js'
 import { scoreboard } from './scoreboard.js'
 import {
   aheadDone,
-  clearLeagueResume,
   leagueSections,
   awardRows,
   championRows,
@@ -674,28 +673,4 @@ test('League groups all destinations once and only offers a box score when one i
       assert.ok(sections.get('Team').includes(title))
     assert.ok(sections.get('Saves').includes('Leagues'))
   }
-})
-
-test('clearLeagueResume resets Back to Hub button and clears league history state', () => {
-  const launch = { textContent: 'Back to Hub' }
-  const replaced = []
-  const fakeHistory = {
-    state: { league: { name: 'My league', game: 12 } },
-    replaceState(nextState, title) {
-      replaced.push([nextState, title])
-      this.state = nextState
-    },
-  }
-  clearLeagueResume(launch, fakeHistory)
-  assert.equal(launch.textContent, 'League')
-  assert.equal(fakeHistory.state, null)
-  assert.deepEqual(replaced, [[null, '']])
-
-  // Does not touch unrelated history state.
-  const other = {
-    state: { other: 1 },
-    replaceState() { throw new Error('unexpected replaceState') },
-  }
-  clearLeagueResume(launch, other)
-  assert.deepEqual(other.state, { other: 1 })
 })

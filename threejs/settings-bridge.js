@@ -36,88 +36,122 @@ export async function discoverExhibitionTeams() {
   }
 }
 
-export async function startExhibitionGame({ away, home, seed } = {}) {
-  const payload = { away, home }
-  if (seed != null && String(seed).trim()) payload.seed = String(seed).trim()
-  return await exhibitionRequest('start', payload)
+// A bookmark can name a moment. A reload can only resume the game that wrote it.
+export function resumeGame(gameId, hist = history) {
+  if (hist.state?.gameId === gameId) return
+  if (hist.state?.gameId || hist.state?.league) hist.replaceState({ gameId }, '', '/')
+  else hist.replaceState({ gameId }, '')
 }
 
-export async function commitExhibitionGame(id) {
-  return await exhibitionRequest('commit', { id })
+function reloadGame() {
+  history.replaceState(null, '', '/')
+  location.reload() // Changing only the hash would leave the old page running.
 }
 
-export async function cancelExhibitionGame(id) {
-  try {
-    await exhibitionRequest('cancel', { id })
-  } catch {
-    // Best-effort cleanup only.
+async function activeGame() {
+  const response = await fetch('/flag', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+  const state = await response.json()
+  if (!response.ok || !state?.game?.id || !state.ticket || typeof state.starting !== 'boolean')
+    throw new Error('No game information from the launcher.')
+  return state
+}
+
+// Playing tabs share one lock. Queue the exclusive request first, then ask
+// the other tabs to cover and rejoin behind it. A busy tab keeps its lock.
+export async function exhibitionSession(session, busy, pause) {
+  const cover = document.getElementById('starting-game')
+  const button = cover.querySelector('button')
+  const message = cover.querySelector('p')
+  if (!navigator.locks || !globalThis.BroadcastChannel) return null
+  const lock = 'exhibition-' + session.window
+  const channel = new BroadcastChannel(lock)
+  let release, cancel, ticket = session.ticket
+  cover.oncancel = (event) => event.preventDefault()
+  cover.onkeydown = (event) => event.stopPropagation()
+
+  function block() {
+    if (!cover.open) cover.showModal()
+    button.disabled = false
+    button.onclick = async () => {
+      button.disabled = true
+      const canceled = ticket
+      const finish = cancel
+      const result = await exhibitionRequest('cancel', { ticket }).catch(() => null)
+      finish?.(result)
+      channel.postMessage({ canceled })
+    }
   }
-}
 
-export async function fetchActiveFlagGame() {
-  const response = await fetch('/flag')
-  if (!response?.ok || !response.headers?.get?.('content-type')?.includes('application/json')) return null
-  return await response.json()
-}
-
-export function createCustomExhibitionStarter({
-  canStart,
-  getVersion,
-  startGame,
-  commitGame,
-  cancelGame,
-  checkFlag,
-  validate,
-  flagButton,
-  onLoaded,
-  refreshFlag,
-}) {
-  const changedError = 'The game changed while the new exhibition was starting. Start it again when you are ready.'
-  return async function startCustomExhibition({ awayTeam, homeTeam }) {
-    if (canStart && !canStart()) {
-      return { ok: false, error: 'Leave your live game first.' }
-    }
-    const startVersion = getVersion?.()
-    const blocked = () => (canStart && !canStart()) || (getVersion && getVersion() !== startVersion)
-    const started = await startGame({ away: awayTeam, home: homeTeam })
-    const stagedId = started?.id ?? null
-    const recording = stagedId ? started.recording : started
-    if (blocked()) {
-      if (stagedId) await cancelGame?.(stagedId)
-      return { ok: false, error: changedError }
-    }
-    const check = await validate(recording)
-    if (!check.ok) {
-      if (stagedId) await cancelGame?.(stagedId)
-      return { ok: false, error: check.errors?.[0] || 'This exhibition recording cannot be played.' }
-    }
-    if (blocked()) {
-      if (stagedId) await cancelGame?.(stagedId)
-      return { ok: false, error: changedError }
-    }
-    let committedGame = started?.game ?? null
-    if (commitGame && stagedId) {
+  // Every entry, including a reload during export, checks the launcher's
+  // current game. Never uncover a stale page or guess after a lost reply.
+  function join(attempt) {
+    const ready = Promise.withResolvers()
+    navigator.locks.request(lock, { mode: 'shared' }, async () => {
       try {
-        const committed = await commitGame(stagedId)
-        committedGame = committed?.game ?? committedGame
-      } catch (error) {
-        if (error?.unreachable && checkFlag) {
-          const active = await checkFlag().catch(() => null)
-          if (active?.game?.id === stagedId) {
-            committedGame = active.game
-          } else {
-            await cancelGame?.(stagedId)
-            return { ok: false, error: error.message || 'Could not confirm the new exhibition game.' }
-          }
-        } else {
-          return { ok: false, error: error?.message || 'Could not start the exhibition game.' }
+        let state = await activeGame()
+        // If even the request went missing, withdraw its one-use ticket
+        // before play resumes. A delayed request then cannot switch games.
+        if (attempt === state.ticket && !state.starting)
+          state = await exhibitionRequest('cancel', { ticket: attempt })
+        while (state.starting) {
+          ticket = state.ticket
+          block()
+          await new Promise(resolve => setTimeout(resolve, 250))
+          state = await activeGame()
         }
+        if (state.game.id !== session.game.id) return reloadGame()
+        ticket = state.ticket
+        cover.close()
+        ready.resolve()
+        await new Promise(resolve => { release = resolve })
+      } catch {
+        if (!cover.open) cover.showModal()
+        message.textContent = 'Could not confirm which game is open. Reconnect to the launcher and reload.'
+        button.disabled = false
+        button.textContent = 'Reload'
+        button.onclick = reloadGame
       }
+    })
+    return ready.promise
+  }
+
+  const blocked = () => busy() || document.querySelector('dialog[open]:not(#settings-dialog)')
+  channel.onmessage = ({ data }) => {
+    if (data.canceled === ticket) cancel?.()
+    if (!data.start || !release || cover.open || blocked()) return
+    ticket = data.start
+    pause()
+    block()
+    release()
+    join()
+  }
+  block()
+  await join()
+  return async ({ awayTeam, homeTeam }) => {
+    if (cover.open || blocked()) throw new Error('Finish your live game, report or other open dialog first.')
+    block()
+    message.textContent = ''
+    const canceled = new Promise(resolve => { cancel = resolve })
+    let attempt
+    const launch = navigator.locks.request(lock, { signal: AbortSignal.timeout(5000) }, () => {
+      attempt = ticket
+      return Promise.race([canceled, exhibitionRequest('start', { ticket, away: awayTeam, home: homeTeam })])
+    })
+    channel.postMessage({ start: ticket })
+    release()
+    try {
+      const result = await launch
+      if (result?.game?.id === ticket) return reloadGame()
+      message.textContent = ''
+    } catch (error) {
+      message.textContent = error.name === 'TimeoutError'
+        ? 'Close the dialog or finish the game in the other tab first.'
+        : error.message
+    } finally {
+      cancel = null
     }
-    onLoaded(recording, check.warnings ?? [], committedGame)
-    if (flagButton) flagButton.disabled = false
-    if (!committedGame) refreshFlag?.()
-    return { ok: true }
+    await join(attempt)
+    return message.textContent || 'Start canceled.'
   }
 }
 
@@ -239,12 +273,6 @@ export function connectViewerSettings({
     setTeams(clubs) {
       store.setTeams(clubs)
       controller.refresh()
-    },
-    setStartGame(fn, nextNote) {
-      controller.setStartGame(fn, nextNote)
-    },
-    setTeamNote(note) {
-      controller.setTeamNote(note)
     },
     destroy() {
       unsubscribe()

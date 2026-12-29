@@ -47,6 +47,7 @@ class ReadTests(unittest.TestCase):
     def test_custom_exhibition_teams_round_trip_and_invalid_teams_are_refused(self):
         meta = {"seed": "777", "mode": "whole", "away": 0, "home": 27, "codes": ["BOS", "DEN"]}
         report = app._report(issue(meta=meta, saved=None))
+        self.assertEqual((report["away"], report["home"]), (0, 27))
         self.assertEqual(app.game_of(report), ("777", ("--teams", "0", "27", "--whole-game"), COMMIT))
         self.assertEqual(app.with_todays_code(report), (None, ("--serve", "777", "--teams", "0", "27", "--whole-game", "--no-update")))
         self.assertEqual(app.as_seen(report), (COMMIT, ("--serve", "777", "--teams", "0", "27", "--whole-game", "--no-update")))

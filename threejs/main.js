@@ -10,7 +10,7 @@ import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
 import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { createSettingsStore } from './settings.js'
-import { cancelExhibitionGame, commitExhibitionGame, connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, fetchActiveFlagGame, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
+import { connectViewerSettings, discoverExhibitionTeams, exhibitionSession, halfBreakAction, resumeGame } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -166,7 +166,7 @@ async function loadReplay() {
     error.details = [`Server returned status ${response.status} for replay.json. Run npm run export, retry, or choose another recording.`]
     throw error
   }
-  const gameId = response.headers?.get?.('X-Baseball-Game-Id') || null
+  const session = JSON.parse(response.headers?.get('X-Baseball-Session') ?? 'null')
   const text = await response.text()
   const result = await parseReplayText(text)
   if (!result.ok) {
@@ -174,7 +174,7 @@ async function loadReplay() {
     error.details = result.errors
     throw error
   }
-  return { ...result, gameId }
+  return { ...result, session }
 }
 
 // Drag to turn around the fielder, scroll to zoom and double-click to start over.
@@ -206,8 +206,11 @@ async function start(initial = null) {
     initial ? Promise.resolve(initial) : loadReplay(),
     loadAthlete(),
   ])
-  let exhibition = loaded.data
-  let exhibitionWarnings = loaded.warnings
+  const { data: exhibition, warnings: exhibitionWarnings, session } = loaded
+  const gameId = session?.game?.id
+  if (gameId) resumeGame(gameId)
+  const startGame = session?.ticket && await exhibitionSession(session, () =>
+    live || leagueBusy?.() || reportPending?.(), () => run(false))
   const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
@@ -341,13 +344,9 @@ async function start(initial = null) {
     })
     controls = inningControls(data.plays, jump)
   }
-  let gameEpoch = 0
   function loadGame(recording, codes, kits, names, warnings = [], game = null) {
-    gameEpoch++
     live?.end()
     reel = visiting = null
-    savedPlays.left()
-    byId('flag').disabled = false
     live = game
     seen = -Infinity
     manager.show(live)
@@ -1444,36 +1443,9 @@ async function start(initial = null) {
     changeSpeed,
     pause: hold,
     resume: () => run(true),
-    teamNote: 'Team choices are saved here. Open the game from the Three.js launcher to start a new exhibition with custom teams.',
-  })
-  let flags = null
-  let league = null
-  const startCustomExhibition = createCustomExhibitionStarter({
-    canStart: () => !(live && !live.over) && !league?.busy(),
-    getVersion: () => gameEpoch,
-    startGame: startExhibitionGame,
-    commitGame: commitExhibitionGame,
-    cancelGame: cancelExhibitionGame,
-    checkFlag: fetchActiveFlagGame,
-    validate: validateReplay,
-    flagButton: byId('flag'),
-    onLoaded(recording, warnings, committedGame) {
-      hideAlert()
-      league?.leave()
-      if (typeof history !== 'undefined' && (history.state || location.hash)) {
-        history.replaceState(null, '', location.pathname + location.search)
-      }
-      exhibition = recording
-      exhibitionWarnings = warnings
-      pausedExhibition = null
-      loadOwn(recording, warnings)
-      setFielder(false)
-      setSpeed(settings.store.get().speed)
-      view.value = 'broadcast'
-      select()
-      if (committedGame) flags?.setGame(committedGame)
-    },
-    refreshFlag: () => flags?.refresh(),
+    onStartGame: startGame,
+    teamNote: startGame ? 'Pick two clubs and start a full exhibition game at the home team’s ballpark.'
+      : 'Team choices are saved here. Open the game from the Three.js launcher to start a new exhibition with custom teams.',
   })
   loadOwn(exhibition, exhibitionWarnings)
   select()
@@ -1514,13 +1486,9 @@ async function start(initial = null) {
     return copy.toDataURL('image/jpeg', 0.85)
   }
   goTo(parseFlagLink(location.hash))
-  discoverExhibitionTeams().then((clubs) => {
-    if (!clubs) return
-    settings.setStartGame(startCustomExhibition, 'Pick two clubs and start a full exhibition game at the home team’s ballpark.')
-    settings.setTeams(clubs)
-  })
-  league = leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
-  flags = flagMenu(
+  if (startGame) discoverExhibitionTeams().then(clubs => { if (clubs) settings.setTeams(clubs) })
+  const leagueBusy = leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs), gameId)
+  const reportPending = flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
     () => {
       if (visiting) return null
@@ -1534,16 +1502,17 @@ async function start(initial = null) {
         league: isLeagueGame
           ? { teams: gameCodes.join(' @ '), ...(data.practice ? { practice: true } : { day: data.day }) }
           : undefined,
-        // Keep the clubs, kits, and park for league, practice, and custom-team exhibitions.
-        ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
+        ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames)
+          : { fallback: playRecording(data, list.selectedIndex, [], gameNames) }),
       }
     },
     () => run(false),
     snapshot,
-    { gameId: loaded.gameId ?? null },
+    session ?? undefined,
   )
   reportsMenu({
-    game: () => ({ seed: String(data.seed), league: Boolean(gameCodes && (data.practice || data.day != null)) || !!visiting }),
+    game: () => ({ seed: String(data.seed), away: data.away, home: data.home,
+      league: Boolean(gameCodes && (data.practice || data.day != null)) || !!visiting }),
     goTo,
     snapshot,
     pause: () => run(false),

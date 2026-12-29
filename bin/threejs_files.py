@@ -131,12 +131,14 @@ class Workspace:
             os.mkdir("public", dir_fd=self.root)
             self.public = stack.enter_context(directory("public", self.root))
             self.manifest = stack.enter_context(create(self.root, MANIFEST))
+            self.journal = []
             self._record(dict(name=self.path.name, pid=os.getpid(), start=_start_time(os.getpid()),
                               root=_identity(self.root), public=_identity(self.public),
                               manifest=_identity(self.manifest.fileno())))
             self.handles = stack.pop_all()
 
     def _record(self, row):
+        self.journal.append(row)
         self.manifest.write(json.dumps(row).encode() + b"\n")
         self.manifest.flush()
 
@@ -154,6 +156,24 @@ class Workspace:
             finally:
                 file.flush()
                 self._record(["public" if public else ".", name, _stamp(os.fstat(file.fileno()))])
+
+    def discard(self, path):
+        """Retire one recording we created, using the same checks as session cleanup."""
+        self.verify()
+        folder, fd = ("public", self.public) if path.parent == self.path / "public" else (".", self.root)
+        if path.parent != (self.path / folder) or not _still_here(self.root, MANIFEST, self.manifest.fileno()):
+            raise OSError("The recording or session journal was moved.")
+        _stamp(os.fstat(self.manifest.fileno()))  # Refuse hard links before rewriting the journal.
+        rows = [json.loads(line) for line in read_file(self.root, MANIFEST).splitlines()]
+        entry = [folder, path.name, _stamp(os.stat(path.name, dir_fd=fd, follow_symlinks=False))]
+        if rows != self.journal or entry not in rows:
+            raise OSError("The recording or session journal changed.")
+        os.unlink(path.name, dir_fd=fd)
+        self.journal.remove(entry)
+        self.manifest.seek(0)
+        self.manifest.writelines(json.dumps(row).encode() + b"\n" for row in self.journal)
+        self.manifest.truncate()
+        self.manifest.flush()
 
     def close(self):
         self.handles.close()

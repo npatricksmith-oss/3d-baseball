@@ -2955,6 +2955,22 @@ body:has(#manager-panel:not([hidden])) #tracking {
   #hub .hub-table-wrap tr > :first-child { max-width: 43vw; }
 }
 
+#starting-game {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: var(--ink);
+  color: inherit;
+  text-align: center;
+  border: none;
+  padding: 24px;
+}
+#starting-game[open] { display: grid; place-content: center; justify-items: center; gap: 18px; }
+#starting-game h2 { margin: 0; color: var(--gold); font: 700 30px/1 var(--display); text-transform: uppercase; }
+#starting-game p:empty { display: none; }
+#starting-game button { min-height: 44px; min-width: 108px; }
+
 #settings-dialog {
   width: min(520px, 94vw);
   max-height: 92dvh;

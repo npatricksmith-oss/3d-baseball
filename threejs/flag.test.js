@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createFlagGameLoader, flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording, reportSender, waitingWords } from './flag.js'
+import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording, reportSender, waitingWords } from './flag.js'
 import { post } from './launcher-link.js'
 
 test('a flag link opens the same play, moment and camera', () => {
@@ -177,6 +177,18 @@ test('the page of a later game sends what an earlier page had to keep', async ()
   assert.deepEqual([now.arrived, kept.size], [['a'], 0])
 })
 
+test('a submitted flag carries the original game and moment through a reload and retry', async () => {
+  const { now, page } = desk()
+  const game = { id: 'first', seed: '7', mode: 'whole', away: 0, home: 27 }
+  const payload = flagPayload({ game, play: 4, t: 1, label: 'Pitch' }, 'Check the throw')
+  now.launcher = closed
+  await page().add({ ...payload, id: 'flag', at: 1 })
+  const received = []
+  now.launcher = async report => { received.push(report); return reply(200, {}) }
+  await page().flush()
+  assert.deepEqual(received, [{ ...payload, id: 'flag', at: 1 }])
+})
+
 test('a refused report gives the note back, and only a fault of the launcher keeps it', async () => {
   for (const [status, final, left] of [[400, true, 0], [500, false, 1]]) {
     const { now, kept, page } = desk()
@@ -198,94 +210,4 @@ test('no message about a closed launcher uses the words of the browser', async (
   for (const again of ['window', 'terminal', 'saved']) assert.match(waitingWords(again), /safe.*goes out by itself/)
   assert.match(waitingWords('window', false), /Keep this page open/)
   assert.match(waitingWords(null, true, 'Bad throw'), /Copy your note.*Bad throw/)
-})
-
-test('createFlagGameLoader refreshes /flag, awaits in-flight refresh, and keeps prior state on error', async () => {
-  const answers = [
-    { game: { id: 'one', seed: '42', mode: 'whole' }, again: 'window' },
-    { game: { id: 'two', seed: '777', mode: 'whole', away: 0, home: 27, codes: ['BOS', 'DEN'] }, again: 'window' },
-  ]
-  let releaseSecond
-  const secondPromise = new Promise((resolve) => {
-    releaseSecond = () => resolve({
-      headers: new Headers({ 'content-type': 'application/json' }),
-      json: async () => answers[1],
-    })
-  })
-  let call = 0
-  const loader = createFlagGameLoader((path) => {
-    assert.equal(path, '/flag')
-    const index = call++
-    if (index === 0) {
-      return Promise.resolve({ headers: new Headers({ 'content-type': 'application/json' }), json: async () => answers[0] })
-    }
-    if (index === 1) {
-      return secondPromise
-    }
-    return Promise.reject(new TypeError('offline'))
-  })
-
-  await loader.refresh()
-  assert.deepEqual(await loader.current(), answers[0])
-  assert.equal(loader.again, 'window')
-
-  // current() waits for the in-flight refresh to complete.
-  const refreshing = loader.refresh()
-  const pendingCurrent = loader.current()
-  releaseSecond()
-  await refreshing
-  assert.deepEqual(await pendingCurrent, answers[1])
-
-  // Failed refresh preserves last known game and again.
-  await loader.refresh()
-  assert.deepEqual(await loader.current(), answers[1])
-  assert.equal(loader.again, 'window')
-})
-
-test('createFlagGameLoader ignores reversed responses, sends expectedId, and lets setGame win', async () => {
-  const urls = []
-  const resolvers = []
-  const loader = createFlagGameLoader((url) => {
-    urls.push(url)
-    return new Promise((resolve) => resolvers.push(resolve))
-  })
-  const first = loader.refresh('old-id')
-  const second = loader.refresh('new-id')
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.deepEqual(urls, ['/flag?id=old-id', '/flag?id=new-id'])
-
-  // Newer response arrives first.
-  resolvers[1]({
-    ok: true,
-    headers: new Headers({ 'content-type': 'application/json' }),
-    json: async () => ({ game: { id: 'new-id', seed: '777' }, again: 'window' }),
-  })
-  await second
-  // Older response arrives later and must not overwrite newer game.
-  resolvers[0]({
-    ok: true,
-    headers: new Headers({ 'content-type': 'application/json' }),
-    json: async () => ({ game: { id: 'old-id', seed: '42' }, again: 'saved' }),
-  })
-  await first
-  assert.deepEqual(await loader.current(), { game: { id: 'new-id', seed: '777' }, again: 'window' })
-
-  // Non-ok response keeps the last known game.
-  const third = loader.refresh('missing-id')
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  resolvers[2]({ ok: false, headers: new Headers({ 'content-type': 'text/plain' }) })
-  await third
-  assert.deepEqual(await loader.current(), { game: { id: 'new-id', seed: '777' }, again: 'window' })
-
-  // setGame invalidates any older in-flight refresh.
-  const fourth = loader.refresh('stale-id')
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  loader.setGame({ id: 'committed-id', seed: '888' }, 'window')
-  resolvers[3]({
-    ok: true,
-    headers: new Headers({ 'content-type': 'application/json' }),
-    json: async () => ({ game: { id: 'stale-id', seed: '111' }, again: 'saved' }),
-  })
-  await fourth
-  assert.deepEqual(await loader.current(), { game: { id: 'committed-id', seed: '888' }, again: 'window' })
 })

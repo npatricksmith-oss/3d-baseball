@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_SETTINGS, STORAGE_KEY, createSettingsStore } from './settings.js'
-import { connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
+import { connectViewerSettings, exhibitionSession, resumeGame, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
 
 function makeStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -230,9 +230,6 @@ test('connectViewerSettings syncs speed, mute, volume, and teams two-way while l
     bridge.setTeams([{ id: 0, name: 'Club A' }, { id: 1, name: 'Club B' }])
     assert.equal(store.getTeams().length, 2)
 
-    bridge.setStartGame(async () => ({ ok: true }), 'Ready to start.')
-    assert.equal(dialog.children[0].children[0].children.at(-1).textContent, 'Ready to start.')
-
     bridge.destroy()
   })
 })
@@ -249,142 +246,66 @@ test('discoverExhibitionTeams returns null outside the launcher and exhibitionRe
   await assert.rejects(() => exhibitionRequest('start', { away: 0, home: 0 }), /Bad matchup\./)
 })
 
-test('createCustomExhibitionStarter restores Flag play and refreshes /flag only after loading succeeds', async () => {
-  const flagButton = { disabled: true }
-  const loaded = []
-  let refreshes = 0
-  let canStart = false
-  let validateResult = { ok: false, errors: ['Broken replay.'] }
-  const recording = { seed: '777', plays: [{ index: 0 }] }
-
-  const start = createCustomExhibitionStarter({
-    canStart: () => canStart,
-    startGame: async () => recording,
-    validate: async () => validateResult,
-    flagButton,
-    onLoaded: (rec, warnings) => loaded.push({ rec, warnings }),
-    refreshFlag: () => { refreshes++ },
-  })
-
-  // Guarded when live game is active.
-  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: false, error: 'Leave your live game first.' })
-  assert.equal(flagButton.disabled, true)
-  assert.equal(loaded.length, 0)
-  assert.equal(refreshes, 0)
-
-  // Guarded when validation fails.
-  canStart = true
-  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: false, error: 'Broken replay.' })
-  assert.equal(flagButton.disabled, true)
-  assert.equal(loaded.length, 0)
-  assert.equal(refreshes, 0)
-
-  // Guarded when starting throws.
-  const failingStart = createCustomExhibitionStarter({
-    canStart: () => true,
-    startGame: async () => { throw new Error('Simulator failed.') },
-    validate: async () => ({ ok: true, warnings: [] }),
-    flagButton,
-    onLoaded: (rec, warnings) => loaded.push({ rec, warnings }),
-    refreshFlag: () => { refreshes++ },
-  })
-  await assert.rejects(() => failingStart({ awayTeam: 0, homeTeam: 27 }), /Simulator failed\./)
-  assert.equal(flagButton.disabled, true)
-  assert.equal(loaded.length, 0)
-  assert.equal(refreshes, 0)
-
-  // Restores Flag play, loads recording, and refreshes /flag when valid.
-  validateResult = { ok: true, warnings: ['Heads up'] }
-  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: true })
-  assert.equal(flagButton.disabled, false)
-  assert.deepEqual(loaded, [{ rec: recording, warnings: ['Heads up'] }])
-  assert.equal(refreshes, 1)
+test('only the game that wrote a league or play position resumes it', () => {
+  const hist = { state: { gameId: 'a', league: { name: 'Test', game: 3 } },
+    replaceState(next, title, path) { this.state = next; this.path = path } }
+  resumeGame('a', hist)
+  assert.equal(hist.state.league.game, 3)
+  resumeGame('b', hist)
+  assert.deepEqual(hist.state, { gameId: 'b' })
+  assert.equal(hist.path, '/')
+  hist.state = { gameId: 'b' }
+  hist.path = '/#play=7'
+  resumeGame('c', hist)
+  assert.equal(hist.path, '/')
 })
 
-test('createCustomExhibitionStarter stages, cancels on live switch/navigation/validation failure, and reconciles lost commit response', async () => {
-  const recording = { seed: '777', plays: [{ index: 0 }] }
-  const committedGame = { id: 'abc12345', seed: '777', mode: 'whole', away: 0, home: 27 }
-
-  // 1. Entering a live game while start is pending cancels instead of closing live mode.
-  let canStart = true
-  let version = 1
-  const canceled = []
-  const committed = []
-  const loaded = []
-  let releaseStart
-  const startLiveGuard = createCustomExhibitionStarter({
-    canStart: () => canStart,
-    getVersion: () => version,
-    startGame: () => new Promise((resolve) => {
-      releaseStart = () => resolve({ id: 'abc12345', game: committedGame, recording })
-    }),
-    commitGame: async (id) => { committed.push(id); return { game: committedGame } },
-    cancelGame: async (id) => { canceled.push(id) },
-    validate: async () => ({ ok: true, warnings: [] }),
-    flagButton: { disabled: true },
-    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
-  })
-  const pending = startLiveGuard({ awayTeam: 0, homeTeam: 27 })
-  canStart = false
-  releaseStart()
-  assert.equal((await pending).ok, false)
-  assert.deepEqual(canceled, ['abc12345'])
-  assert.deepEqual(committed, [])
-  assert.deepEqual(loaded, [])
-
-  // 2. Navigating to another recording while validate is pending also cancels.
-  canStart = true
-  let releaseValidate
-  const validatePromise = new Promise((resolve) => { releaseValidate = () => resolve({ ok: true, warnings: [] }) })
-  const startNavGuard = createCustomExhibitionStarter({
-    canStart: () => canStart,
-    getVersion: () => version,
-    startGame: async () => ({ id: 'def67890', game: committedGame, recording }),
-    commitGame: async (id) => { committed.push(id); return { game: committedGame } },
-    cancelGame: async (id) => { canceled.push(id) },
-    validate: () => validatePromise,
-    flagButton: { disabled: true },
-    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
-  })
-  const pendingNav = startNavGuard({ awayTeam: 0, homeTeam: 27 })
-  version++
-  releaseValidate()
-  assert.equal((await pendingNav).ok, false)
-  assert.deepEqual(canceled, ['abc12345', 'def67890'])
-  assert.deepEqual(committed, [])
-  assert.deepEqual(loaded, [])
-
-  // 3. Dropped commit response reconciles when server did commit the staged id.
-  const flagButton = { disabled: true }
-  const startReconcileHit = createCustomExhibitionStarter({
-    canStart: () => true,
-    getVersion: () => version,
-    startGame: async () => ({ id: 'aaa11111', game: { ...committedGame, id: 'aaa11111' }, recording }),
-    commitGame: async () => { throw Object.assign(new Error('lost'), { unreachable: true }) },
-    cancelGame: async (id) => { canceled.push(id) },
-    checkFlag: async () => ({ game: { ...committedGame, id: 'aaa11111' } }),
-    validate: async () => ({ ok: true, warnings: [] }),
-    flagButton,
-    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
-  })
-  assert.deepEqual(await startReconcileHit({ awayTeam: 0, homeTeam: 27 }), { ok: true })
-  assert.equal(flagButton.disabled, false)
-  assert.equal(loaded.length, 1)
-  assert.equal(loaded[0].game.id, 'aaa11111')
-
-  // 4. Dropped commit response keeps old game and cancels when server did not commit.
-  const startReconcileMiss = createCustomExhibitionStarter({
-    canStart: () => true,
-    getVersion: () => version,
-    startGame: async () => ({ id: 'bbb22222', game: { ...committedGame, id: 'bbb22222' }, recording }),
-    commitGame: async () => { throw Object.assign(new Error('lost'), { unreachable: true }) },
-    cancelGame: async (id) => { canceled.push(id) },
-    checkFlag: async () => ({ game: { id: 'old-game', seed: '42' } }),
-    validate: async () => ({ ok: true, warnings: [] }),
-    flagButton: { disabled: true },
-    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
-  })
-  assert.equal((await startReconcileMiss({ awayTeam: 0, homeTeam: 27 })).ok, false)
-  assert.equal(canceled.at(-1), 'bbb22222')
-  assert.equal(loaded.length, 1)
+test('a covered viewer admits one start and reconciles broken replies before releasing controls', async t => {
+  const globals = ['document', 'location', 'history', 'fetch', 'navigator', 'BroadcastChannel']
+  const previous = globals.map(key => Object.getOwnPropertyDescriptor(globalThis, key))
+  t.after(() => globals.forEach((key, i) => {
+    if (previous[i]) Object.defineProperty(globalThis, key, previous[i])
+    else delete globalThis[key]
+  }))
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    locks: { request: async (name, options, fn) => fn() },
+  } })
+  globalThis.BroadcastChannel = class { postMessage() {} }
+  const session = { game: { id: 'old' }, starting: false, ticket: 'next' }
+  let active = session, busy = true, dialog = false, reloads = 0
+  const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
+  cover.querySelector = sel => sel === 'button' ? button : message
+  globalThis.document = { getElementById: () => cover, querySelector: () => dialog || cover.open }
+  globalThis.history = { replaceState: (state, title, url) => assert.equal(url, '/') }
+  globalThis.location = { reload: () => reloads++ }
+  const reply = Promise.withResolvers()
+  globalThis.fetch = async url => url === '/flag' ? Response.json(active) : reply.promise
+  const start = await exhibitionSession(session, () => busy)
+  await assert.rejects(start({}), /live game/)
+  busy = false
+  dialog = true
+  await assert.rejects(start({}), /dialog/)
+  dialog = false
+  const pending = start({})
+  assert.ok(cover.open)
+  await assert.rejects(start({}))
+  active = { ...session, ticket: 'retry' }
+  reply.resolve(new Response('{"game":', { headers: { 'content-type': 'application/json' } }))
+  await pending
+  assert.equal(cover.open, false)
+  assert.equal(reloads, 0)
+  active = { ...session, game: { id: 'retry' }, ticket: 'other' }
+  start({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(reloads, 1)
+  assert.ok(cover.open)
+  active = session
+  const next = await exhibitionSession(session, () => false)
+  globalThis.fetch = async () => { throw new TypeError('offline') }
+  next({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(cover.open)
+  assert.equal(button.textContent, 'Reload')
+  button.onclick()
+  assert.equal(reloads, 2)
 })

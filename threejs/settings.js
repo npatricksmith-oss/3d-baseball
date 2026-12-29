@@ -275,7 +275,6 @@ export function renderSettingsForm(store, { teams, onClose, teamNote, onStartGam
   const homeSelect = el('select', null, 'settings-home')
   let startBtn = null
   let startStatus = null
-  let starting = false
   if (catalog.length) {
     for (const [select, side, labelText] of [
       [awaySelect, 'away', 'Away team'],
@@ -299,32 +298,11 @@ export function renderSettingsForm(store, { teams, onClose, teamNote, onStartGam
       startStatus = el('div', '', 'settings-status')
       startStatus.setAttribute?.('role', 'status')
       startBtn.onclick = async () => {
-        const s = store.get()
-        if (starting || s.awayTeam == null || s.homeTeam == null || s.awayTeam === s.homeTeam) return
-        const away = catalog.find((t) => t.id === s.awayTeam)
-        const home = catalog.find((t) => t.id === s.homeTeam)
-        starting = true
-        sync()
-        startBtn.textContent = 'Starting game…'
-        startStatus.textContent = away && home
-          ? `Simulating ${away.name} at ${home.name}…`
-          : 'Simulating new exhibition game…'
+        const { awayTeam, homeTeam } = store.get()
         try {
-          const result = await onStartGame({ awayTeam: s.awayTeam, homeTeam: s.homeTeam })
-          if (result && result.ok === false) {
-            starting = false
-            startBtn.textContent = 'Start new game'
-            startStatus.textContent = result.error || 'Could not start the new game.'
-            sync()
-            return
-          }
-          starting = false
-          onClose?.({ resume: false })
+          startStatus.textContent = await onStartGame({ awayTeam, homeTeam }) || ''
         } catch (error) {
-          starting = false
-          startBtn.textContent = 'Start new game'
-          startStatus.textContent = error?.message || 'Could not start the new game.'
-          sync()
+          startStatus.textContent = error.message
         }
       }
       startRow.append(startBtn, startStatus)
@@ -450,16 +428,9 @@ export function renderSettingsForm(store, { teams, onClose, teamNote, onStartGam
     if (catalog.length) {
       syncSelect(awaySelect, s.awayTeam)
       syncSelect(homeSelect, s.homeTeam)
-      awaySelect.disabled = starting
-      homeSelect.disabled = starting
       if (startBtn) {
-        const ready = s.awayTeam != null && s.homeTeam != null && s.awayTeam !== s.homeTeam
-        startBtn.disabled = starting || !ready
-        if (!starting && startStatus && !startStatus.textContent) {
-          startStatus.textContent = ready ? '' : 'Pick both an away and home team to start a new exhibition game.'
-        } else if (!starting && startStatus && ready && startStatus.textContent.startsWith('Pick both')) {
-          startStatus.textContent = ''
-        }
+        startBtn.disabled = s.awayTeam == null || s.homeTeam == null || s.awayTeam === s.homeTeam
+        startStatus.textContent = startBtn.disabled ? 'Pick both an away and home team to start a new exhibition game.' : ''
       }
     }
     speedSelect.value = String(s.speed)
@@ -488,22 +459,15 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, 
   let open = false
   let wasRunning = false
   let cleanupForm = null
-  let currentNote = teamNote
-  let currentStartGame = onStartGame
 
   function mountForm() {
     cleanupForm?.()
-    const form = renderSettingsForm(store, {
-      teams,
-      onClose: hide,
-      teamNote: currentNote,
-      onStartGame: currentStartGame,
-    })
+    const form = renderSettingsForm(store, { teams, onClose: hide, teamNote, onStartGame })
     cleanupForm = form._cleanup ?? null
     mount?.replaceChildren?.(form)
   }
 
-  function finishClose(shouldResume = true) {
+  function finishClose() {
     cleanupForm?.()
     cleanupForm = null
     open = false
@@ -511,9 +475,10 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, 
       dialog.hidden = true
       dialog.setAttribute?.('aria-hidden', 'true')
     }
-    const resumeNow = wasRunning && shouldResume
-    wasRunning = false
-    if (resumeNow) resume?.()
+    if (wasRunning) {
+      wasRunning = false
+      resume?.()
+    }
   }
 
   function show() {
@@ -530,23 +495,22 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, 
     }
   }
 
-  function hide({ resume: shouldResume = true } = {}) {
+  function hide() {
     if (!open && !dialog?.open) return
-    if (!shouldResume) wasRunning = false
     if (dialog) {
       if (typeof dialog.close === 'function' && dialog.open) {
         dialog.close()
         // Fake DOMs in tests do not fire a native 'close' event.
-        if (open) finishClose(shouldResume)
+        if (open) finishClose()
         return
       }
       dialog.open = false
     }
-    finishClose(shouldResume)
+    finishClose()
   }
 
   const onClose = () => {
-    if (open || (dialog && !dialog.hidden)) finishClose(true)
+    if (open || (dialog && !dialog.hidden)) finishClose()
   }
   const onBackdropClick = (event) => {
     if (event?.target === dialog) hide()
@@ -558,7 +522,7 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, 
     dialog.addEventListener?.('close', onClose)
     dialog.addEventListener?.('click', onBackdropClick)
   }
-  if (closeBtn) closeBtn.onclick = () => hide()
+  if (closeBtn) closeBtn.onclick = hide
 
   return {
     get visible() {
@@ -569,15 +533,6 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, 
     toggle() {
       if (open) hide()
       else show()
-    },
-    setStartGame(fn, nextNote) {
-      currentStartGame = fn
-      if (nextNote !== undefined) currentNote = nextNote
-      if (open && mount) mountForm()
-    },
-    setTeamNote(note) {
-      currentNote = note
-      if (open && mount) mountForm()
     },
     refresh() {
       if (open && mount) mountForm()

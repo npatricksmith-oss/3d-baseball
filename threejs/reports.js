@@ -12,7 +12,8 @@ export function playName(play) {
 // Whether a report was flagged in the game on screen, so its moment can be shown here.
 export function sameGame(report, game) {
   if (!report || !game || game.league || /^(League|Practice)/.test(report.game)) return false
-  return report.seed === game.seed && !!parseFlagLink(report.link)
+  return report.seed === game.seed && report.away === game.away && report.home === game.home &&
+    !!parseFlagLink(report.link)
 }
 
 function day(stamp) {

@@ -365,62 +365,27 @@ test('settingsDialog mounts into #settings-body, pauses/resumes, closes on backd
   })
 })
 
-test('settingsDialog Start new game stays disabled until both teams are picked, handles errors, and skips resuming on launch', async () => {
+test('Start requires two clubs and keeps Settings usable after a launcher error', async () => {
   const previous = globalThis.document
   globalThis.document = { createElement: makeEl }
   try {
     const store = createSettingsStore({ storage: makeStorage(), teams: TEAMS })
-    const body = makeEl('div')
-    const dialog = makeEl('dialog')
-    dialog.querySelector = (sel) => (sel === '#settings-body' ? body : null)
-    let paused = 0, resumed = 0, failNext = true
-    let resolveStart
-    const calls = []
-    const controller = settingsDialog(dialog, store, {
-      pause: () => { paused++; return true },
-      resume: () => { resumed++ },
+    const form = renderSettingsForm(store, {
+      onStartGame: async (matchup) => {
+        assert.deepEqual(matchup, { awayTeam: 0, homeTeam: 2 })
+        throw new Error('Simulator busy.')
+      },
     })
-
-    controller.open()
-    assert.equal(findByClass(body, 'settings-start'), null)
-
-    controller.setStartGame(async (matchup) => {
-      calls.push(matchup)
-      if (failNext) return { ok: false, error: 'Simulator busy.' }
-      return new Promise((resolve) => { resolveStart = resolve })
-    })
-    const form = body.children[0]
-    const btn = findByClass(form, 'settings-start')
-    const status = findByClass(form, 'settings-status')
-    assert.ok(btn && status)
-    assert.equal(btn.disabled, true)
-    assert.ok(status.textContent.includes('Pick both'))
-
+    const start = findByClass(form, 'settings-start')
+    assert.equal(start.disabled, true)
     store.update({ awayTeam: 0 })
-    assert.equal(btn.disabled, true)
+    assert.equal(start.disabled, true)
     store.update({ homeTeam: 2 })
-    assert.equal(btn.disabled, false)
-
-    // Failure re-enables and displays message without closing.
-    await btn.onclick()
-    assert.deepEqual(calls, [{ awayTeam: 0, homeTeam: 2 }])
-    assert.equal(controller.visible, true)
-    assert.equal(btn.disabled, false)
-    assert.equal(status.textContent, 'Simulator busy.')
-
-    // Success shows busy state and closes without resuming the old game.
-    failNext = false
-    const pending = btn.onclick()
-    assert.equal(btn.disabled, true)
-    assert.equal(btn.textContent, 'Starting game…')
-    assert.ok(status.textContent.includes('Boston Lanterns at Toronto Northmen'))
-    resolveStart({ ok: true })
-    await pending
-    assert.equal(controller.visible, false)
-    assert.equal(dialog.hidden, true)
-    assert.equal(paused, 1)
-    assert.equal(resumed, 0)
-    controller.destroy()
+    assert.equal(start.disabled, false)
+    await start.onclick()
+    assert.equal(findByClass(form, 'settings-status').textContent, 'Simulator busy.')
+    assert.equal(start.disabled, false)
+    assert.equal(findByClass(renderSettingsForm(store), 'settings-start'), null)
   } finally {
     globalThis.document = previous
   }

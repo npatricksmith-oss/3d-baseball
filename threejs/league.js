@@ -796,7 +796,7 @@ export function leagueSections(hasBox) {
 const CHANGES = ['day', 'watch', 'season', 'club', 'lineup', 'pitching', 'move', 'automatic', 'office', 'manager',
   'trade', 'answer', 'contract', 'choose', 'history']
 
-export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
+export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameId = null) {
   const el = (id) => document.getElementById(id)
   const dialog = el('hub')
   const tabs = el('hub-tabs')
@@ -846,10 +846,10 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
       if (screen === 'Front office') again(screen, focus, keepStatus)
     },
   })
-  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) {
-    return { busy: () => false, leave: () => {} }
-  }
+  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
+  pending = !!history.state?.league
   discoverLeagues().then((library) => {
+    pending = false
     if (library?.relaunch) {
       const notice = el('league-upgrade')
       notice.hidden = false
@@ -903,7 +903,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
   }
   dialog.onclose = () => {
     if (menu.getAttribute('aria-expanded') === 'true') menuOpen(false)
-    if (!watching) history.replaceState(null, '')
+    if (!watching) history.replaceState({ gameId }, '')
   }
 
   function saved() {
@@ -1055,7 +1055,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
           if (!view.live) done = 'Saved day ' + view.day + ' with your game.'
         }
       }
-      if (dialog.open && view) history.replaceState({ league: { name: view.name } }, '')
+      if (dialog.open && view) history.replaceState({ gameId, league: { name: view.name } }, '')
       const result = view && clubGame(view.games, view.myClub)
       if (dialog.open && action !== 'box' && game && result?.id === game) {
         status.textContent = 'Day saved. Preparing the full game in 3D…'
@@ -1066,7 +1066,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
           watch(recording, codes, uniformsFor(recording.kits), names)
           watching = true
           launch.textContent = 'Back to Hub'
-          history.replaceState({ league: { name: view.name, game } }, '')
+          history.replaceState({ gameId, league: { name: view.name, game } }, '')
           dialog.close()
         }
       }
@@ -2901,19 +2901,5 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
     if (bench.length) content.append(node('h2', 'Bench'), tableWrap(['Batter', 'Usual position', 'Bats'], bench, [0, 1]))
   }
 
-  return {
-    busy: () => pending,
-    leave() {
-      if (watching === 'managed') managed?.end?.().catch(() => {})
-      else if (watching === 'practice') managed?.end?.()
-      watching = false
-      managed = null
-      clearLeagueResume(launch)
-    },
-  }
-}
-
-export function clearLeagueResume(launch, hist = typeof history !== 'undefined' ? history : null) {
-  if (launch) launch.textContent = 'League'
-  if (hist?.state?.league) hist.replaceState(null, '')
+  return () => pending
 }

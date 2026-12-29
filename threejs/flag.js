@@ -152,80 +152,23 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
   }
 }
 
-export function createFlagGameLoader(fetchFn = fetch) {
-  let game = null
-  let again = null
-  let seq = 0
-  let pending = Promise.resolve()
-
-  function refresh(expectedId = null) {
-    const mine = ++seq
-    const url = expectedId ? `/flag?id=${encodeURIComponent(expectedId)}` : '/flag'
-    const request = Promise.resolve()
-      .then(() => fetchFn(url))
-      .then(async (response) => {
-        if (!response || response.ok === false) return
-        if (response.headers?.get?.('content-type')?.includes('application/json')) {
-          const data = await response.json()
-          if (mine !== seq) return
-          game = data?.game ?? null
-          again = data?.again ?? null
-        }
-      })
-      .catch(() => {})
-    pending = request
-    return request
-  }
-
-  function setGame(nextGame, nextAgain) {
-    seq++
-    game = nextGame ?? null
-    if (nextAgain !== undefined) again = nextAgain
-    pending = Promise.resolve()
-  }
-
-  async function current() {
-    let waited = null
-    while (waited !== pending) {
-      waited = pending
-      await waited
-    }
-    return { game, again }
-  }
-
-  return {
-    refresh,
-    setGame,
-    current,
-    get again() { return again },
-  }
-}
-
-export function flagMenu(current, pause, snapshot, { gameId = null } = {}) {
+export function flagMenu(current, pause, snapshot, { game, again } = {}) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
   const dialog = el('flag-dialog')
   const note = el('flag-note')
   const status = el('flag-status')
   const send = el('flag-send')
-  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) {
-    return {
-      refresh: () => Promise.resolve(),
-      setGame: () => {},
-      current: async () => ({ game: null, again: null }),
-    }
-  }
+  if (!game || location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   button.hidden = false
   let state = null
-  const gameLoader = createFlagGameLoader()
-  gameLoader.refresh(gameId)
 
   function open() {
     if (dialog.open) return
     const now = current()
     if (!now) return
     pause()
-    state = now
+    state = { ...now, game }
     try {
       state.picture = snapshot?.()
     } catch {
@@ -289,7 +232,7 @@ export function flagMenu(current, pause, snapshot, { gameId = null } = {}) {
       return
     }
     if (waiting) {
-      notice(waitingWords(gameLoader.again, kept, waiting.note), push('Try now', () => {
+      notice(waitingWords(again, kept, waiting.note), push('Try now', () => {
         notice('Sending the report to GitHub…')
         sender.flush()
       }), push('Hide', () => (toast.hidden = true)))
@@ -305,6 +248,7 @@ export function flagMenu(current, pause, snapshot, { gameId = null } = {}) {
     notice(`The report was not sent. ${error.message} `, push('Try again', () => {
       toast.hidden = true
       if (dialog.open || document.querySelector('dialog[open]')) return
+      moments.delete(refused.id)
       if (!final) sender.forget(refused.id) // The new one takes its place.
       pause()
       state = moment
@@ -330,14 +274,9 @@ export function flagMenu(current, pause, snapshot, { gameId = null } = {}) {
     note.value = '' // The report has it now.
     dialog.close()
     notice('Sending the report to GitHub…')
-    const { game } = await gameLoader.current()
-    if (game) report.game = game
     sender.add(report)
   }
 
-  return {
-    refresh: gameLoader.refresh,
-    setGame: gameLoader.setGame,
-    current: gameLoader.current,
-  }
+  // A report can still be waiting for IndexedDB, or be safe only in this tab.
+  return () => moments.size > 0
 }

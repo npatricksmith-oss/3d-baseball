@@ -38,6 +38,13 @@ The installer also turns on a check that keeps this folder on `main` for the lau
    released. If you stopped during a save, reopen the league to check the last
    committed day. A completed day stays saved even if its replay never opened.
 
+To change teams, open **Settings** in a new game. Pick different away and home clubs and
+choose **Start new game**. Finish any live game or play report first, including in another tab.
+The game is covered while the launcher checks the new recording. Choose **Cancel** to keep
+the old game before the switch. Once the launcher switches, each tab reloads at the beginning
+of the exhibition. If the connection drops, use **Reload** to check which game is active.
+**Save exhibition** and **Flag play** use that same game. Earlier saves stay available.
+
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
 of the dependencies under the launcher's state folder for reuse. If that copy is damaged,

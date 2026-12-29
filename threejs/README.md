@@ -42,9 +42,12 @@ has loaded.
   (0 to 30 real seconds; default 5 s, 0 skips the wait), **mute**, **master volume**, **crowd volume**
   (ambient murmur, cheers, chants, aisle and vendor cues without changing wind, rain, field impacts or
   PA announcements), and **umpire and fielder voice calls**. In the launcher, **Away** and **Home**
-  list all 30 clubs, swap if you pick the same club twice, and **Start new game** simulates and loads
-  a full exhibition game at the home club's ballpark (in a static Vite build without the launcher,
-  team choices appear when a league is open and cannot start a new exhibition game).
+  list all 30 clubs and swap if you pick the same club twice. **Start new game** plays a full
+  exhibition at the home club's ballpark. Finish any live game or open report first. The viewer
+  covers the game in each tab while the launcher checks the new recording. **Cancel** keeps the
+  current game until the launcher switches. The page then reloads at the start of the new game.
+  If the launcher stops answering, reconnect and choose **Reload** to see which game is active.
+  Static builds and archived viewers can’t start a new exhibition.
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).
