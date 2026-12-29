@@ -6,7 +6,7 @@ import { shoulderCap, solveArm } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Vector3 as V } from 'three'
-import { across, sideOf } from './axes.js'
+import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
@@ -126,9 +126,11 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
 // missing. The head, the shoulder joints and the arms stay where the pose has them, so no
 // move changes. The cloth on the shoulders goes up by YOKE_SHARE of that, as over the muscle
 // that goes from the neck to the shoulder.
-// How far a head in a cap is carried in front of the neck, m. It was 2.2 cm, and with the
-// forward lean of a man who stands, the head was in front of his chest.
-const HEAD_AHEAD = 0.004
+// How far a head in a cap is carried in front of the neck, m: 1 cm behind it, which puts the
+// ear above the shoulder joint. At 2.2 cm in front, with the forward lean of a man who
+// stands, the head was in front of his chest (MOTION-REFERENCES.md, "Trunk, neck, hair, cap
+// and sleeves").
+const HEAD_AHEAD = -0.01
 
 export const BACK_RISE = 0.055
 const YOKE_SHARE = 0.5
@@ -151,48 +153,51 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     }
     // Fold the cloth back inside the cuff. The opening contracts to
     // the upper arm instead of ending in a flat disc at the stripe.
-    // The hem is 8 cm above the elbow and stands off the arm (MOTION-REFERENCES.md,
-    // "Real proportions"). It was 11 cm above it.
+    // The hem is 6 cm above the elbow, as on the players of today, and is 44 cm round: loose,
+    // but not a bell (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves"). It was 8 cm
+    // above the elbow and 46 cm round.
     const rows = [
-      [0.112, 0.052, 0.049],
-      [0.101, 0.066, 0.063],
-      [0.085, 0.076, 0.075],
-      [0.082, 0.081, 0.08],
-      [0.124, 0.084, 0.082],
-      [0.135, 0.083, 0.081],
-      [0.152, 0.085, 0.082, 0.003],
-      [0.19, 0.086, 0.082],
-      [0.241, 0.088, 0.084, -0.003],
-      [0.252, 0.087, 0.083],
-      [0.286, 0.091, 0.086],
-      [0.318, 0.092, 0.086],
+      [0.088, 0.047, 0.047, -0.004],
+      [0.077, 0.056, 0.056, -0.004],
+      [0.061, 0.066, 0.066, -0.004],
+      [0.058, 0.071, 0.07, -0.004],
+      [0.098, 0.074, 0.072, -0.002],
+      [0.108, 0.075, 0.073, -0.001],
+      [0.135, 0.076, 0.074, 0.001],
+      [0.19, 0.081, 0.078, 0.002],
+      [0.241, 0.085, 0.08, -0.003],
+      [0.252, 0.085, 0.08],
+      [0.286, 0.088, 0.083],
+      [0.318, 0.091, 0.085],
       // The head of the sleeve is round over the muscle of the shoulder, 3 cm above where it
       // was: the top of a real shoulder is 4 cm above the joint, and ours was level with it.
       [0.342, 0.09, 0.085],
-      [0.365, 0.089, 0.085],
-      [0.388, 0.085, 0.081],
-      [0.407, 0.076, 0.072],
-      [0.421, 0.062, 0.058],
-      [0.43, 0.04, 0.037],
-      [0.433, 0.015, 0.014],
+      [0.37, 0.089, 0.085],
+      [0.398, 0.085, 0.081],
+      [0.422, 0.076, 0.072],
+      [0.44, 0.062, 0.058],
+      [0.451, 0.04, 0.037],
+      [0.455, 0.015, 0.014],
     ]
     const crease = (v, a) => {
-      const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
+      // Three wide, soft folds hang from the shoulder to the hem. They were six narrow ones.
+      const fold = 0.0065 * (0.6 + Math.sin(3 * a + 13 * v.z + 0.8)) * ease(v.z, 0.05, 0.2) * (1 - ease(v.z, 0.33, 0.41))
       v.x += fold * Math.cos(a)
       v.y += fold * Math.sin(a)
+      v.y -= side * 0.006 * (1 - ease(v.z, 0.2, 0.32))
     }
-    loft(cloth(fabric, 0.083, 0.22), rows, 24, crease)
-    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.124, 0.362)
+    loft(cloth(fabric, 0.043, 0.22), rows, 24, crease)
+    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.098, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.089, 0.083, 0.082],
-      [0.099, 0.084, 0.083],
-    ])
+      [0.065, 0.0735, 0.0725, -0.004],
+      [0.075, 0.0745, 0.0732, -0.004],
+    ], 24, crease)
     if (!kit.umpire) {
       loft(ivory, [
-        [0.11, 0.086, 0.084],
-        [0.119, 0.087, 0.084],
-      ])
+        [0.086, 0.0755, 0.0738, -0.003],
+        [0.095, 0.076, 0.0742, -0.003],
+      ], 24, crease)
     }
   }, false, true)
   upper.name = side === 1 ? 'sleeve_r' : 'sleeve_l'
