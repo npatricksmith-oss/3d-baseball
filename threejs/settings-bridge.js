@@ -15,7 +15,9 @@ function hasLauncher() {
 }
 
 export async function exhibitionRequest(action, fields = {}) {
-  const response = await post('/exhibition', { action, ...fields })
+  // A stalled socket must also lead back to the launcher status check.
+  const signal = action === 'teams' ? undefined : AbortSignal.timeout(10000)
+  const response = await post('/exhibition', { action, ...fields }, signal)
   if (!response.headers.get('content-type')?.includes('application/json')) {
     throw new Error('Open a new game in the Three.js launcher to start custom-team exhibitions.')
   }
@@ -144,7 +146,7 @@ export async function exhibitionSession(session, busy, pause) {
       if (result?.game?.id === ticket) return reloadGame()
       message.textContent = ''
     } catch (error) {
-      message.textContent = error.name === 'TimeoutError'
+      message.textContent = !attempt && error.name === 'TimeoutError'
         ? 'Close the dialog or finish the game in the other tab first.'
         : error.message
     } finally {

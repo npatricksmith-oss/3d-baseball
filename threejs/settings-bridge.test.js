@@ -246,6 +246,18 @@ test('discoverExhibitionTeams returns null outside the launcher and exhibitionRe
   await assert.rejects(() => exhibitionRequest('start', { away: 0, home: 0 }), /Bad matchup\./)
 })
 
+test('a stalled start or cancel has a deadline even if the launcher never closes the connection', async t => {
+  const controller = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', () => controller.signal)
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    assert.equal(signal, controller.signal)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  })
+  const pending = ['start', 'cancel'].map(action => exhibitionRequest(action))
+  controller.abort()
+  for (const request of pending) await assert.rejects(request, error => error.cause === controller.signal.reason)
+})
+
 test('only the game that wrote a league or play position resumes it', () => {
   const hist = { state: { gameId: 'a', league: { name: 'Test', game: 3 } },
     replaceState(next, title, path) { this.state = next; this.path = path } }
