@@ -476,7 +476,8 @@ export function sideChangePose(mover, changeT, plan) {
       const pole = point(new V(), heading, side * 0.51, -0.81, -0.38).normalize()
       arm.elbow.lerp(joint(shoulder, arm.hand, pole, 0.34 * stature), gather)
     }
-    return passThigh({ ...arm, roll: arm.roll - 0.12 * gather }, legs[side > 0 ? 1 : 0], hips, side, style, 1 - gather)
+    // A glove is wider than a hand, so it hangs farther from the thigh.
+    return passThigh({ ...arm, roll: arm.roll - 0.12 * gather, loose: arm.loose * (mitt ? 0.5 : 1) }, legs[side > 0 ? 1 : 0], hips, side, style, 1 - gather)
   })
   const pose = {
     mirror: 1, gloveArm, glove: gloveArm != null ? {

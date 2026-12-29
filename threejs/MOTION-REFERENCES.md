@@ -1730,14 +1730,60 @@ Other changes that came with it:
 **Checks.** Two fresh checkers compared the fixed views (side, front, three-quarter, back; standing and bent) with
 the photos. The second found no hump in any view. What it still named is in the list below.
 
+**Still different** (the arms, the sleeve line and the hair were corrected after this, see the next section):
+
+- The shirt has no folds. Trousers have no folds and no pockets.
+- The far body is a simple shape for men who are small in the picture. Near the camera it has rough edges.
+
+## Trunk, neck, hair, cap and sleeves
+
+The owner compared the side view with a photo of a real player and with a 3D model of another maker, and it was still
+wrong. The fixed set of pictures for each round is his six pictures and 15 photos from Wikimedia Commons (reference
+only, in the project files, not in the repository). The numbers are from
+[ANSUR II](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv), now 222 men of 1.83 to 1.93 m and 86
+to 102 kg.
+
+**Cause in the side view.** The trunk was a box. Measured on the standing man of 1.90 m: the shirt was 31 cm deep at
+the waist and 27 cm at the chest, and its back was farthest out at the belt (15 cm behind the hip joints, 11 cm at the
+shoulder blades). On the measured men the waist is 24 cm deep, the chest 26 cm and the seat 25 cm, and a back goes in
+from the shoulder blades to the belt.
+
+| What | Real | Before | Now | In the viewer |
+| --- | --- | --- | --- | --- |
+| Depth at the belt | 24 cm (ANSUR II) | 27 cm | 25 cm | `BELT.deep` 0.87 in `uniform.js` (the seat goes with it: 27.5 to 25.5 cm) |
+| Shirt above the belt, back | in front of the shoulder blades | 4 cm behind them | 1 cm behind them | rows of `shirtRows` up to 0.27; the push at the loin is 2 mm, not 11 |
+| Shirt width at the waist | waist 33.5 cm wide (ANSUR II) | 39 cm | 35 cm | the same rows; `body-angles.js` has the new outline |
+| Neck | players' necks are thicker than soldiers' (photos); 40 cm on the measured men | 40 cm | 42 cm | `NECK` 1.15 in `retarget.js`, **by eye** |
+| Neck to shoulder | the neck gets wide from above the collar in one slope, and the collar lies close on it (photos) | a column down to the collar | wider from 4 cm above the collar | `neckSlope` in `athlete.js`, up to 1.2 cm each side, **by eye**. A trial with 2.4 cm and a wider collar gave a cone of bare neck |
+| Head | ear above the shoulder joint | 2 cm in front of it | above it | `HEAD_AHEAD` -1 cm in `rig.js` |
+| Sleeve | the hem is 4 to 8 cm above the elbow and hangs near the arm (photos) | hem 8 cm above the elbow, 46 cm round | 6 cm, 43 cm round | sleeve rows in `rig.js`; three wide folds, not six narrow ones. A trial with 4 cm and 47 cm was a bell. The arm is 33 cm round there, and the folds go out only, so that no skin comes through |
+| Seat from the side | stands behind the belt (photos) | 1.5 cm behind the belt | 2.6 cm | `glute` in `seat` (`uniform.js`) |
+| Hands of a standing man | at the seams of the trousers | the bare hand 9 cm out from the thigh | 4 cm out; the hand in the glove is 3.5 cm nearer | `HANG_THIGH` and the standing angles in `strideArm` (`gait.js`). Only an arm that hangs: a swing keeps `PAST_THIGH` |
+| Cap | the band is on the top of the ear, the bill slopes down (photos) | 2 cm above the ear, bill 7.5 degrees down | 0.7 cm lower, bill 9.5 degrees down | `CAP_DOWN`, `BILL_DOWN`, `nape` in `head.js` (a trial with 12 degrees put the eyes in shadow); the crown is 6 mm farther forward so that the brow stays under it |
+
+**Hair.** The base model's hair has one mass and 21 loose strands. With a cut-out texture the strands were patches
+with hard edges round the ear, and the mass went 6 cm down the neck to a point. Now only the mass is drawn, it stops
+at the nape and round the ear (`shortHair`, `athlete.js`), and the skin has the colour of the hair where short hair
+grows (`scalp`, `skinWithHair`): over the ear, in front of it and at the nape.
+
+**Skin.** The neck part of each skin picture had another tone than the head part, which gave a patch with a hard edge
+on the side of the neck. The neck part of `skin0` to `skin8` now has the tone of the head at the line where they meet.
+
+**Other changes that came with it:**
+
+- The shirt ends at the point of the shoulder and the head of the sleeve is the surface from there (`SHOULDER_END`,
+  `uniform.js`). The chest goes round toward the armpit, so there is no hard fold between chest and sleeve.
+- The collar ring and neckband are fitted to the thicker neck.
+- The back of the shirt has a softer corner at the sides (`FLAT_BACK` 2.7, was 3.2): the corner was a hard
+  upright line behind the arm.
+- The glove of a dive tag was fitted again to the new sleeve (`TAG_OFF`, `TAG_OFF_STATURE` in `tags.js`, measured
+  on the 288 cases of `rig.test.js`).
+
 **Still different:**
 
-- A man who stands holds his arms 12 to 15 degrees out from his sides and stands with his weight on both feet. This is
-  the pose, not the body.
-- The shirt has no folds and its hem is a level edge over the belt. Trousers have no folds and no pockets.
-- The line where the sleeve goes into the shirt is not a clean seam when the camera is very near.
-- The hair has hard edges.
-- The far body is a simple shape for men who are small in the picture. Near the camera it has rough edges.
+- The shirt and the trousers have no real folds, and the shirt is not loose over the belt.
+- Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
+- The far body is a simple shape for men who are small in the picture.
 
 ## Before the pitch
 
