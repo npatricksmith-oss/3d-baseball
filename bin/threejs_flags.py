@@ -148,16 +148,53 @@ def _check_play(play_data, *, allow_unnumbered_pickoff=False):
     return duration
 
 
+def valid_teams(meta):
+    """Return True if optional away/home/codes fields on meta are valid."""
+    if not isinstance(meta, dict):
+        return False
+    if "away" in meta or "home" in meta:
+        away, home = meta.get("away"), meta.get("home")
+        if away is not None or home is not None:
+            if (isinstance(away, bool) or not isinstance(away, int) or not 0 <= away < 30
+                    or isinstance(home, bool) or not isinstance(home, int) or not 0 <= home < 30
+                    or away == home):
+                return False
+    codes = meta.get("codes")
+    if codes is not None:
+        if not isinstance(codes, list) or len(codes) != 2:
+            return False
+        for code in codes:
+            if not isinstance(code, str) or not code or len(code) > 20:
+                return False
+            try:
+                code.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+    return True
+
+
+def _custom_teams(meta):
+    away, home = meta.get("away"), meta.get("home")
+    if (isinstance(away, int) and not isinstance(away, bool) and 0 <= away < 30
+            and isinstance(home, int) and not isinstance(home, bool) and 0 <= home < 30
+            and away != home):
+        codes = meta.get("codes")
+        clean_codes = (list(codes) if isinstance(codes, list) and len(codes) == 2
+                       and all(isinstance(c, str) and 0 < len(c) <= 20 for c in codes) else None)
+        return away, home, clean_codes
+    return None
+
+
 def clean_play_archive(raw_report, report, meta, *, commit=""):
     """Validate optional standalone single-play archive payload. Returns None if playData is absent."""
     if not isinstance(raw_report, dict) or raw_report.get("playData") is None:
         return None
     play_data = raw_report["playData"]
-    duration = _check_play(play_data)
+    duration = _check_play(play_data, allow_unnumbered_pickoff=True)
     plays = [play_data]
     # The viewer needs the next play to show the end of this one, such as the change of sides.
     if raw_report.get("nextPlay") is not None:
-        _check_play(raw_report["nextPlay"])
+        _check_play(raw_report["nextPlay"], allow_unnumbered_pickoff=True)
         plays.append(raw_report["nextPlay"])
 
     park = raw_report.get("park")
@@ -232,6 +269,11 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         replay["practice"] = True
     if raw_report.get("inSeason") is True:
         replay["inSeason"] = True
+    custom = None if league else _custom_teams(meta)
+    if custom:
+        replay["away"], replay["home"], clean_codes = custom
+        if clean_codes and not matchup:
+            replay["codes"] = clean_codes
     codes = matchup.split(" @ ")
     if len(codes) == 2 and all(codes):
         replay["codes"] = codes
@@ -261,6 +303,10 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
         "note": report["note"],
         "archive_link": archive_link,
     }
+    if custom:
+        archive_meta["away"], archive_meta["home"], clean_codes = custom
+        if clean_codes:
+            archive_meta["codes"] = clean_codes
     if matchup:
         archive_meta["matchup"] = matchup
     if day_raw is not None:
@@ -291,7 +337,15 @@ def clean_game(raw):
         inning = half = None
     elif type(inning) is not int or not 1 <= inning <= 99 or half not in ("both", "top", "bottom"):
         raise FlagError("The report does not say which game it is from.")
-    return {"seed": seed, "mode": mode, "inning": inning, "half": half, "whole_game": mode == "whole"}, commit
+    if not valid_teams(raw):
+        raise FlagError("The report does not say which teams played.")
+    game = {"seed": seed, "mode": mode, "inning": inning, "half": half, "whole_game": mode == "whole"}
+    custom = _custom_teams(raw)
+    if custom:
+        game["away"], game["home"], clean_codes = custom
+        if clean_codes:
+            game["codes"] = clean_codes
+    return game, commit
 
 
 def _quote(note):
@@ -320,12 +374,17 @@ def body(report, meta, *, commit, saved, hash_link, archive=None):
     lines = ["**Nathan's note**", "", _quote(report["note"]), ""]
     rows = [("Seed", f"`{meta.get('seed')}`")]
     league = report.get("league")
+    custom = None if league else _custom_teams(meta)
     if league:
         practice, day, clubs = league_game(league)
         rows.append(("Game", ", ".join(filter(None, [
             "Practice game" if practice else "League game", f"day {day}" if day is not None else "", clubs]))))
     else:
         rows.append(("Game", _what(meta)[0]))
+        if custom:
+            away, home, clean_codes = custom
+            label = f"{clean_codes[0]} @ {clean_codes[1]} (away {away}, home {home})" if clean_codes else f"away {away}, home {home}"
+            rows.append(("Teams", label))
     rows += [
         ("Play", f"{report['play_label'] or '?'} (entry {report['play'] + 1} in the viewer's play list)"),
         ("Moment", f"{report['time']:.3f} s on the replay clock"),
@@ -357,9 +416,10 @@ def body(report, meta, *, commit, saved, hash_link, archive=None):
     else:
         if saved:
             lines.append(f"- Exactly as Nathan saw it: `bin/threejs_launcher.py --open-saved \"{saved}\" --open`")
+        team_flags = f" --teams {custom[0]} {custom[1]}" if custom else ""
         flags = _what(meta)[1]
         lines.append(f"- With today's code: `bin/threejs_launcher.py --serve {meta.get('seed')}"
-                     f"{' ' + flags if flags else ''} --no-update --open`"
+                     f"{team_flags}{' ' + flags if flags else ''} --no-update --open`"
                      + (f" (the code it was played on is `{commit}`)" if commit else ""))
         lines.append(f"- Then add `{hash_link}` to the viewer's address to jump straight to the moment.")
     lines += ["", "_Filed from the Three.js viewer's **Flag play** button._"]

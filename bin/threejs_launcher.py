@@ -34,6 +34,7 @@ import sys
 import tempfile
 from threading import Event, Lock, Thread
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from threejs_files import Workspace, create, directory, publish, read_file
 import threejs_flags
@@ -75,7 +76,11 @@ class Cancelled(Exception):
 
 def parse_seed(text):
     """Blank means a new random game. Otherwise a whole number the exporter accepts (u64)."""
-    text = (text or "").strip()
+    if text is None:
+        text = ""
+    elif not isinstance(text, str):
+        raise ValueError("Use a whole number for the seed, or leave it blank for a new random game.")
+    text = text.strip()
     if not text:
         return str(random.randrange(1, 100000))
     if not re.fullmatch("[0-9]{1,20}", text) or int(text) >= 2**64:
@@ -312,23 +317,7 @@ def _valid_metadata(meta):
         parse_inning(meta["inning"])
     elif meta.get("half") is not None and meta["half"] not in HALVES:
         return False
-    if "away" in meta or "home" in meta:
-        away, home = meta.get("away"), meta.get("home")
-        if away is not None or home is not None:
-            try:
-                if parse_team(away) == parse_team(home):
-                    return False
-            except ValueError:
-                return False
-    codes = meta.get("codes")
-    if codes is not None:
-        if not isinstance(codes, list) or len(codes) != 2:
-            return False
-        for code in codes:
-            if not isinstance(code, str) or not code or len(code) > 20:
-                return False
-            code.encode("utf-8")
-    return True
+    return threejs_flags.valid_teams(meta)
 
 
 def _check_replay(entry, game, output=None):
@@ -475,7 +464,7 @@ def _valid_common_play_fields(record):
         if type(teams) is not str:
             return False
         teams.encode("utf-8")
-    return True
+    return threejs_flags.valid_teams(record)
 
 
 def _valid_saved_play(record):
@@ -845,17 +834,39 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         # The page asks once which game it shows. A report that has to wait can then be sent
         # through the launcher of a later game.
         session = getattr(self.server, "session", None)
-        if self.path == "/flag" and session:
+        parsed = urlsplit(self.path)
+        if parsed.path == "/flag" and session:
+            requested_id = parse_qs(parsed.query).get("id", [None])[0]
             with session.save_lock:
-                meta, game_id, commit = session.meta, session.id, session.commit
-            if meta:
-                payload = json.dumps({"game": dict(meta, id=game_id, commit=commit),
-                                      "again": PLACES.get(self.server.server_port)}).encode()
+                entry = session._game_entry(requested_id)
+                info = (dict(entry["meta"], id=entry["id"], commit=entry["commit"])
+                        if entry is not None and entry["meta"] else None)
+            if info:
+                payload = json.dumps({"game": info, "again": PLACES.get(self.server.server_port)}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+                return
+            if requested_id:
+                self.send_error(404)
+                return
+        if session and os.path.relpath(super().translate_path(self.path), self.directory) == "replay.json":
+            with session.save_lock:
+                replay, game_id = session.replay, session.id
+            if replay is not None:
+                try:
+                    data = Path(replay).read_bytes()
+                except OSError:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("X-Baseball-Game-Id", game_id)
+                self.end_headers()
+                self.wfile.write(data)
                 return
         super().do_GET()
 
@@ -935,11 +946,29 @@ class Session:
         self.save_lock = Lock()
         self.exhibition_lock = Lock()
         self.exhibition_count = 0
+        self.staged_exhibitions = {}
+        self.replay_history = {}
         self.on_game_change = None
         self._exhibition_teams = None
         self.cancelled = Event()
         self.league_jobs = threejs_league.Jobs()
         self.process = None
+
+    def _game_entry(self, game_id=None):
+        """Caller must hold self.save_lock."""
+        if game_id is None or game_id == self.id:
+            if not self.meta:
+                return None
+            return {
+                "id": self.id,
+                "meta": self.meta,
+                "replay": self.replay,
+                "commit": self.commit,
+                "saved_path": self.saved_path,
+                "saved_by_flag": self.saved_by_flag,
+                "active": True,
+            }
+        return self.replay_history.get(game_id)
 
     # -- running tools
     def run(self, args, *, cwd, output=None, on_line=None, failure_hint="Something went wrong."):
@@ -1228,6 +1257,11 @@ class Session:
                 raise LaunchError("This version of the game can only show the play reel.")
             self.fragment = link
             try:
+                if record.get("away") is not None and record.get("home") is not None:
+                    return self.new_game(
+                        record["seed"], mode, record.get("inning") or 1, record.get("half") or "both",
+                        away=record["away"], home=record["home"],
+                    )
                 return self.new_game(record["seed"], mode, record.get("inning") or 1, record.get("half") or "both")
             except BaseException:
                 self.fragment = ""
@@ -1317,20 +1351,59 @@ class Session:
                 self.workspace.verify()
                 new_replay = self.work / replay_name
                 commit = _game_commit()
-                new_id = secrets.token_hex(8)
+                staged_id = secrets.token_hex(8)
                 with self.save_lock:
-                    self.replay = new_replay
-                    self.meta = new_meta
-                    self.saved_path = None
-                    self.saved_by_flag = False
-                    self.id = new_id
-                    self.commit = commit
-                    callback = self.on_game_change
-                if callback:
-                    callback()
-                return {"recording": recording}
+                    self.staged_exhibitions[staged_id] = {
+                        "id": staged_id,
+                        "meta": new_meta,
+                        "replay": new_replay,
+                        "commit": commit,
+                    }
+                return {"id": staged_id, "game": dict(new_meta, id=staged_id, commit=commit), "recording": recording}
             finally:
                 self.exhibition_lock.release()
+        if action == "commit":
+            staged_id = data.get("id")
+            if not isinstance(staged_id, str) or not re.fullmatch(r"[0-9a-f]{8,64}", staged_id):
+                raise threejs_flags.FlagError("The exhibition game id is missing or invalid.")
+            callback = None
+            with self.save_lock:
+                if staged_id == self.id:
+                    return {"game": dict(self.meta, id=self.id, commit=self.commit)}
+                staged = self.staged_exhibitions.pop(staged_id, None)
+                if staged is None:
+                    raise threejs_flags.FlagError("This exhibition game is no longer waiting to open.")
+                if self.meta and self.replay is not None:
+                    self.replay_history[self.id] = {
+                        "id": self.id,
+                        "meta": self.meta,
+                        "replay": self.replay,
+                        "commit": self.commit,
+                        "saved_path": self.saved_path,
+                        "saved_by_flag": self.saved_by_flag,
+                        "active": False,
+                    }
+                self.id = staged["id"]
+                self.meta = staged["meta"]
+                self.replay = staged["replay"]
+                self.commit = staged["commit"]
+                self.saved_path = None
+                self.saved_by_flag = False
+                info = dict(self.meta, id=self.id, commit=self.commit)
+                callback = self.on_game_change
+            if callback:
+                try:
+                    callback()
+                except Exception as error:
+                    print(f"on_game_change failed. {type(error).__name__}: {error}", file=sys.stderr)
+            return {"game": info}
+        if action == "cancel":
+            staged_id = data.get("id")
+            if not isinstance(staged_id, str) or not re.fullmatch(r"[0-9a-f]{8,64}", staged_id):
+                raise threejs_flags.FlagError("The exhibition game id is missing or invalid.")
+            with self.save_lock:
+                self.staged_exhibitions.pop(staged_id, None)
+            return {"ok": True}
         raise threejs_flags.FlagError("Unknown exhibition action.")
 
     def flag(self, report):
@@ -1343,22 +1416,28 @@ class Session:
         report_id = raw_report.get("id")
         if report_id is not None and not (isinstance(report_id, str) and re.fullmatch(r"[0-9a-f-]{8,64}", report_id)):
             raise threejs_flags.FlagError("The report is not in the expected form.")
-        with self.save_lock:
-            meta, commit, session_id = self.meta, self.commit, self.id
-        if not meta:
-            raise LaunchError("There is no game to flag yet.")
-        here = True
         game = raw_report.get("game")
-        if game is not None and (not isinstance(game, dict) or game.get("id") != session_id):
-            # The page of an earlier game kept this one until a launcher was open again.
-            (meta, commit), here = threejs_flags.clean_game(game), False
+        requested_id = game.get("id") if isinstance(game, dict) and isinstance(game.get("id"), str) else None
+        with self.save_lock:
+            if game is None:
+                entry = self._game_entry(None)
+            elif requested_id:
+                entry = self._game_entry(requested_id)
+            else:
+                entry = None
+            if not self.meta and entry is None:
+                raise LaunchError("There is no game to flag yet.")
+            if entry is not None:
+                meta, commit, target_id, here = entry["meta"], entry["commit"], entry["id"], True
+            else:
+                (meta, commit), target_id, here = threejs_flags.clean_game(game), None, False
         archive = threejs_flags.clean_play_archive(raw_report, report, meta, commit=commit)
         folder = SAVED / PLAY_REPORTS_DIR
         with threejs_flags.sending(folder):
             path, record = threejs_flags.find_record(folder, report_id) if report_id else (None, None)
             if not record:
                 path, record = self.keep_report(
-                    report, picture, archive, meta, commit, here, report_id, session_id=session_id
+                    report, picture, archive, meta, commit, here, report_id, session_id=target_id
                 )
             threejs_flags.send_record(path, record, root=ROOT, env=tool_env(), add_picture=add_picture)
         result = {"issue": record["issue"], "problem": record["issue_problem"], "record": str(path),
@@ -1370,13 +1449,23 @@ class Session:
     def keep_report(self, report, picture, archive, meta, commit, here, report_id, session_id=None):
         """Write the report on this laptop, before GitHub has a part in it. Returns (path, record)."""
         play_archive = None
+        saved = None
         with self.save_lock:
             # A league game has its own save; only the exhibition is archived here.
-            whole = here and "league" not in report and (session_id is None or self.id == session_id)
-            if not self.saved_path and whole and self.replay and self.replay.is_file():
-                self.saved_path = save_game(self.meta, self.replay, self.viewer, "Flagged: " + report["note"])
-                self.saved_by_flag = True
-            saved = self.saved_path.name if self.saved_path and whole else None
+            entry = self._game_entry(session_id) if session_id is not None else self._game_entry(None)
+            whole = here and "league" not in report and entry is not None
+            if whole:
+                replay = entry["replay"]
+                saved_path = entry["saved_path"]
+                if not saved_path and replay and replay.is_file():
+                    saved_path = save_game(entry["meta"], replay, self.viewer, "Flagged: " + report["note"])
+                    if entry["active"]:
+                        self.saved_path = saved_path
+                        self.saved_by_flag = True
+                    else:
+                        entry["saved_path"] = saved_path
+                        entry["saved_by_flag"] = True
+                saved = saved_path.name if saved_path else None
             if archive is not None:
                 play_archive = save_play_archive(archive, self.viewer).name
         link = threejs_flags.hash_link(report)
@@ -1389,6 +1478,10 @@ class Session:
                       issue_body=threejs_flags.body(report, issue_meta, commit=commit, saved=saved, hash_link=link,
                                                     archive=play_archive),
                       picture_url=None)
+        if "league" not in report:
+            for key in ("away", "home", "codes"):
+                if issue_meta.get(key) is not None:
+                    record[key] = issue_meta[key]
         if report_id:
             record["report_id"] = report_id
         if archive is not None:
@@ -1449,6 +1542,7 @@ def main_cli(argv):
     parser.add_argument("--inning", metavar="N")
     parser.add_argument("--half", default="both")
     parser.add_argument("--whole-game", action="store_true")
+    parser.add_argument("--teams", nargs=2, type=int, metavar=("AWAY", "HOME"))
     parser.add_argument("--save", metavar="NOTE")
     parser.add_argument("--no-update", action="store_true")
     parser.add_argument("--open", action="store_true", help="open the default browser")
@@ -1460,6 +1554,8 @@ def main_cli(argv):
     parser.add_argument("--send-reports", action="store_true",
                         help="send flagged plays that could not reach GitHub at the time")
     args = parser.parse_args(argv)
+    if args.teams and args.serve is None:
+        parser.error("--teams can only be used with --serve")
     if args.send_reports:
         failed = 0
         for path, url, problem in threejs_flags.send_waiting(SAVED / PLAY_REPORTS_DIR, root=ROOT, env=tool_env(),
@@ -1499,7 +1595,10 @@ def main_cli(argv):
             mode = WHOLE if args.whole_game else INNING if args.inning else REEL
             if mode != REEL and not inning_supported():
                 raise LaunchError("This version of the game can only show the play reel.")
-            session.new_game(args.serve, mode, args.inning or 1, args.half)
+            if args.teams:
+                session.new_game(args.serve, mode, args.inning or 1, args.half, away=args.teams[0], home=args.teams[1])
+            else:
+                session.new_game(args.serve, mode, args.inning or 1, args.half)
         elif args.open_saved:
             match = [g for g in list_saved() if g["path"].name == args.open_saved]
             if not match:

@@ -89,6 +89,19 @@ def game_of(report):
         options = ()
     else:
         raise ReplayError("The report does not say which game was on screen.")
+    teams_text = report["details"].get("Teams", "")
+    team_match = re.search(r"\baway (\d{1,2}), home (\d{1,2})\b", teams_text)
+    if teams_text and not team_match:
+        raise ReplayError("The report does not give usable teams.")
+    if team_match:
+        try:
+            away = launcher.parse_team(int(team_match[1]))
+            home = launcher.parse_team(int(team_match[2]))
+            if away == home:
+                raise ValueError("Same team.")
+        except ValueError:
+            raise ReplayError("The report does not give usable teams.") from None
+        options = ("--teams", str(away), str(home), *options)
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         commit = ""
     return seed, options, commit

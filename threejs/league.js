@@ -846,7 +846,9 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
       if (screen === 'Front office') again(screen, focus, keepStatus)
     },
   })
-  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
+  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) {
+    return { busy: () => false, leave: () => {} }
+  }
   discoverLeagues().then((library) => {
     if (library?.relaunch) {
       const notice = el('league-upgrade')
@@ -2898,4 +2900,20 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null) {
     const bench = view.lineup.bench.map((p) => ({ values: [nameButton(p), p.usual, p.bats] }))
     if (bench.length) content.append(node('h2', 'Bench'), tableWrap(['Batter', 'Usual position', 'Bats'], bench, [0, 1]))
   }
+
+  return {
+    busy: () => pending,
+    leave() {
+      if (watching === 'managed') managed?.end?.().catch(() => {})
+      else if (watching === 'practice') managed?.end?.()
+      watching = false
+      managed = null
+      clearLeagueResume(launch)
+    },
+  }
+}
+
+export function clearLeagueResume(launch, hist = typeof history !== 'undefined' ? history : null) {
+  if (launch) launch.textContent = 'League'
+  if (hist?.state?.league) hist.replaceState(null, '')
 }

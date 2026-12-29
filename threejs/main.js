@@ -10,7 +10,7 @@ import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
 import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { createSettingsStore } from './settings.js'
-import { connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
+import { cancelExhibitionGame, commitExhibitionGame, connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, fetchActiveFlagGame, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -166,6 +166,7 @@ async function loadReplay() {
     error.details = [`Server returned status ${response.status} for replay.json. Run npm run export, retry, or choose another recording.`]
     throw error
   }
+  const gameId = response.headers?.get?.('X-Baseball-Game-Id') || null
   const text = await response.text()
   const result = await parseReplayText(text)
   if (!result.ok) {
@@ -173,7 +174,7 @@ async function loadReplay() {
     error.details = result.errors
     throw error
   }
-  return result
+  return { ...result, gameId }
 }
 
 // Drag to turn around the fielder, scroll to zoom and double-click to start over.
@@ -340,7 +341,9 @@ async function start(initial = null) {
     })
     controls = inningControls(data.plays, jump)
   }
+  let gameEpoch = 0
   function loadGame(recording, codes, kits, names, warnings = [], game = null) {
+    gameEpoch++
     live?.end()
     reel = visiting = null
     savedPlays.left()
@@ -1444,13 +1447,22 @@ async function start(initial = null) {
     teamNote: 'Team choices are saved here. Open the game from the Three.js launcher to start a new exhibition with custom teams.',
   })
   let flags = null
+  let league = null
   const startCustomExhibition = createCustomExhibitionStarter({
-    canStart: () => !(live && !live.over),
+    canStart: () => !(live && !live.over) && !league?.busy(),
+    getVersion: () => gameEpoch,
     startGame: startExhibitionGame,
+    commitGame: commitExhibitionGame,
+    cancelGame: cancelExhibitionGame,
+    checkFlag: fetchActiveFlagGame,
     validate: validateReplay,
     flagButton: byId('flag'),
-    onLoaded(recording, warnings) {
+    onLoaded(recording, warnings, committedGame) {
       hideAlert()
+      league?.leave()
+      if (typeof history !== 'undefined' && (history.state || location.hash)) {
+        history.replaceState(null, '', location.pathname + location.search)
+      }
       exhibition = recording
       exhibitionWarnings = warnings
       pausedExhibition = null
@@ -1459,6 +1471,7 @@ async function start(initial = null) {
       setSpeed(settings.store.get().speed)
       view.value = 'broadcast'
       select()
+      if (committedGame) flags?.setGame(committedGame)
     },
     refreshFlag: () => flags?.refresh(),
   })
@@ -1506,7 +1519,7 @@ async function start(initial = null) {
     settings.setStartGame(startCustomExhibition, 'Pick two clubs and start a full exhibition game at the home team’s ballpark.')
     settings.setTeams(clubs)
   })
-  leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
+  league = leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
   flags = flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
     () => {
@@ -1527,6 +1540,7 @@ async function start(initial = null) {
     },
     () => run(false),
     snapshot,
+    { gameId: loaded.gameId ?? null },
   )
   reportsMenu({
     game: () => ({ seed: String(data.seed), league: Boolean(gameCodes && (data.practice || data.day != null)) || !!visiting }),

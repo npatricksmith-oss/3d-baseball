@@ -300,3 +300,91 @@ test('createCustomExhibitionStarter restores Flag play and refreshes /flag only 
   assert.deepEqual(loaded, [{ rec: recording, warnings: ['Heads up'] }])
   assert.equal(refreshes, 1)
 })
+
+test('createCustomExhibitionStarter stages, cancels on live switch/navigation/validation failure, and reconciles lost commit response', async () => {
+  const recording = { seed: '777', plays: [{ index: 0 }] }
+  const committedGame = { id: 'abc12345', seed: '777', mode: 'whole', away: 0, home: 27 }
+
+  // 1. Entering a live game while start is pending cancels instead of closing live mode.
+  let canStart = true
+  let version = 1
+  const canceled = []
+  const committed = []
+  const loaded = []
+  let releaseStart
+  const startLiveGuard = createCustomExhibitionStarter({
+    canStart: () => canStart,
+    getVersion: () => version,
+    startGame: () => new Promise((resolve) => {
+      releaseStart = () => resolve({ id: 'abc12345', game: committedGame, recording })
+    }),
+    commitGame: async (id) => { committed.push(id); return { game: committedGame } },
+    cancelGame: async (id) => { canceled.push(id) },
+    validate: async () => ({ ok: true, warnings: [] }),
+    flagButton: { disabled: true },
+    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
+  })
+  const pending = startLiveGuard({ awayTeam: 0, homeTeam: 27 })
+  canStart = false
+  releaseStart()
+  assert.equal((await pending).ok, false)
+  assert.deepEqual(canceled, ['abc12345'])
+  assert.deepEqual(committed, [])
+  assert.deepEqual(loaded, [])
+
+  // 2. Navigating to another recording while validate is pending also cancels.
+  canStart = true
+  let releaseValidate
+  const validatePromise = new Promise((resolve) => { releaseValidate = () => resolve({ ok: true, warnings: [] }) })
+  const startNavGuard = createCustomExhibitionStarter({
+    canStart: () => canStart,
+    getVersion: () => version,
+    startGame: async () => ({ id: 'def67890', game: committedGame, recording }),
+    commitGame: async (id) => { committed.push(id); return { game: committedGame } },
+    cancelGame: async (id) => { canceled.push(id) },
+    validate: () => validatePromise,
+    flagButton: { disabled: true },
+    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
+  })
+  const pendingNav = startNavGuard({ awayTeam: 0, homeTeam: 27 })
+  version++
+  releaseValidate()
+  assert.equal((await pendingNav).ok, false)
+  assert.deepEqual(canceled, ['abc12345', 'def67890'])
+  assert.deepEqual(committed, [])
+  assert.deepEqual(loaded, [])
+
+  // 3. Dropped commit response reconciles when server did commit the staged id.
+  const flagButton = { disabled: true }
+  const startReconcileHit = createCustomExhibitionStarter({
+    canStart: () => true,
+    getVersion: () => version,
+    startGame: async () => ({ id: 'aaa11111', game: { ...committedGame, id: 'aaa11111' }, recording }),
+    commitGame: async () => { throw Object.assign(new Error('lost'), { unreachable: true }) },
+    cancelGame: async (id) => { canceled.push(id) },
+    checkFlag: async () => ({ game: { ...committedGame, id: 'aaa11111' } }),
+    validate: async () => ({ ok: true, warnings: [] }),
+    flagButton,
+    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
+  })
+  assert.deepEqual(await startReconcileHit({ awayTeam: 0, homeTeam: 27 }), { ok: true })
+  assert.equal(flagButton.disabled, false)
+  assert.equal(loaded.length, 1)
+  assert.equal(loaded[0].game.id, 'aaa11111')
+
+  // 4. Dropped commit response keeps old game and cancels when server did not commit.
+  const startReconcileMiss = createCustomExhibitionStarter({
+    canStart: () => true,
+    getVersion: () => version,
+    startGame: async () => ({ id: 'bbb22222', game: { ...committedGame, id: 'bbb22222' }, recording }),
+    commitGame: async () => { throw Object.assign(new Error('lost'), { unreachable: true }) },
+    cancelGame: async (id) => { canceled.push(id) },
+    checkFlag: async () => ({ game: { id: 'old-game', seed: '42' } }),
+    validate: async () => ({ ok: true, warnings: [] }),
+    flagButton: { disabled: true },
+    onLoaded: (rec, _w, game) => loaded.push({ rec, game }),
+  })
+  assert.equal((await startReconcileMiss({ awayTeam: 0, homeTeam: 27 })).ok, false)
+  assert.equal(canceled.at(-1), 'bbb22222')
+  assert.equal(loaded.length, 1)
+})

@@ -39,30 +39,84 @@ export async function discoverExhibitionTeams() {
 export async function startExhibitionGame({ away, home, seed } = {}) {
   const payload = { away, home }
   if (seed != null && String(seed).trim()) payload.seed = String(seed).trim()
-  const data = await exhibitionRequest('start', payload)
-  return data.recording
+  return await exhibitionRequest('start', payload)
+}
+
+export async function commitExhibitionGame(id) {
+  return await exhibitionRequest('commit', { id })
+}
+
+export async function cancelExhibitionGame(id) {
+  try {
+    await exhibitionRequest('cancel', { id })
+  } catch {
+    // Best-effort cleanup only.
+  }
+}
+
+export async function fetchActiveFlagGame() {
+  const response = await fetch('/flag')
+  if (!response?.ok || !response.headers?.get?.('content-type')?.includes('application/json')) return null
+  return await response.json()
 }
 
 export function createCustomExhibitionStarter({
   canStart,
+  getVersion,
   startGame,
+  commitGame,
+  cancelGame,
+  checkFlag,
   validate,
   flagButton,
   onLoaded,
   refreshFlag,
 }) {
+  const changedError = 'The game changed while the new exhibition was starting. Start it again when you are ready.'
   return async function startCustomExhibition({ awayTeam, homeTeam }) {
     if (canStart && !canStart()) {
       return { ok: false, error: 'Leave your live game first.' }
     }
-    const recording = await startGame({ away: awayTeam, home: homeTeam })
+    const startVersion = getVersion?.()
+    const blocked = () => (canStart && !canStart()) || (getVersion && getVersion() !== startVersion)
+    const started = await startGame({ away: awayTeam, home: homeTeam })
+    const stagedId = started?.id ?? null
+    const recording = stagedId ? started.recording : started
+    if (blocked()) {
+      if (stagedId) await cancelGame?.(stagedId)
+      return { ok: false, error: changedError }
+    }
     const check = await validate(recording)
     if (!check.ok) {
+      if (stagedId) await cancelGame?.(stagedId)
       return { ok: false, error: check.errors?.[0] || 'This exhibition recording cannot be played.' }
     }
-    onLoaded(recording, check.warnings ?? [])
+    if (blocked()) {
+      if (stagedId) await cancelGame?.(stagedId)
+      return { ok: false, error: changedError }
+    }
+    let committedGame = started?.game ?? null
+    if (commitGame && stagedId) {
+      try {
+        const committed = await commitGame(stagedId)
+        committedGame = committed?.game ?? committedGame
+      } catch (error) {
+        if (error?.unreachable && checkFlag) {
+          const active = await checkFlag().catch(() => null)
+          if (active?.game?.id === stagedId) {
+            committedGame = active.game
+          } else {
+            await cancelGame?.(stagedId)
+            return { ok: false, error: error.message || 'Could not confirm the new exhibition game.' }
+          }
+        } else {
+          return { ok: false, error: error?.message || 'Could not start the exhibition game.' }
+        }
+      }
+    }
+    onLoaded(recording, check.warnings ?? [], committedGame)
     if (flagButton) flagButton.disabled = false
-    refreshFlag?.()
+    if (!committedGame) refreshFlag?.()
     return { ok: true }
   }
 }

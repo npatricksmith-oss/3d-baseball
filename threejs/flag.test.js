@@ -241,3 +241,51 @@ test('createFlagGameLoader refreshes /flag, awaits in-flight refresh, and keeps 
   assert.deepEqual(await loader.current(), answers[1])
   assert.equal(loader.again, 'window')
 })
+
+test('createFlagGameLoader ignores reversed responses, sends expectedId, and lets setGame win', async () => {
+  const urls = []
+  const resolvers = []
+  const loader = createFlagGameLoader((url) => {
+    urls.push(url)
+    return new Promise((resolve) => resolvers.push(resolve))
+  })
+  const first = loader.refresh('old-id')
+  const second = loader.refresh('new-id')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(urls, ['/flag?id=old-id', '/flag?id=new-id'])
+
+  // Newer response arrives first.
+  resolvers[1]({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({ game: { id: 'new-id', seed: '777' }, again: 'window' }),
+  })
+  await second
+  // Older response arrives later and must not overwrite newer game.
+  resolvers[0]({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({ game: { id: 'old-id', seed: '42' }, again: 'saved' }),
+  })
+  await first
+  assert.deepEqual(await loader.current(), { game: { id: 'new-id', seed: '777' }, again: 'window' })
+
+  // Non-ok response keeps the last known game.
+  const third = loader.refresh('missing-id')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  resolvers[2]({ ok: false, headers: new Headers({ 'content-type': 'text/plain' }) })
+  await third
+  assert.deepEqual(await loader.current(), { game: { id: 'new-id', seed: '777' }, again: 'window' })
+
+  // setGame invalidates any older in-flight refresh.
+  const fourth = loader.refresh('stale-id')
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  loader.setGame({ id: 'committed-id', seed: '888' }, 'window')
+  resolvers[3]({
+    ok: true,
+    headers: new Headers({ 'content-type': 'application/json' }),
+    json: async () => ({ game: { id: 'stale-id', seed: '111' }, again: 'saved' }),
+  })
+  await fourth
+  assert.deepEqual(await loader.current(), { game: { id: 'committed-id', seed: '888' }, again: 'window' })
+})

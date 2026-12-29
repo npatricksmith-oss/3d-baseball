@@ -155,14 +155,19 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
 export function createFlagGameLoader(fetchFn = fetch) {
   let game = null
   let again = null
+  let seq = 0
   let pending = Promise.resolve()
 
-  function refresh() {
+  function refresh(expectedId = null) {
+    const mine = ++seq
+    const url = expectedId ? `/flag?id=${encodeURIComponent(expectedId)}` : '/flag'
     const request = Promise.resolve()
-      .then(() => fetchFn('/flag'))
+      .then(() => fetchFn(url))
       .then(async (response) => {
-        if (response?.headers?.get?.('content-type')?.includes('application/json')) {
+        if (!response || response.ok === false) return
+        if (response.headers?.get?.('content-type')?.includes('application/json')) {
           const data = await response.json()
+          if (mine !== seq) return
           game = data?.game ?? null
           again = data?.again ?? null
         }
@@ -170,6 +175,13 @@ export function createFlagGameLoader(fetchFn = fetch) {
       .catch(() => {})
     pending = request
     return request
+  }
+
+  function setGame(nextGame, nextAgain) {
+    seq++
+    game = nextGame ?? null
+    if (nextAgain !== undefined) again = nextAgain
+    pending = Promise.resolve()
   }
 
   async function current() {
@@ -183,12 +195,13 @@ export function createFlagGameLoader(fetchFn = fetch) {
 
   return {
     refresh,
+    setGame,
     current,
     get again() { return again },
   }
 }
 
-export function flagMenu(current, pause, snapshot) {
+export function flagMenu(current, pause, snapshot, { gameId = null } = {}) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
   const dialog = el('flag-dialog')
@@ -196,12 +209,16 @@ export function flagMenu(current, pause, snapshot) {
   const status = el('flag-status')
   const send = el('flag-send')
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) {
-    return { refresh: () => Promise.resolve() }
+    return {
+      refresh: () => Promise.resolve(),
+      setGame: () => {},
+      current: async () => ({ game: null, again: null }),
+    }
   }
   button.hidden = false
   let state = null
   const gameLoader = createFlagGameLoader()
-  gameLoader.refresh()
+  gameLoader.refresh(gameId)
 
   function open() {
     if (dialog.open) return
@@ -318,5 +335,9 @@ export function flagMenu(current, pause, snapshot) {
     sender.add(report)
   }
 
-  return { refresh: gameLoader.refresh }
+  return {
+    refresh: gameLoader.refresh,
+    setGame: gameLoader.setGame,
+    current: gameLoader.current,
+  }
 }
