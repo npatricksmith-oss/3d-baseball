@@ -1792,6 +1792,27 @@ not.
 - Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
 - The far body is a simple shape for men who are small in the picture.
 
+## The far body
+
+A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
+for each part (`distance.js`). At the largest size it has in a game (124 pixels high on a 1080 screen) it was plainly
+another man than the near body: the edges of the shirt, the sleeves, the collar and the trousers were the edges of
+its few triangles, so they were torn; it had no belt, no number and no hair; long trousers were tight on the calf and
+stopped above a dark ankle; and the feet were bare, with toes.
+
+| What | Near body | Far body before | Far body now |
+| --- | --- | --- | --- |
+| Edges of shirt, sleeves, collar, knee trousers | straight | torn (edges of triangles) | straight lines in the rest pose: each point has the colour of the other side and its distance to the line (`other`, `cut`) |
+| Belt | 4.3 cm, dark | none | a band of the same height (`belt`, `band`) |
+| Number on the back | 19 cm high | none | drawn from seven bars for each digit, same place and height (`numeral`); the right way round on a mirrored man |
+| Hair | from the cap to the nape | bare head | the colour of the hair on the back of the head |
+| Long trousers | straight to the shoe | tight calf, dark ankle | straight to the shoe (`longTrousers`) |
+| Feet | shoes | bare feet with toes | one round cap over the toes (`shoes`) |
+
+Still different: the far body has no name, no buttons, no stripes on sleeves and trousers and no face. The lines of
+its kit are where the near body has them on the standing man (`BELT_TOP`, `SLEEVE_END`, `KNEE_HEM`, `NUMBER_TOP`).
+When the near body's sleeve, belt or number moves, move these too.
+
 ## Before the pitch
 
 Every fielder used to stand still in the same half crouch until just before the pitch arrived. `prep-step.js` gives
