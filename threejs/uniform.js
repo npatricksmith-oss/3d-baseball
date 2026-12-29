@@ -83,6 +83,8 @@ const MIDDLE = 0.102 / BELT.wide
 const LONG_HEM = -0.45
 // How deep the folds above an open hem are, and how much lower the hem is at the heel, m.
 const HEM_FOLD = 0.005, HEM_HEEL = 0.042
+// How far the hem of long trousers stands out behind the leg, round the heel of the shoe, m.
+const HEM_BEHIND = 0.02
 
 // How far above and below the kneecap the cloth turns from the thigh to the shin, m. With 14 cm
 // a bent leg was a hose with no knee.
@@ -205,6 +207,9 @@ export function trousers(parent, style, kit, side, tapered = false) {
         v.x += depth * push
         v.y += Math.sin(theta) * push
         v.z -= HEM_HEEL * (0.5 + 0.5 * depth) ** 1.4 * (1 - ease(height, 0.02, 0.2))
+        // The cloth goes round the back of the shoe. The heel of the shoe is 12 cm high and stood
+        // 1 to 1.4 cm behind the cloth: its top came out through the back of the leg.
+        v.x += HEM_BEHIND * Math.max(0, depth) ** 2 * (1 - ease(height, 0.05, 0.13))
       }
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =

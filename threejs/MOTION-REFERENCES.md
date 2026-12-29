@@ -1864,6 +1864,9 @@ were left. Its sizes from pixels were checked on the surface of the model before
   the ground: a pipe. Now it is 46 cm round at the hem, the hem is 4 cm lower at the heel than on the laces
   (`HEM_HEEL`), and the cloth above it lies in folds 5 mm deep (`HEM_FOLD`). Trousers to the knee and a hitter's
   tapered leg did not change.
+  The heel of the shoe is 12 cm high, and it stood 1 to 1.4 cm behind the cloth from 6 to 10 cm above the ground: its
+  top came out through the back of the leg. The hem now goes 2 cm out to the rear, round the heel (`HEM_BEHIND`),
+  as long trousers lie on a real shoe.
 - **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
   about 1.4 cm high now, with soft edges, and the skin shows through a little.
 - **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
