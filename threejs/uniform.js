@@ -290,12 +290,15 @@ function number(add, value, mirror, kit, shirt, top = 0.423) {
 
 // A shallow arch across the shoulder blades. A panel's edge lowers both
 // the surname and the number. Fit the word between the sleeves or straps.
+const NAME_WIDE = 0.21
 function jerseyBack(add, style, mirror, kit, shirt, catcher) {
   const { width, paths } = layout(style.family ?? '')
   if (!paths.length) return number(add, style.number, mirror, kit, shirt)
   const top = kit.cut === 'yoke' ? YOKE_Z - 0.016 : 0.484
   // The back is flat (FLAT_BACK), so a wide name goes farther to the sides than on an oval.
-  const across = Math.min(0.0175, (catcher ? 0.17 : 0.3) / width)
+  // The name stays between the armholes, where the cloth over each shoulder begins: 30 cm of
+  // name went into them, and its first and last letters were cut and drawn out into spikes.
+  const across = Math.min(0.0175, (catcher ? 0.17 : NAME_WIDE) / width)
   const height = 0.009 + 0.2 * across
   const stroke = 0.32 * across
   const radius = 0.82
@@ -460,10 +463,13 @@ function shirtRows(catcher) {
   // "Trunk, neck, hair, cap and sleeves"). At the waist the shirt is as wide as the belt.
   const shirt = [
     [0.025, 0.115, 0.156],
-    [0.075, 0.1382, 0.175, -0.0045],
-    [0.08, 0.151, 0.18, -0.005],
-    [0.089, 0.155, 0.181, -0.005],
-    [0.103, 0.156, 0.181, -0.005],
+    // The cloth comes out over the belt in 1.5 mm of height, as a ledge. It came out in 5 mm,
+    // and that slope went through the wall of the belt in a line of teeth, seen from below
+    // when a man leans away. At the sides the cloth was inside the top of the belt.
+    [0.0785, 0.1382, 0.175, -0.0045],
+    [0.08, 0.151, 0.186, -0.005],
+    [0.089, 0.155, 0.187, -0.005],
+    [0.103, 0.156, 0.184, -0.005],
     [0.118, 0.155, 0.181, -0.005],
     [0.128, 0.153, 0.181, -0.005],
     [0.141, 0.15, 0.181, -0.005],

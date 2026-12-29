@@ -12,6 +12,7 @@ import { sideArm, slotOf } from './throw-arm.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
+import { settleArm, shoulderCap, shoulderSettle, solveArm } from './arms.js'
 import { BACK_RISE, playerRig } from './rig.js'
 import { pelvisPitch } from './spine.js'
 import { BUILD, STATURE, profile } from './profiles.js'
@@ -947,4 +948,57 @@ test('the base of the neck stays in the collar when the head turns', () => {
     assert.ok(moved(top, turnedTop) > 0.5, 'the head turned')
   }
   assert.ok(checked > 0, 'no batter in his stance was checked')
+})
+
+// A pose has its shoulder joints level with the base of the neck. Drawn there, a man in a play
+// had no neck. The drawn shoulder of a low arm goes down the trunk, and nothing that a hand does
+// changes: MOTION-REFERENCES.md, "Shoulders in play".
+test('a low arm lets its shoulder down, and the hand, the wrist and a straight elbow stay as they were', (ctx) => {
+  let arms = 0, lowered = 0, kept = 0, most = 0
+  const bendOf = (cap, arm) => arm.elbow.clone().sub(cap).angleTo(arm.wrist.clone().sub(arm.elbow))
+  for (const play of plays) {
+    const { timing, events } = review(play)
+    const times = [timing.contact, ...events.flatMap((e) => (e.throwAt == null ? [e.at] : [e.at, e.throwAt, e.throwAt + 0.1]))]
+    for (const actor of play.actors) {
+      if (!actor.fielding) continue
+      for (const t of times) {
+        const p = playerPose(play, actor, t, timing.contact, events, park.base)
+        const settle = shoulderSettle(p)
+        p.arms.forEach((arm, i) => {
+          if (arm.grip || arm.finishGrip) return
+          const cap = shoulderCap(p, arm)
+          solveArm(arm, cap, i ? 1 : -1, profile(actor).stature, p.gloveArm === i ? p.glove : null)
+          const before = { cap: cap.clone(), elbow: arm.elbow.clone(), wrist: arm.wrist.clone(), palm: arm.palm.clone(), bend: bendOf(cap, arm) }
+          settleArm(arm, cap, settle[i], p.legs)
+          const where = `play ${play.index} fielder ${actor.id & 127} arm ${i} at ${t}`
+          arms++
+          assert.deepEqual(arm.wrist, before.wrist, where)
+          assert.deepEqual(arm.palm, before.palm, where)
+          assert.ok(Math.abs(arm.elbow.distanceTo(cap) - before.elbow.distanceTo(before.cap)) < 1e-9, where)
+          assert.ok(Math.abs(arm.wrist.distanceTo(arm.elbow) - before.wrist.distanceTo(before.elbow)) < 1e-9, where)
+          // No arm gets straighter, and an arm that is nearly straight keeps its bend.
+          const bend = bendOf(cap, arm)
+          assert.ok(bend > before.bend - 1e-6 && bend < before.bend + 0.51, `${where}: bend ${before.bend} to ${bend}`)
+          if (before.bend < 0.9) {
+            assert.ok(Math.abs(bend - before.bend) < 1e-6, `${where}: a straight arm bent from ${before.bend} to ${bend}`)
+            kept++
+          }
+          // It goes down the trunk, never up, and never below where a man at ease has it. (Round the
+          // wrist of a straight arm it can go a little farther down than straight down the trunk.)
+          const down = cap.clone().sub(before.cap).dot(settle[i].clone().normalize())
+          assert.ok(settle[i].length() < 1e-9 || (down > -1e-9 && down < 1.1 * settle[i].length() + 1e-9), `${where}: down ${down} of ${settle[i].length()}`)
+          const trunk = p.pelvis.clone().sub(p.neck)
+          const level = p.arms.reduce((sum, a) => sum + a.shoulder.clone().sub(p.neck).dot(trunk), 0) / 2 / trunk.lengthSq()
+          assert.ok(level + settle[i].length() / trunk.length() < 0.1261, `${where}: ${level} and ${settle[i].length()}`)
+          most = Math.max(most, cap.distanceTo(before.cap))
+          if (cap.distanceTo(before.cap) > 0.03) lowered++
+          // The same pose drawn again gives the same arm.
+          const again = shoulderSettle(p)[i]
+          assert.ok(again.distanceTo(settle[i]) < 1e-12, where)
+        })
+      }
+    }
+  }
+  assert.ok(arms > 100 && lowered > arms / 5 && kept > 10 && most > 0.05, `${arms} arms, ${lowered} lowered, ${kept} straight, most ${most}`)
+  ctx.diagnostic(`${arms} arms, ${lowered} lowered by more than 3 cm, ${kept} straight ones kept, most ${most.toFixed(3)} m`)
 })
