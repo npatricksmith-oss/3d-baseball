@@ -2186,6 +2186,12 @@ not in the repository). Three more fresh checks followed, one after each change.
   lower end is 1 cm higher.
 - **The dark pad had no edge on the dark undershirt.** One binding in the trim colour goes up each side and across
   the top, round the throat.
+- **The wire of the mask was 11 mm thick, with four bars across.** A real cage has wire of 6 to 7 mm and two bars
+  above the eyes (flickr-catcher-026, -080 in the reference set). The near wire is 8 mm, and one more bar is above
+  the eyes. The far mask keeps its thick wire, which is all that shows at that size.
+
+Slow-motion clips of one pitch and the throw back, main beside this change, are in `docs/media/motion/`
+(`1106-catcher-broadcast.mp4`, `1106-catcher-front-side.mp4`, `1106-catcher-back-side.mp4`).
 
 **Tried, worse:** a flat plate for the shoulder cap on top of the shoulder. Its edge in the folds of the cloth was
 ragged. The cap is a round pod again, a little higher and smaller. A part that is half in the cloth has a clean

@@ -172,7 +172,9 @@ export function cage({ seam, oval, bar }, kit, far) {
   const shell = kit.gear ?? kit.dark
   oval(shell, -0.119, 0, -0.108, 0.035, 0.097, 0.035)
   oval(shell, -0.13, 0, 0.054, 0.023, 0.093, 0.025)
-  const wire = far ? 0.009 : 0.0056
+  // Wire 8 mm thick near the camera (real cages: 6 to 7 mm). It was 11 mm, and with only four
+  // bars across: a real cage has two bars above the eyes.
+  const wire = far ? 0.009 : 0.004
   // Paired uprights outside the sight lines, with an open window at eye level.
   for (const s of [-1, 1]) {
     seam(lining, 0.009, [[-0.05, s * 0.115, 0.05], [-0.044, s * 0.121, 0], [-0.063, s * 0.112, -0.073], [-0.112, s * 0.086, -0.117]])
@@ -182,7 +184,7 @@ export function cage({ seam, oval, bar }, kit, far) {
       oval(kit.trim, -0.049, s * 0.123, 0.025, 0.009, 0.005, 0.009)
     }
   }
-  for (const [z, x, y] of [[0.056, -0.05, 0.114], [-0.026, -0.046, 0.12], [-0.063, -0.058, 0.114], [-0.1, -0.088, 0.099]]) {
+  for (const [z, x, y] of [[0.056, -0.05, 0.114], ...(far ? [] : [[0.03, -0.048, 0.117]]), [-0.026, -0.046, 0.12], [-0.063, -0.058, 0.114], [-0.1, -0.088, 0.099]]) {
     seam(steel, wire, [
       [x, -y, z], [-0.149, -0.072, z], [-0.177, 0, z], [-0.149, 0.072, z], [x, y, z],
     ], false, far ? 4 : 6)
