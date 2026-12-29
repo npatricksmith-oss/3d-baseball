@@ -80,6 +80,8 @@ const MIDDLE = 0.102 / BELT.wide
 // Where long trousers end, from the knee: at the top of the shoe. They ended 5 cm higher, in a
 // band at the ankle, and the leg was narrow at the knee and wide at the calf.
 const LONG_HEM = -0.45
+// How deep the folds above an open hem are, and how much lower the hem is at the heel, m.
+const HEM_FOLD = 0.005, HEM_HEEL = 0.042
 
 export function trousers(parent, style, kit, side, tapered = false) {
   const hem = style.socks ? -0.144 : LONG_HEM
@@ -96,14 +98,18 @@ export function trousers(parent, style, kit, side, tapered = false) {
             [hem + 0.029, 0.085, 0.076],
           ]
         : [
-            [hem + 0.012, 0.07, 0.064, 0.004],
-            [hem - 0.002, 0.086, 0.079, 0.004],
-            [hem, 0.089, 0.081, 0.004],
-            [hem + 0.03, 0.088, 0.08, 0.004],
-            [-0.33, 0.087, 0.079, 0.005],
-            [-0.28, 0.087, 0.078, 0.006],
-            [-0.22, 0.088, 0.078, 0.007],
-            [-0.164, 0.089, 0.079, 0.007],
+            [hem + 0.012, 0.066, 0.06, 0.004],
+            [hem - 0.002, 0.08, 0.072, 0.004],
+            [hem, 0.082, 0.074, 0.004],
+            // Rows 1 cm apart, for the folds of the cloth that lies on the shoe.
+            ...Array.from({ length: 13 }, (_, i) => {
+              const up = (i + 1) / 14
+              return [hem + 0.14 * up, lerp(0.082, 0.084, up), lerp(0.074, 0.076, up), lerp(0.004, 0.0055, up)]
+            }),
+            [-0.31, 0.084, 0.076, 0.0055],
+            [-0.28, 0.0845, 0.076, 0.006],
+            [-0.22, 0.086, 0.077, 0.007],
+            [-0.164, 0.087, 0.078, 0.007],
             [-0.116, 0.086, 0.077, 0.004],
           ]),
       [-0.094, 0.08, 0.073],
@@ -172,9 +178,22 @@ export function trousers(parent, style, kit, side, tapered = false) {
       v.x += (x - v.x) * blend
       v.y += (side * (y - MIDDLE) - v.y) * blend
     }
+    // Long trousers that hang open lie on the shoe: the hem is lower at the heel than on the
+    // laces, and the cloth above it is in folds. A level hem 8 cm above the ground, on a leg
+    // as wide at the ankle as at the calf, was a pipe (MOTION-REFERENCES.md, "Trousers").
+    const open = !style.socks && !tapered
     const drapeLeg = (v, theta) => {
       seat(v, theta)
       const depth = Math.cos(theta)
+      if (open && v.z < hem + 0.2) {
+        const height = v.z - hem
+        const stack = Math.sin(190 * height + 1.6 * Math.sin(theta + 0.9)) * (1 - ease(height, 0.03, 0.13)) * ease(height, 0, 0.012)
+        // The folds are deepest at the front, where the shoe holds the cloth up.
+        const push = HEM_FOLD * stack * (0.65 - 0.35 * depth)
+        v.x += depth * push
+        v.y += Math.sin(theta) * push
+        v.z -= HEM_HEEL * (0.5 + 0.5 * depth) ** 1.4 * (1 - ease(height, 0.02, 0.2))
+      }
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =
         0.006 *
