@@ -1807,8 +1807,8 @@ were left. Its sizes from pixels were checked on the surface of the model before
 
 - **Shoulders.** A trial made the top of the sleeve head lean 3 cm to the neck and put the end of the shirt down into
   it. From the front and the back the shoulder was rounder, but from the front quarter and the side the corner of the
-  shirt on the shoulder showed above the sleeve head as a pointed flap. It is out. Shirt and sleeve are two pieces
-  that overlap; the next step is one connected cloth over the shoulder.
+  shirt on the shoulder showed above the sleeve head as a pointed flap. It is out. Shirt and sleeve were two pieces
+  that overlap; "One cloth over the shoulder" below replaces that.
 - **Collar and neck.** The collar and the neckband are 6 to 7 mm nearer the neck at each side, and the neck base is
   0.7 cm wider at each side (`NECK_SLOPE`; 1.2 cm gave a cone of bare neck in a wide collar). The top edge of the
   neckband turns in to the neck. The collar stays below the neckband only at the front (`belowNeckband`): at the
@@ -1835,6 +1835,50 @@ were left. Its sizes from pixels were checked on the surface of the model before
 The hard fold between sleeve and chest was a step, not light: the front of the sleeve head stood 2.5 cm in front of the chest beside it (shirt 9 to 10 cm in front of the middle at 16 to 18 cm from the middle line, sleeve 11 cm), and its back was 1 cm inside the back of the shoulder. The sleeve head is now 1.4 cm farther back (`HEAD_BACK`, `rig.js`), so its front is level with the chest. Two trials that changed only the light (normals of the sleeve and of the shirt at the join) gave no visible change and are out.
 
 A trial that held the chest and the back flat into a deeper sleeve head, to hide the fold between sleeve and chest, made a lump at each side of the chest. It is out.
+
+## One cloth over the shoulder
+
+The sleeve was a stiff tube with a round head, and the shirt was a second piece that ended on top of it. Beside the
+photos of real players this was the first thing a viewer saw: a square shoulder, a hard fold between sleeve and
+chest, and a rough line where the two pieces crossed. Three rounds that moved the two pieces did not remove it. A
+real shirt has one cloth from the collar to the sleeve hem, with a seam round the armhole.
+
+- **The cloth** (`shoulder.js`, meshes `shoulder_l` and `shoulder_r`). The stiff sleeve now ends 20 cm above the
+  elbow (`SLEEVE_TOP`). From there a new cloth goes up the sleeve, leaves it, and goes in one curve to the edge of
+  an armhole in the shirt. On the sleeve it moves with the upper arm. At the armhole it has the shirt's own skin
+  weights, light and colour, so the two are one surface there. Between, it moves partly with each.
+- **The armhole** (`cutArmholes`, `uniform.js`). The shirt has a real hole: 13 columns of the pattern wide, from
+  0.30 to 0.545 up the pattern (`HALF`, `LOW`, `HIGH`). Trials that left the shirt whole under the new cloth, or
+  moved it inward there, always gave a rough line with pieces of shirt through the cloth: two surfaces that cross at
+  a small angle cross in a ragged line. The edge of the hole is made of straight pieces, so the new cloth goes on
+  6 mm past it in the shirt's colour (`LAP`); without that a thin line of light showed between them.
+- **The outline of the shoulder** of a standing 1.90 m man, at 18, 20, 22, 24 and 26 cm from the middle line: before
+  1.577, 1.570, 1.557, 1.541, 1.494 m; now 1.583, 1.570, 1.545, 1.523, 1.479 m. A real shoulder with cloth, from the
+  ANSUR II sizes, is at about 1.565 m at 20.5 cm, 1.54 m at 23.5 cm and 1.50 m at 26 cm. Longer curve handles
+  (`FROM_SLEEVE`, `ONTO_SHIRT` 0.3 and 0.35) gave a padded shoulder 1.4 cm too high; they are 0.2.
+- **The base body's shirt** is not drawn now (`notDrawn`, `athlete.js`). The jersey, the sleeves and the new cloth
+  are one closed surface over it, and it showed only where it came out through them: a smooth patch behind the
+  armpit, a ball on the shoulder when the arm went up, and a patch on the back in a throw that hid part of the number.
+- **The sleeve does not turn over** (`hang`, `rig.js`). The sleeve was turned round the arm by the direction to the
+  man's right, which has no answer when the arm points to his side. In a throw, a dive or a tag the sleeve turned
+  over there, and the new cloth from it to the shirt was wrung to a thin neck, like a sweet wrapper. A sleeve hangs
+  from its seam and does not turn round the arm, so it now goes from one arm direction to the next by the shortest
+  way, from an arm that points down, out and forward. The one direction without an answer is up and back behind his
+  own neck. With the arm down the sleeve is as it was. The mitt's place at a tag was fitted again (`TAG_OFF`,
+  `tags.js`: 0.1853 and 0.1745, each case with 3 mm or more to spare).
+- **Moves in the fixed views.** Each round of pictures now has a pitcher's throw, an infield and an outfield throw,
+  a high catch, a swing, a dive, a tag and a catcher's throw from two sides, beside main. The first pictures of this
+  cloth were of a standing man only, and the wrung sleeve was not seen until a throw was drawn.
+- **Kits.** A sleeve of another colour (raglan, yoke) keeps a hard colour edge at the armhole. Pinstripes go on
+  over the shoulder to the armhole.
+- **The test** "jersey covers both shoulders and stays tucked through a pitch" (`rig.test.js`) now counts the new
+  cloth with the shirt, because the shirt has a hole at the shoulder joint.
+
+**Still different:** with the arm straight out or up, the cloth below the armpit is one tight web without folds, and
+the place where the stiff sleeve goes into the cloth shows as a small bend from behind. The far body has no sleeves
+of this kind. When a man puts his head back in a throw, the skin of his neck comes out through the back of the
+collar as a V. A trial that gave the skin at collar height to the bone of the upper back made it worse: in this rig
+that bone is not where the drawn neck base is, and the skin stood out of the collar on a standing man too.
 
 ## The far body
 

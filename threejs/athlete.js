@@ -181,16 +181,13 @@ function tuckedArm({ geometry, skeleton, name }) {
   position.needsUpdate = true
 }
 
-// The jersey is a mesh of its own over this one, which only fills in the shoulders. Lower
-// down it would come out over the belt when a man bends.
-function shouldersOnly(geometry) {
-  const { index, attributes: { position } } = geometry
-  const kept = []
-  for (let i = 0; i < index.count; i += 3) {
-    const face = [0, 1, 2].map((k) => index.getX(i + k))
-    if (face.some((j) => position.getY(j) > 1.22)) kept.push(...face)
-  }
-  if (kept.length < index.count) geometry.setIndex(kept)
+// The base model has a shirt of its own. The jersey, the sleeves and the cloth over each shoulder
+// (uniform.js, rig.js, shoulder.js) are now one closed surface over it, and this piece showed only
+// where it came out through them: a smooth patch behind the armpit, a ball on the shoulder of a
+// raised arm, and a patch on the back in a throw that hid part of the number. It is not drawn.
+// The piece stays in the rig, because the head and the arms are fitted beside it.
+function notDrawn(geometry) {
+  if (geometry.index?.count) geometry.setIndex([])
 }
 
 // Hair below a cap is one short mass that ends in a soft line at the nape. The base model also
@@ -370,7 +367,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
   const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
-  shouldersOnly(pieces.Shirt.geometry)
+  notDrawn(pieces.Shirt.geometry)
   shortHair(pieces.Hair.geometry)
   neckSlope(pieces.Face.geometry)
   const materials = {
@@ -382,7 +379,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     }),
     Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24, vertexColors: true }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
-    // Only the shoulders of this piece show, between the shirt and the sleeves.
+    // Not drawn (`notDrawn`).
     Shirt: surface(kit.sleeve ?? kit.primary),
     Leggings: surface(kit.pants),
   }

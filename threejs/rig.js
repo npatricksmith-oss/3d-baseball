@@ -5,13 +5,14 @@ import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
-import { Group, Matrix4, Vector3 as V } from 'three'
+import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { backCurve, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
+import { shoulderCloth, SLEEVE, SLEEVE_TOP, sleeveCrease } from './shoulder.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
 import { mitt, supportHand } from './hands.js'
@@ -28,6 +29,28 @@ function align(mesh, from, to, side, length, width = 1) {
   const y = z.clone().cross(x)
   mesh.position.copy(from)
   mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
+}
+
+// A sleeve on the upper arm, from the elbow `from` to the shoulder `to`. A sleeve hangs from
+// the shoulder seam and does not turn round the arm. `align` turns it by the direction to his
+// right, which has no answer when the arm points to his side: there the sleeve turned over, and
+// the cloth from it to the shirt (shoulder.js) was wrung to a thin neck in a throw. Here the
+// sleeve turns from one arm direction to the next by the shortest way, from an arm that points
+// down, out and forward. The one direction without an answer is then up and back behind his
+// own neck, where an arm does not go. With the arm down it is as `align` has it.
+const ARM_OUT = 0.6, ARM_FORWARD = 0.5, ARM_DOWN = 0.6
+const turn = new Quaternion(), first = new Quaternion()
+function hang(mesh, from, to, right, up, side, length, width) {
+  const z = to.clone().sub(from)
+  mesh.scale.set(width, width, z.length() / length)
+  z.normalize()
+  const back = right.clone().cross(up).normalize()
+  const middle = right.clone().multiplyScalar(-side * ARM_OUT).addScaledVector(back, ARM_FORWARD).addScaledVector(up, ARM_DOWN).normalize()
+  first.setFromUnitVectors(up, middle)
+  turn.setFromUnitVectors(middle, z).multiply(first)
+  const x = back.applyQuaternion(turn)
+  mesh.position.copy(from)
+  mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, z.clone().cross(x), z))
 }
 
 // The guard on a hitter's leg nearest the pitcher, from below the knee to the
@@ -135,12 +158,7 @@ const HEAD_AHEAD = -0.01
 export const BACK_RISE = 0.055
 const YOKE_SHARE = 0.5
 
-// How far the head of the sleeve is behind the middle of the arm, m. With the head on the
-// middle, its front stood 2.5 cm in front of the chest beside it and its back was 1 cm inside
-// the back of the shoulder. The step at the front gave a hard fold between sleeve and chest.
-const HEAD_BACK = 0.014
-
-function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
+function armModel(rig, style, kit, side, hitter, keypad, underGlove, shirt) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
   const upper = part(rig, ({ add, loft }) => {
@@ -156,41 +174,10 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
         [0.059, 0.075, 0.07],
       ])
     }
-    // Fold the cloth back inside the cuff. The opening contracts to
-    // the upper arm instead of ending in a flat disc at the stripe.
-    // The hem is 6 cm above the elbow, as on the players of today, and is 44 cm round: loose,
-    // but not a bell (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves"). It was 8 cm
-    // above the elbow and 46 cm round.
-    const rows = [
-      [0.088, 0.047, 0.047, -0.004],
-      [0.077, 0.056, 0.056, -0.004],
-      [0.061, 0.066, 0.066, -0.004],
-      [0.058, 0.071, 0.07, -0.004],
-      [0.098, 0.074, 0.072, -0.002],
-      [0.108, 0.075, 0.073, -0.001],
-      [0.135, 0.076, 0.074, 0.001],
-      [0.19, 0.081, 0.078, 0.002],
-      [0.241, 0.085, 0.08, 0.003],
-      [0.252, 0.085, 0.08, 0.005],
-      [0.286, 0.088, 0.083, 0.01],
-      [0.318, 0.091, 0.085, HEAD_BACK],
-      // The head of the sleeve is round over the muscle of the shoulder, 3 cm above where it
-      // was: the top of a real shoulder is 4 cm above the joint, and ours was level with it.
-      [0.342, 0.09, 0.085, HEAD_BACK],
-      [0.37, 0.089, 0.085, HEAD_BACK],
-      [0.398, 0.085, 0.081, HEAD_BACK],
-      [0.422, 0.076, 0.072, HEAD_BACK],
-      [0.44, 0.062, 0.058, HEAD_BACK],
-      [0.451, 0.04, 0.037, HEAD_BACK],
-      [0.455, 0.015, 0.014, HEAD_BACK],
-    ]
-    const crease = (v, a) => {
-      // Three wide, soft folds hang from the shoulder to the hem. They were six narrow ones.
-      const fold = 0.0065 * (0.6 + Math.sin(3 * a + 13 * v.z + 0.8)) * ease(v.z, 0.05, 0.2) * (1 - ease(v.z, 0.33, 0.41))
-      v.x += fold * Math.cos(a)
-      v.y += fold * Math.sin(a)
-      v.y -= side * 0.006 * (1 - ease(v.z, 0.2, 0.32))
-    }
+    // The rows of the sleeve and its folds are in shoulder.js, with the cloth that joins it
+    // to the shirt.
+    const rows = SLEEVE.filter((row) => row[0] <= SLEEVE_TOP)
+    const crease = sleeveCrease(side)
     loft(cloth(fabric, 0.043, 0.22), rows, 24, crease)
     if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.098, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
@@ -279,6 +266,7 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     ])
   }) : null
   const sleeveWidth = sleeveScale(style.build, style.body)
+  const join = shoulderCloth(rig, shirt, side, sleeveWidth / style.build, cloth(fabric, 0.043, 0.22), fabric !== kit.primary, kit.cut === 'pins' ? pinColor(kit) : null)
   return (p, arm, cap, wrist) => {
     if (strap) {
       const [hand, across] = [0, 1].map((i) => new V().setFromMatrixColumn(arm.palm, i))
@@ -287,7 +275,8 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
       strap.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z))
       strap.position.copy(wrist)
     }
-    align(upper, arm.elbow, cap, sideOf(p, p.chest), 0.34, sleeveWidth)
+    hang(upper, arm.elbow, cap, sideOf(p, p.chest), p.neck.clone().sub(p.pelvis).normalize(), side, 0.34, sleeveWidth)
+    join(upper)
     if (fore) align(fore, wrist, arm.elbow, sideOf(p, p.chest), 0.31, sleeveWidth)
   }
 }
@@ -370,10 +359,10 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
 }
 
 function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
-  const { hem, back, body, shoulders, waist, folds } = uniform(rig, style, kit, catcher, mirror, far)
+  const { hem, back, body, shoulders, waist, folds, shirt } = uniform(rig, style, kit, catcher, mirror, far)
   const head = headgear(rig, style, kit, hitter, catcher, mirror, far)
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
-  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm))
+  const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm, shirt))
   waist.name = 'waist'
   return (p, pivot, caps, wrists, hips, t, yoke) => {
     head(p, pivot)
