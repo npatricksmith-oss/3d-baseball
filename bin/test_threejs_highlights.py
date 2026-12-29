@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import threejs_highlights as kept
 import threejs_launcher as app
-from threejs_flags import FlagError
+from threejs_flags import FlagError, _check_play
 
 
 def play(index):
@@ -45,6 +45,30 @@ class Highlights(unittest.TestCase):
                          [(name, "Away 2, Home 3", "Exhibition game, seed 1", 1, False)])
         self.assertEqual(self.ask("open", name=name), recording())
         self.assertEqual(len(list(self.folder.iterdir())), 2)  # Nothing half-written stays behind.
+
+    def test_pickoffs_can_be_highlights_or_neighbours_without_using_a_pitch_number(self):
+        throw = dict(play(None), pitch={"call": "Pickoff"})
+        with self.assertRaisesRegex(FlagError, "play number"):
+            _check_play(throw)  # Standalone play report.
+        no_index = throw.copy()
+        del no_index["index"]
+        for plays in ([throw, play(4)], [play(4), throw, play(5)], [play(4), play(5), throw],
+                      [play(4), no_index, throw, play(5)]):
+            with self.subTest(plays=plays):
+                reel = recording(plays=plays)
+                name = self.ask("keep", recording=reel)["name"]
+                self.assertEqual(self.ask("open", name=name), reel)
+
+    def test_only_pickoffs_can_lack_a_number_and_their_tracks_are_still_checked(self):
+        throw = dict(play(None), pitch={"call": "Pickoff"})
+        bad = [play(None), dict(throw, pitch=None), dict(throw, pitch="Pickoff"),
+               *(dict(throw, index=index) for index in (True, -1, 1.5, "1")),
+               dict(throw, duration=0), dict(throw, actors=[]), dict(throw, ball=None), dict(throw, ball=[]),
+               dict(throw, ball=[[0, [1, 2]]])]
+        for play_data in bad:
+            with self.subTest(play=play_data), self.assertRaises(FlagError):
+                self.ask("keep", recording=recording(plays=[play(4), play_data]))
+        self.assertFalse(self.folder.exists())
 
     def test_a_league_game_is_named_by_its_clubs(self):
         self.ask("keep", recording=recording(codes=["BOS", "DEN"], names=["Lanterns", "Miners"], day=12,
