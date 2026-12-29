@@ -15,8 +15,8 @@ While you work, run only the focused tests for the crates and modules you change
 for example `cargo test --locked -p bb_game --lib running`. GitHub runs everything
 below on every pull request that touches the simulator, on your change merged with
 `main`, so don't run the full set yourself
-([rule 10](../AGENTS.md#tests)). Use single commands from it to reproduce a failed
-GitHub check. From the repository root:
+([rule 10](../AGENTS.md#tests)). To reproduce a failed GitHub check, run only the
+test or module that failed. These are the commands behind the checks:
 
 ```bash
 (cd sim && cargo test --workspace --locked --no-fail-fast)

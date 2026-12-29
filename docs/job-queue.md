@@ -2,7 +2,7 @@
 
 **Local laptop only (skip in the cloud):** This queue (`pueue` / `bin/job.sh`) exists to protect the owner's laptop from overheating and to serialize heavy builds and sim runs on that machine. When working in the cloud or another remote environment (e.g., `CLAUDE_CODE_REMOTE=true`, or anywhere laptop overheating is not a concern and `pueued` is not running), the `pueue` daemon is not needed — run builds, tests, and sim commands directly instead.
 
-Owner decision Q34 (2026-11-22). On the laptop, builds of more than a few minutes, full test runs and measurement runs go through a queue that owns the process. The agent that asked for the run holds only a job id.
+Owner decision Q34 (2026-11-22). GitHub runs the full test suites, so don't queue those ([rule 10](../AGENTS.md#tests)). On the laptop, builds of more than a few minutes, long focused tests and measurement runs go through a queue that owns the process. The agent that asked for the run holds only a job id.
 
 Why: an agent that starts a long run as its own background shell and idles looks, from outside, the same as one that has finished or died, and when the agent is killed its run dies with it (both happened on 2026-11-20 and 2026-11-22). With the queue, anyone can read a run's state, exit code and log, and the run outlives the agent. The `sim` group runs one job at a time, so two measurement runs can never overlap, whichever agents submit them.
 
@@ -11,7 +11,7 @@ The queue is [pueue](https://github.com/Nukesor/pueue) 4.0.5; agents use only th
 ## Use
 
 ```bash
-id=$(bin/job.sh run -- 'cd sim && cargo test --workspace 2>&1')   # prints the job id
+id=$(bin/job.sh run -- 'cd sim && cargo test --locked -p bb_game --lib running 2>&1')   # prints the job id
 bin/job.sh wait "$id"            # blocks up to 540 s; exit 0 succeeded, 1 failed or killed, 3 still going
 bin/job.sh status                # every job, one line each
 bin/job.sh log "$id" --tail 50
