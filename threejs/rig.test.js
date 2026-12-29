@@ -927,8 +927,11 @@ test('both arms carry the last handle pose into the run, including on a cold bac
 // A neck turns at its top. Its base is wider than it is deep and lies in the collar: when it
 // turned with the head, it came out through the back of each batter's and each pitcher's shirt.
 test('the base of the neck stays in the collar when the head turns', () => {
-  for (const play of plays.slice(0, 3)) {
+  let checked = 0
+  for (const play of plays) {
     const actor = play.actors.find((a) => a.id === play.batter)
+    if (!actor) continue
+    checked++
     const pose = swingPose(play, actor, -0.6, swingTiming(play), park.base)
     const world = new Group()
     const move = playerRig(world, athlete, actor, pose.mirror)
@@ -943,4 +946,5 @@ test('the base of the neck stays in the collar when the head turns', () => {
     assert.ok(moved(base, turnedBase) < 1e-9, `the base moved ${moved(base, turnedBase)}`)
     assert.ok(moved(top, turnedTop) > 0.5, 'the head turned')
   }
+  assert.ok(checked > 0, 'no batter in his stance was checked')
 })
