@@ -1723,12 +1723,33 @@ What changed:
   2026-12-28). The seat that is drawn now is 111 cm round because the thighs under it are larger.
 - Far body: the thigh is 0.93 of the model's width (`retarget.js`), and the hips and the seat of the mesh are made
   larger one time when it loads (`fullSeat`, `HIPS`, `SEAT`, `WAIST` in `distance.js`).
+- Far body, the waist: the model's own waist at the navel is 82 cm round on this man, and the men of the survey are
+  91 (32 cm wide, 22 deep). The first form of this change made it 79, which gave the far body wide hips under the
+  waist of a much lighter man. `NAVEL` in `distance.js` now makes it 88 (32.5 wide, 22.5 deep). The loose shirt of
+  the near body is 96 there.
 - Umpires keep their size at both distances.
 - The neck did not change. A level tape round the neck of the man who stands gives 44 to 46 cm, near and far. The
   survey gives 40 cm at the thinnest place, with the tape square to the neck, and 44 at the base (see "The side
   outline"). It is not thin.
 - `fit.test.js` holds the tape to a man of each fielding position, near and far: the thigh from 65 to 70 cm, the seat
   from 108 to 114, the belt below 0.84 of the seat, and the far body within 4 to 8 cm of the near body at each height.
+
+### What the body weighs
+
+The owner asked for the weight of the body as a check that does not depend on the eye (2026-12-29). The far body is
+one closed surface, so its volume is exact. The near body is clothes only and has no body to weigh.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| The simulation (`physique` in `three_replay/body.rs`) | The usual player is 1.87 m with a body-mass index of 27: 94 kg (208 lb) | The far body of that man, without the cap: 83.8 litres before this change and 92.8 now. Long trousers add 1.9 litres of cloth |
+| [Prior and others, 2001](https://journals.physiology.org/doi/full/10.1152/jappl.2001.90.4.1523): 67 male college athletes of 185 cm and 97.8 kg | 14.6% fat from body density, which is 1.065 kg for each litre by the Siri equation (495 / density − 450) | Weight = (litres − air in the lungs) × 1.065 |
+| [StatPearls, functional residual capacity](https://www.ncbi.nlm.nih.gov/books/NBK500007/) | A man at rest has about 3 litres of air in his lungs. Body density is measured without that air | 3 litres are taken off the volume |
+| de Leva, 1996 (segment weights of men, not read again for this change) | One foot is 1.37% and one hand 0.61% of the weight | The shoes (1.9 litres) are replaced by two feet, and the hand in the glove, which is not drawn, is added |
+
+The far body weighed about 87 kg (192 lb) before and weighs about 97 kg (213 lb) now. Its surface is the cloth, which
+is about 1 cm larger round than the skin at the thigh and the seat, so the body in it is nearer to 95 kg. The added
+weight is in the legs (5.7 litres), the hips and belt (2.1) and the waist (1.2). `fit.test.js` weighs the far body of
+each man with the short form (litres − 3) × 1.065 and requires 89 to 99 kg.
 
 **Still different:**
 

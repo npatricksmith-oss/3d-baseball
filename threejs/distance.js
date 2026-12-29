@@ -151,11 +151,14 @@ function shoes(position, normal, panels) {
 // The model is a slim man in the seat: 90 cm round on a man of 1.87 m, and players of that
 // height are 105 (ANSUR II). The far body gets wider hips and a seat that is deeper behind, to
 // the size of the near body's trousers. Each is [from, full from, full to, to] in height of
-// the rest pose, then how much. The pelvis is wider for a player too (`fittedBody`), and that
-// makes the belt wider: `WAIST` takes the belt back in. The knee stays as it is.
+// the rest pose, then how much. The thighs are wider for a player too (`fittedBody`), and that
+// makes the belt wider: `WAIST` takes the belt back in. The model's waist at the navel is 82 cm
+// round on that man, and the men of the survey are 91 (32 cm wide, 22 deep): `NAVEL` makes it
+// 88, so that the far body is not a slim man from the belt up. The knee stays as it is.
 const HIPS = [0.8, 0.91, 0.93, 0.985, 0.14]
 const SEAT = [0.76, 0.82, 0.87, 0.94, 0.5]
-const WAIST = [0.95, 0.99, 1.05, 1.11, -0.07]
+const WAIST = [0.95, 0.99, 1.04, 1.09, -0.07]
+const NAVEL = [1.02, 1.09, 1.13, 1.24, 0.125]
 const SEAT_MIDDLE = 0.02
 const WAIST_MIDDLE = 0.05
 const swell = ([from, full, to, end], y) => ease(y, from, full) * (1 - ease(y, to, end))
@@ -163,11 +166,13 @@ function fullSeat(position, panels) {
   const shaped = position.clone()
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
-    // The dark piece at the waist (panel 2) shares its edge with the shirt and the trousers.
-    if (panels.getX(i) > 2 || Math.abs(x) > 0.25 || y < SEAT[0] || y > WAIST[3]) continue
-    const waist = 1 + WAIST[4] * swell(WAIST, y)
-    shaped.setX(i, x * (1 + HIPS[4] * swell(HIPS, y)) * waist)
-    const deep = z < SEAT_MIDDLE ? SEAT_MIDDLE + (z - SEAT_MIDDLE) * (1 + SEAT[4] * swell(SEAT, y)) : z
+    if (y < SEAT[0] || y > NAVEL[3]) continue
+    // Each point of a level moves by its place alone, whatever its panel, so that points which
+    // two panels share stay together. The arms and the hands are farther out and stay.
+    const trunk = 1 - ease(Math.abs(x), 0.22, 0.27)
+    const waist = 1 + trunk * (WAIST[4] * swell(WAIST, y) + NAVEL[4] * swell(NAVEL, y))
+    shaped.setX(i, x * (1 + trunk * HIPS[4] * swell(HIPS, y)) * waist)
+    const deep = z < SEAT_MIDDLE ? SEAT_MIDDLE + (z - SEAT_MIDDLE) * (1 + trunk * SEAT[4] * swell(SEAT, y)) : z
     shaped.setZ(i, WAIST_MIDDLE + (deep - WAIST_MIDDLE) * waist)
   }
   return shaped

@@ -175,6 +175,26 @@ function trunkAndLegs(world, far) {
   return triangles
 }
 
+// The volume of the far body in litres, without the cap. The far body is one closed surface, so
+// its volume is exact. The hand in the glove is not drawn and its wrist is open: measured from
+// the middle of the hips, that hole is an error of less than half a litre.
+function farLitres(world, model, middle) {
+  let field
+  world.traverse((mesh) => {
+    if (mesh.isSkinnedMesh && mesh.visible && (mesh.name || mesh.parent.name) === 'Field') field = mesh
+  })
+  const { index } = field.geometry
+  const at = (i) => field.getVertexPosition(i, new Vector3()).applyMatrix4(field.matrixWorld).sub(middle)
+  let volume = 0
+  for (let t = 0; t < index.count; t += 3) {
+    const corners = [0, 1, 2].map((k) => index.getX(t + k))
+    if (corners.some((i) => model.getX(i) > 7)) continue
+    const [a, b, c] = corners.map(at)
+    volume += a.dot(b.cross(c)) / 6
+  }
+  return Math.abs(volume) * 1000
+}
+
 test('the far body stays in one piece where its panels meet', async () => {
   const { scene } = await new GLTFLoader().parseAsync(
     Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
@@ -222,6 +242,7 @@ test('a man of the usual size has the thighs, the seat and the belt of an athlet
   // 1.87 m and 94 kg: the middle of the players (sim, `physique` in three_replay/body.rs).
   const usual = { ...Object.fromEntries(Object.keys(physique({ id: 1 })).map((key) => [key, 1])), stature: 1.042, build: 1.02 }
   const game = wholeGame(2)
+  const panels = scene.getObjectByName('Field').geometry.attributes._panel
   const stood = new Set()
   for (let i = 0; i < game.plays.length - 1; i++) {
     const play = stagedPlay(game.plays[i], game.park, game.plays[i + 1])
@@ -247,6 +268,7 @@ test('a man of the usual size has the thighs, the seat and the belt of an athlet
         move(pose, at)
         world.updateMatrixWorld(true)
         const triangles = trunkAndLegs(world, distant)
+        const litres = distant && farLitres(world, panels, hips[0].clone().add(hips[1]).multiplyScalar(0.5))
         move.dispose()
         // The tape of the survey: round one thigh just under the seat, round the seat where it
         // is largest, and round the belt.
@@ -256,7 +278,9 @@ test('a man of the usual size has the thighs, the seat and the belt of an athlet
           thigh: Math.max(...[-1, 1].map((s) => tape(triangles, hip - 0.18, (p) => s * side(p) > 0.004))),
           seat: Math.max(...levels.slice(4)),
           belt: tape(triangles, hip + 0.04),
+          navel: tape(triangles, hip + 0.13),
           levels,
+          litres,
         }
       })
       // ANSUR II, the leaner third of the 218 men of this size: thigh 65 cm, seat 105 cm and
@@ -269,6 +293,17 @@ test('a man of the usual size has the thighs, the seat and the belt of an athlet
       assert.ok(Math.abs(far.seat - near.seat) < 0.06, `far seat ${far.seat.toFixed(3)}`)
       assert.ok(Math.abs(far.belt - near.belt) < 0.05, `far belt ${far.belt.toFixed(3)}`)
       near.levels.forEach((girth, k) => assert.ok(Math.abs(far.levels[k] - girth) < 0.08, `level ${k}`))
+      // The waist at the navel is 91 cm on the skin in the survey, 32 cm wide and 22 deep. The
+      // model's own waist is 82 cm there, so the far body had the waist of a much lighter man
+      // under the hips of this one. The shirt of the near body is loose.
+      assert.ok(far.navel > 0.84 && far.navel < 0.94, `far waist ${far.navel.toFixed(3)}`)
+      assert.ok(near.navel - far.navel < 0.12, `waist ${near.navel.toFixed(3)} near, ${far.navel.toFixed(3)} far`)
+      // What the far body weighs. The simulation makes this man 94 kg (1.87 m, body-mass index
+      // 27). A body holds about 3 litres of air in its lungs, and the rest of a male athlete of
+      // this size is 1.065 kg for each litre (14.6% fat: Prior and others, 2001). Long trousers
+      // add about 2 litres of cloth.
+      const kilograms = (far.litres - 3) * 1.065
+      assert.ok(kilograms > 89 && kilograms < 99, `the far body weighs ${kilograms.toFixed(1)} kg`)
     }
   }
   assert.ok(stood.size >= 7, `only ${stood.size} positions stood at ease`)
