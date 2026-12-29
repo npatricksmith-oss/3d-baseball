@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1106 · The catcher's back straps join as a "Y" with flat, wider webbing, and his chest protector is thinner, reaches the throat and has a binding round its edge. The wire of his mask is thinner.
 - 2026-12-29 · #1104 · Visiting hitters now get a calmer introduction with natural emphasis on their names, while home hitters keep their familiar welcome.
 - 2026-12-29 · #1100 · Pitchers who spin off the mound regain their footing on the first step back to the rubber.
 - 2026-12-29 · #1101 · A tucked shirt swells over the belt as on real players, and all rows of the catcher's chest pad show when he squats.
