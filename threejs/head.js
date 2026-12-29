@@ -16,7 +16,9 @@ export function helmetPivot(p) {
 }
 
 // How far a cloth cap sits below the place of a helmet, m.
-const CAP_DOWN = 0.006
+const CAP_DOWN = 0.013
+// How much the bill of a cap goes down to the front, for each metre of its length.
+const BILL_DOWN = 0.165
 
 export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false) {
   const lowCap = !hitter && !catcher && !style.plateUmpire
@@ -56,12 +58,12 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         [0.164, 0.055, 0.051],
         [0.17, 0.029, 0.028],
       ] : [
-        [0.038, 0.127, 0.112, 0.007],
-        [0.048, 0.13, 0.114, 0.006],
-        [0.06, 0.132, 0.116, 0.006],
-        [0.083, 0.133, 0.1155, 0.005],
-        [0.103, 0.128, 0.111, 0.004],
-        [0.12, 0.119, 0.103, 0.002],
+        [0.038, 0.127, 0.112, 0.001],
+        [0.048, 0.13, 0.114, 0],
+        [0.06, 0.132, 0.116, 0],
+        [0.083, 0.133, 0.1155, 0],
+        [0.103, 0.128, 0.111, 0],
+        [0.12, 0.119, 0.103, 0],
         [0.133, 0.107, 0.093],
         [0.145, 0.091, 0.08],
         [0.155, 0.073, 0.064],
@@ -69,7 +71,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         [0.17, 0.027, 0.025],
       ]
       // The band of a cap is lower at the back of the head than at the brow.
-      const nape = (x, z) => (shell ? 0 : 0.02 * ease(x, -0.03, 0.11) * (1 - ease(z, 0.05, 0.14)))
+      const nape = (x, z) => (shell ? 0 : 0.024 * ease(x, -0.075, 0.09) * (1 - ease(z, 0.05, 0.14)))
       const cloth = new Color(crown)
       loft(
         shell ? crown : ({ x, y, z }) => {
@@ -105,7 +107,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         oval(umpire ? '#262b33' : kit.trim, 0, 0, 0.17, 0.012, 0.012, 0.007)
         // A curved bill with a dark underside and a contrasting bound edge.
         // The plate umpire wears a shorter bill under his mask.
-        const billX = plateMask ? -0.118 : -0.14
+        const billX = plateMask ? -0.118 : -0.146
         const billDepth = plateMask ? 0.052 : 0.076
         // A bill is about 18 cm wide. It was 15.5.
         const billWide = plateMask ? 0.096 : 0.11
@@ -121,7 +123,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
             ],
             40,
             (v) => {
-              v.z -= 2.35 * v.y ** 2 + 0.132 * (-v.x - 0.13)
+              v.z -= 2.35 * v.y ** 2 + BILL_DOWN * (-v.x - 0.13)
             },
           )
         if (!umpire) {
@@ -131,7 +133,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
               const a = (i - 9) * Math.PI / 18
               const x = billX - (billDepth - distance) * Math.cos(a)
               const y = (billWide - distance) * Math.sin(a)
-              return [x, y, 0.057 - 2.35 * y * y - 0.132 * (-x - 0.13)]
+              return [x, y, 0.057 - 2.35 * y * y - BILL_DOWN * (-x - 0.13)]
             })
             seam(new Color(bill).multiplyScalar(0.58), 0.0012, stitch)
           }
