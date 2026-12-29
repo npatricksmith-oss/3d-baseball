@@ -695,7 +695,7 @@ fn through_spot(d: f64) -> f64 {
 /// cutoff man of a throw through (`through_spot`) home, or to third (its own table: throws to
 /// third cross the dirt differently, Opus catch-throw re-review P3-4); or the relay man of a
 /// deep ball (`cut_spot`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Cut {
     No,
     Through,
@@ -5909,6 +5909,18 @@ fn cover_step(pos: Vec3, vel: Vec3, bag: Vec3, a: &FielderAttrs, t: f64, feed_at
     step_toward(pos, vel, bag, a, true, 0.0, f64::INFINITY)
 }
 
+/// A throw considered during one play. Use the exact coordinate and speed bits
+/// so even a small change in a moving target gets its own flight.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct ThrowLeg {
+    from: [u64; 2],
+    to: [u64; 2],
+    speed: u64,
+    cut: Cut,
+}
+
+type FeedSolutions = std::collections::BTreeMap<[u64; 5], Option<bb_physics::throw::ThrowSolution>>;
+
 struct Sim<'a> {
     inp: &'a LiveInput<'a>,
     /// Latest fact time emitted (facts never go backward, rules-spec §1.2).
@@ -5947,6 +5959,11 @@ struct Sim<'a> {
     deep_gen: u64,
     /// Who has the relay job on that ball: `ball_gen + 1` and the man (`settle_relay_man`).
     relay_man: (u64, usize),
+    /// The field and air stay fixed for the play. Only the flight time is shared,
+    /// never a player's decision, release time or read of another player.
+    leg_times: std::cell::RefCell<std::collections::BTreeMap<ThrowLeg, f64>>,
+    /// Short feeds compare several release speeds and heights from the same hand.
+    feeds: std::cell::RefCell<FeedSolutions>,
     /// `public_rank` for all nine at (time, ball, positions).
     rank_cache: std::cell::RefCell<Option<(f64, u64, [Vec3; 9], [Vec3; 9], [f64; 9])>>,
     /// `public_call_eta` for all nine at (time, ball, positions).
@@ -15050,12 +15067,22 @@ impl<'a> Sim<'a> {
         let line = aim - throw_release_point(fd.pos, aim, fd.a.throws, release_z);
         let env = throw_frame(self.inp.env, line);
         let distance = m::hypot(line.x, line.y);
-        let snap_flight = solve_throw(&env, release_z, THROW_CATCH_Z, distance, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
+        // The runner and cover can move while the same toss is weighed again.
+        // Reuse only the physics, including an unreachable throw.
+        let flight = |z, speed| {
+            let key = [line.x, line.y, distance, z, speed].map(f64::to_bits);
+            *self
+                .feeds
+                .borrow_mut()
+                .entry(key)
+                .or_insert_with(|| solve_throw(&env, z, THROW_CATCH_Z, distance, speed))
+        };
+        let snap_flight = flight(release_z, snap_speed).map_or(f64::INFINITY, |s| s.t_flight);
         let exchange = throwing::exchange_footwork_s(fd.catch_vel, to, false);
         let flip = SetUp::pivot(FLIP_S_50 * fd.a.transfer_quick / throwing::INFIELD_TRANSFER_50_S, 0.0, exchange);
         let ready = self.t.max(fd.up_at + flip.set_s);
         let (edge, pace) = self.toss_draws(by);
-        let solve = |mps: f64| solve_throw(&env, FLIP_RELEASE_Z, THROW_CATCH_Z, distance, mps);
+        let solve = |mps: f64| flight(FLIP_RELEASE_Z, mps);
         let toss = |i: u32| {
             let firmer = (FIRM_FLIP_MPS - pace).max(0.0) * f64::from(i) / f64::from(TOSS_STEPS);
             let throw = solve(pace + firmer).filter(|s| s.elev <= FLIP_MAX_ELEV)?;
@@ -15218,14 +15245,41 @@ impl<'a> Sim<'a> {
         if d == 0.0 || (env.wind == Vec3::ZERO && (cut == Cut::No || !self.inp.field.wet)) {
             return direct_time(speed, d, cut) + hop;
         }
-        let short = match cut {
-            Cut::No => return solve_throw(&throw_frame(env, line), THROW_RELEASE_Z, THROW_CATCH_Z, d, speed)
-                .map_or(f64::INFINITY, |s| s.t_flight + hop),
-            Cut::Relay => cut_spot(d),
-            Cut::Through | Cut::ThroughThird => through_spot(d),
+        // While the holder waits to throw, several races (and several ticks)
+        // can ask about the same leg. The calm-air tables above are already cheap.
+        let leg = ThrowLeg {
+            from: [from.x.to_bits(), from.y.to_bits()],
+            to: [to.x.to_bits(), to.y.to_bits()],
+            speed: speed.to_bits(),
+            cut,
         };
-        bb_physics::throw::cut_throw_time_along(env, self.inp.field, from, to,
-            THROW_RELEASE_Z, THROW_CATCH_Z, CUT_HEIGHT_M, d - short, speed)
+        *self.leg_times.borrow_mut().entry(leg).or_insert_with(|| {
+            let short = match cut {
+                Cut::No => {
+                    return solve_throw(
+                        &throw_frame(env, line),
+                        THROW_RELEASE_Z,
+                        THROW_CATCH_Z,
+                        d,
+                        speed,
+                    )
+                    .map_or(f64::INFINITY, |s| s.t_flight + hop);
+                }
+                Cut::Relay => cut_spot(d),
+                Cut::Through | Cut::ThroughThird => through_spot(d),
+            };
+            bb_physics::throw::cut_throw_time_along(
+                env,
+                self.inp.field,
+                from,
+                to,
+                THROW_RELEASE_Z,
+                THROW_CATCH_Z,
+                CUT_HEIGHT_M,
+                d - short,
+                speed,
+            )
+        })
     }
 
     /// Lead the cutoff man by the progress he can make during
@@ -16302,6 +16356,8 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         ball_gen: 0,
         deep_gen: 0,
         relay_man: (0, 5),
+        leg_times: Default::default(),
+        feeds: Default::default(),
         rank_cache: Default::default(),
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
@@ -16411,6 +16467,8 @@ impl<'a> Sim<'a> {
             ball_gen: self.ball_gen,
             deep_gen: self.deep_gen,
             relay_man: self.relay_man,
+            leg_times: Default::default(),
+            feeds: Default::default(),
             rank_cache: Default::default(),
             call_eta_cache: Default::default(),
             last_known: self.last_known.clone(),
@@ -16951,6 +17009,29 @@ mod tests {
         step(&mut st, &Input::BatContact { t: 0.4 });
         assert!(matches!(st.play, PlayState::Live(_)));
         Fixture { env: FlightEnv::default_env(), field: Field::default(), st }
+    }
+
+    #[test]
+    fn repeated_throw_times_match_fresh_solves_in_wind() {
+        let mut fx = fixture(&[]);
+        fx.env.wind = Vec3::new(3.0, -2.0, 0.0);
+        let inp = input(&fx, vec![]);
+        let mut st = fx.st.clone();
+        let sim = new_sim(&inp, &mut st);
+        let from = Vec3::new(12.0, 70.0, 0.0);
+        for speed in [35.0, 20.0, 35.0] {
+            for to in [base_pos(2), base_pos(3)] {
+                for cut in [Cut::No, Cut::Through, Cut::Relay] {
+                    let mut fresh_st = fx.st.clone();
+                    let fresh = new_sim(&inp, &mut fresh_st);
+                    let expected = fresh.leg_time(from, to, speed, cut);
+                    assert_eq!(
+                        sim.leg_time(from, to, speed, cut).to_bits(),
+                        expected.to_bits()
+                    );
+                }
+            }
+        }
     }
 
     // Owner's play, seed 3647 play 15: a bouncer that rolled past third in foul ground stayed
