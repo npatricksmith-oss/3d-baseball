@@ -69,8 +69,14 @@ test('whole games leave the PA and live action clear at normal and double speed'
           assert.ok(last <= play.duration + change.duration - .54 * rate)
           assert.equal(cue.seconds * rate, cue.length)
           const [start, duration] = musicBank[cue.track]
-          assert.ok(cue.offset >= start / 1000)
-          assert.ok(Math.abs(cue.offset + cue.seconds - (start + duration) / 1000) < 1e-6)
+          if (cue.kind === 'walkUp') {
+            const hitter = change.movers.find(m => m.kind === 'enter-batter')
+            assert.ok(cue.at >= play.duration + hitter.depart - 1e-6)
+            assert.ok(Math.abs(last - (play.duration + hitter.arrive)) < 1e-6)
+          } else {
+            assert.ok(cue.offset >= start / 1000)
+            assert.ok(Math.abs(cue.offset + cue.seconds - (start + duration) / 1000) < 1e-6)
+          }
           if (pa) assert.ok(cue.at >= pa.at + (fieldBank.pa[1] / 1000 + .4) * rate)
           if (cue.kind === 'walkUp' || cue.kind === 'rally') assert.equal(next.pitch.before.top, false)
           if (cue.kind === 'pitcher') assert.equal(play.pitch.before.top, true)
@@ -341,9 +347,14 @@ test('a rally never crowds out a home song that fits by itself', () => {
 
 function audio(t) {
   const sources = []
-  const recording = {}
+  const samples = new Float32Array(421000)
+  const recording = { sampleRate: 1000, getChannelData: () => samples }
   const context = {
     currentTime: 3,
+    createBuffer(_, size, hz) {
+      const data = new Float32Array(size)
+      return { duration: size / hz, getChannelData: () => data }
+    },
     createBufferSource() {
       const source = {
         connect(node) { source.level = node.gain; return node },
@@ -352,7 +363,15 @@ function audio(t) {
       }
       return source
     },
-    createGain: () => ({ gain: { setTargetAtTime(value) { this.value = value } }, connect() {} }),
+    createGain: () => ({
+      gain: {
+        setTargetAtTime(value) { this.value = value },
+        cancelScheduledValues() {},
+        setValueAtTime(value, at) { this.start = [value, at] },
+        linearRampToValueAtTime(value, at) { this.end = [value, at] },
+      },
+      connect(node) { this.gain.next = node.gain; return node },
+    }),
   }
   globalThis.window = { OfflineAudioContext: class { decodeAudioData() { return recording } } }
   t.after(() => { delete globalThis.window })
@@ -363,6 +382,60 @@ function audio(t) {
   music.select(play, next, change, 1)
   return { recording, sources, context, music, volume, cue }
 }
+
+test('walk-ups fade at the box through long waits, short walks, speed changes and seeks', async t => {
+  const { music, sources, context, recording } = audio(t)
+  await music.ready
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' vs ' + b)
+  const last = { ...play, pitch: { before: next.pitch.before } }
+  const tracks = new Set()
+  for (const seed of [1, 2]) for (let slot = 1; slot <= 9; slot++) {
+    const home = { ...next, batter: 256 + slot }
+    const hitter = { kind: 'enter-batter', depart: 17, arrive: 29 }
+    const relief = { duration: 42, pitchers: {}, walkUp: hitter }
+    const sides = { duration: 42, walkUpAt: 15, movers: [hitter, { arrive: 41 }] }
+    for (const [prev, plan] of [[last, relief], [play, sides]]) {
+      const song = musicCues(prev, home, plan, seed).find(c => c.kind === 'walkUp')
+      tracks.add(song.track)
+      const [start, length] = musicBank[song.track]
+      const bank = recording.getChannelData(0)
+      bank.fill(0)
+      bank.fill(1, start, start + length)
+      const end = prev.duration + hitter.arrive
+      near(song.at + song.length, end)
+      music.select(prev, home, plan, seed)
+      const tick = (at, speed = 1, skip = false) => music.update(context, {}, skip, at, speed)
+      assert.ok(tick(song.at))
+      const source = sources.at(-1)
+      assert.ok(source.loop)
+      assert.ok(source.buffer.getChannelData(0).every(v => v === 1), 'only his own recording')
+      const fade = source.level.next
+      near(source.stopAt, context.currentTime + song.length)
+      near(fade.start[1], source.stopAt - .65)
+      assert.deepEqual(fade.end, [0, source.stopAt])
+      context.currentTime += 1
+      assert.ok(tick(song.at + 1, 2))
+      assert.equal(sources.at(-1), source)
+      near(source.stopAt, context.currentTime + (song.length - 1) / 2)
+      assert.ok(tick(song.at + 1, .5))
+      near(source.stopAt, context.currentTime + (song.length - 1) * 2)
+      tick(end - 1, 1, true)
+      assert.ok(source.stopAt < context.currentTime + .05)
+      assert.ok(tick(end - 1))
+      const resumed = sources.at(-1)
+      const period = source.loopEnd - source.loopStart
+      near(resumed.startArgs[1], source.loopStart + (song.length - 1 - source.loopStart) % period)
+      near(resumed.stopAt, context.currentTime + 1)
+      assert.equal(tick(end), false)
+      assert.equal(tick(end + 1, 2), false)
+    }
+    const short = arrive => musicCues(last, home, { duration: 5, walkUp: { depart: 1, arrive } }, seed)
+    near(short(3)[0].length, 1.65)
+    assert.deepEqual(short(1.5), [])
+    assert.deepEqual(short(7).map(c => c.at + c.length), [last.duration + 5 - .55])
+  }
+  assert.equal(tracks.size, 10)
+})
 
 test('the organ takes a turn between pitches, yielding to a pinch hitter, speed or interruption', async t => {
   const { music, sources, context } = audio(t)

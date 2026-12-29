@@ -21,6 +21,12 @@ the bench can get a “Pinch hitting” call. A substitute who has already
 played defense gets his regular introduction. A new pitch or a new pitcher
 facing the same batter doesn't start another introduction.
 
+The viewer schedules the batting spot and name together on the audio
+clock. A slow picture can skip over a word without cutting it off.
+The same clock lowers the music for the call and brings it back over
+0.45 seconds. Pausing or skipping cancels pending speech. Resuming
+in the middle of a name plays just the part still to come.
+
 ## The voice
 
 OpenAI Sound generated the synthetic stadium announcer for this game.

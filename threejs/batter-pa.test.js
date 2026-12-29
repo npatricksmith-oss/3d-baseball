@@ -127,6 +127,62 @@ async function announcer(t) {
   return { pa, starts, ctx, stops }
 }
 
+test('both lineups start whole phrases and names on the audio clock across uneven draws', async t => {
+  const { pa, starts, ctx } = await announcer(t)
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' vs ' + b)
+  for (const top of [true, false]) for (let slot = 1; slot <= 9; slot++) {
+    const batter = make(100 + slot, slot, 0, names[slot], top)
+    const opening = { at: -4.95, first: true }
+    for (const first of [true, false]) for (const frames of [[.016], [.253, .041, .699], [2.5, .12, 1.7]]) {
+      const call = first ? openingIntro(batter, opening, 1) : batterIntro(old, batter, walk, 1, 1, false, true)
+      if (first) pa.select(batter, null, null, 1, { opening })
+      else pa.select(old, batter, walk, 1, { first: true })
+      const count = starts.length
+      const base = ctx.currentTime
+      const begin = first ? opening.at : old.duration
+      const changes = []
+      const gain = {
+        cancelScheduledValues() {},
+        setValueAtTime(value, at) { changes.push([value, at]) },
+        linearRampToValueAtTime(value, at) { changes.push([value, at]) },
+      }
+      let elapsed = begin
+      for (let i = 0; elapsed <= call.end + 1; i++) {
+        pa.update(ctx, {}, false, elapsed, 1, null, 0, gain)
+        const step = frames[i % frames.length]
+        ctx.currentTime += step
+        elapsed += step
+      }
+      assert.equal(starts.length - count, 2)
+      for (const [i, part] of call.parts.entries()) {
+        const [when, offset, length] = starts[count + i]
+        near(when, base + part.at - begin)
+        near(offset, part.offset)
+        near(length, part.end - part.at)
+      }
+      assert.deepEqual(changes.slice(-3).map(c => c[0]), [.32, .32, 1])
+      near(changes.at(-3)[1], base + call.at - begin)
+      near(changes.at(-1)[1], base + call.end + .45 - begin)
+    }
+  }
+})
+
+test('a change of batter, pause or speed cancels unspoken words before their start', async t => {
+  const { pa, starts, ctx, stops } = await announcer(t)
+  pa.select(old, next, walk, 4)
+  pa.update(ctx, {}, false, old.duration, 1)
+  assert.equal(starts.length, 2)
+  const sub = make(52, 1, 0, names[2])
+  pa.select(old, sub, walk, 4)
+  pa.update(ctx, {}, false, old.duration, 1)
+  assert.equal(starts[2][1], calls.pinch[0] / 1000)
+  pa.update(ctx, {}, false, old.duration, 2)
+  assert.equal(starts.length, 6)
+  pa.update(ctx, {}, true, old.duration, 2)
+  assert.equal(stops.length, starts.length)
+  assert.ok(stops.every((stop, i) => stop < starts[i][0]))
+})
+
 test('a close game lifts the home introduction, with the song under the call and a cheer after the name', async t => {
   const hot = structuredClone(next)
   Object.assign(hot.pitch.before, { inning: 9, bases: [null, 2, 3] })
@@ -141,17 +197,17 @@ test('a close game lifts the home introduction, with the song under the call and
   const update = (at, skip = false) => pa.update(ctx, {}, skip, at, 1, levels, .9)
   assert.equal(update(plan.at + .2), .32)
   assert.ok(levels.applause > 0)
-  assert.equal(starts.length, 1)
+  assert.equal(starts.length, 2)
   update(plan.at + .3)
-  assert.equal(starts.length, 1)
+  assert.equal(starts.length, 2)
   update(plan.at + .4, true)
-  assert.equal(stops.length, 1)
+  assert.equal(stops.length, 2)
   update(plan.at + .4)
-  assert.ok(Math.abs(starts.at(-1)[1] - plan.parts[0].offset - .4) < 1e-7)
+  assert.ok(Math.abs(starts.at(-2)[1] - plan.parts[0].offset - .4) < 1e-7)
   assert.equal(update(plan.end + 1), 1)
   assert.ok(levels.cheer > .3)
   pa.select(old, next, walk, 4)
-  assert.equal(stops.length, 2)
+  assert.equal(stops.length, 4)
 })
 
 test('intermission music can continue softly under a visiting name without a personal walk-up', async t => {
@@ -198,10 +254,11 @@ test('a speed change cannot replay the current word or a completed introduction'
   update(fast.at + .4, 2)
   update(fast.at + .4, 1)
   assert.equal(stops.length, count)
-  assert.equal(starts.length, fast.parts.length + 1)
+  assert.equal(starts.length, 2 * fast.parts.length)
   const name = fast.parts.at(-1)
   update(fast.at + .4 + (name.at - fast.at - .4) / 2 + .1, 1)
-  assert.ok(Math.abs(starts.at(-1)[1] - name.offset - .1) < 1e-6)
+  assert.equal(starts.length, 2 * fast.parts.length)
+  assert.equal(starts.at(-1)[1], name.offset)
 })
 
 test('an opening name cannot spill into the pitch after speeding up', async t => {
