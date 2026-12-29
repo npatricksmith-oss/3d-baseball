@@ -2032,6 +2032,29 @@ Three faults that a first look at the men in play showed, each measured on the m
   the skull and it is 20 cm wide. But its sides were straight up to 12 cm and its top flat, as a bucket. The dome is
   round now. The catcher's shell is as it was, for its ribs.
 
+## The cloth of the shoulder in a throw
+
+In a throw at its release, the line between the shirt and the cloth of the shoulder was torn, with small flaps. The
+cloth next to the armhole had a share of the sleeve's motion (4% in its last row). An arm that goes up by 120 degrees
+pulled that row across the edge of the armhole and through the shirt, and two surfaces that cross at a small angle
+give a ragged line. The last quarter of the cloth now moves with the shirt only (`WITH_SHIRT` in `shoulder.js`). A
+share of 0.6 put a dent in a batter's shoulder; 0.87 left the flaps.
+
+**Still different:** a lobe of cloth in front of the armpit of a raised arm.
+
+## The catcher's chest protector
+
+Compared with photos of catchers from the front, the side and behind (reference only), three parts were wrong
+(`catcher-gear.js`). The harness on the back was two bands 3 to 4 cm thick that went across the number; it is now
+straps 2 cm thick that go down outside the digits to one cross strap below them, as a real harness does. The pad's
+top rows were vertical and stood 3 to 4 cm off the upper chest, since the shirt goes back to the collar there; they
+now have the shirt's slope. For a club without a gear colour the top band of the pad had the shirt's colour, so the
+pad seemed to end a hand below the collar; it has the pad's colour now, and the piping stays in the trim colour. The
+shoulder caps are smaller.
+
+**Still different:** a real pad has a tongue below the belt and separate flaps at the shoulders; the straps do not
+move on the cloth when the catcher throws.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour

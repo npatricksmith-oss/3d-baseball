@@ -3,9 +3,13 @@
 const lining = '#171c26'
 const steel = '#929ba5'
 
+// Half the thickness of a strap of the harness, m.
+const STRAP = 0.011
 export function chestProtector({ loft, seam, oval }, kit, far) {
   const shell = kit.gear ?? kit.dark
-  const accent = kit.gear ? kit.trim : kit.primary
+  // The yoke had the colour of the shirt when the club has no gear colour. The pad then seemed
+  // to end a hand below the collar. It has the pad's colour there; the piping stays in the trim.
+  const accent = kit.gear ? kit.trim : shell
   // Wrap around the ribs. The sides rise into the shoulder straps, leaving
   // a scoop under the throat. The centre stands clear of the shirt buttons.
   const wrap = (v) => {
@@ -17,27 +21,31 @@ export function chestProtector({ loft, seam, oval }, kit, far) {
   const outline = [
     [0.128, 0.014, 0.086, -0.175], [0.147, 0.021, 0.129, -0.174],
     [0.273, 0.024, 0.164, -0.166], [0.385, 0.027, 0.192, -0.185],
-    [0.446, 0.026, 0.19, -0.18], [0.492, 0.022, 0.153, -0.155],
-    [0.506, 0.013, 0.134, -0.15],
+    // Above the chest the pad goes back to the collar with the shirt. Its top stood 3 to 4 cm
+    // off the upper chest, since the shirt has that slope.
+    [0.446, 0.026, 0.19, -0.163], [0.492, 0.022, 0.153, -0.128],
+    [0.506, 0.013, 0.134, -0.113],
   ]
   loft(shell, outline, far ? 12 : 32, wrap)
   for (const s of [-1, 1]) {
-    // A continuous harness closes behind the ribs, leaving the number free.
-    seam(shell, 0.016, [
-      [-0.127, s * 0.15, 0.27], [0, s * 0.204, 0.259],
-      [0.131, s * 0.107, 0.26], [0.149, 0, 0.255],
+    // A continuous harness closes behind the ribs, leaving the number free. Its straps are
+    // webbing that lies on the shirt, outside the number. They were round beams 3 to 4.5 cm
+    // thick, across the digits, and stood above the shoulder as a handle.
+    seam(shell, STRAP, [
+      [-0.122, s * 0.146, 0.27], [0, s * 0.199, 0.259],
+      [0.124, s * 0.128, 0.26], [0.143, 0, 0.255],
     ])
-    seam(shell, 0.022, [
-      [0.132, s * 0.107, 0.26], [0.12, s * 0.124, 0.43],
-      [0.082, s * 0.137, 0.51], [0, s * 0.142, 0.549],
-      [-0.082, s * 0.136, 0.503], [-0.15, s * 0.12, 0.424],
+    seam(shell, STRAP, [
+      [0.124, s * 0.128, 0.26], [0.113, s * 0.134, 0.43],
+      [0.085, s * 0.14, 0.505], [0, s * 0.142, 0.552],
+      [-0.092, s * 0.136, 0.5], [-0.135, s * 0.12, 0.43],
     ])
-    oval(shell, -0.074, s * 0.193, 0.489, 0.069, 0.097, 0.077, 0, -s * 0.38)
+    oval(shell, -0.074, s * 0.193, 0.489, 0.058, 0.085, 0.064, 0, -s * 0.38)
   }
   // Overlapping rows of foam with rolled edges and a contrasting yoke.
   for (const [z, x, w] of [
     [0.17, -0.192, 0.119], [0.226, -0.189, 0.132], [0.282, -0.191, 0.146],
-    [0.338, -0.202, 0.157], [0.394, -0.211, 0.17], [0.45, -0.203, 0.166],
+    [0.338, -0.202, 0.157], [0.394, -0.211, 0.17], [0.45, -0.186, 0.166],
   ]) {
     const yoke = z === 0.45
     if (far && !yoke) continue
@@ -50,7 +58,7 @@ export function chestProtector({ loft, seam, oval }, kit, far) {
   for (const s of [-1, 1]) {
     seam(kit.trim, 0.004, outline.map(([z, , w, x]) =>
       [x - 0.004 + 1.65 * w ** 2, s * w, z + Math.max(0, z - 0.46) * 4 * w]))
-    seam(accent, 0.007, [[-0.157, s * 0.146, 0.45], [-0.14, s * 0.207, 0.498], [-0.09, s * 0.261, 0.49]])
+    seam(accent, 0.007, [[-0.14, s * 0.146, 0.45], [-0.125, s * 0.207, 0.498], [-0.09, s * 0.261, 0.49]])
   }
 }
 
