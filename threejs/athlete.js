@@ -181,6 +181,47 @@ function tuckedArm({ geometry, skeleton, name }) {
   position.needsUpdate = true
 }
 
+// The base shirt has short sleeves of its own. Behind the armpit its sleeve came out between
+// the jersey and the sleeve, as a smooth patch without weave. It is always under the cloth:
+// make it thin round the bone of the upper arm, as the arm is (tuckedArm).
+function tuckedSleeves({ geometry, skeleton }) {
+  if (tucked.has(geometry)) return
+  tucked.add(geometry)
+  const { position } = geometry.attributes
+  const v = new Vector3()
+  for (const side of ['_l', '_r']) {
+    const rest = (joint) => {
+      const i = skeleton.bones.findIndex((bone) => bone.name === joint + side)
+      return new Vector3().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
+    }
+    const elbow = rest('lowerarm')
+    const along = rest('upperarm').sub(elbow)
+    const length = along.length()
+    along.normalize()
+    for (let i = 0; i < position.count; i++) {
+      const t = v.fromBufferAttribute(position, i).sub(elbow).dot(along) / length
+      const out = v.addScaledVector(along, -t * length)
+      const thin = SLEEVE_TUCK * ease(t, 0.2, 0.37) * (1 - ease(t, 1.02, 1.3)) * (1 - ease(out.length(), 0.11, 0.17))
+      if (thin <= 0) continue
+      position.setXYZ(i, ...out.multiplyScalar(-thin).add(new Vector3().fromBufferAttribute(position, i)).toArray())
+    }
+  }
+  position.needsUpdate = true
+  // The part that goes with the arm is not drawn: when the arm went up, it came out through
+  // the cloth of the shoulder as a ball (shoulder.js has that cloth, closed from sleeve to shirt).
+  const { index, attributes: { skinIndex, skinWeight } } = geometry
+  const arm = skeleton.bones.map((bone) => /^(upperarm|lowerarm|hand)/.test(bone.name))
+  const withArm = (i) => [0, 1, 2, 3].reduce((sum, k) => sum + (arm[skinIndex.getComponent(i, k)] ? skinWeight.getComponent(i, k) : 0), 0)
+  const kept = []
+  for (let i = 0; i < index.count; i += 3) {
+    const face = [0, 1, 2].map((k) => index.getX(i + k))
+    if (face.every((j) => withArm(j) < WITH_ARM)) kept.push(...face)
+  }
+  geometry.setIndex(kept)
+}
+const SLEEVE_TUCK = 0.4
+const WITH_ARM = 0.08
+
 // The jersey is a mesh of its own over this one, which only fills in the shoulders. Lower
 // down it would come out over the belt when a man bends.
 function shouldersOnly(geometry) {
@@ -371,6 +412,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
   shouldersOnly(pieces.Shirt.geometry)
+  tuckedSleeves(pieces.Shirt)
   shortHair(pieces.Hair.geometry)
   neckSlope(pieces.Face.geometry)
   const materials = {

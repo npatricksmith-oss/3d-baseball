@@ -3,6 +3,7 @@ import { chestProtector } from './catcher-gear.js'
 import { layout, onCloth, pinstripes, ribbon, sew } from './lettering.js'
 import { ease, lerp } from './motion.js'
 import { garment, part } from './shapes.js'
+import { inArmhole, onArmhole } from './shoulder.js'
 
 export const kits = [
   { primary: '#194887', trim: '#81d1f2', dark: '#11253e', pants: '#f4f1e7' },
@@ -347,6 +348,17 @@ export function pinColor(kit) {
   return new Color(kit.primary).lerp(new Color(kit.numeral), 0.42)
 }
 // Two rows close together keep a color change sharp.
+// More rings of cloth over the top of the shoulders, with the same shape. There the rows of the
+// pattern are 4 cm apart on the cloth, and the edge of an armhole (shoulder.js) that goes
+// across such a wide ring has teeth.
+function fineTop(rows) {
+  return rows.flatMap((row, i) => {
+    const next = rows[i + 1]
+    if (!next || next[0] <= 0.5) return [row]
+    const parts = Math.ceil((next[0] - row[0]) / 0.004)
+    return Array.from({ length: parts }, (_, k) => row.map((v, j) => v + (((next[j] ?? 0) - (v ?? 0)) * k) / parts))
+  })
+}
 function splitAt(rows, z) {
   const i = rows.findIndex(([h]) => h > z)
   const a = rows[i - 1], b = rows[i]
@@ -543,7 +555,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
       // The shadow of the head is on the collar, not on the top of the shoulders.
       const shade = 1 - 0.23 * gather * (0.5 + 0.5 * tension) - 0.35 * ease(z, 0.487, 0.558) * (1 - ease(Math.abs(y), 0.07, 0.13))
       return dye.multiplyScalar(shade)
-    }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, (v, angle) => {
+    }, fineTop(yokeTint ? splitAt(shirt, YOKE_Z) : shirt), 48, (v, angle) => {
       drape(v, angle)
       // Tuck the top of the chest beneath the crew neck.
       if (!kit.umpire) v.z = belowNeckband(v.x, v.y, v.z - 0.007 * ease(v.z, 0.526, 0.56) * ease(-v.x, 0, 0.04), 0.005)
@@ -661,7 +673,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
-  const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, ({ x, y, z }) => {
+  const weights = ({ x, y, z }) => {
     // Over the belly it stays with the belt for longer, so that it folds under the ribs
     // when he bends, not over the belt. A catcher's pad holds his shirt flat there.
     const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
@@ -670,11 +682,98 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     const [low, middle, high] = [ease(z, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(z, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(z, 0.28 + 0.4 * belly, 0.41)]
     const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
-  })
+  }
+  const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, weights)
   body.parent.name = 'jersey'
-  shapeJersey(body.parent.geometry, style.body, catcher, shirtRows(catcher))
+  const { geometry } = body.parent
+  // The cloth of the shirt is the first piece of the jersey: one ring of points for each row.
+  // The cloth over a shoulder (shoulder.js) starts on it, and moves with it there.
+  const rings = fineTop(kit.cut === 'yoke' ? splitAt(shirtRows(catcher), YOKE_Z) : shirtRows(catcher))
+  const pattern = far ? null : geometry.attributes.position.array.slice()
+  shapeJersey(geometry, style.body, catcher, shirtRows(catcher))
+  const shirt = far ? null : { at: clothAt(geometry, pattern, rings.map((row) => row[0])), weights, bones: [hem, loin, ribs, body, left, right] }
+  if (shirt) cutArmholes(geometry, pattern, rings, shirt, shirtRows(catcher))
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
-  return { hem, back: [[loin, LOIN], [ribs, RIBS], [body, SHIRT]], body, shoulders: [left, right], waist, folds }
+  return { hem, back: [[loin, LOIN], [ribs, RIBS], [body, SHIRT]], body, shoulders: [left, right], waist, folds, shirt }
+}
+
+// The shirt has a hole for each arm, and the cloth of the shoulder (shoulder.js) starts on its
+// edge. With the shirt whole under that cloth, the two were one above the other for some
+// centimetres, and their line had teeth. The cloth of the shirt ends in points that are exactly
+// on the edge. Trim that is all inside the hole goes too.
+function cutArmholes(geometry, pattern, rings, shirt, rows) {
+  const { index, attributes: { position, normal, color, skinIndex, skinWeight } } = geometry
+  const heights = rings.map((row) => row[0])
+  const cloth = CLOTH_STRIDE * rings.length
+  const rowAt = (z) => {
+    const found = rows.findIndex((row) => row[0] >= z)
+    const i = Math.max(1, found < 0 ? rows.length - 1 : found)
+    const a = rows[i - 1], b = rows[i]
+    const u = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0])))
+    return [1, 2, 3].map((k) => (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u)
+  }
+  // Where each point is in the pattern: columns from the side seam of its own side, and height.
+  const place = (i) => {
+    if (i < cloth) {
+      const column = i % CLOTH_STRIDE
+      return [column <= 24 ? column - 12 : column - 36, heights[Math.floor(i / CLOTH_STRIDE)], column <= 24 ? 1 : -1]
+    }
+    const [x, y, z] = [0, 1, 2].map((k) => pattern[3 * i + k])
+    const [deep, wide, middle] = rowAt(z)
+    return [(Math.atan2(Math.abs(y) / wide, (x - middle) / deep) / (2 * Math.PI)) * 48 - 12, z, Math.sign(y) || 1]
+  }
+  const inside = new Float32Array(position.count)
+  for (let i = 0; i < position.count; i++) {
+    const [columns, z] = place(i)
+    inside[i] = z > 0.25 ? inArmhole(columns, z) : 2
+  }
+  const kept = [], edge = new Set()
+  for (let i = 0; i < index.count; i += 3) {
+    const face = [0, 1, 2].map((k) => index.getX(i + k))
+    if (face.every((j) => inside[j] < 1)) continue
+    kept.push(...face)
+    for (const j of face) if (inside[j] < 1 && j < cloth) edge.add(j)
+  }
+  geometry.setIndex(kept)
+  for (const i of edge) {
+    const [columns, z, side] = place(i)
+    const [toColumns, toZ] = onArmhole(columns, z)
+    const point = shirt.at((side > 0 ? 12 : 36) + toColumns, toZ)
+    position.setXYZ(i, ...point.position.toArray())
+    normal.setXYZ(i, ...point.normal.toArray())
+    color.setXYZ(i, ...point.color.toArray())
+    const four = shirt.weights(point.pattern).map((w, j) => [w, j]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, 4)
+    const sum = four.reduce((total, [w]) => total + w, 0)
+    skinIndex.setXYZW(i, ...four.map(([, j]) => j))
+    skinWeight.setXYZW(i, ...four.map(([w]) => w / sum))
+  }
+}
+
+// A point of the shirt's cloth: `column` goes round the body (0 at the middle of the back, 12 at
+// the right side, 24 at the front, 36 at the left side) and `z` is the height of the pattern
+// above the belt. It gives where the point is now, which way the cloth faces there, its colour,
+// and where it was in the pattern, which is what its skin weights come from.
+const CLOTH_SIDES = 48
+const CLOTH_STRIDE = CLOTH_SIDES + 1
+function clothAt(geometry, pattern, heights) {
+  // As the cloth is now: the armholes are cut after this.
+  const [position, normal, color] = ['position', 'normal', 'color'].map((name) => ({ array: geometry.attributes[name].array.slice() }))
+  const read = (array, i) => new Vector3(array[3 * i], array[3 * i + 1], array[3 * i + 2])
+  return (column, z) => {
+    const found = heights.findIndex((h) => h >= z)
+    const row = Math.max(1, found < 0 ? heights.length - 1 : found)
+    const v = Math.max(0, Math.min(1, (z - heights[row - 1]) / (heights[row] - heights[row - 1])))
+    const turn = ((column % CLOTH_SIDES) + CLOTH_SIDES) % CLOTH_SIDES
+    const first = Math.floor(turn), u = turn - first
+    // Each square of the cloth is two triangles: stay on the one the point is in.
+    const blend = (array) => {
+      const [a, b, c, d] = [[row - 1, first], [row - 1, first + 1], [row, first], [row, first + 1]].map(([r, c]) => read(array, r * CLOTH_STRIDE + c))
+      return u + v <= 1
+        ? a.clone().addScaledVector(b.sub(a), u).addScaledVector(c.sub(a), v)
+        : d.clone().addScaledVector(c.sub(d), 1 - u).addScaledVector(b.sub(d), 1 - v)
+    }
+    return { position: blend(position.array), normal: blend(normal.array).normalize(), color: blend(color.array), pattern: blend(pattern) }
+  }
 }
 
 // How much lower the collar is at the throat than at the back of the neck, m.
