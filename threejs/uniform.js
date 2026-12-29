@@ -395,11 +395,16 @@ export function pinColor(kit) {
 // More rings of cloth over the top of the shoulders, with the same shape. There the rows of the
 // pattern are 4 cm apart on the cloth, and the edge of an armhole (shoulder.js) that goes
 // across such a wide ring has teeth.
+// The heights between which the folds at the waist are. A fold is 6 cm from top to top, and
+// the rows of the pattern there are 1 to 2 cm apart: on the short side of a man who leans, the
+// folds were a line of teeth in his outline. With rows 6 mm apart a fold is a round wave.
+const WAIST_FOLDS = [0.089, 0.27]
 function fineTop(rows) {
   return rows.flatMap((row, i) => {
     const next = rows[i + 1]
-    if (!next || next[0] <= 0.5) return [row]
-    const parts = Math.ceil((next[0] - row[0]) / 0.004)
+    const waist = next && row[0] >= WAIST_FOLDS[0] && next[0] <= WAIST_FOLDS[1]
+    if (!next || (next[0] <= 0.5 && !waist)) return [row]
+    const parts = Math.ceil((next[0] - row[0]) / (waist ? 0.006 : 0.004))
     return Array.from({ length: parts }, (_, k) => row.map((v, j) => v + (((next[j] ?? 0) - (v ?? 0)) * k) / parts))
   })
 }

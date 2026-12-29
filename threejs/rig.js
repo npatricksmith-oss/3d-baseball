@@ -12,7 +12,7 @@ import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
 import { backCurve, chestTop, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
-import { shoulderCloth, SLEEVE, SLEEVE_TOP, sleeveCrease } from './shoulder.js'
+import { HEM, shoulderCloth, SLEEVE, SLEEVE_TOP, sleeveCrease } from './shoulder.js'
 import { seatWeb } from './seat.js'
 import { pinstripes } from './lettering.js'
 import { headgear, helmetPivot } from './head.js'
@@ -182,17 +182,17 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove, shirt) {
     // to the shirt.
     const rows = SLEEVE.filter((row) => row[0] <= SLEEVE_TOP)
     const crease = sleeveCrease(side)
-    loft(cloth(fabric, 0.043, 0.22), rows, 24, crease)
-    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.098, 0.362)
+    loft(cloth(fabric, HEM - 0.015, 0.22), rows, 24, crease)
+    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.112, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.065, 0.0735, 0.0725, -0.004],
-      [0.075, 0.0745, 0.0732, -0.004],
+      [HEM + 0.007, 0.0733, 0.0722, -0.004],
+      [HEM + 0.016, 0.0743, 0.0729, -0.003],
     ], 24, crease)
     if (!kit.umpire) {
       loft(ivory, [
-        [0.086, 0.0755, 0.0738, -0.003],
-        [0.095, 0.076, 0.0742, -0.003],
+        [HEM + 0.026, 0.0755, 0.0738, -0.002],
+        [HEM + 0.034, 0.0764, 0.0746, -0.001],
       ], 24, crease)
     }
   }, false, true)

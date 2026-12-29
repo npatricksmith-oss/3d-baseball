@@ -2202,6 +2202,33 @@ swell is above the belt and not on it), and the ledge where the cloth comes out 
 the ledge 8 mm lower the cloth hid half of the buckle. At the front the roll is 0.6 as full: it stays with the belt
 when a man bends forward, and a full one hung in front of his thighs as a lip (checker round 21).
 
+## Sleeve length
+
+Two fresh checkers in a row (rounds 22 and 24) named the sleeves first: the hem was at the elbow, so the short
+sleeve looked like a three-quarter sleeve, at game distance too. Measured on the standing model, the hem was 86%
+of the way from the top of the shoulder to the elbow. On nine photos of real players (the owner's pictures and
+Flickr and Commons photos of the reference set) the hem is 60% to 85% of the way down, and most are near 70% to
+75%. The owner's own side photo has a long sleeve, almost to the elbow.
+
+- The hem is now 10 cm above the elbow, 78% of the way down (`HEM` in `shoulder.js`; it was 6 cm above the
+  elbow): in the range of the photos, and still a long, loose sleeve. The sleeve is as wide as before (44 cm
+  round at the hem), and the rows above 13 cm are not changed.
+- The two stripes above the hem, the shade inside the sleeve and the start of the pinstripes go up with the hem
+  (`armModel` in `rig.js`).
+- The far body is not changed: its sleeve already ends at 77% of the upper arm (`SLEEVE_END` in `distance.js`).
+- The mitt's place at a dive tag was fitted again to the shorter sleeve (`TAG_OFF`, `TAG_OFF_SLEEVE`,
+  `TAG_OFF_STATURE` in `tags.js`). For each of the 294 cases of `rig.test.js` the offset at which the mitt
+  touches at the recorded time, and the offset at which it touches 1 ms early, were found by halving; the
+  constants are those with the most room in all cases (7 mm to spare on each side; the old ones had 2 mm).
+
+## Folds at the waist of a man who leans
+
+The folds of the shirt are 6 cm from top to top, and the rows of the shirt's pattern at the waist were 1 to 2 cm
+apart. On the short side of a man who leans, as a pitcher at release, the folds were a line of teeth in his
+outline, and the side piping went in a zigzag. The rows between 9 cm and 27 cm above the hem are now 6 mm apart
+(`WAIST_FOLDS`, `fineTop` in `uniform.js`), so a fold is a round wave. The change shows from 2 m or nearer. A
+standing man does not change.
+
 ## The catcher's pad in a squat
 
 A fresh checker (round 20) saw the chest protector as a dark mass whose rows did not show. With each row of foam
