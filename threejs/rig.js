@@ -135,6 +135,11 @@ const HEAD_AHEAD = -0.01
 export const BACK_RISE = 0.055
 const YOKE_SHARE = 0.5
 
+// How far the head of the sleeve is behind the middle of the arm, m. With the head on the
+// middle, its front stood 2.5 cm in front of the chest beside it and its back was 1 cm inside
+// the back of the shoulder. The step at the front gave a hard fold between sleeve and chest.
+const HEAD_BACK = 0.014
+
 function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
@@ -165,19 +170,19 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
       [0.108, 0.075, 0.073, -0.001],
       [0.135, 0.076, 0.074, 0.001],
       [0.19, 0.081, 0.078, 0.002],
-      [0.241, 0.085, 0.08, -0.003],
-      [0.252, 0.085, 0.08],
-      [0.286, 0.088, 0.083],
-      [0.318, 0.091, 0.085],
+      [0.241, 0.085, 0.08, 0.003],
+      [0.252, 0.085, 0.08, 0.005],
+      [0.286, 0.088, 0.083, 0.01],
+      [0.318, 0.091, 0.085, HEAD_BACK],
       // The head of the sleeve is round over the muscle of the shoulder, 3 cm above where it
       // was: the top of a real shoulder is 4 cm above the joint, and ours was level with it.
-      [0.342, 0.09, 0.085],
-      [0.37, 0.089, 0.085],
-      [0.398, 0.085, 0.081],
-      [0.422, 0.076, 0.072],
-      [0.44, 0.062, 0.058],
-      [0.451, 0.04, 0.037],
-      [0.455, 0.015, 0.014],
+      [0.342, 0.09, 0.085, HEAD_BACK],
+      [0.37, 0.089, 0.085, HEAD_BACK],
+      [0.398, 0.085, 0.081, HEAD_BACK],
+      [0.422, 0.076, 0.072, HEAD_BACK],
+      [0.44, 0.062, 0.058, HEAD_BACK],
+      [0.451, 0.04, 0.037, HEAD_BACK],
+      [0.455, 0.015, 0.014, HEAD_BACK],
     ]
     const crease = (v, a) => {
       // Three wide, soft folds hang from the shoulder to the hem. They were six narrow ones.

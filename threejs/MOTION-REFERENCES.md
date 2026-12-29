@@ -1793,6 +1793,8 @@ not.
 - Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
 - The far body is a simple shape for men who are small in the picture.
 
+The hard fold between sleeve and chest was a step, not light: the front of the sleeve head stood 2.5 cm in front of the chest beside it (shirt 9 to 10 cm in front of the middle at 16 to 18 cm from the middle line, sleeve 11 cm), and its back was 1 cm inside the back of the shoulder. The sleeve head is now 1.4 cm farther back (`HEAD_BACK`, `rig.js`), so its front is level with the chest. Two trials that changed only the light (normals of the sleeve and of the shirt at the join) gave no visible change and are out.
+
 A trial that held the chest and the back flat into a deeper sleeve head, to hide the fold between sleeve and chest, made a lump at each side of the chest. It is out.
 
 ## The far body
