@@ -202,8 +202,8 @@ test('the incoming lineup chooses the whole delivery, even after a seek or chang
           const count = starts.length
           pa.update(ctx, {}, true, at, rate)
           assert.equal(pa.update(ctx, {}, false, at, rate), .32)
-          assert.equal(starts.length, count + 1)
-          const { buffer, offset, duration } = starts.at(-1)
+          assert.equal(starts.length, count + intro.parts.filter(p => p.end > at).length)
+          const { buffer, offset, duration } = starts[count]
           if (part.pair) assert.ok(buffer.getChannelData(0).every(x => x === (expected ? .25 : .5)))
           else assert.equal(buffer.file, file)
           assert.ok(Math.abs(offset - part.offset - .1) < 1e-6)

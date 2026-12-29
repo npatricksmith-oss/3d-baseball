@@ -84,6 +84,13 @@ const LONG_HEM = -0.45
 // How deep the folds above an open hem are, and how much lower the hem is at the heel, m.
 const HEM_FOLD = 0.005, HEM_HEEL = 0.042
 
+// How far above and below the kneecap the cloth turns from the thigh to the shin, m. With 14 cm
+// a bent leg was a hose with no knee.
+const KNEE_BEND = 0.05
+// How far the cloth below the seat hangs behind the thigh, m.
+const SEAT_SLACK = 0.014
+// How far the kneecap stands out in front, m.
+const KNEECAP = 0.007
 export function trousers(parent, style, kit, side, tapered = false) {
   const hem = style.socks ? -0.144 : LONG_HEM
   function cut({ add, loft, seam }) {
@@ -186,6 +193,9 @@ export function trousers(parent, style, kit, side, tapered = false) {
     const drapeLeg = (v, theta) => {
       seat(v, theta)
       const depth = Math.cos(theta)
+      // Below the seat the cloth hangs down to the back of the thigh. It went in under the
+      // buttock as tights do, and the seat stood out sharply in the side view.
+      if (!kit.umpire) v.x += SEAT_SLACK * Math.max(0, depth) ** 2 * ease(v.z, 0.1, 0.27) * (1 - ease(v.z, 0.3, 0.385))
       if (open && v.z < hem + 0.2) {
         const height = v.z - hem
         const stack = Math.sin(190 * height + 1.6 * Math.sin(theta + 0.9)) * (1 - ease(height, 0.03, 0.13)) * ease(height, 0, 0.012)
@@ -197,13 +207,17 @@ export function trousers(parent, style, kit, side, tapered = false) {
       }
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =
-        0.006 *
+        0.0035 *
         wave *
         (1 - Math.abs(Math.sin(theta)) ** 6) *
-        (1 - ease(Math.abs(v.z), 0.092, 0.19)) *
-        (0.75 + 0.25 * depth)
+        (1 - ease(Math.abs(v.z), 0.06, 0.14)) *
+        // The folds are behind the knee. On its front the cloth is tight: folds there made the
+        // outline of a bent leg wavy, as a stuffed hose.
+        ease(depth, -0.35, 0.6)
       v.x += depth * fold
       v.y += Math.sin(theta) * fold
+      // The kneecap, under the cloth.
+      v.x -= KNEECAP * Math.max(0, -depth) ** 2 * Math.exp(-(((v.z - 0.008) / 0.034) ** 2))
     }
     loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, drapeLeg)
     if (kit.cut === 'pins' && kit.pants === kit.primary)
@@ -222,8 +236,8 @@ export function trousers(parent, style, kit, side, tapered = false) {
     )
   }
   const bones = garment(parent, cut, 4, ({ x, y, z }) => {
-    const low = 1 - ease(z, -0.14, 0)
-    const high = ease(z, 0, 0.14)
+    const low = 1 - ease(z, -KNEE_BEND, 0)
+    const high = ease(z, 0, KNEE_BEND)
     // The middle of the seat stays with the belt, so that a stride does not open it.
     const rear = ease(x, 0.04, 0.13) * (1 - ease(Math.abs(y + side * MIDDLE), 0.02, 0.13))
     const belt = ease(z, 0.262 - 0.03 * rear, 0.43 - 0.085 * rear)
@@ -679,10 +693,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
       oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
     if (style.number != null) jerseyBack(add, style, mirror, kit, shirt, catcher)
-    if (catcher) chestProtector({ loft, seam, oval }, kit, false)
+    if (catcher) chestProtector({ loft, seam, oval }, kit, false, shirt)
   }
   // In wide shots the Field mesh already supplies the shirt and belt.
-  const draw = far ? (tools) => chestProtector(tools, kit, true) : jersey
+  const draw = far ? (tools) => chestProtector(tools, kit, true, shirtRows(true)) : jersey
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
