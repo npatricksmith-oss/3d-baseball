@@ -2168,6 +2168,32 @@ a ladder on the belly.
 **Still different:** the pad is one dark colour with thin trim at its sides; real pads have panels with edges in
 a second colour, and flat shoulder caps.
 
+## The catcher's chest protector and harness against photos
+
+A fresh checker (round 21) put our catcher beside twelve photos of real catchers, front and back (reference set,
+not in the repository). Three more fresh checks followed, one after each change.
+
+- **The harness was an "H".** Two upright straps stood beside the digits, a frame round the number. On real
+  harnesses the two shoulder straps come together between the shoulder blades and one strap goes down to the band
+  round the ribs, across the number: a "Y". Ours joins at the middle of the number (`JOIN`) on the near and the far
+  body, and the near body has a flat pad there.
+- **The webbing was 2 cm wide,** a thin line at a game camera. It is 3.7 cm: seven cords so near to each other that
+  the strap is flat. Four cords further apart showed as a bundle of cords. The band round the back is 3 cm.
+- **The straps go over the shoulder beside the neck** (`NECK_SIDE`), not at the shoulder point. At the shoulder
+  point the cloth turns so quickly that the cords came apart into loose tips.
+- **The pad was a slab 5 cm deep whose rows stood 6 to 7 cm off the chest.** The near pad lies on the shirt, 2.4 cm
+  deep (`THICK`) with rows of foam 1.2 cm more (`FOAM`). Its top is 5 cm higher, at the base of the throat, and its
+  lower end is 1 cm higher.
+- **The dark pad had no edge on the dark undershirt.** One binding in the trim colour goes up each side and across
+  the top, round the throat.
+
+**Tried, worse:** a flat plate for the shoulder cap on top of the shoulder. Its edge in the folds of the cloth was
+ragged. The cap is a round pod again, a little higher and smaller. A part that is half in the cloth has a clean
+edge only if it is thick enough to cross the cloth in one line.
+
+**Still different:** the pad is one dark colour without panels in a second colour; the caps are pods in front of
+the shoulder, where real caps lie on top of it; the far body keeps its old pad and caps.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
