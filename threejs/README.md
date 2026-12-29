@@ -41,9 +41,10 @@ has loaded.
   **Mute**, and **Stadium** volume controls. It sets **playback speed**, the **break between halves**
   (0 to 30 real seconds; default 5 s, 0 skips the wait), **mute**, **master volume**, **crowd volume**
   (ambient murmur, cheers, chants, aisle and vendor cues without changing wind, rain, field impacts or
-  PA announcements), and **umpire and fielder voice calls**. **Away** and **Home** team choices appear
-  when a league is loaded and swap if you pick the same club twice; starting a new exhibition game with
-  custom teams from Settings is not supported yet (use **League** for club and practice games).
+  PA announcements), and **umpire and fielder voice calls**. In the launcher, **Away** and **Home**
+  list all 30 clubs, swap if you pick the same club twice, and **Start new game** simulates and loads
+  a full exhibition game at the home club's ballpark (in a static Vite build without the launcher,
+  team choices appear when a league is open and cannot start a new exhibition game).
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).

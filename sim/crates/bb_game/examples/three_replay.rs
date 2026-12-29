@@ -3,7 +3,11 @@ use bb_game::{game::Game, park, timeline, weather::Conditions};
 use bb_league::{
     attr::Attr,
     bootstrap::Person,
-    exhibition::{BATTING, Exhibition, FIELDING, PITCHING, RUNNING, exhibition, shown},
+    exhibition::{
+        BATTING, Exhibition, FIELDING, PITCHING, RUNNING, exhibition, exhibition_matchup, shown,
+    },
+    player::TeamId,
+    teams::{Team, default_teams},
 };
 use bb_schema::tl;
 use serde_json::{Value, json};
@@ -17,8 +21,69 @@ mod export;
 use body::{Athlete, Figure, dress, figures, physique};
 use export::{inning, pitch_catches, replay, slides, whole_game};
 
+fn team_catalog() -> Vec<Value> {
+    default_teams()
+        .into_iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "name": t.name(),
+                "code": t.abbr,
+                "city": t.city,
+                "nickname": t.nickname,
+            })
+        })
+        .collect()
+}
+
+fn kits_json(chosen: &[Team; 2]) -> [Value; 2] {
+    [0, 1].map(|side| {
+        let team = &chosen[side];
+        let kit = team.uniform();
+        json!({
+            "primary": kit.primary,
+            "accent": kit.accent,
+            "home": kit.home,
+            "cut": kit.cut,
+            "city": team.city,
+            "nickname": team.nickname,
+        })
+    })
+}
+
+fn build_replay_json(
+    seed: u64,
+    chosen: Option<&[Team; 2]>,
+    park: Value,
+    players: Option<Vec<Value>>,
+    plays: Vec<Value>,
+) -> Value {
+    let mut doc = json!({
+        "seed": seed.to_string(),
+        "park": park,
+        "players": players,
+        "plays": plays,
+    });
+    if let Some(teams) = chosen {
+        doc["away"] = json!(teams[0].id);
+        doc["home"] = json!(teams[1].id);
+        doc["codes"] = json!([teams[0].abbr, teams[1].abbr]);
+        doc["names"] = json!([teams[0].nickname, teams[1].nickname]);
+        doc["kits"] = json!(kits_json(teams));
+    }
+    doc
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1).peekable();
+    if args.next_if(|arg| arg == "--teams-json").is_some() {
+        if args.next().is_some() {
+            return Err("expected --teams-json with no other arguments".into());
+        }
+        let payload = serde_json::to_vec(&team_catalog())?;
+        std::io::stdout().lock().write_all(&payload)?;
+        return Ok(());
+    }
     // The launcher supplies an exclusively opened file as stdout. Keep the
     // existing npm export command independent of the launcher's workspace.
     let stdout = args.next_if(|arg| arg == "--stdout").is_some();
@@ -26,27 +91,68 @@ fn main() -> Result<(), Box<dyn Error>> {
     // the average players it was chosen with, unnamed by id. Nobody watches these games.
     let average = args.next_if(|arg| arg == "--average-players").is_some();
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
-    let index = if args.next_if(|a| a == "--park").is_some() {
-        let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
-        if id >= park::COUNT {
-            return Err("expected a club park from 0 to 29".into());
+    let mut park_override: Option<u16> = None;
+    let mut weather_seed: Option<u64> = None;
+    let mut matchup: Option<(TeamId, TeamId)> = None;
+    while let Some(flag) =
+        args.next_if(|a| matches!(a.as_str(), "--park" | "--weather-seed" | "--teams"))
+    {
+        match flag.as_str() {
+            "--park" => {
+                let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
+                if id >= park::COUNT {
+                    return Err("expected a club park from 0 to 29".into());
+                }
+                park_override = Some(id);
+            }
+            "--weather-seed" => {
+                weather_seed = Some(args.next().ok_or("missing weather seed")?.parse::<u64>()?);
+            }
+            "--teams" => {
+                if average {
+                    return Err("--teams cannot be combined with --average-players".into());
+                }
+                let away = args
+                    .next()
+                    .ok_or("missing away team id")?
+                    .parse::<TeamId>()?;
+                let home = args
+                    .next()
+                    .ok_or("missing home team id")?
+                    .parse::<TeamId>()?;
+                if away as usize >= park::COUNT as usize || home as usize >= park::COUNT as usize {
+                    return Err("expected away and home team ids from 0 to 29".into());
+                }
+                if away == home {
+                    return Err("away and home teams must be different".into());
+                }
+                matchup = Some((away, home));
+            }
+            _ => unreachable!(),
         }
-        id
-    } else {
-        park::REFERENCE
-    };
-    let weather = if args.next_if(|a| a == "--weather-seed").is_some() {
-        let seed = args.next().ok_or("missing weather seed")?.parse::<u64>()?;
+    }
+    let index = park_override
+        .or_else(|| matchup.map(|(_, home)| home))
+        .unwrap_or(park::REFERENCE);
+    let weather = if let Some(wseed) = weather_seed {
         // Midsummer, using Boston's climate for the reference park (docs/hud.md).
         let climate = if index == park::REFERENCE { 0 } else { index };
-        Conditions::seeded(seed, climate, 110)
+        Conditions::seeded(wseed, climate, 110)
     } else {
         Conditions::default()
     };
-    let clubs = (!average)
-        .then(|| exhibition(seed))
-        .transpose()
-        .map_err(|e| format!("no clubs for this seed: {e:?}"))?;
+    let (clubs, chosen_teams) = match (average, matchup) {
+        (true, _) => (None, None),
+        (false, Some((away, home))) => {
+            let (ex, teams) = exhibition_matchup(seed, away, home)
+                .map_err(|e| format!("invalid exhibition matchup: {e}"))?;
+            (Some(ex), Some(teams))
+        }
+        (false, None) => (
+            Some(exhibition(seed).map_err(|e| format!("no clubs for this seed: {e:?}"))?),
+            None,
+        ),
+    };
     let mut game = match &clubs {
         Some(clubs) => Game::from_spec_park(seed, true, &clubs.spec, weather, index)
             .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?,
@@ -65,7 +171,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected [--average-players] SEED [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]"
+                "expected [--teams-json | [--average-players] SEED [--teams AWAY HOME] [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]]"
                     .into(),
             );
         }
@@ -75,10 +181,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => forget_ids(&mut plays),
     }
     let park = export::park(&game);
-    let replay = serde_json::to_vec(&json!({
-        "seed": seed.to_string(), "park": park,
-        "players": clubs.as_ref().map(players), "plays": plays
-    }))?;
+    let replay = serde_json::to_vec(&build_replay_json(
+        seed,
+        chosen_teams.as_ref(),
+        park,
+        clubs.as_ref().map(players),
+        plays,
+    ))?;
     if stdout {
         std::io::stdout().lock().write_all(&replay)?;
     } else {
@@ -626,4 +735,55 @@ fn every_play_carries_the_box_score_so_far() {
         assert_eq!(last["teams"], inning::box_teams(&final_box));
     }
     assert!(checked > 0);
+}
+
+#[test]
+fn team_catalog_lists_all_clubs_with_unique_codes_and_ids() {
+    let catalog = team_catalog();
+    assert_eq!(catalog.len(), 30);
+    let mut ids = std::collections::BTreeSet::new();
+    let mut codes = std::collections::BTreeSet::new();
+    for entry in &catalog {
+        assert!(ids.insert(entry["id"].as_u64().unwrap()));
+        assert!(codes.insert(entry["code"].as_str().unwrap().to_string()));
+        assert!(!entry["name"].as_str().unwrap().is_empty());
+        assert!(!entry["city"].as_str().unwrap().is_empty());
+        assert!(!entry["nickname"].as_str().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn custom_matchup_export_includes_clubs_kits_and_defaults_to_home_park() {
+    let (clubs, chosen) = exhibition_matchup(5, 0, 27).unwrap();
+    let mut game =
+        Game::from_spec_park(5, true, &clubs.spec, Conditions::default(), chosen[1].id).unwrap();
+    let mut plays = inning::export(&mut game, 1, "both").unwrap();
+    dress(&mut plays, &exhibition_figures(&clubs));
+    let doc = build_replay_json(
+        5,
+        Some(&chosen),
+        export::park(&game),
+        Some(players(&clubs)),
+        plays,
+    );
+    assert_eq!(doc["seed"], "5");
+    assert_eq!(doc["away"], 0);
+    assert_eq!(doc["home"], 27);
+    assert_eq!(doc["codes"], json!([chosen[0].abbr, chosen[1].abbr]));
+    assert_eq!(
+        doc["names"],
+        json!([chosen[0].nickname, chosen[1].nickname])
+    );
+    for side in 0..2 {
+        assert_eq!(doc["kits"][side]["primary"], chosen[side].uniform().primary);
+        assert_eq!(doc["kits"][side]["cut"], chosen[side].uniform().cut);
+    }
+    assert_eq!(doc["park"]["name"], park::get(chosen[1].id).name);
+
+    // Seed-only export omits matchup fields so existing replay.json format stays unchanged.
+    let plain = build_replay_json(5, None, export::park(&game), None, vec![]);
+    assert!(plain.get("codes").is_none());
+    assert!(plain.get("kits").is_none());
+    assert!(plain.get("away").is_none());
+    assert!(plain.get("home").is_none());
 }

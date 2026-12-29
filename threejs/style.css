@@ -3125,4 +3125,37 @@ body:has(#manager-panel:not([hidden])) #tracking {
     flex-direction: column-reverse;
     align-items: stretch;
   }
+  .settings-start {
+    min-height: 44px;
+    width: 100%;
+  }
+}
+.settings-start-row {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+}
+.settings-start {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+  font-weight: 760;
+}
+.settings-start:hover:not(:disabled) {
+  background: #ffda87;
+  border-color: #ffda87;
+}
+.settings-start:disabled {
+  background: var(--slate);
+  color: var(--soft);
+  border-color: var(--rule);
+  opacity: 0.72;
+}
+.settings-status {
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.settings-status:empty {
+  display: none;
 }

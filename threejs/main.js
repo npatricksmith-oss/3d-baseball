@@ -10,7 +10,7 @@ import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
 import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { createSettingsStore } from './settings.js'
-import { connectViewerSettings, halfBreakAction } from './settings-bridge.js'
+import { connectViewerSettings, discoverExhibitionTeams, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -205,8 +205,8 @@ async function start(initial = null) {
     initial ? Promise.resolve(initial) : loadReplay(),
     loadAthlete(),
   ])
-  const exhibition = loaded.data
-  const exhibitionWarnings = loaded.warnings
+  let exhibition = loaded.data
+  let exhibitionWarnings = loaded.warnings
   const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
@@ -376,8 +376,10 @@ async function start(initial = null) {
       ? 'Saved play · ' + (codes ? codes.join(' @ ') : 'Seed ' + data.seed)
       : data.practice
       ? 'Practice · ' + codes.join(' @ ')
-      : codes
+      : codes && data.day != null
       ? 'Day ' + data.day + ' · ' + codes.join(' @ ')
+      : codes
+      ? codes.join(' @ ') + (data.seed != null ? ' · Seed ' + data.seed : '')
       : data.seed != null ? 'Seed ' + data.seed : 'Saved replay'
     inning = !!data.plays[0].pitch
     findHighlights()
@@ -1436,8 +1438,26 @@ async function start(initial = null) {
     changeSpeed,
     pause: hold,
     resume: () => run(true),
-    teamNote: 'Team choices are saved here; starting a new exhibition with custom teams is not supported from the viewer yet (use League for club and practice games).',
+    teamNote: 'Team choices are saved here. Open the game from the Three.js launcher to start a new exhibition with custom teams.',
   })
+  async function startCustomExhibition({ awayTeam, homeTeam }) {
+    if (live && !live.over) {
+      return { ok: false, error: 'Leave your live game first.' }
+    }
+    const recording = await startExhibitionGame({ away: awayTeam, home: homeTeam })
+    const check = await validateReplay(recording)
+    if (!check.ok) {
+      return { ok: false, error: check.errors[0] || 'This exhibition recording cannot be played.' }
+    }
+    hideAlert()
+    exhibition = recording
+    exhibitionWarnings = check.warnings
+    pausedExhibition = null
+    loadOwn(recording, check.warnings)
+    view.value = 'broadcast'
+    select()
+    return { ok: true }
+  }
   loadOwn(exhibition, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
@@ -1477,26 +1497,35 @@ async function start(initial = null) {
     return copy.toDataURL('image/jpeg', 0.85)
   }
   goTo(parseFlagLink(location.hash))
+  discoverExhibitionTeams().then((clubs) => {
+    if (!clubs) return
+    settings.setStartGame(startCustomExhibition, 'Pick two clubs and start a full exhibition game at the home team’s ballpark.')
+    settings.setTeams(clubs)
+  })
   leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
   flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
-    () => visiting ? null : ({
-      play: list.selectedIndex,
-      label: list.selectedOptions[0]?.textContent || '',
-      t,
-      camera: camera(),
-      speed: speed.value,
-      league: gameCodes
-        ? { teams: gameCodes.join(' @ '), ...(data.practice ? { practice: true } : { day: data.day }) }
-        : undefined,
-      // The launcher saves an exhibition whole. A league or practice game sends the play itself.
-      ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
-    }),
+    () => {
+      if (visiting) return null
+      const isLeagueGame = Boolean(gameCodes && (data.practice || data.day != null))
+      return {
+        play: list.selectedIndex,
+        label: list.selectedOptions[0]?.textContent || '',
+        t,
+        camera: camera(),
+        speed: speed.value,
+        league: isLeagueGame
+          ? { teams: gameCodes.join(' @ '), ...(data.practice ? { practice: true } : { day: data.day }) }
+          : undefined,
+        // Keep the clubs, kits, and park for league, practice, and custom-team exhibitions.
+        ...(gameCodes ? playRecording(data, list.selectedIndex, gameCodes, gameNames) : {}),
+      }
+    },
     () => run(false),
     snapshot,
   )
   reportsMenu({
-    game: () => ({ seed: String(data.seed), league: !!gameCodes || !!visiting }),
+    game: () => ({ seed: String(data.seed), league: Boolean(gameCodes && (data.practice || data.day != null)) || !!visiting }),
     goTo,
     snapshot,
     pause: () => run(false),

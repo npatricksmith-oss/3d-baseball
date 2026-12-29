@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_SETTINGS, STORAGE_KEY, createSettingsStore } from './settings.js'
-import { connectViewerSettings, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
+import { connectViewerSettings, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
 
 function makeStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -230,6 +230,21 @@ test('connectViewerSettings syncs speed, mute, volume, and teams two-way while l
     bridge.setTeams([{ id: 0, name: 'Club A' }, { id: 1, name: 'Club B' }])
     assert.equal(store.getTeams().length, 2)
 
+    bridge.setStartGame(async () => ({ ok: true }), 'Ready to start.')
+    assert.equal(dialog.children[0].children[0].children.at(-1).textContent, 'Ready to start.')
+
     bridge.destroy()
   })
+})
+
+test('discoverExhibitionTeams returns null outside the launcher and exhibitionRequest propagates errors', async (t) => {
+  assert.equal(await discoverExhibitionTeams(), null)
+  const prevFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = prevFetch })
+  globalThis.fetch = async () => ({
+    ok: false,
+    headers: { get: () => 'application/json' },
+    json: async () => ({ error: 'Bad matchup.' }),
+  })
+  await assert.rejects(() => exhibitionRequest('start', { away: 0, home: 0 }), /Bad matchup\./)
 })

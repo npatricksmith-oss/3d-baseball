@@ -1,8 +1,46 @@
 // Connects the viewer controls, audio mixer, and half-inning breaks to settings.js (#284).
+import { post } from './launcher-link.js'
 import { DEFAULT_SETTINGS, SPEED_OPTIONS, settingsDialog } from './settings.js'
 
 export function isHalfInningBreak(sideChange) {
   return Boolean(sideChange && !sideChange.pitchers && !sideChange.walkUp)
+}
+
+function hasLauncher() {
+  return (
+    typeof location !== 'undefined' &&
+    location.hostname === '127.0.0.1' &&
+    Boolean(import.meta?.env?.THREEJS_LAUNCHER)
+  )
+}
+
+export async function exhibitionRequest(action, fields = {}) {
+  const response = await post('/exhibition', { action, ...fields })
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Open a new game in the Three.js launcher to start custom-team exhibitions.')
+  }
+  const data = await response.json()
+  if (!response.ok) {
+    throw new Error(data.error || 'Could not start the exhibition game.')
+  }
+  return data
+}
+
+export async function discoverExhibitionTeams() {
+  if (!hasLauncher()) return null
+  try {
+    const data = await exhibitionRequest('teams')
+    return Array.isArray(data?.teams) && data.teams.length ? data.teams : null
+  } catch {
+    return null
+  }
+}
+
+export async function startExhibitionGame({ away, home, seed } = {}) {
+  const payload = { away, home }
+  if (seed != null && String(seed).trim()) payload.seed = String(seed).trim()
+  const data = await exhibitionRequest('start', payload)
+  return data.recording
 }
 
 // Compute whether an animated half-inning side change should end now.
@@ -48,8 +86,9 @@ export function connectViewerSettings({
   pause,
   resume,
   teamNote,
+  onStartGame,
 }) {
-  const controller = settingsDialog(dialog, store, { pause, resume, teamNote })
+  const controller = settingsDialog(dialog, store, { pause, resume, teamNote, onStartGame })
   let prev = store.get()
   let syncingFromViewer = false
 
@@ -122,6 +161,12 @@ export function connectViewerSettings({
     setTeams(clubs) {
       store.setTeams(clubs)
       controller.refresh()
+    },
+    setStartGame(fn, nextNote) {
+      controller.setStartGame(fn, nextNote)
+    },
+    setTeamNote(note) {
+      controller.setTeamNote(note)
     },
     destroy() {
       unsubscribe()

@@ -100,12 +100,32 @@ def parse_half(value):
     return value
 
 
-def export_args(seed, inning=None, half="both"):
+def parse_team(value):
+    """Club id from 0 to 29 matching bb_league::teams::default_teams()."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 30:
+        raise ValueError("Choose a club from 0 to 29.")
+    return value
+
+
+def export_args(seed, inning=None, half="both", away=None, home=None):
     """The arguments after `npm run export --`. The reel is just the seed."""
     args = [parse_seed(seed)]
+    if away is not None or home is not None:
+        if away is None or home is None:
+            raise ValueError("Choose both an away and a home team.")
+        away_id = parse_team(away)
+        home_id = parse_team(home)
+        if away_id == home_id:
+            raise ValueError("Choose two different clubs for away and home.")
+        args += ["--teams", str(away_id), str(home_id)]
     if inning is not None:
         args += ["--inning", str(parse_inning(inning)), parse_half(half)]
     return args
+
+
+def exhibition_command(root, args):
+    return ["cargo", "run", "--quiet", "--manifest-path", str(Path(root) / "sim/Cargo.toml"),
+            "--release", "--locked", "-p", "bb_game", "--example", "three_replay", "--", *args]
 
 
 def inning_supported(root=None):
@@ -765,8 +785,8 @@ def tool_env():
     return env
 
 
-def respond_json(handler, answer, limit):
-    """POST /flag, /reports, /highlights and /saved-plays from the viewer. JSON in, JSON out; only this page's own origin."""
+def respond_json(handler, answer, limit, failure="Could not keep the play report."):
+    """POST /flag, /reports, /highlights, /saved-plays and /exhibition from the viewer. JSON in, JSON out; only this page's own origin."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -788,7 +808,7 @@ def respond_json(handler, answer, limit):
     except (ValueError, RecursionError):
         result, status = {"error": "The request is not in the expected form."}, 400
     except (LaunchError, OSError) as error:
-        result, status = {"error": f"Could not keep the play report. {error}"}, 500
+        result, status = {"error": f"{failure} {error}"}, 500
     except Exception as error:  # Without an answer the viewer would say that the launcher has stopped.
         print(f"{handler.path} failed. {type(error).__name__}: {error}", file=sys.stderr)
         result, status = {"error": f"Something unexpected went wrong in the launcher. {error}"}, 500
@@ -833,6 +853,10 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
             respond_json(self, lambda data: threejs_saved_plays.respond(
                 data, folder=ROOT / "saved-plays", flagged=list_flagged_plays, open_flagged=open_flagged_play),
                 threejs_saved_plays.MAX_REQUEST)
+            return
+        if self.path == "/exhibition" and session and self.server.leagues is not None:
+            respond_json(self, session.exhibition, threejs_reports.MAX_REQUEST,
+                         failure="Could not start the exhibition game.")
             return
         # A saved replay can include its own scripts. Never grant that
         # archived page access to the current league files.
@@ -879,6 +903,8 @@ class Session:
         self.fragment = ""
         self.commit = ""
         self.save_lock = Lock()
+        self.exhibition_lock = Lock()
+        self._exhibition_teams = None
         self.cancelled = Event()
         self.league_jobs = threejs_league.Jobs()
         self.process = None
@@ -1178,6 +1204,50 @@ class Session:
                 raise LaunchError("There is no game to save yet.")
             self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
             return self.saved_path
+
+    def exhibition(self, data):
+        if not isinstance(data, dict):
+            raise threejs_flags.FlagError("The request is not in the expected form.")
+        action = data.get("action")
+        if action == "teams":
+            if self._exhibition_teams is None:
+                done = self.league_jobs.run(exhibition_command(ROOT, ["--teams-json"]), ROOT, tool_env())
+                if done.returncode != 0:
+                    raise LaunchError("Could not read the club list from the simulator.")
+                try:
+                    teams = json.loads(done.stdout)
+                except ValueError as error:
+                    raise LaunchError("The club list from the simulator is damaged.") from error
+                if not isinstance(teams, list) or not teams:
+                    raise LaunchError("The simulator returned an empty club list.")
+                self._exhibition_teams = teams
+            return {"teams": self._exhibition_teams}
+        if action == "start":
+            try:
+                away = parse_team(data.get("away"))
+                home = parse_team(data.get("home"))
+                if away == home:
+                    raise ValueError("Choose two different clubs for away and home.")
+                seed = parse_seed(data.get("seed"))
+                args = ["--stdout", *export_args(seed, away=away, home=home), "--whole-game"]
+            except ValueError as error:
+                raise threejs_flags.FlagError(str(error)) from None
+            if not self.exhibition_lock.acquire(blocking=False):
+                raise threejs_flags.FlagError("A new game is already starting. Wait a moment and try again.")
+            try:
+                done = self.league_jobs.run(exhibition_command(ROOT, args), ROOT, tool_env())
+                if done.returncode != 0:
+                    raise LaunchError("The game couldn't be played.")
+                try:
+                    recording = json.loads(done.stdout)
+                except ValueError as error:
+                    raise LaunchError("The replay from the simulator is damaged.") from error
+                if not isinstance(recording, dict) or not recording.get("plays"):
+                    raise LaunchError("The replay is empty or incomplete.")
+                return {"recording": recording}
+            finally:
+                self.exhibition_lock.release()
+        raise threejs_flags.FlagError("Unknown exhibition action.")
 
     def flag(self, report):
         """Keep a flagged moment: save the game or standalone play, write a record, file a GitHub issue."""

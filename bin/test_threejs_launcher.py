@@ -2135,5 +2135,117 @@ class StandalonePlayArchive(unittest.TestCase):
         self.assertEqual(opened, [(record_path.name, False)])
 
 
+class CustomExhibitionTests(unittest.TestCase):
+    def test_parse_team_and_export_args_with_teams(self):
+        self.assertEqual(app.parse_team(0), 0)
+        self.assertEqual(app.parse_team(29), 29)
+        for bad in [-1, 30, "0", True, False, 1.5, None]:
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                app.parse_team(bad)
+        self.assertEqual(app.export_args("7", away=0, home=27), ["7", "--teams", "0", "27"])
+        self.assertEqual(app.export_args("7", 2, "top", away=1, home=4), ["7", "--teams", "1", "4", "--inning", "2", "top"])
+        with self.assertRaises(ValueError):
+            app.export_args("7", away=0)
+        with self.assertRaises(ValueError):
+            app.export_args("7", home=2)
+        with self.assertRaises(ValueError):
+            app.export_args("7", away=3, home=3)
+
+    def _serve(self, session, leagues_enabled=True):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        session.port = 0
+        if not leagues_enabled:
+            session.saved_path = Path(folder.name) / "saved"
+        session.serve(Path(folder.name))
+        self.addCleanup(session.server.server_close)
+        self.addCleanup(session.server.shutdown)
+        return session.url
+
+    def _post(self, url, path, body, *, origin=None, content_type="application/json"):
+        req = urllib.request.Request(
+            url.rstrip("/") + path,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Content-Type": content_type,
+                "Origin": origin if origin is not None else url.rstrip("/"),
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as err:
+            raw = err.read()
+            try:
+                return err.code, json.loads(raw)
+            except ValueError:
+                return err.code, {"raw": raw.decode(errors="replace")}
+
+    def test_exhibition_endpoint_teams_cache_start_and_guards(self):
+        session = app.Session(open_browser=False)
+        sample_teams = [
+            {"id": 0, "name": "Boston Lanterns", "code": "BOS", "city": "Boston", "nickname": "Lanterns"},
+            {"id": 27, "name": "Denver Summit", "code": "DEN", "city": "Denver", "nickname": "Summit"},
+        ]
+        sample_recording = {"seed": "7", "away": 0, "home": 27, "codes": ["BOS", "DEN"], "plays": [{"index": 0}]}
+        calls = []
+
+        def fake_run(command, _root, _env):
+            calls.append(command)
+            if "--teams-json" in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps(sample_teams).encode())
+            return subprocess.CompletedProcess(command, 0, json.dumps(sample_recording).encode())
+
+        session.league_jobs.run = fake_run
+        url = self._serve(session, leagues_enabled=True)
+
+        # Teams catalog lookup succeeds and caches.
+        status, body = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"teams": sample_teams})
+        status, body2 = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body2, {"teams": sample_teams})
+        self.assertEqual(len(calls), 1)
+
+        # Start passes exact exporter arguments and returns the recording.
+        status, started = self._post(url, "/exhibition", {"action": "start", "away": 0, "home": 27, "seed": "7"})
+        self.assertEqual(status, 200)
+        self.assertEqual(started, {"recording": sample_recording})
+        self.assertEqual(calls[1][-6:], ["--stdout", "7", "--teams", "0", "27", "--whole-game"])
+
+        # Rejects bad origin / wrong content-type (403).
+        status, _ = self._post(url, "/exhibition", {"action": "teams"}, origin="http://evil.example")
+        self.assertEqual(status, 403)
+        status, _ = self._post(url, "/exhibition", {"action": "teams"}, content_type="text/plain")
+        self.assertEqual(status, 403)
+
+        # Rejects invalid/same team IDs and unknown action (400).
+        for payload in [
+            {"action": "start", "away": 5, "home": 5},
+            {"action": "start", "away": 30, "home": 1},
+            {"action": "start", "away": "0", "home": 1},
+            {"action": "bogus"},
+        ]:
+            status, _ = self._post(url, "/exhibition", payload)
+            self.assertEqual(status, 400, payload)
+
+        # Rejects concurrent start (400).
+        session.exhibition_lock.acquire()
+        try:
+            status, err = self._post(url, "/exhibition", {"action": "start", "away": 0, "home": 27})
+            self.assertEqual(status, 400)
+            self.assertIn("already starting", err["error"])
+        finally:
+            session.exhibition_lock.release()
+
+    def test_exhibition_endpoint_is_disabled_for_saved_replays(self):
+        session = app.Session(open_browser=False)
+        url = self._serve(session, leagues_enabled=False)
+        status, _ = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 404)
+
+
 if __name__ == "__main__":
     unittest.main()
