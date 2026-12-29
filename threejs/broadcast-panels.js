@@ -42,10 +42,19 @@ function pitchFrame(runner, aspect) {
   return { position, target, fov, near }
 }
 
-function cornerFrame(play, t, d, start, box) {
+// Keep the runner through his lead. On a live advance (e.g. a walk),
+// drop him once he breaks for home and show a new runner reaching third.
+// Use the replay clock so a seek needs no history and reveals no outcome.
+function atThird(play, d, t, second) {
+  const third = runnerAt(play, 3, d, t)
+  const gap = p => Math.hypot(p.x + d, p.y - d)
+  if (third && gap(third) <= 8) return third
+  return second && gap(second) <= 1.5 ? second : null
+}
+
+function cornerFrame(runner, d, start, box) {
   const side = 2 - start
   const bag = new V(side * d, d, 0)
-  const runner = runnerAt(play, start, d, t)
   // Look across the base path, with room for a normal lead even when
   // the bag is empty. Open up for a break without dropping the bag.
   const position = bag.clone().add(new V(17, 17, 12))
@@ -59,24 +68,27 @@ export function broadcastPanels(play, t, base, width, height, scoreBottom = 0, p
   const d = base / Math.SQRT2
   // In portrait reserve a strip under the field. In landscape put the
   // lenses out on the shoulders, clear of the lead towards third.
+  const second = runnerAt(play, 2, d, t)
+  const third = atThird(play, d, t, second)
   const stacked = width < 1.7 * height
   const w = stacked ? Math.floor(width / 2) : Math.floor(Math.min(width * .20, height * .66))
   const h = Math.max(1, Math.round(stacked ? Math.min(w / 1.65, height * .31) : w / 1.7))
   const gap = stacked ? 0 : Math.min(12, Math.round(height * .03))
-  const top = stacked ? 0 : height - h - gap
-  const left = { x: gap, y: stacked ? 0 : Math.max(gap, top - scoreBottom), w, h }
-  const right = stacked ? { x: w, y: 0, w: width - w, h } : { x: width - w - gap, y: top, w, h }
+  const y = stacked ? 0 : Math.max(gap, height - h - gap - scoreBottom)
+  const left = { x: gap, y, w: stacked && !third ? width : w, h }
+  const right = stacked ? { x: w, y, w: width - w, h } : { x: width - w - gap, y, w, h }
   // Let Tracking, Ratings or a saved note take precedence over an inset.
   // Never move a base to the other side or cover the pitch to make room.
   const free = ({ x, y, w, h }) => !panels.some(p =>
     p.left < x + w && p.right > x && p.top < height - y && p.bottom > height - y - h)
-  const boxes = w < 80 || h < 48 ? [] : [left, right].filter(free)
-  const insets = stacked && boxes.length < 2 ? [] : boxes.map(box =>
-    cornerFrame(play, t, d, box === left ? 1 : 3, box))
+  const wanted = third ? [left, right] : [left]
+  const boxes = w < 80 || h < 48 ? [] : wanted.filter(free)
+  const insets = stacked && boxes.length < wanted.length ? [] : boxes.map(box =>
+    box === left ? cornerFrame(runnerAt(play, 1, d, t), d, 1, box) : cornerFrame(third, d, 3, box))
   const bottom = stacked && insets.length ? h : 0
   return {
     bottom,
-    main: pitchFrame(runnerAt(play, 2, d, t), width / (height - bottom)),
+    main: pitchFrame(second, width / (height - bottom)),
     insets,
   }
 }

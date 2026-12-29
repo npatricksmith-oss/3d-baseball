@@ -4,13 +4,13 @@ In **Camera**, choose **Broadcast · 3 Panel** under **Experimental**.
 The ordinary Broadcast view stays selected at launch.
 
 With nobody aboard, the full-size Broadcast pitch stays on screen. As soon as
-a pitch starts with any runner aboard, first base is on the left and third is
-on the right, as seen from center field. Both pictures show the live bag,
-even if only second is occupied.
+a pitch starts with any runner aboard, first base is on the left. A runner
+at third gets a matching picture on the right, level with first below the
+scoreboard. It stays through his lead and disappears as he heads home.
 Second base sits in the foreground of the main picture. The cameras use the
 same players and clock, including on pause and backward seeks.
 
-On a narrow screen the two bags share a row below the pitch. If a panel such
+On a narrow screen the bags share a row below the pitch. First fills the row when third is empty. If a panel such
 as Tracking needs a corner, its readout takes priority over that inset. Very
 small windows keep the pitch alone. The regular Broadcast cuts take the whole
 screen for fielding, throws, pickoffs, tags and changes of sides. This keeps

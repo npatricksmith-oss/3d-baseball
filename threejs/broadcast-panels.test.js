@@ -126,7 +126,8 @@ test('pitch framing keeps the lead and both bags clear across parks, hands and s
           const { bottom, main, insets } = broadcastPanels(play, time, park.base, w, h, score)
           const camera = lens(main, w / (h - bottom))
           const place = where + '/' + w
-          assert.equal(insets.length, 2)
+          assert.deepEqual(insets.map(box => box.start), bases[2] == null ? [1] : [1, 3], place)
+          if (insets.length === 2) assert.equal(insets[0].y, insets[1].y, place)
           const clear = p => {
             const x = (1 + p.x) * w / 2, y = (1 + p.y) * (h - bottom) / 2 + bottom
             if (score && x < .315 * w && h - y < score) return false
@@ -167,14 +168,14 @@ test('empty bases use the regular pitch even on reels without a scorecard', () =
   assert.equal(runnersAboard(play), true)
 })
 
-test('a runner at second keeps both empty corner bags clear of the score and open panels', () => {
+test('a runner at second keeps just first clear of the score and open panels', () => {
   const second = { pitch: { before: { bases: [null, 0, null] } }, actors: [{ id: 0, track: [[0, [0, 38.8, 0]]] }] }
   const views = (...args) => broadcastPanels(second, 0, 27.432, ...args)
   for (const [w, h, score] of [...sizes, [375, 575, 0]]) {
     const { bottom, main, insets } = views(w, h, score)
-    const [first, third] = insets
-    assert.deepEqual(insets.map(box => box.start), [1, 3])
-    assert.ok(first.x + first.w <= third.x)
+    const [first] = insets
+    assert.deepEqual(insets.map(box => box.start), [1])
+    if (bottom) assert.equal(first.w, w)
     assert.ok(h - first.y - first.h >= score)
     assert.ok(bottom < h / 3)
     for (const box of insets) {
@@ -195,12 +196,50 @@ test('a runner at second keeps both empty corner bags clear of the score and ope
   assert.equal(views(380, 95).insets.length, 0)
 })
 
+test('only a runner at third gets a level right inset, including leads and replay seeks', () => {
+  const base = 27.432
+  const d = base / Math.SQRT2
+  const first = [d, d, 0], second = [0, 2 * d, 0], third = [-d, d, 0]
+  for (let mask = 0; mask < 8; mask++) {
+    const bases = [2, 1, 0].map((id, i) => mask & (1 << i) ? id : null)
+    const actors = [first, second, third].flatMap((bag, i) =>
+      bases[i] == null ? [] : [{ id: bases[i], track: [[0, bag]] }])
+    const play = { pitch: { before: { bases } }, actors }
+    for (const [w, h, score] of sizes) {
+      assert.equal(runnersAboard(play), mask !== 0)
+      const boxes = runnersAboard(play) ? broadcastPanels(play, 0, base, w, h, score).insets : []
+      assert.deepEqual(boxes.map(b => b.start), mask & 4 ? [1, 3] : mask ? [1] : [])
+      if (boxes.length === 2) {
+        const [left, right] = boxes
+        assert.equal(left.y, right.y)
+        assert.equal(left.h, right.h)
+        assert.ok(left.x + left.w <= right.x)
+        assert.ok(h - right.y - right.h >= score)
+      }
+    }
+  }
+  // No scorecard. One runner leaves for home and another reaches third.
+  const play = { actors: [
+    { id: 0, track: [[0, third], [1, [-d + 4, d - 4, 0]], [3, [0, 0, 0]]] },
+    { id: 1, track: [[0, second], [4, third]] },
+  ] }
+  for (const [w, h, score] of sizes) {
+    const frame = t => broadcastPanels(play, t, base, w, h, score)
+    const lead = frame(1)
+    assert.equal(lead.insets.length, 2)
+    assert.equal(frame(3).insets.length, 1)
+    assert.equal(frame(4).insets.length, 2)
+    assert.deepEqual(frame(1), lead)
+  }
+})
+
 test('both corner lenses draw on one canvas and release it for the director', () => {
   const labels = [1, 3].map(() => ({
     style: {}, setAttribute(key, value) { this[key] = value },
   }))
   const base = 27.432
-  const { insets } = broadcastPanels({ actors: [] }, 0, base, 1280, 500)
+  const third = { id: 0, track: [[0, [-19.4, 19.4, 0]]] }
+  const { insets } = broadcastPanels({ actors: [third] }, 0, base, 1280, 500)
   const views = baseCameras((camera, frustum, box, aspect) => {
     camera.copy(lens(box, aspect))
     frustum.setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
@@ -230,6 +269,9 @@ test('both corner lenses draw on one canvas and release it for the director', ()
   assert.deepEqual(renderer.viewport, [0, 0, 1280, 500])
   assert.equal(renderer.scissoring, false)
   assert.ok(renderer.shadowMap.autoUpdate)
+  views.prepare(insets.slice(0, 1))
+  assert.deepEqual(labels.map(l => l.hidden), [false, true])
+  assert.equal(views.detail(new Sphere(new V(-d, d, 0), 1)), null)
   views.prepare([])
   assert.ok(labels.every(l => l.hidden))
   assert.equal(views.detail(new Sphere(new V(d, d, 0), 1)), null)
