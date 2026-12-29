@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1091 · Bent legs have a knee, the catcher's harness is flat webbing that lies on his shirt below and beside his number, and his chest pad goes up to the collar.
 - 2026-12-29 · #1090 · A batter's and a runner's shoulders no longer look like pads, the sides of the shirt have a smooth outline, and the batter's helmet has a round dome.
 - 2026-12-29 · #1089 · Players in a play have their shoulders at a real height with a neck above them, and a batter's helmet has one ear flap on the pitcher's side.
 - 2026-12-29 · #1088 · Player model: a turned head stays in the collar (no notch of bare skin on batters and pitchers), the chest leans with the shoulders in a throw, the catcher's shoulder caps are whole, and the shoe has a round toe.
