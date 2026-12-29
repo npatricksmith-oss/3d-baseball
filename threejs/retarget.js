@@ -2,7 +2,7 @@ import { basis } from './axes.js'
 import { GLOVED, gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
-import { backCurve } from './spine.js'
+import { backCurve, chestTop } from './spine.js'
 
 const up = new V(0, 0, 1)
 const delta = (a, b) => new V().subVectors(b, a)
@@ -260,10 +260,13 @@ export function retarget(skeleton, style, far) {
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
     if (bones[NECK_BASE]) {
       // The base of the neck stays with the trunk, in the collar, and the neck bends above it.
-      const place = curve(1)
+      const place = chestTop(curve, caps)
       const line = place.up.clone().multiplyScalar(NECK_LINE[0])
         .addScaledVector(place.up.clone().cross(place.right), NECK_LINE[1])
-      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+      // A neck turns at its top. The base turned with the head, and it is wider than it is
+      // deep: when he looked to the side, as each batter and each pitcher does, it came out
+      // through the back of the collar.
+      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), place.right.clone().negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
     }
     pose.head = new M()
       .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))

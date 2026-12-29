@@ -10,7 +10,7 @@ import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
 import { BELT, cloth, kits, pinColor, SHIRT, trousers, umpireKit, undershirtColor, uniform } from './uniform.js'
-import { backCurve, pelvisPitch, pelvisTurn } from './spine.js'
+import { backCurve, chestTop, pelvisPitch, pelvisTurn } from './spine.js'
 import { part } from './shapes.js'
 import { shoulderCloth, SLEEVE, SLEEVE_TOP, sleeveCrease } from './shoulder.js'
 import { pinstripes } from './lettering.js'
@@ -384,6 +384,12 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       bone.scale.set(style.build, style.build, stretch / SHIRT)
       // The cloth goes up with the belt, less and less toward the ribs.
       bone.position.copy(point).addScaledVector(up, rise * Math.max(0, 1 - z / 0.33) - z * bone.scale.z)
+    }
+    // The chest and the collar lean to the side with the line of the shoulders.
+    {
+      const { point, up, right, back, stretch } = chestTop(curve, caps)
+      body.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(back, right, up))
+      body.position.copy(point).addScaledVector(up, -stretch)
     }
     // Inhale through the ribs without pulling on the belt or changing
     // the grip. The panels still meet the solved shoulder caps below.
