@@ -4,8 +4,9 @@ Choose **Every pitch** at 1× and follow a change of hitters. The home
 crowd claps as the walk-up starts. The song drops under the voice and
 comes back as the stands answer the name. A close game and a runner in
 scoring position make that answer louder. For visitors the same announcer
-reads the batting spot and name in a flat, matter-of-fact voice. He keeps
-the energetic readings for home hitters, whichever club you manage.
+reads the batting spot and name calmly. He stresses each name naturally
+and lets his voice come down at the end. Home hitters keep their energetic
+readings, whichever club you manage.
 **Music** controls the band and DJ. The announcer
 follows the main volume with the rest of the park.
 
@@ -56,20 +57,37 @@ the game.
 
 ## Visiting delivery
 
-The two `visiting-` recordings use the same words, offsets and lengths as
-the originals. Each part goes through Praat's pitch-synchronous overlap-add
-resynthesis offline. The pitch moves about 12% as far in semitones around
-a common 172 Hz center. A short volume envelope softens strong syllables.
-This preserves the consonants and spaces between words. A home hitter
-always uses the original files. If a visiting file is unavailable, the
-whole visiting introduction uses the original pair too.
+The two `visiting-` banks use the original announcer's words, offsets and
+lengths. Home hitters always use the originals. If either visiting file
+is unavailable, the entire visiting introduction uses the original pair.
 
-After updating either original file and its index, run
-`python3 threejs/audio/visiting_pa.py` from the project root with Node,
-FFmpeg (including libmp3lame), NumPy and praat-parselmouth 0.4.7 installed.
-The script checks the decoded lengths. The visiting files add about
-2.3 MB to the download and 24 MB of decoded audio. The viewer reads the
-prepared files locally and needs no speech software.
+The offline [generator](visiting_pa.py) applies the selected delivery
+(option B in #1102) with Praat's pitch-synchronous overlap-add method.
+It measures each take's own pitch center and lowers it about two
+semitones. It keeps about 44% of the pitch movement in the batting
+calls and 50% in the names, with more room for the final fall.
+It softens strong peaks and the emphasis on “batting” in “Now batting”
+while preserving the stress on names.
+
+For a two-part name, the last voiced sound of the given name and the
+first voiced sound of the surname approach 142 Hz. The generator
+blends the pitch over the last 185 ms of voicing in the given name
+and the first 185 ms in the surname. The rest of each word keeps
+its own inflection. Some takes need different pitch tracking to avoid
+octave errors. The script also fades out brief noises before speech on
+a few takes. Recheck those settings if you replace the originals.
+
+After updating either original bank and its index, run
+`python3 threejs/audio/visiting_pa.py` from the project root. The rebuild
+uses Node, FFmpeg with libmp3lame, NumPy, SciPy and praat-parselmouth.
+The checked build used FFmpeg 7.1.5, NumPy 2.3.5, SciPy 1.17.0 and
+praat-parselmouth 0.4.7. The script decodes both new files to check
+length and clipping. It compares the median pitch in the nearest 36 ms
+of voiced speech at each edge for all 16,317 possible joins and flags
+steps over one semitone.
+
+The visiting banks add about 2.3 MB to the download and 24 MB of
+decoded audio. The viewer needs no speech software.
 
 Batter calls and park notices share the [stadium PA](../pa-system.js).
 A bandpass filter gives the speakers their characteristic midrange sound.
@@ -80,11 +98,14 @@ their positions on the field.
 
 ## Listening checks
 
-- Listen to both leadoff hitters. The visiting order and name should be
-  level and easy to hear. The home delivery should rise and fall over
-  the music. Repeat while managing the other team. Jump into a surname
-  and check that the announcer stays in the right register.
-
+- With the crowd and music on, listen after the organ plays for a home
+  defensive out. The next visiting name should sound like one person
+  speaking calmly. Check the more energetic home voice over a walk-up
+  song. Repeat while managing the other team.
+- Listen to all nine spots, all three “Now batting” calls and “Pinch
+  hitting”. Check short, long, high and low names and the largest pitch
+  step printed by the generator. Listen for a clean join, natural stress,
+  a falling finish and complete consonants.
 - Watch a home strikeout with fewer than two outs. Listen for the field
   call, then the next song, voice and crowd in order.
 - Make a substitution during a walk-up and again with a hitter already at
@@ -96,5 +117,5 @@ their positions on the field.
 - Switch from 2× to 1× during the name and again just after the call.
   The announcer should continue without repeating any words. Seeking
   back to the start of the walk-up lets you hear the whole call again.
-- From the viewer folder run `node --test batter-pa.test.js music.test.js
-  sound.test.js stands-sound.test.js manager.test.js`.
+- From the viewer folder run `node --test batter-pa.test.js roster-intros.test.js
+  break-sound.test.js music.test.js sound.test.js stands-sound.test.js`.
