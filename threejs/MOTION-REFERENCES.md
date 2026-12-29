@@ -2192,6 +2192,46 @@ have it.
 
 **Still different:** no centre seam and no back pockets; a catcher's seat is wide and very round.
 
+## The seat of a man in a crouch
+
+With the piece above, a man in a deep crouch (a shortstop ready, a catcher) still had a notch in the lower outline of
+his seat, seen from behind: below the crotch nothing joined the two thighs, so the seat ended in two lobes with the
+ground between them. On photos of real catchers from behind (Flickr, in the reference set) the seat is one mass with
+a soft lower outline and at most a shallow dip at the middle. Two fresh checks compared the old and the new seat
+with those photos: the new one is nearer in each view from behind, and the notch showed at game distance.
+
+`seat.js` has a second part for this. It starts 3 cm above the crotch on the rear inner side of each thigh (30
+degrees from the rearmost line), where the first part still lies across the valley, and goes 5.5 cm down the thighs
+below the crotch (`LAP`, `UNDER`, `DROP`). Its lower edge is an arch as the web between two fingers: in the middle
+it is nearer the crotch, and it comes down steeply to each thigh (`ARCH`). Its light at each edge is the leg's own.
+
+- It has its place only in a crouch: the thighs apart to the sides and both bent forward (`crouch()`: `NEAR`,
+  `WIDE`, `BENT`). At other times it is drawn up into its own first row, a line inside the first part, so a man
+  who stands, strides, runs or swings shows nothing of it: pictures of those poses from behind are the same as
+  before, pixel for pixel. Each side is made small about the place where its own bones put that row's end, after
+  the bones have moved it. Measured in the studio: shortstop ready and catcher open it fully; the pitcher's stride
+  opens it by a sixth at most; the other infielders, the batter and a standing man not at all.
+- It has only its outer face. From the front a man in a crouch shows the ground between his thighs, as before.
+  Pictures from the front are the same as before, pixel for pixel.
+
+**Tried, worse (do not repeat):**
+
+- The part with both faces: from the front a dark flat sheet hung between the thighs (first fresh check).
+- A piece from the crotch point to the part's first row: a flat tab under the crotch from the front and when
+  standing.
+- The edge 45 degrees from the rearmost line and the lower edge straight, or hanging in the middle: a flat sheet
+  below the seat with the two lobes still in front of it.
+- The part open in each wide stance: in the pitcher's stride it was a sheet between the legs.
+- The first part's edge kept out to the crotch and below as one piece: a dark bow-tie mark in the middle of the seat.
+- The shut part drawn into the crotch point: while a man came up out of a crouch, the ground showed between the
+  part and the thighs.
+- Only the part's depth made small: a pouch between the legs in the pitcher's stride, and strips on a standing man.
+- The part made small about its first row before the bones moved it: thigh and belt hold its points in different
+  shares, so a small flat sheet stayed below the crotch of a standing man and in the pitcher's stride.
+
+**Still different:** from a camera below the hips the part is one flat cloth between the thighs; no game view is
+that low.
+
 ## The shirt over the belt
 
 Three fresh checkers in a row (rounds 16, 18 and 20) named the same thing: the shirt met the belt in a hard level
