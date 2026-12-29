@@ -10,6 +10,7 @@ import { HOME_S } from './delivery.js'
 import { staysBent } from './fielding-body.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { segmentDistance } from './arms.js'
+import { forward } from './axes.js'
 import { soleHeight } from './legs.js'
 import { Euler, Vector3 } from 'three'
 import { fitMound, PITCHERS_MOUND } from './mound.js'
@@ -265,8 +266,8 @@ function spinOffs(group) {
     const pitcher = { ...p.pitcher, playerId, physique: { build, stature } }
     return {
       ...p, pitcher, build,
-      pose(t) {
-        const pose = playerPose(p.play, pitcher, t, p.contact, p.events)
+      pose(t, actor = pitcher) {
+        const pose = playerPose(p.play, actor, t, p.contact, p.events)
         fitMound(pose, PITCHERS_MOUND, t)
         return pose
       },
@@ -287,6 +288,40 @@ function legParts({ hip, knee, ankle, bank, heel, toe }, build) {
 
 for (const group of hands) {
   const side = group[0]?.hand === 1 ? 'right' : 'left'
+  test(`spin-off (${side}): the return stays within walking and pitching recovery angles`, () => {
+    // CMU walks and pitch recoveries, see MOTION-REFERENCES.md. Measure
+    // the actual bend plane and belt after fitting the legs to the slope.
+    const down = new Vector3(0, 0, -1)
+    const maxima = { spread: 0, direction: 0, lift: 0, bend: 0, clearance: 0 }
+    const record = (key, value) => { maxima[key] = Math.max(maxima[key], value) }
+    const forms = spinOffs(group).sort((a, b) => pitchingForm(a.pitcher.playerId).falls - pitchingForm(b.pitcher.playerId).falls)
+    for (const p of [forms[0], forms.at(-1)]) {
+      for (const build of [...BUILD, 1]) for (const stature of [...STATURE, 1]) {
+        const actor = { ...p.pitcher, physique: { build, stature } }
+        // From the first toe-off through all three steps.
+        for (let frame = 0.85 * 120; frame <= HOME_S * 120; frame++) {
+          const { legs } = p.pose(frame / 120, actor)
+          const belt = legs[1].hip.clone().sub(legs[0].hip)
+          for (const { hip, knee, ankle, toe, heel, floor } of legs) {
+            const thigh = knee.clone().sub(hip)
+            const shin = ankle.clone().sub(knee)
+            record('spread', Math.abs(90 - degrees * thigh.angleTo(belt)))
+            record('lift', degrees * thigh.angleTo(down))
+            record('bend', degrees * thigh.angleTo(shin))
+            // The horizontal normal to the hinge points out through the kneecap.
+            const hinge = thigh.cross(shin)
+            const way = new Vector3(hinge.y, -hinge.x, 0)
+            record('direction', degrees * way.angleTo(forward(toe)))
+            record('clearance', ankle.z - (floor ?? 0) - soleHeight(heel))
+          }
+        }
+      }
+    }
+    const limits = { spread: 22, direction: 32, lift: 45, bend: 79, clearance: 0.06 }
+    for (const key of Object.keys(limits))
+      assert.ok(maxima[key] <= limits[key], `${key} exceeds ${limits[key]} in ${JSON.stringify(maxima)}`)
+  })
+
   test(`spin-off (${side}): feet stay on their own sides from the first step down`, () => {
     for (const p of spinOffs(group)) {
       for (let t = 1.21; t <= HOME_S; t += 1 / 120) {
