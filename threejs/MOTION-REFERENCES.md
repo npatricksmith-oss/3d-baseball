@@ -613,6 +613,28 @@ made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
 
+### Stepping out of a spin-off
+
+For [#1099](https://github.com/npatricksmith-oss/3d-baseball/issues/1099),
+two MLB center-field views from May 1, 2025, read at 10 frames a second.
+Times in the table are on the clips.
+
+| Pitcher | What to watch |
+| --- | --- |
+| [Yusei Kikuchi, left-handed, 0:05.5–0:07.3](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/65d6549f-c36719e4-c4131fec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | The left leg swings high and comes across in front. He turns side-on. The left foot takes his weight and the right comes free almost at once. He steps out, then turns back toward the plate. |
+| [Brad Lord, right-handed, 0:03.6–0:05.7](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/104dff03-2aabddcd-e5b9ba0b-csvm-diamondgcp-asset-4000K.mp4) | He comes down on the right toe, still turned to his glove side. The left foot steps through as he rises. He keeps walking to the side. |
+
+In the viewer the pitcher has to be back in time for the catcher's throw.
+We use the turn and the change of support from the clips. The distances,
+timing and paths of the limbs are estimates [E]. The throwing arm swings
+clear of the rising knee. The drive shoe lands about a shoe length nearer
+the plate than the stride shoe. He keeps his belt turned and his weight
+over that foot as the stride foot steps out behind it to the glove side.
+He turns his knees with the step and can lift a heel while the toe studs
+stay planted. The drive foot goes to the rubber and the stride foot follows.
+The three steps still end at 1.21, 1.60 and 1.91 s after release.
+See the [viewer comparisons](../docs/media/motion/).
+
 ### Side by side with real pitchers
 
 On 2026-12-26 Nathan asked for a check of small things, such as the grip and an

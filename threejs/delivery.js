@@ -269,8 +269,8 @@ function finishClock(t, lands) {
 }
 // The walk back: front foot part of the way, back foot home, front foot home.
 const WALK = { front: [[1, 1.27], [1.6, 1.9]], back: [[1.3, 1.6]], half: 0.58, from: 0.95 }
-// A man who spun off has his back foot in front, so that one goes first.
-const SPUN_WALK = { front: [[1.23, 1.6]], back: [[0.94, 1.21], [1.62, 1.91]], half: 0.54, from: 1 }
+// The drive leg takes his weight. Step out behind it with the stride foot.
+const SPUN_WALK = { front: [[0.89, 1.21], [1.62, 1.91]], back: [[1.23, 1.6]], half: 0.46, from: 1.115 }
 // Where the recording has him go on from his finish he only sets his feet under him.
 const SETTLE = { front: [[1, 1.27]], back: [[1.3, 1.6]], half: 1, from: 0.95 }
 const walkOf = (actor, spins) => (past(actor) ? SETTLE : spins ? SPUN_WALK : WALK)
@@ -686,6 +686,8 @@ export function delivery(play, actor, now, style, pose, weight,
   const { residual, raise: armUp } = reach
   const b = place(body(play, actor, t, style, stretch, throwOver, stay, reach), style, reach.shift, carried(t))
   const { hand, at, heading, m, e, form } = b
+  const walkPlan = stay && walkOf(actor, b.spins)
+  const spun = walkPlan === SPUN_WALK && t > 0.3
   // With a ball coming right back at him he does not come up out of his finish.
   if (bent) {
     const up = b.neck.clone().sub(b.pelvis)
@@ -715,7 +717,7 @@ export function delivery(play, actor, now, style, pose, weight,
   if (stay && now > 0.3) {
     const [x, y] = pelvisAfter[b.spins ? 'spun' : 'stay'].at(-1).slice(1)
     const there = at([x, y - reach.shorter, 0]).sub(pose.pelvis).setZ(0)
-      .multiplyScalar(1 - ease(now, walkOf(actor, b.spins).from, HOME_S - 0.05))
+      .multiplyScalar(1 - ease(now, walkPlan.from, HOME_S - 0.05))
     for (const v of [pose.pelvis, pose.neck, ...pose.arms.flatMap((arm) => [arm.shoulder, arm.elbow, arm.hand])]) v.add(there)
   }
   // So does a man with the ball coming right back at him: he goes from there to the ball.
@@ -730,13 +732,25 @@ export function delivery(play, actor, now, style, pose, weight,
     pose.neck.lerp(b.neck, weight)
     pose.chest = lerp(pose.chest, b.chest, weight)
     pose.hips = lerp(pose.hips, b.hips, weight)
+    if (spun) {
+      // Load the drive foot on the glove side. Keep the belt turned until
+      // the stride leg passes behind it. Let the hips trail the second
+      // step a little so the planted stride leg can still reach the dirt.
+      const load = 0.185 * ease(t, 0.4, 0.55) * (1 - ease(now, 1.17, 1.52))
+      const trail = 0.093 * ease(now, 1.29, 1.62) * (1 - ease(now, 1.62, 1.9))
+      const shift = forward(home).multiplyScalar(s * (load + trail))
+      shift.addScaledVector(across(home), -hand * 0.115 * ease(t, 0.42, 0.64) * (1 - ease(now, 1.25, 1.59)))
+      for (const v of [pose.pelvis, pose.neck, b.pelvis, b.neck]) v.add(shift)
+      const side = ease(t, 0.31, 0.435) * (1 - ease(now, 1.04, 1.42))
+      pose.hips = lerp(pose.hips, heading(-89), side)
+    }
   }
   // He steps back out of the finish low, and stands up once his feet are
   // under him again.
   let low = 0
   if (!throwOver) {
     low = s * (stay
-      ? (b.spins ? 0.07 : 0.03) * ease(now, 0.7, 1.1) * (1 - ease(now, 1.55, HOME_S))
+      ? (spun ? 0.137 : b.spins ? 0.07 : 0.03) * ease(now, 0.7, 1.1) * (1 - ease(now, 1.55, HOME_S))
       : 0.06 * ease(t, 0.54, 0.8) * (1 - ease(t, 0.86, 1.03)))
     pose.pelvis.z -= low
     pose.neck.z -= low
@@ -822,11 +836,18 @@ export function delivery(play, actor, now, style, pose, weight,
           [-0.17, 0.12],
           [-0.14, 0],
         ])[0]
+    if (spun && back) {
+      // Carry the swinging shin past the plate side of the planted shoe
+      // before it comes down. Follow this pitcher's actual stride length.
+      const around = ease(t, 0.315, 0.395)
+      const pastFront = frontPath.at(-1)[2] + 0.265
+      ankle.y = lerp(ankle.y, at([0, pastFront, 0]).y, around)
+    }
     // Keep the sole at dirt height through toe-off and the front print
     // fixed through follow-through, independent of the torso blend.
     ankle.z = soleHeight(heel) + Math.max(0, ankle.z - 0.092 * s) * (back ? ease(t, -0.14, 0.12) : 1)
     if (back) ankle.addScaledVector(across(home), hand * 0.124 * drop * ease(t, 0.25, 0.5))
-    const walk = stay ? walkBack(now, back, walkOf(actor, b.spins)) : null
+    const walk = stay ? walkBack(now, back, walkPlan) : null
     const steps = back
       ? ease(t, resetAt - 0.006, resetAt + 0.175)
       // Down again before the hips pull at the back one.
@@ -835,6 +856,13 @@ export function delivery(play, actor, now, style, pose, weight,
       : back ? ease(t, lands - 0.26, lands) : ease(t, lands + 0.01, oneLeg.follows)
     const footWeight = 1 - reset
     leg.ankle.lerp(ankle, footWeight)
+    if (spun && !back) {
+      // Only depth is partway home. Step the full width out on the
+      // glove side and hold that print until the last step.
+      const [first, last] = walkPlan.front
+      const wide = at([-0.315, 0, 0]).x
+      leg.ankle.x = lerp(lerp(ankle.x, wide, ease(now, ...first)), stood.ankle.x, ease(now, ...last))
+    }
     // Swing around the other shoe on the way back. With a throw
     // behind him, the pitcher has to turn while crossing the mound.
     const liftStep = walk ? walk.swing : back && oneLeg ? 0 : Math.sin(reset * Math.PI)
@@ -887,9 +915,16 @@ export function delivery(play, actor, now, style, pose, weight,
       leg.ankle.z = Math.max(leg.ankle.z, soleHeight(leg.heel))
     }
     withinReach(leg.hip, leg.ankle, length, Math.max(lifted, swinging))
-    // Turn the knee with the foot as the heel lifts.
+    // The hips are side-on while the planted toes still face different
+    // ways. Open both knees into the turn, then follow each moving toe.
+    let opening = side * 0.04
+    if (spun) {
+      opening += hand * (back
+        ? (0.5 * ease(t, 0.4, 0.5) + 0.25 * ease(now, 1.02, 1.19)) * (1 - ease(now, 1.27, 1.49))
+        : -1.18 * ease(t, 0.3, 0.42) * (1 - ease(now, 1.05, 1.5)))
+    }
     return {
-      ...legTarget(leg.hip, leg.ankle, leg.toe, leg.heel, pose.hips, length, side * 0.04), grip,
+      ...legTarget(leg.hip, leg.ankle, leg.toe, leg.heel, pose.hips, length, opening), grip,
     }
   }
   if (!stepping) {
@@ -993,6 +1028,13 @@ export function delivery(play, actor, now, style, pose, weight,
     const axis = arm.hand.clone().sub(arm.shoulder).normalize()
     pole.addScaledVector(axis, -pole.dot(axis)).normalize()
     arm.elbow.copy(joint(arm.shoulder, arm.hand, pole, (0.343 + 0.007 * weight) * style.stature))
+    if (spun && throwing && t < 0.57) {
+      // As the drive knee comes around, let the loose arm swing clear
+      // toward the plate. Move the whole arm about the shoulder.
+      const clear = 0.6 * ease(t, 0.3, 0.39) * (1 - ease(t, 0.45, 0.57))
+      for (const point of [arm.elbow, arm.hand])
+        point.sub(arm.shoulder).applyAxisAngle(across(home), clear).add(arm.shoulder)
+    }
     if (throwing) {
       // Keep the index and middle finger on the seams through the release
       // knot. Turn the palm toward home, then let it roll over, thumb down.
