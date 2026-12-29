@@ -2032,6 +2032,46 @@ Three faults that a first look at the men in play showed, each measured on the m
   the skull and it is 20 cm wide. But its sides were straight up to 12 cm and its top flat, as a bucket. The dome is
   round now. The catcher's shell is as it was, for its ribs.
 
+## The cloth of the shoulder in a throw
+
+In a throw at its release, the line between the shirt and the cloth of the shoulder was torn, with small flaps. The
+cloth next to the armhole had a share of the sleeve's motion (4% in its last row). An arm that goes up by 120 degrees
+pulled that row across the edge of the armhole and through the shirt, and two surfaces that cross at a small angle
+give a ragged line. The last quarter of the cloth now moves with the shirt only (`WITH_SHIRT` in `shoulder.js`). A
+share of 0.6 put a dent in a batter's shoulder; 0.87 left the flaps.
+
+**Still different:** a lobe of cloth in front of the armpit of a raised arm.
+
+## The catcher's chest protector
+
+Compared with photos of catchers from the front, the side and behind (reference only), three parts were wrong
+(`catcher-gear.js`). The harness on the back was round tubes 3 to 4 cm thick on fixed points: they went across the
+number and stood 2 to 3 cm off the back, round the catcher as a hoop. It is now flat webbing 2 cm wide that lies on
+the shirt (`onShirt` puts each point of it 7 mm outside the shirt's own pattern): a strap over each shoulder, outside
+the digits, down to one band round the back below the number. The pad's
+top rows were vertical and stood 3 to 4 cm off the upper chest, since the shirt goes back to the collar there; they
+now have the shirt's slope. For a club without a gear colour the top band of the pad had the shirt's colour, so the
+pad seemed to end a hand below the collar; it has the pad's colour now, and the piping stays in the trim colour. The
+shoulder caps are smaller.
+
+**Still different:** a real pad has a tongue below the belt and separate flaps at the shoulders; the straps do not
+move on the cloth when the catcher throws.
+
+## Knees and the seat of the trousers
+
+A fresh checker (round 18) put the trouser legs first: a bent leg was a hose with no knee, with a wavy outline.
+The cloth turned from the thigh to the shin over 14 cm above and below the kneecap; it is 5 cm now (`KNEE_BEND` in
+`uniform.js`), so a bent leg has a knee. The folds round the knee were all round the leg and 6 mm deep, which made
+the outline of a bent leg wavy; they are behind the knee only and 3.5 mm deep, and the kneecap stands 7 mm out in
+front (`KNEECAP`). Below the seat the cloth hangs 1.4 cm behind the thigh (`SEAT_SLACK`): it went in under the
+buttock as tights do.
+
+**Tried, no gain:** more of the belt's hold on the middle of the seat, to join its two halves when a man bends. The
+notch seen from behind a man in a squat is where the two legs part, not a gap in the cloth.
+
+**Still different:** real cloth is pulled tight across a bent knee and breaks in long folds from the crotch; no back
+pockets; a man who dives or squats has a very round seat.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
