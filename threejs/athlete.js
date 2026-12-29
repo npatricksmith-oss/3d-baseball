@@ -90,6 +90,8 @@ function sleeveLight(geometry) {
 // MOTION-REFERENCES.md, "Real proportions"). Widen it round its own bone, from a fifth of
 // the way down to the wrist, and let the heel of the hand come back to the hand's own size.
 const FOREARM_FULL = 0.18
+// At the middle it is wider still: a forearm keeps its muscle for half its length.
+const FOREARM_MID = 0.3
 const HEEL_M = 0.05
 const filled = new WeakSet()
 function fullForearm({ geometry, skeleton, name }) {
@@ -108,10 +110,38 @@ function fullForearm({ geometry, skeleton, name }) {
   const v = new Vector3()
   for (let i = 0; i < position.count; i++) {
     const t = v.fromBufferAttribute(position, i).sub(elbow).dot(along) / length
-    const gain = FOREARM_FULL * (ease(t, 0.2, 0.68) - ease(t, 1, 1 + HEEL_M / length))
+    const gain = FOREARM_MID * ease(t, 0.08, 0.45) - (FOREARM_MID - FOREARM_FULL) * ease(t, 0.5, 0.95) - FOREARM_FULL * ease(t, 1, 1 + HEEL_M / length)
     if (gain <= 0) continue
     const out = v.addScaledVector(along, -t * length)
     position.setXYZ(i, ...out.multiplyScalar(gain).add(new Vector3().fromBufferAttribute(position, i)).toArray())
+  }
+  position.needsUpdate = true
+}
+
+// The top of the arm piece is wide where it goes into the armpit, and with the fuller upper
+// arm its edge came out through the back of the sleeve. This part is always inside the
+// sleeve, so make it thin round its own bone.
+const tucked = new WeakSet()
+function tuckedArm({ geometry, skeleton, name }) {
+  if (tucked.has(geometry)) return
+  tucked.add(geometry)
+  const side = name.includes('_l') ? '_l' : '_r'
+  const rest = (joint) => {
+    const i = skeleton.bones.findIndex((bone) => bone.name === joint + side)
+    return new Vector3().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
+  }
+  const elbow = rest('lowerarm')
+  const along = rest('upperarm').sub(elbow)
+  const length = along.length()
+  along.normalize()
+  const { position } = geometry.attributes
+  const v = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    const t = v.fromBufferAttribute(position, i).sub(elbow).dot(along) / length
+    const thin = 0.3 * ease(t, 0.3, 0.5)
+    if (thin <= 0) continue
+    const out = v.addScaledVector(along, -t * length)
+    position.setXYZ(i, ...out.multiplyScalar(-thin).add(new Vector3().fromBufferAttribute(position, i)).toArray())
   }
   position.needsUpdate = true
 }
@@ -244,6 +274,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   for (const [i, side] of ['l', 'r'].entries()) {
     for (const name of ['Arm_', 'Hand_']) fullForearm(pieces[name + side])
     fullForearm(pieces['Hand_' + side + 'Low'])
+    tuckedArm(pieces['Arm_' + side])
     sleeveLight(pieces['Arm_' + side].geometry)
     materials['Arm_' + side] = style.sleeves & (1 << i) ? undershirt : bare
     materials['Hand_' + side] = hitter ? batting : skin

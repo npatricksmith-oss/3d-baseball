@@ -137,9 +137,19 @@ function fingers(bones, rest, side, suffix) {
   }
 }
 
+// How thick the neck is drawn, for each 1 of the base model. The base of the usual man's neck
+// is then 44 cm round, as in ANSUR II. It was 40, the girth of a neck at its thinnest place,
+// and the neck stood as a post in the collar.
+const NECK = 1.09
+
 // How thick the upper arm is drawn, for each 1 of the base model. The usual man then has an
 // arm of 34 cm round at the middle (ANSUR II: 37 with the muscle tight). The sleeve is 45.
-const UPPER_ARM = 1.03
+const UPPER_ARM = 1.1
+// The same for the forearm at the elbow. It was 1.08.
+const FOREARM = 1.14
+// A big man's arms and neck are thicker than the usual man's by half as much as his frame is.
+// With the whole of it his shoulders and arms were balloons and his head looked small.
+const bigMan = (scale, usual) => scale <= usual ? scale : usual + 0.5 * (scale - usual)
 
 function makeSide(bones, rest, pose, style, side, far) {
   const { build: bodyWidth, body } = style
@@ -172,8 +182,8 @@ function makeSide(bones, rest, pose, style, side, far) {
     const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
     // Leave room for the turn of the biceps under the cuff. At
     // distance the upper arm is itself the visible sleeve.
-    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm * UPPER_ARM))
-    joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08 * Math.sqrt(body.arm)))
+    joint('upperarm', upper(cap, arm.elbow, pole, bigMan(bodyWidth * body.arm * UPPER_ARM, 1.08)))
+    joint('lowerarm', lower(arm.elbow, cuff, pole, bigMan(bodyWidth * FOREARM * Math.sqrt(body.arm), 1.15)))
     joint('hand', matrix)
     return cuff
   }
@@ -238,7 +248,7 @@ export function retarget(skeleton, style, far) {
     }
     const torso = frameOf(curve(1))
     torso.setPosition(p.neck)
-    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), Math.sqrt(style.build) * style.body.neck)
+    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
     pose.head = new M()
       .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))

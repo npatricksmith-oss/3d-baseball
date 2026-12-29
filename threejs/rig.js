@@ -122,11 +122,15 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
 
 // The poses were made for a back that is too short: the base of the neck is 0.83 of the way up
 // a man, and it is 0.85 on real men (MOTION-REFERENCES.md, "Real proportions"). The neck and
-// the collar are drawn this share of the back higher, which is a little more than half of the
-// difference. The head, the shoulder joints and the arms stay where the pose has them, so no
+// the collar are drawn this share of the back higher, which is 3 cm of the 4 cm that are
+// missing. The head, the shoulder joints and the arms stay where the pose has them, so no
 // move changes. The cloth on the shoulders goes up by YOKE_SHARE of that, as over the muscle
 // that goes from the neck to the shoulder.
-export const BACK_RISE = 0.04
+// How far a head in a cap is carried in front of the neck, m. It was 2.2 cm, and with the
+// forward lean of a man who stands, the head was in front of his chest.
+const HEAD_AHEAD = 0.004
+
+export const BACK_RISE = 0.055
 const YOKE_SHARE = 0.5
 
 function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
@@ -151,22 +155,26 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     // "Real proportions"). It was 11 cm above it.
     const rows = [
       [0.112, 0.052, 0.049],
-      [0.101, 0.071, 0.067],
-      [0.085, 0.085, 0.084],
-      [0.082, 0.091, 0.09],
-      [0.124, 0.094, 0.091],
-      [0.135, 0.091, 0.088],
-      [0.152, 0.092, 0.088, 0.003],
-      [0.19, 0.088, 0.084],
+      [0.101, 0.066, 0.063],
+      [0.085, 0.076, 0.075],
+      [0.082, 0.081, 0.08],
+      [0.124, 0.084, 0.082],
+      [0.135, 0.083, 0.081],
+      [0.152, 0.085, 0.082, 0.003],
+      [0.19, 0.086, 0.082],
       [0.241, 0.088, 0.084, -0.003],
-      [0.252, 0.085, 0.082],
+      [0.252, 0.087, 0.083],
       [0.286, 0.091, 0.086],
       [0.318, 0.092, 0.086],
-      [0.342, 0.086, 0.081],
-      [0.362, 0.074, 0.069],
-      [0.382, 0.051, 0.046],
-      [0.394, 0.024, 0.022],
-      [0.397, 0.011, 0.01],
+      // The head of the sleeve is round over the muscle of the shoulder, 3 cm above where it
+      // was: the top of a real shoulder is 4 cm above the joint, and ours was level with it.
+      [0.342, 0.09, 0.085],
+      [0.365, 0.089, 0.085],
+      [0.388, 0.085, 0.081],
+      [0.407, 0.076, 0.072],
+      [0.421, 0.062, 0.058],
+      [0.43, 0.04, 0.037],
+      [0.433, 0.015, 0.014],
     ]
     const crease = (v, a) => {
       const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
@@ -177,13 +185,13 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.124, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.089, 0.093, 0.092],
-      [0.099, 0.094, 0.093],
+      [0.089, 0.083, 0.082],
+      [0.099, 0.084, 0.083],
     ])
     if (!kit.umpire) {
       loft(ivory, [
-        [0.11, 0.096, 0.094],
-        [0.119, 0.097, 0.094],
+        [0.11, 0.086, 0.084],
+        [0.119, 0.087, 0.084],
       ])
     }
   }, false, true)
@@ -311,7 +319,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // chin close to the collar, especially as the shoulders roll.
     if (!helmet) {
       pivot.z -= 0.022
-      pivot.addScaledVector(forward(p.head), 0.022)
+      pivot.addScaledVector(forward(p.head), HEAD_AHEAD)
       // Carry the skull above the collar along the spine as the
       // fielder bends. Leave the helmet, mask and bat clearances alone.
       if (actor.fielding) pivot.addScaledVector(p.neck.clone().sub(p.pelvis), 0.047)

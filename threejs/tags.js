@@ -237,7 +237,9 @@ const TAG_ALONG = [-0.08, -0.18]
 // `stature` term is a small correction measured across the eight builds, for each hand.
 // rig.test.js holds these to the millisecond on every build. Measured again when the sleeve
 // became wider and longer and the arm thicker (MOTION-REFERENCES.md, "Real proportions").
-const TAG_OFF = [0.207, 0.1918]
+// And again when its hem came 1 cm nearer the arm ("The side outline"): each of the 294 cases
+// of the test then has 4 mm or more to spare on each side.
+const TAG_OFF = [0.199, 0.1858]
 const TAG_OFF_SLEEVE = 0.0923
 const TAG_OFF_STATURE = [0.0013, 0.025]
 // The mitt's fingers lie across the arm, turned this far back toward

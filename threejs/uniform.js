@@ -52,16 +52,20 @@ function drape(v, theta) {
 
 // Short shadows in the folds and at the seams remain visible when the
 // field camera is too far away for the shadow map to pick them up.
-export function cloth(color, hem, top) {
+export function cloth(color, hem, top, trunk = false) {
   const dye = new Color(color)
   return ({ z, y, x }) => {
     const edge = Math.max(0, 1 - Math.abs(z - hem) / 0.052)
-    const underarm = Math.max(0, 1 - Math.abs(z - top) / 0.14)
+    // On the trunk the shadow stops at the armpit: above it is the side of the shoulder.
+    const underarm = Math.max(0, 1 - Math.abs(z - top) / (trunk && z > top ? 0.04 : 0.14))
     const crease = Math.sin(83 * z + 24 * x + 13 * y + 0.9 * Math.sin(41 * z + 28 * y))
     const fold = 0.087 * Math.max(0, crease) ** 2 * (0.24 + 0.76 * Math.abs(y) * 4)
+    // On the trunk the shadow is under the arm only. Across the chest it was a dark band
+    // under two light domes, which looked like chest muscles through a loose shirt.
+    const dark = trunk ? ease(Math.abs(y), 0.15, 0.22) : Math.min(1, Math.abs(y) * 5)
     return dye
       .clone()
-      .multiplyScalar(1 - fold - 0.34 * edge - 0.29 * underarm * Math.min(1, Math.abs(y) * 5))
+      .multiplyScalar(1 - fold - 0.34 * edge - 0.29 * underarm * dark)
   }
 }
 
@@ -265,7 +269,8 @@ function jerseyBack(add, style, mirror, kit, shirt, catcher) {
   const { width, paths } = layout(style.family ?? '')
   if (!paths.length) return number(add, style.number, mirror, kit, shirt)
   const top = kit.cut === 'yoke' ? YOKE_Z - 0.016 : 0.484
-  const across = Math.min(0.0175, (catcher ? 0.18 : 0.316) / width)
+  // The back is flat (FLAT_BACK), so a wide name goes farther to the sides than on an oval.
+  const across = Math.min(0.0175, (catcher ? 0.17 : 0.3) / width)
   const height = 0.009 + 0.2 * across
   const stroke = 0.32 * across
   const radius = 0.82
@@ -315,7 +320,7 @@ export const cuts = ['pins', 'bands', 'raglan', 'yoke', 'piping']
 const YOKE_Z = 0.452
 // The collar opens in a V at the front.
 const TOP_BUTTON = 0.449
-const placket = z => 0.014 + 0.05 * ease(z, 0.46, 0.56)
+const placket = z => 0.014 + 0.05 * ease(z, 0.478, 0.56)
 const inCollar = (y, z) => z > TOP_BUTTON && Math.abs(y) < placket(z)
 export function pinColor(kit) {
   return new Color(kit.primary).lerp(new Color(kit.numeral), 0.42)
@@ -388,6 +393,56 @@ function collarInset(add, shirt, front, insert) {
   })
 }
 
+// The rows of the shirt from the belt to the collar: height, half its depth, half its width,
+// and how far its middle is behind the line of the back (less than 0 is in front of it).
+function shirtRows(catcher) {
+  // The cloth stands out over the top of the belt, hangs 1 cm down over it, and hangs
+  // straight down from the chest: a real shirt is loose there. It was 3 cm narrower at each
+  // side between the two, and it stopped in a straight line at the top of the belt.
+  const shirt = [
+    [0.025, 0.115, 0.156],
+    [0.075, 0.15, 0.186],
+    [0.08, 0.164, 0.197],
+    [0.089, 0.168, 0.201],
+    [0.103, 0.169, 0.203],
+    [0.118, 0.168, 0.203],
+    [0.128, 0.166, 0.202],
+    [0.141, 0.163, 0.2],
+    [0.154, 0.16, 0.198],
+    [0.167, 0.157, 0.197],
+    [0.18, 0.1549, 0.198, -0.0001],
+    [0.195, 0.1527, 0.199, -0.0003],
+    [0.212, 0.1491, 0.199, -0.0009],
+    [0.231, 0.1463, 0.2, -0.0017],
+    [0.25, 0.1452, 0.201, -0.0028],
+    [0.27, 0.145, 0.204, -0.006],
+    [0.294, 0.1444, 0.208, -0.0086],
+    [0.317, 0.145, 0.212, -0.012],
+    [0.339, 0.1447, 0.216, -0.0173],
+    [0.36, 0.1448, 0.219, -0.0212],
+    [0.382, 0.1472, 0.226, -0.0238],
+    [0.405, 0.147, 0.231, -0.024],
+    // From the shoulder blades the back goes forward to the neck in one slope, and the cloth
+    // is highest at the neck (MOTION-REFERENCES.md, "The side outline"). The rows were as
+    // deep behind the neck as in front of it, so the cloth stood 5 cm behind the neck and
+    // 8 cm behind it there was a hump as high as the collar. Below the slope the back is
+    // 2 cm nearer the arms, which hung in the front half of the body.
+    [0.427, 0.143, 0.238, -0.024],
+    [TOP_BUTTON, 0.1355, 0.245, -0.0235],
+    [0.468, 0.127, 0.25, -0.023],
+    [0.481, 0.12, 0.252, -0.022],
+    [0.5, 0.11, 0.247, -0.021],
+    [0.519, 0.101, 0.232, -0.022],
+    [0.534, 0.0915, 0.203, -0.0205],
+    [0.545, 0.0845, 0.152, -0.0155],
+    [0.552, 0.076, 0.112, -0.008],
+    [0.556, 0.069, 0.079, -0.002],
+  ]
+  // A catcher's pad holds his shirt flat on his belly and chest.
+  if (catcher) for (const row of shirt) if (row[0] > 0.07 && row[0] < 0.35) row[1] -= row[0] < 0.15 ? 0.011 : 0.006
+  return shirt
+}
+
 export function uniform(parent, style, kit, catcher, mirror, far = false) {
   const waist = far ? new Group() : part(parent, ({ loft, oval, bar, seam }) => {
     // The legs carry the outside of the seat. Close the underside
@@ -432,54 +487,17 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }
   })
   function jersey({ loft, oval, seam, add }) {
-    // The cloth stands out over the top of the belt, hangs 1 cm down over it, and hangs
-    // straight down from the chest: a real shirt is loose there. It was 3 cm narrower at each
-    // side between the two, and it stopped in a straight line at the top of the belt.
-    const shirt = [
-      [0.025, 0.115, 0.156],
-      [0.075, 0.15, 0.186],
-      [0.08, 0.164, 0.197],
-      [0.089, 0.168, 0.201],
-      [0.103, 0.169, 0.203],
-      [0.118, 0.168, 0.203],
-      [0.128, 0.166, 0.202],
-      [0.141, 0.163, 0.2],
-      [0.154, 0.16, 0.198],
-      [0.167, 0.157, 0.197],
-      [0.18, 0.155, 0.198],
-      [0.195, 0.153, 0.199],
-      [0.212, 0.15, 0.199],
-      [0.231, 0.148, 0.2],
-      [0.25, 0.148, 0.201],
-      [0.27, 0.149, 0.204, -0.002],
-      [0.294, 0.15, 0.208, -0.003],
-      [0.317, 0.152, 0.212, -0.005],
-      [0.339, 0.153, 0.216, -0.009],
-      [0.36, 0.154, 0.219, -0.012],
-      [0.382, 0.157, 0.226, -0.014],
-      [0.405, 0.157, 0.231, -0.014],
-      [0.427, 0.154, 0.238, -0.013],
-      [TOP_BUTTON, 0.149, 0.245, -0.01],
-      [0.468, 0.143, 0.25, -0.007],
-      [0.481, 0.138, 0.252, -0.004],
-      [0.5, 0.131, 0.247],
-      [0.519, 0.123, 0.232],
-      [0.534, 0.112, 0.203],
-      [0.545, 0.098, 0.15, -0.002],
-      [0.552, 0.08, 0.108, -0.004],
-      [0.556, 0.066, 0.074, -0.005],
-    ]
-    // A catcher's pad holds his shirt flat on his belly and chest.
-    if (catcher) for (const row of shirt) if (row[0] > 0.07 && row[0] < 0.35) row[1] -= row[0] < 0.15 ? 0.011 : 0.006
+    const shirt = shirtRows(catcher)
     // Darken the collar and the folds under the breast and belt.
-    const jerseyTint = cloth(kit.primary, 0.081, 0.37)
+    const jerseyTint = cloth(kit.primary, 0.081, 0.37, true)
     const insert = new Color(undershirtColor(kit, style.pitcher))
-    const yokeTint = kit.cut === 'yoke' ? cloth(kit.trim, 0.081, 0.37) : null
+    const yokeTint = kit.cut === 'yoke' ? cloth(kit.trim, 0.081, 0.37, true) : null
     loft(({ x, y, z }) => {
       const dye = (yokeTint && z > YOKE_Z ? yokeTint : jerseyTint)({ x, y, z })
       const gather = Math.exp(-(((z - 0.15) / 0.061) ** 2))
       const tension = Math.sin(108 * z + 13 * y + 1.7 * Math.sin(24 * x))
-      const shade = 1 - 0.23 * gather * (0.5 + 0.5 * tension) - 0.35 * ease(z, 0.487, 0.558)
+      // The shadow of the head is on the collar, not on the top of the shoulders.
+      const shade = 1 - 0.23 * gather * (0.5 + 0.5 * tension) - 0.35 * ease(z, 0.487, 0.558) * (1 - ease(Math.abs(y), 0.07, 0.13))
       return dye.multiplyScalar(shade)
     }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, (v, angle) => {
       drape(v, angle)
@@ -529,10 +547,10 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // The ribbed neckband tucks into the jersey instead of sitting
     // on a horizontal disc at the top of the shoulders.
     loft(insert, [
-      [0.522, 0.088, 0.09],
-      [0.54, 0.073, 0.078, -0.004],
-      [0.55, 0.066, 0.072, -0.005],
-      [0.553, 0.063, 0.07, -0.005],
+      [0.522, 0.082, 0.09, -0.013],
+      [0.54, 0.071, 0.078, -0.007],
+      [0.55, 0.065, 0.072, -0.006],
+      [0.553, 0.063, 0.07, -0.006],
     ], 36, (v, a) => { v.z += 0.014 * Math.cos(a) - 0.006 })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
@@ -547,8 +565,8 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
       const panel = shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002))
-      panel.push([-0.005, side * 0.076, 0.557],
-        [0.042, side * 0.054, 0.558], [0.063, 0, 0.559])
+      panel.push([-0.003, side * 0.081, 0.557],
+        [0.046, side * 0.058, 0.558], [0.069, 0, 0.559])
       seam(piping, 0.0033, panel)
       // Raise the braid over its dark backing where it turns into the V.
       const braid = panel.map(([x, y, z]) => [
@@ -603,23 +621,50 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
   body.parent.name = 'jersey'
-  shapeJersey(body.parent.geometry, style.body, catcher)
+  shapeJersey(body.parent.geometry, style.body, catcher, shirtRows(catcher))
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
   return { hem, back: [[loin, LOIN], [ribs, RIBS], [body, SHIRT]], body, shoulders: [left, right], waist, folds }
 }
 
 // How much lower the collar is at the throat than at the back of the neck, m.
-const COLLAR_TILT = 0.034
+const COLLAR_TILT = 0.026
 // How far the cloth goes up to lie on the top of the shoulder, m.
-const YOKE_RISE = 0.015
+const YOKE_RISE = 0.043
 
 // Sculpt the complete garment once in its bind pose so the buttons,
 // crest, piping and number follow the same chest and waist as the cloth.
 // Negative X is the front. Leave the shoulder joint and opening free.
-function shapeJersey(geometry, body, padded) {
+// How square the trunk is from above, between the belt and the collar: 2 is an oval. A real
+// back is flat from one shoulder blade to the other, and a chest is flat from one side to the
+// other (MOTION-REFERENCES.md, "The side outline"). An oval was 3 to 5 cm in front of the
+// shoulder blades, where the body came out through the cloth, and it made the chest a keel.
+const FLAT_BACK = 3.2, FLAT_CHEST = 2.5
+
+function shapeJersey(geometry, body, padded, rows) {
   const p = geometry.attributes.position
+  const rowAt = (z) => {
+    const found = rows.findIndex((row) => row[0] >= z)
+    const i = Math.max(1, found < 0 ? rows.length - 1 : found)
+    const a = rows[i - 1], b = rows[i]
+    const u = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0])))
+    return [1, 2, 3].map((k) => (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u)
+  }
   for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
+    let x = p.getX(i), y = p.getY(i)
+    const z = p.getZ(i)
+    // The corners of the oval go out. The middle of the back, of the chest and of each side stay.
+    const square = ease(z, 0.2, 0.36) * (1 - ease(z, 0.505, 0.55))
+    if (square > 0) {
+      const [deep, wide, middle] = rowAt(z)
+      const u = (x - middle) / deep, v = y / wide
+      const r = Math.hypot(u, v)
+      if (r > 0.3) {
+        const n = 2 + square * ((u > 0 ? FLAT_BACK : padded ? 2 : FLAT_CHEST) - 2)
+        const grow = (r / (Math.abs(u) ** n + Math.abs(v) ** n) ** (1 / n) - 1) * ease(r, 0.3, 0.8)
+        x += (x - middle) * grow
+        y += y * grow
+      }
+    }
     const side = Math.abs(y)
     const rib = ease(z, 0.184, 0.391)
     const collar = ease(z, 0.462, 0.554)
@@ -637,10 +682,7 @@ function shapeJersey(geometry, body, padded) {
     const back = ease(x, 0.053, 0.121)
     // The cloth hangs over the hollow of the loin, from the ribs to the belt.
     const loin = back * Math.exp(-(((z - 0.222) / 0.062) ** 2))
-    // The cloth goes straight from the chest to the front of the shoulder. An ellipse was 2 cm
-    // behind the sleeve there, and the join looked like the edge of a chest muscle.
-    const bridge = (padded ? 0 : 0.014) * ease(side, 0.09, 0.2) * ease(z, 0.14, 0.46) * (1 - ease(z, 0.5, 0.545)) * ease(-x, 0, 0.06)
-    const shape = (0.007 * back - 0.003 * front) * contour + 0.001 * front * sternum * upper + 0.011 * loin - bridge
+    const shape = (0.007 * back - 0.003 * front) * contour + 0.001 * front * sternum * upper + 0.011 * loin
     const flank = 1 - 0.01 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
     // Lower the opening at the throat, including the piping.
     const throat = ease(z, 0.455, 0.553) * (1 - ease(side, 0.045, 0.105))
@@ -649,7 +691,7 @@ function shapeJersey(geometry, body, padded) {
     const tilt = COLLAR_TILT * ease(z, 0.462, 0.55) * ease(-x, -0.08, 0.075) * (1 - ease(side, 0.1, 0.17))
     // The cloth lies on the top of the shoulder, out to its point. It was 2 cm below the
     // body there, and the shoulder had the shape of a ball that came out of a slope.
-    const yoke = YOKE_RISE * ease(side, 0.12, 0.185) * ease(z, 0.44, 0.52)
+    const yoke = YOKE_RISE * ease(side, 0.085, 0.175) * ease(z, 0.41, 0.52)
     const drop = throat * (0.006 + 0.017 * front) + tilt - yoke
     p.setXYZ(i, x * depth + shape, y * width * flank, z - drop)
   }

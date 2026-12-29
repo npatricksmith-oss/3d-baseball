@@ -1682,7 +1682,7 @@ nothing about the work, listed each difference (21, then 25). The moves did not 
 | Source | What it gives | In the viewer |
 | --- | --- | --- |
 | [ANSUR II](https://www.openlab.psu.edu/ansur2/), [public file for men](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv), the same 218 men as in "The back and the build" | The base of the neck is at 0.85 of the height (0.82 at the notch in front, 0.87 at the bone behind) and the shoulder point at 0.82. Upper arm 34 cm round when it hangs (37 flexed), forearm 32 flexed, wrist 18, hand 20 cm long. Shoulders 43 cm from point to point and 52 across the muscles | The skeleton of the poses has the base of the neck at 0.83: the back is about 4 cm short and the legs are that much long. `BACK_RISE` in `rig.js` draws the neck and the collar 2.5 cm higher, and the cloth on the shoulders half of that. The upper arm was 30 cm round and is now 34 (`UPPER_ARM` in `retarget.js`). The forearm was thin near the wrist (`fullForearm` in `athlete.js`). The hand was already 20 cm |
-| 30 photos of MLB players at games from [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Major_League_Baseball_players), free licences, most by Keith Allison. Reference only, not in the repository | The shoulder of the jersey lies flat on top with a seam where the sleeve starts. The sleeve is wide and ends 5 to 10 cm above the elbow. The shirt is flat across the chest and hangs a little over the belt. Long trousers are straight and open, and end on the shoe. The cap is a round dome, pulled down to just above the eyebrows, with a bill as wide as the face. The buckle is small | Top rows of `shirt`, `YOKE_RISE`, `bridge` and the rows at the belt in `uniform.js`; sleeve rows in `rig.js`; `LONG_HEM` and the straight rows of `trousers`; the dome rows, `nape`, `billWide` and `CAP_DOWN` in `head.js`; the buckle is 5 cm by 3 cm. All these shapes are **by eye** from the photos |
+| 30 photos of MLB players at games from [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Major_League_Baseball_players), free licences, most by Keith Allison. Reference only, not in the repository | The shoulder of the jersey lies flat on top with a seam where the sleeve starts. The sleeve is wide and ends 5 to 10 cm above the elbow. The shirt is flat across the chest and hangs a little over the belt. Long trousers are straight and open, and end on the shoe. The cap is a round dome, pulled down to just above the eyebrows, with a bill as wide as the face. The buckle is small | Top rows of `shirtRows`, `YOKE_RISE` and the rows at the belt in `uniform.js` (the top rows changed again in "The side outline"); sleeve rows in `rig.js`; `LONG_HEM` and the straight rows of `trousers`; the dome rows, `nape`, `billWide` and `CAP_DOWN` in `head.js`; the buckle is 5 cm by 3 cm. All these shapes are **by eye** from the photos |
 
 What follows from these changes in other files:
 
@@ -1699,7 +1699,45 @@ What follows from these changes in other files:
 - A man who stands holds his arms about 20 degrees out from his sides, and real players let them hang.
 - Real cloth has folds and the shirt hangs farther over the belt. The seat has no pockets.
 - A real sleeve hangs on the arm. Ours is a stiff cone that is widest at its hem.
-- The neck has no slope of muscle to the shoulders. The collar is as the owner asked on 2026-12-28.
+- See "The side outline" for the hump behind the neck, which this check did not find, and for the slope from the neck to the shoulders.
+
+## The side outline
+
+The owner saw that every man who stood had a hump behind his neck (2026-12-29). The check of "Real proportions" had
+compared front and back views only. Compare the **side** outline with side photos before work on the body is shown.
+
+The cause was the shirt, not the body. The body under the cloth has a normal back. The shirt stood 5 to 6.5 cm behind
+it from the shoulder blades up, and its top rows were as deep at the collar as at the chest. So the cloth went out to
+its full depth 1 cm below the collar, 8 cm behind the neck, and that corner was the hump. A higher collar made it
+larger.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| Side and three-quarter photos of first-base coaches and players at games, [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:First_base_coaches). Reference only, not in the repository | From the side, the back of the neck goes into the upper back in one slope with no step. The cloth is highest at the neck. The back is flat from one shoulder blade to the other. The top of the shoulder slopes down from the neck to the shoulder point | Rows of `shirtRows` in `uniform.js` from 0.18 up: the back is up to 2 cm nearer the body, and from the shoulder blades the rows go in to the neck (a slope of about 35 degrees). The chest side of each row did not move, so hands at the chest keep their room. `FLAT_BACK` and `FLAT_CHEST` make the trunk square from above. `YOKE_RISE` 4.3 cm puts the cloth on the top of the shoulder. All **by eye** from the photos |
+| [ANSUR II](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv), the same 218 men | Neck 40 cm round at its thinnest place and 44 at its base. Chest 26 cm deep. The bone at the back of the neck is at 0.866 of the height | `NECK` 1.09 in `retarget.js`. `BACK_RISE` 0.055 in `rig.js` (the neck and collar are 3 cm higher than in the pose). `HEAD_AHEAD` 0.4 cm (the head of a man in a cap was carried 2.2 cm in front of his neck) |
+| The same photos | Arms of players are thicker than the arms of soldiers of the same weight. A sleeve head is round over the shoulder muscle | `UPPER_ARM` 1.1, `FOREARM` 1.14 (`retarget.js`), `FOREARM_MID` (`athlete.js`), **by eye**. `bigMan` gives a big man half of the added thickness in arms and neck: with all of it his head looked small. Sleeve rows in `rig.js` |
+
+Other changes that came with it:
+
+- The dark band across the chest is gone: the shadow under the arm is only under the arm (`cloth` with `trunk`).
+- The shadow of the head is on the collar only, not on the tops of the shoulders.
+- The top of the arm piece is thin inside the sleeve (`tuckedArm`, `athlete.js`): its edge came out through the sleeve.
+- The neckband is inside the new shirt back.
+- A man who bends keeps his curved back: `spine.js` did not change.
+- The hem of the sleeve is 1 cm nearer the arm, so the glove of a dive tag was fitted again (`TAG_OFF` in `tags.js`, measured on the 294 cases of `rig.test.js`).
+- A wide surname takes 30 cm of the back, not 31.6: on a flat back it goes farther to the sides.
+
+**Checks.** Two fresh checkers compared the fixed views (side, front, three-quarter, back; standing and bent) with
+the photos. The second found no hump in any view. What it still named is in the list below.
+
+**Still different:**
+
+- A man who stands holds his arms 12 to 15 degrees out from his sides and stands with his weight on both feet. This is
+  the pose, not the body.
+- The shirt has no folds and its hem is a level edge over the belt. Trousers have no folds and no pockets.
+- The line where the sleeve goes into the shirt is not a clean seam when the camera is very near.
+- The hair has hard edges.
+- The far body is a simple shape for men who are small in the picture. Near the camera it has rough edges.
 
 ## Before the pitch
 
