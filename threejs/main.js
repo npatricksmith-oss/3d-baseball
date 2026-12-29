@@ -10,7 +10,7 @@ import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
 import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { createSettingsStore } from './settings.js'
-import { connectViewerSettings, discoverExhibitionTeams, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
+import { connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, halfBreakAction, startExhibitionGame } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -343,6 +343,8 @@ async function start(initial = null) {
   function loadGame(recording, codes, kits, names, warnings = [], game = null) {
     live?.end()
     reel = visiting = null
+    savedPlays.left()
+    byId('flag').disabled = false
     live = game
     seen = -Infinity
     manager.show(live)
@@ -1440,24 +1442,25 @@ async function start(initial = null) {
     resume: () => run(true),
     teamNote: 'Team choices are saved here. Open the game from the Three.js launcher to start a new exhibition with custom teams.',
   })
-  async function startCustomExhibition({ awayTeam, homeTeam }) {
-    if (live && !live.over) {
-      return { ok: false, error: 'Leave your live game first.' }
-    }
-    const recording = await startExhibitionGame({ away: awayTeam, home: homeTeam })
-    const check = await validateReplay(recording)
-    if (!check.ok) {
-      return { ok: false, error: check.errors[0] || 'This exhibition recording cannot be played.' }
-    }
-    hideAlert()
-    exhibition = recording
-    exhibitionWarnings = check.warnings
-    pausedExhibition = null
-    loadOwn(recording, check.warnings)
-    view.value = 'broadcast'
-    select()
-    return { ok: true }
-  }
+  let flags = null
+  const startCustomExhibition = createCustomExhibitionStarter({
+    canStart: () => !(live && !live.over),
+    startGame: startExhibitionGame,
+    validate: validateReplay,
+    flagButton: byId('flag'),
+    onLoaded(recording, warnings) {
+      hideAlert()
+      exhibition = recording
+      exhibitionWarnings = warnings
+      pausedExhibition = null
+      loadOwn(recording, warnings)
+      setFielder(false)
+      setSpeed(settings.store.get().speed)
+      view.value = 'broadcast'
+      select()
+    },
+    refreshFlag: () => flags?.refresh(),
+  })
   loadOwn(exhibition, exhibitionWarnings)
   select()
   // Go to a moment named by a play report (#play=12&t=1.250&view=game).
@@ -1503,7 +1506,7 @@ async function start(initial = null) {
     settings.setTeams(clubs)
   })
   leagueMenu(() => run(false), watch, backToExhibition, (clubs) => settings.setTeams(clubs))
-  flagMenu(
+  flags = flagMenu(
     // An earlier game is not the one that the launcher would save with the report.
     () => {
       if (visiting) return null

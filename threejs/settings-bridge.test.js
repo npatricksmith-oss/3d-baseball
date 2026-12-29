@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_SETTINGS, STORAGE_KEY, createSettingsStore } from './settings.js'
-import { connectViewerSettings, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
+import { connectViewerSettings, createCustomExhibitionStarter, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
 
 function makeStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -247,4 +247,56 @@ test('discoverExhibitionTeams returns null outside the launcher and exhibitionRe
     json: async () => ({ error: 'Bad matchup.' }),
   })
   await assert.rejects(() => exhibitionRequest('start', { away: 0, home: 0 }), /Bad matchup\./)
+})
+
+test('createCustomExhibitionStarter restores Flag play and refreshes /flag only after loading succeeds', async () => {
+  const flagButton = { disabled: true }
+  const loaded = []
+  let refreshes = 0
+  let canStart = false
+  let validateResult = { ok: false, errors: ['Broken replay.'] }
+  const recording = { seed: '777', plays: [{ index: 0 }] }
+
+  const start = createCustomExhibitionStarter({
+    canStart: () => canStart,
+    startGame: async () => recording,
+    validate: async () => validateResult,
+    flagButton,
+    onLoaded: (rec, warnings) => loaded.push({ rec, warnings }),
+    refreshFlag: () => { refreshes++ },
+  })
+
+  // Guarded when live game is active.
+  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: false, error: 'Leave your live game first.' })
+  assert.equal(flagButton.disabled, true)
+  assert.equal(loaded.length, 0)
+  assert.equal(refreshes, 0)
+
+  // Guarded when validation fails.
+  canStart = true
+  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: false, error: 'Broken replay.' })
+  assert.equal(flagButton.disabled, true)
+  assert.equal(loaded.length, 0)
+  assert.equal(refreshes, 0)
+
+  // Guarded when starting throws.
+  const failingStart = createCustomExhibitionStarter({
+    canStart: () => true,
+    startGame: async () => { throw new Error('Simulator failed.') },
+    validate: async () => ({ ok: true, warnings: [] }),
+    flagButton,
+    onLoaded: (rec, warnings) => loaded.push({ rec, warnings }),
+    refreshFlag: () => { refreshes++ },
+  })
+  await assert.rejects(() => failingStart({ awayTeam: 0, homeTeam: 27 }), /Simulator failed\./)
+  assert.equal(flagButton.disabled, true)
+  assert.equal(loaded.length, 0)
+  assert.equal(refreshes, 0)
+
+  // Restores Flag play, loads recording, and refreshes /flag when valid.
+  validateResult = { ok: true, warnings: ['Heads up'] }
+  assert.deepEqual(await start({ awayTeam: 0, homeTeam: 27 }), { ok: true })
+  assert.equal(flagButton.disabled, false)
+  assert.deepEqual(loaded, [{ rec: recording, warnings: ['Heads up'] }])
+  assert.equal(refreshes, 1)
 })

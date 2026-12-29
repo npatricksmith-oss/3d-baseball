@@ -141,12 +141,16 @@ def inning_supported(root=None):
 def describe(meta):
     """Short plain words for a game: 'Seed 42, inning 3 (top)'."""
     seed = f"Seed {meta['seed']}"
+    codes = meta.get("codes")
+    prefix = f"{codes[0]} @ {codes[1]}, " if (
+        isinstance(codes, list) and len(codes) == 2 and all(isinstance(c, str) and c for c in codes)
+    ) else ""
     if meta.get("whole_game") or meta.get("mode") == "whole":
-        return seed + ", whole game"
+        return prefix + seed + ", whole game"
     if meta.get("inning"):
         half = meta.get("half", "both")
-        return f"{seed}, inning {meta['inning']}" + ("" if half == "both" else f" ({half})")
-    return seed + ", play reel"
+        return f"{prefix}{seed}, inning {meta['inning']}" + ("" if half == "both" else f" ({half})")
+    return prefix + seed + ", play reel"
 
 
 # ---------------------------------------------------------------- update
@@ -308,6 +312,22 @@ def _valid_metadata(meta):
         parse_inning(meta["inning"])
     elif meta.get("half") is not None and meta["half"] not in HALVES:
         return False
+    if "away" in meta or "home" in meta:
+        away, home = meta.get("away"), meta.get("home")
+        if away is not None or home is not None:
+            try:
+                if parse_team(away) == parse_team(home):
+                    return False
+            except ValueError:
+                return False
+    codes = meta.get("codes")
+    if codes is not None:
+        if not isinstance(codes, list) or len(codes) != 2:
+            return False
+        for code in codes:
+            if not isinstance(code, str) or not code or len(code) > 20:
+                return False
+            code.encode("utf-8")
     return True
 
 
@@ -825,15 +845,18 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         # The page asks once which game it shows. A report that has to wait can then be sent
         # through the launcher of a later game.
         session = getattr(self.server, "session", None)
-        if self.path == "/flag" and session and session.meta:
-            payload = json.dumps({"game": dict(session.meta, id=session.id, commit=session.commit),
-                                  "again": PLACES.get(self.server.server_port)}).encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
-            return
+        if self.path == "/flag" and session:
+            with session.save_lock:
+                meta, game_id, commit = session.meta, session.id, session.commit
+            if meta:
+                payload = json.dumps({"game": dict(meta, id=game_id, commit=commit),
+                                      "again": PLACES.get(self.server.server_port)}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
         super().do_GET()
 
     def do_POST(self):
@@ -868,6 +891,13 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def translate_path(self, path):
         translated = super().translate_path(path)
         name = os.path.relpath(translated, self.directory)
+        if name == "replay.json":
+            session = getattr(self.server, "session", None)
+            if session:
+                with session.save_lock:
+                    replay = session.replay
+                if replay is not None:
+                    return str(replay)
         if "/" in name:
             return os.path.join(self.directory, _public_name(name))
         return translated
@@ -904,6 +934,8 @@ class Session:
         self.commit = ""
         self.save_lock = Lock()
         self.exhibition_lock = Lock()
+        self.exhibition_count = 0
+        self.on_game_change = None
         self._exhibition_teams = None
         self.cancelled = Event()
         self.league_jobs = threejs_league.Jobs()
@@ -1024,10 +1056,11 @@ class Session:
                     number += 1
                     candidate = STATE / f"{cache.name}-{number}"
 
-    def export(self, seed, inning=None, half="both", whole=False):
+    def export(self, seed, inning=None, half="both", whole=False, away=None, home=None):
         # Cargo inherits a new file descriptor, never an output path.
         args = ["cargo", "run", "--manifest-path", ROOT / "sim/Cargo.toml", "--release", "--locked",
-                "-p", "bb_game", "--example", "three_replay", "--", "--stdout", *export_args(seed, inning, half)]
+                "-p", "bb_game", "--example", "three_replay", "--", "--stdout",
+                *export_args(seed, inning, half, away=away, home=home)]
         if whole:
             args.append("--whole-game")
         crates = 0
@@ -1050,6 +1083,10 @@ class Session:
             raise LaunchError("The game was played but its replay file is missing or damaged.") from error
         if not isinstance(data, dict) or data.get("seed") != seed or not data.get("plays"):
             raise LaunchError("The replay is empty or belongs to a different game.")
+        codes = data.get("codes")
+        if (away is not None and isinstance(self.meta, dict) and isinstance(codes, list)
+                and len(codes) == 2 and all(isinstance(c, str) and c for c in codes)):
+            self.meta["codes"] = list(codes)
 
     def build(self):
         self.progress("Building the viewer…")
@@ -1098,20 +1135,28 @@ class Session:
             raise LaunchError(f"The game is ready but no browser opened. Open {self.url} yourself.") from None
 
     # -- whole flows
-    def new_game(self, seed, mode=REEL, inning=1, half="both"):
+    def new_game(self, seed, mode=REEL, inning=1, half="both", away=None, home=None):
         """Export, build, serve, open. `seed` may be blank for a random game."""
         seed = parse_seed(seed)
         if mode == INNING:
             inning, half = parse_inning(inning), parse_half(half)
+        if away is not None or home is not None:
+            export_args(seed, away=away, home=home)
         self.start_work()
         if self.cancelled.is_set():
             raise Cancelled()
         self.meta = {"seed": seed, "mode": ["reel", "inning", "whole"][mode],
                      "inning": inning if mode == INNING else None,
                      "half": half if mode == INNING else None, "whole_game": mode == WHOLE}
+        if away is not None:
+            self.meta["away"] = away
+            self.meta["home"] = home
         self.commit = _game_commit()
         self.prepare()
-        self.export(seed, inning if mode == INNING else None, half, whole=mode == WHOLE)
+        if away is not None:
+            self.export(seed, inning if mode == INNING else None, half, whole=mode == WHOLE, away=away, home=home)
+        else:
+            self.export(seed, inning if mode == INNING else None, half, whole=mode == WHOLE)
         self.build()
         self.serve(self.viewer)
         self.progress("Opening your browser…")
@@ -1121,9 +1166,15 @@ class Session:
     def open_saved(self, game, resimulate=False):
         check_saved(game)
         if resimulate:
-            return self.new_game(game["seed"], WHOLE if game.get("whole_game") else INNING if game.get("inning")
-                                 else REEL, game.get("inning") or 1, game.get("half") or "both")
+            mode = WHOLE if game.get("whole_game") else INNING if game.get("inning") else REEL
+            inning, half = game.get("inning") or 1, game.get("half") or "both"
+            if game.get("away") is not None and game.get("home") is not None:
+                return self.new_game(game["seed"], mode, inning, half, away=game["away"], home=game["home"])
+            return self.new_game(game["seed"], mode, inning, half)
         self.meta = {k: game.get(k) for k in ("seed", "mode", "inning", "half", "whole_game")}
+        for key in ("away", "home", "codes"):
+            if game.get(key) is not None:
+                self.meta[key] = game[key]
         self.saved_path = Path(game["path"])
         self.commit = game.get("game_commit") or ""
         self.start_work()
@@ -1235,6 +1286,8 @@ class Session:
             if not self.exhibition_lock.acquire(blocking=False):
                 raise threejs_flags.FlagError("A new game is already starting. Wait a moment and try again.")
             try:
+                if self.workspace is None:
+                    raise LaunchError("There is no active game session.")
                 done = self.league_jobs.run(exhibition_command(ROOT, args), ROOT, tool_env())
                 if done.returncode != 0:
                     raise LaunchError("The game couldn't be played.")
@@ -1242,8 +1295,39 @@ class Session:
                     recording = json.loads(done.stdout)
                 except ValueError as error:
                     raise LaunchError("The replay from the simulator is damaged.") from error
-                if not isinstance(recording, dict) or not recording.get("plays"):
-                    raise LaunchError("The replay is empty or incomplete.")
+                if not isinstance(recording, dict) or not recording.get("plays") or str(recording.get("seed")) != seed:
+                    raise LaunchError("The replay is empty or belongs to a different game.")
+                new_meta = {
+                    "seed": seed,
+                    "mode": "whole",
+                    "inning": None,
+                    "half": None,
+                    "whole_game": True,
+                    "away": away,
+                    "home": home,
+                }
+                codes = recording.get("codes")
+                if isinstance(codes, list) and len(codes) == 2 and all(isinstance(c, str) and c for c in codes):
+                    new_meta["codes"] = list(codes)
+                raw_bytes = done.stdout if isinstance(done.stdout, (bytes, bytearray)) else done.stdout.encode("utf-8")
+                self.exhibition_count += 1
+                replay_name = f"exhibition-{self.exhibition_count}.json"
+                with self.workspace.output(replay_name, public=False) as output:
+                    output.write(raw_bytes)
+                self.workspace.verify()
+                new_replay = self.work / replay_name
+                commit = _game_commit()
+                new_id = secrets.token_hex(8)
+                with self.save_lock:
+                    self.replay = new_replay
+                    self.meta = new_meta
+                    self.saved_path = None
+                    self.saved_by_flag = False
+                    self.id = new_id
+                    self.commit = commit
+                    callback = self.on_game_change
+                if callback:
+                    callback()
                 return {"recording": recording}
             finally:
                 self.exhibition_lock.release()
@@ -1259,11 +1343,13 @@ class Session:
         report_id = raw_report.get("id")
         if report_id is not None and not (isinstance(report_id, str) and re.fullmatch(r"[0-9a-f-]{8,64}", report_id)):
             raise threejs_flags.FlagError("The report is not in the expected form.")
-        if not self.meta:
+        with self.save_lock:
+            meta, commit, session_id = self.meta, self.commit, self.id
+        if not meta:
             raise LaunchError("There is no game to flag yet.")
-        meta, commit, here = self.meta, self.commit, True
+        here = True
         game = raw_report.get("game")
-        if game is not None and (not isinstance(game, dict) or game.get("id") != self.id):
+        if game is not None and (not isinstance(game, dict) or game.get("id") != session_id):
             # The page of an earlier game kept this one until a launcher was open again.
             (meta, commit), here = threejs_flags.clean_game(game), False
         archive = threejs_flags.clean_play_archive(raw_report, report, meta, commit=commit)
@@ -1271,7 +1357,9 @@ class Session:
         with threejs_flags.sending(folder):
             path, record = threejs_flags.find_record(folder, report_id) if report_id else (None, None)
             if not record:
-                path, record = self.keep_report(report, picture, archive, meta, commit, here, report_id)
+                path, record = self.keep_report(
+                    report, picture, archive, meta, commit, here, report_id, session_id=session_id
+                )
             threejs_flags.send_record(path, record, root=ROOT, env=tool_env(), add_picture=add_picture)
         result = {"issue": record["issue"], "problem": record["issue_problem"], "record": str(path),
                   "saved": record["saved_game"], "picture": record["picture_url"]}
@@ -1279,12 +1367,12 @@ class Session:
             result["play_archive"] = record["play_archive"]
         return result
 
-    def keep_report(self, report, picture, archive, meta, commit, here, report_id):
+    def keep_report(self, report, picture, archive, meta, commit, here, report_id, session_id=None):
         """Write the report on this laptop, before GitHub has a part in it. Returns (path, record)."""
         play_archive = None
         with self.save_lock:
             # A league game has its own save; only the exhibition is archived here.
-            whole = here and "league" not in report
+            whole = here and "league" not in report and (session_id is None or self.id == session_id)
             if not self.saved_path and whole and self.replay and self.replay.is_file():
                 self.saved_path = save_game(self.meta, self.replay, self.viewer, "Flagged: " + report["note"])
                 self.saved_by_flag = True
@@ -1632,8 +1720,20 @@ def _run_gui():
             Thread(target=send_waiting_reports, daemon=True).start()
             save_button.set_visible(session.saved_path is None)  # A game opened from a save is already saved.
 
+        def game_changed(session):
+            if state["session"] is not session:
+                return
+            with session.save_lock:
+                unsaved = session.saved_path is None
+            save_group.set_visible(False)
+            confirm_save.set_visible(False)
+            note.set_text("")
+            save_button.set_visible(unsaved)
+            status.set_text("Your game is open in the browser. Close this window to stop it.")
+
         def begin(session, task):
             state["session"] = session
+            session.on_game_change = lambda: post(game_changed, session)
             show("busy")
             worker(task, started)
 

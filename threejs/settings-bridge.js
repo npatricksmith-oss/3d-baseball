@@ -43,6 +43,30 @@ export async function startExhibitionGame({ away, home, seed } = {}) {
   return data.recording
 }
 
+export function createCustomExhibitionStarter({
+  canStart,
+  startGame,
+  validate,
+  flagButton,
+  onLoaded,
+  refreshFlag,
+}) {
+  return async function startCustomExhibition({ awayTeam, homeTeam }) {
+    if (canStart && !canStart()) {
+      return { ok: false, error: 'Leave your live game first.' }
+    }
+    const recording = await startGame({ away: awayTeam, home: homeTeam })
+    const check = await validate(recording)
+    if (!check.ok) {
+      return { ok: false, error: check.errors?.[0] || 'This exhibition recording cannot be played.' }
+    }
+    onLoaded(recording, check.warnings ?? [])
+    if (flagButton) flagButton.disabled = false
+    refreshFlag?.()
+    return { ok: true }
+  }
+}
+
 // Compute whether an animated half-inning side change should end now.
 // Default (5 s) preserves the exact existing animation timing; 0 skips immediately;
 // any other positive value counts real seconds while playing (paused stops the timer).

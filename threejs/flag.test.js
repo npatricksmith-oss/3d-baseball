@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording, reportSender, waitingWords } from './flag.js'
+import { createFlagGameLoader, flagLink, flagPayload, isFlagSubmitShortcut, parseFlagLink, playRecording, reportSender, waitingWords } from './flag.js'
 import { post } from './launcher-link.js'
 
 test('a flag link opens the same play, moment and camera', () => {
@@ -198,4 +198,46 @@ test('no message about a closed launcher uses the words of the browser', async (
   for (const again of ['window', 'terminal', 'saved']) assert.match(waitingWords(again), /safe.*goes out by itself/)
   assert.match(waitingWords('window', false), /Keep this page open/)
   assert.match(waitingWords(null, true, 'Bad throw'), /Copy your note.*Bad throw/)
+})
+
+test('createFlagGameLoader refreshes /flag, awaits in-flight refresh, and keeps prior state on error', async () => {
+  const answers = [
+    { game: { id: 'one', seed: '42', mode: 'whole' }, again: 'window' },
+    { game: { id: 'two', seed: '777', mode: 'whole', away: 0, home: 27, codes: ['BOS', 'DEN'] }, again: 'window' },
+  ]
+  let releaseSecond
+  const secondPromise = new Promise((resolve) => {
+    releaseSecond = () => resolve({
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => answers[1],
+    })
+  })
+  let call = 0
+  const loader = createFlagGameLoader((path) => {
+    assert.equal(path, '/flag')
+    const index = call++
+    if (index === 0) {
+      return Promise.resolve({ headers: new Headers({ 'content-type': 'application/json' }), json: async () => answers[0] })
+    }
+    if (index === 1) {
+      return secondPromise
+    }
+    return Promise.reject(new TypeError('offline'))
+  })
+
+  await loader.refresh()
+  assert.deepEqual(await loader.current(), answers[0])
+  assert.equal(loader.again, 'window')
+
+  // current() waits for the in-flight refresh to complete.
+  const refreshing = loader.refresh()
+  const pendingCurrent = loader.current()
+  releaseSecond()
+  await refreshing
+  assert.deepEqual(await pendingCurrent, answers[1])
+
+  // Failed refresh preserves last known game and again.
+  await loader.refresh()
+  assert.deepEqual(await loader.current(), answers[1])
+  assert.equal(loader.again, 'window')
 })

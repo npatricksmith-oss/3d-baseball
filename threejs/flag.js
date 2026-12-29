@@ -152,6 +152,42 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
   }
 }
 
+export function createFlagGameLoader(fetchFn = fetch) {
+  let game = null
+  let again = null
+  let pending = Promise.resolve()
+
+  function refresh() {
+    const request = Promise.resolve()
+      .then(() => fetchFn('/flag'))
+      .then(async (response) => {
+        if (response?.headers?.get?.('content-type')?.includes('application/json')) {
+          const data = await response.json()
+          game = data?.game ?? null
+          again = data?.again ?? null
+        }
+      })
+      .catch(() => {})
+    pending = request
+    return request
+  }
+
+  async function current() {
+    let waited = null
+    while (waited !== pending) {
+      waited = pending
+      await waited
+    }
+    return { game, again }
+  }
+
+  return {
+    refresh,
+    current,
+    get again() { return again },
+  }
+}
+
 export function flagMenu(current, pause, snapshot) {
   const el = (id) => document.getElementById(id)
   const button = el('flag')
@@ -159,16 +195,13 @@ export function flagMenu(current, pause, snapshot) {
   const note = el('flag-note')
   const status = el('flag-status')
   const send = el('flag-send')
-  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
+  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) {
+    return { refresh: () => Promise.resolve() }
+  }
   button.hidden = false
   let state = null
-  let game = null // Which game this is, for a report that is sent through a later launcher.
-  let again = null
-  const known = fetch('/flag')
-    .then(async (response) => {
-      if (response.headers.get('content-type')?.includes('application/json')) ({ game, again } = await response.json())
-    })
-    .catch(() => {})
+  const gameLoader = createFlagGameLoader()
+  gameLoader.refresh()
 
   function open() {
     if (dialog.open) return
@@ -239,7 +272,7 @@ export function flagMenu(current, pause, snapshot) {
       return
     }
     if (waiting) {
-      notice(waitingWords(again, kept, waiting.note), push('Try now', () => {
+      notice(waitingWords(gameLoader.again, kept, waiting.note), push('Try now', () => {
         notice('Sending the report to GitHub…')
         sender.flush()
       }), push('Hide', () => (toast.hidden = true)))
@@ -280,8 +313,10 @@ export function flagMenu(current, pause, snapshot) {
     note.value = '' // The report has it now.
     dialog.close()
     notice('Sending the report to GitHub…')
-    await known
+    const { game } = await gameLoader.current()
     if (game) report.game = game
     sender.add(report)
   }
+
+  return { refresh: gameLoader.refresh }
 }
