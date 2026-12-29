@@ -221,6 +221,7 @@ const SETTLED = 0.126, RAISED_FROM = 0.75, RAISED_FULL = -0.5
 const STRAIGHT_ARM = 0.9, BENT_ARM = 1.75, BEND_MORE = 0.5
 const LEG_ROOM = 0.19
 const LYING = 0.45, UPRIGHT = 0.75
+const CLOTH_FROM = 0.6
 export function shoulderSettle(p) {
   const down = p.pelvis.clone().sub(p.neck)
   const trunk = down.length()
@@ -236,8 +237,16 @@ export function shoulderSettle(p) {
     const seen = drawn.get(arm)
     const hangs = seen?.elbow === arm.elbow ? seen.hangs : (arm.guide ?? arm.elbow).clone().sub(arm.shoulder).normalize().dot(down)
     const u = clamp((RAISED_FROM - hangs) / (RAISED_FROM - RAISED_FULL), 0, 1)
-    const settle = down.clone().multiplyScalar(Math.max(0, SETTLED * trunk - Math.max(0, below)) * (1 - u * u * (3 - 2 * u)) * upright)
+    const most = Math.max(0, SETTLED * trunk - Math.max(0, below)) * upright
+    const raised = u * u * (3 - 2 * u)
+    const settle = down.clone().multiplyScalar(most * (1 - raised))
     settle.hangs = hangs
+    // The joint of an arm that comes up to level goes up under the cloth: the top of the arm
+    // comes to the top of the shoulder, and the shoulder of the shirt stays where it was. Only
+    // an arm above level takes the shoulder of the shirt up with it. `cloth` is how far the
+    // shirt's shoulder stays below the arm's.
+    const lift = clamp((u - CLOTH_FROM) / (1 - CLOTH_FROM), 0, 1)
+    settle.cloth = down.clone().multiplyScalar(most * raised * (1 - lift * lift * (3 - 2 * lift)))
     return settle
   })
 }

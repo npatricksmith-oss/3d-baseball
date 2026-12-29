@@ -809,10 +809,11 @@ const YOKE_RISE = 0.043
 // shoulder blades, where the body came out through the cloth, and it made the chest a keel.
 // How deep a fold of the shirt is, and how far the cloth stands out above the belt, as a
 // share of the body's half width there (about 17 cm).
-const FOLD = 0.09, BLOUSE = 0.1
+const FOLD = 0.045, BLOUSE = 0.1
 // How much darker the bottom of a fold is. Less light comes into a fold, and without this
 // shade a fold of 1.5 cm does not show on dark cloth in soft light.
-const FOLD_SHADE = 0.3
+const FOLD_SHADE = 0.38
+const FLANK_SMOOTH = 0.75
 // How deep in a fold a point of the shirt is, from 0 to 1. `side` is its distance from the
 // middle line. The placket and the number on the back stay flat.
 function foldValley(x, side, z) {
@@ -824,7 +825,11 @@ function foldValley(x, side, z) {
   // its two nearest columns of points, and the piping showed in short pieces.
   const round = Math.atan2(side / 0.22, x / 0.12)
   const piping = ease(Math.abs(round - (Math.PI / 2 + 0.33 + 0.24 * Math.sin(6 * z))), 0.1, 0.3)
-  return Math.max(0, wave) ** 2 * hang * clear * piping
+  // At the flank a fold is seen from its end, as a tooth in the outline of the man: a valley
+  // of 1.5 cm in 5 cm of height. Real cloth has a smooth line there. A fold is a quarter as
+  // deep at the side seam, and has its full depth on the front and on the back.
+  const flank = 1 - FLANK_SMOOTH * (1 - ease(Math.abs(round - Math.PI / 2), 0.3, 0.8))
+  return Math.max(0, wave) ** 2 * hang * clear * piping * flank
 }
 const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
@@ -921,7 +926,7 @@ function jerseyFolds(mesh) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
       const sideWeight = ease(side * y, 0.102, 0.176)
       const waist = ease(z, 0.091, 0.154) * (1 - ease(z, 0.221, 0.348))
-      const fold = 0.012 * waist * sideWeight * Math.sin(91 * z + 17 * x + side * 0.7)
+      const fold = 0.007 * waist * sideWeight * Math.sin(55 * z + 17 * x + side * 0.7)
       p.setXYZ(i, x + fold * x * 6, y + fold * y * 5, z - 0.014 * waist * sideWeight)
     }
     pattern.computeVertexNormals()

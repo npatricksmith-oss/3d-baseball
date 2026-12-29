@@ -344,7 +344,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
-      wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE))
+      wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE), caps.map((cap, i) => cap.clone().add(settle[i].cloth)))
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -367,7 +367,9 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
   const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm, shirt))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hips, t, yoke) => {
+  // `panels` is where the shoulders of the shirt are: at the arms' joints, or below them when
+  // an arm is up to level (arms.js, `shoulderSettle`).
+  return (p, pivot, caps, wrists, hips, t, yoke, panels = caps) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
@@ -410,7 +412,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       folds[1] = Math.max(0, Math.min(1, compression + bias))
     }
     legs.forEach((move, i) => move(p.legs[i], waist, p.batting))
-    caps.forEach((cap, i) => {
+    panels.forEach((cap, i) => {
       const panel = shoulders[i]
       panel.quaternion.copy(body.quaternion)
       panel.scale.copy(body.scale)

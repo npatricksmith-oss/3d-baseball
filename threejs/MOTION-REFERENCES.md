@@ -2010,6 +2010,28 @@ shoulder and armpit with a raised arm (a crumpled patch, a ridge from the collar
 gear, the heavy build's flat chest and wide collar opening, and bent legs without a knee. A trial of back pockets as
 a slit with two welts did not show from behind and was taken out.
 
+## A batter's shoulders, the sides of the shirt, the dome of the helmet
+
+Three faults that a first look at the men in play showed, each measured on the model before a change.
+
+- **Shoulders like pads** (`shoulderSettle` in `arms.js`, `panels` in `rig.js`). The joint of the drawn arm is 10 to
+  12 cm below the top of the shirt's shoulder (a man's own joint is 5 cm below the point of his shoulder). With the
+  arm down this does not show. With the upper arm up to level, as a batter in his stance and a runner have it, the
+  sleeve came out 3 to 5 cm below the top of the shoulder, and a hump of cloth stood above the arm. The shoulder of
+  the shirt also went up with the arm, to the jaw. Now the shoulder of the shirt stays at the at-ease level while the
+  arm comes up to level, and the arm's joint goes up under the cloth, so the top of the arm comes to the top of the
+  shoulder. Only an arm above level takes the shirt's shoulder up with it, as a throw or a high catch does.
+  - *Trials that did nothing or made it worse:* a longer straight part of the cloth from the sleeve (a larger
+    hump), more of the cloth's weight on the trunk (a dent in the shoulder), the arm's joint down for longer (the
+    hump stays, because the cloth above the joint is rigid with it).
+- **Ragged sides of the shirt** (`foldValley`, `jerseyFolds` in `uniform.js`). A fold was a valley 1.5 cm deep in 5
+  cm of height. Seen from its end at the side of the man it was a tooth in his outline, and the side piping was a
+  zigzag. A fold is half as deep now (`FOLD` 0.045) with more shade (`FOLD_SHADE` 0.38), and a quarter of that at
+  the side seam (`FLANK_SMOOTH`). The folds of a twisted trunk are longer and softer (11 cm, 0.7 of the depth).
+- **Dome of the batter's helmet** (`head.js`). By measurement the helmet was not large: its top is 2.8 cm above
+  the skull and it is 20 cm wide. But its sides were straight up to 12 cm and its top flat, as a bucket. The dome is
+  round now. The catcher's shell is as it was, for its ribs.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
