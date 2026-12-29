@@ -9,9 +9,12 @@ import { playerPose } from './defense.js'
 import { HOME_S } from './delivery.js'
 import { staysBent } from './fielding-body.js'
 import { momentAt, stagedPlay } from './moment.js'
-import { Vector3 } from 'three'
-import { fitMound } from './mound.js'
-import { pitchingForm, profile } from './profiles.js'
+import { segmentDistance } from './arms.js'
+import { forward } from './axes.js'
+import { soleHeight } from './legs.js'
+import { Euler, Vector3 } from 'three'
+import { fitMound, PITCHERS_MOUND } from './mound.js'
+import { BUILD, pitchingForm, profile, STATURE } from './profiles.js'
 import { review } from './review.js'
 import { sideChangePlan, sideChangePose } from './side-change.js'
 
@@ -115,7 +118,9 @@ test('with nowhere to go he lands beside his front foot, stays a moment and walk
     let prior = p.pose(lands + 0.02).legs
     for (let t = lands + 0.04; t <= HOME_S; t += 0.02) {
       const { legs: now, pelvis } = p.pose(t)
-      const up = now.map((leg) => off(leg) > 0.01)
+      // A heel can rise while the toe studs still carry him. Measure
+      // ground contact at the sole, not the centre of the ankle.
+      const up = now.map((leg) => leg.ankle.z - soleHeight(leg.heel) - (leg.floor ?? 0) > 0.01)
       assert.ok(!(up[0] && up[1]), 'both feet are off the mound' + where(p, t))
       now.forEach((leg, i) => {
         const moved = Math.hypot(leg.ankle.x - prior[i].ankle.x, leg.ankle.y - prior[i].ankle.y)
@@ -247,6 +252,113 @@ test('some pitchers swing the back leg right across in front, and all of them wa
     }
   }
 })
+
+// Spin-offs (#1099). A whole game can have none. Give stationary pitchers
+// different deliveries and frames, keeping the actual pitch and release.
+function spinOffs(group) {
+  const calm = group.filter((p) => staysPut(p) && p.pitcher.track[0][1][1] > 18)
+  assert.ok(calm.length, 'no pitch with a walk back to the rubber')
+  const ids = Array.from({ length: 160 }, (_, i) => i + 1).filter((id) => pitchingForm(id).spinsOff)
+  assert.ok(ids.length)
+  return ids.map((playerId, i) => {
+    const p = calm[i % calm.length]
+    const build = BUILD[i % 2], stature = STATURE[(i >> 1) % 2]
+    const pitcher = { ...p.pitcher, playerId, physique: { build, stature } }
+    return {
+      ...p, pitcher, build,
+      pose(t, actor = pitcher) {
+        const pose = playerPose(p.play, actor, t, p.contact, p.events)
+        fitMound(pose, PITCHERS_MOUND, t)
+        return pose
+      },
+    }
+  })
+}
+
+// Capsules along both trouser legs and from the heel to the toe cap.
+// Rotate the shoe about the ankle the same way as the rig.
+function legParts({ hip, knee, ankle, bank, heel, toe }, build) {
+  const shoe = (d) => new Vector3(-d, 0, -0.04).applyEuler(new Euler(bank, -heel, -toe, 'ZYX')).add(ankle)
+  return [
+    [hip, knee, 0.075 * build],
+    [knee, ankle, 0.062 * build],
+    [shoe(-0.035), shoe(0.155), 0.06],
+  ]
+}
+
+for (const group of hands) {
+  const side = group[0]?.hand === 1 ? 'right' : 'left'
+  test(`spin-off (${side}): the return stays within walking and pitching recovery angles`, () => {
+    // CMU walks and pitch recoveries, see MOTION-REFERENCES.md. Measure
+    // the actual bend plane and belt after fitting the legs to the slope.
+    const down = new Vector3(0, 0, -1)
+    const maxima = { spread: 0, direction: 0, lift: 0, bend: 0, clearance: 0 }
+    const record = (key, value) => { maxima[key] = Math.max(maxima[key], value) }
+    const forms = spinOffs(group).sort((a, b) => pitchingForm(a.pitcher.playerId).falls - pitchingForm(b.pitcher.playerId).falls)
+    for (const p of [forms[0], forms.at(-1)]) {
+      for (const build of [...BUILD, 1]) for (const stature of [...STATURE, 1]) {
+        const actor = { ...p.pitcher, physique: { build, stature } }
+        // From the first toe-off through all three steps.
+        for (let frame = 0.85 * 120; frame <= HOME_S * 120; frame++) {
+          const { legs } = p.pose(frame / 120, actor)
+          const belt = legs[1].hip.clone().sub(legs[0].hip)
+          for (const { hip, knee, ankle, toe, heel, floor } of legs) {
+            const thigh = knee.clone().sub(hip)
+            const shin = ankle.clone().sub(knee)
+            record('spread', Math.abs(90 - degrees * thigh.angleTo(belt)))
+            record('lift', degrees * thigh.angleTo(down))
+            record('bend', degrees * thigh.angleTo(shin))
+            // The horizontal normal to the hinge points out through the kneecap.
+            const hinge = thigh.cross(shin)
+            const way = new Vector3(hinge.y, -hinge.x, 0)
+            record('direction', degrees * way.angleTo(forward(toe)))
+            record('clearance', ankle.z - (floor ?? 0) - soleHeight(heel))
+          }
+        }
+      }
+    }
+    const limits = { spread: 22, direction: 32, lift: 45, bend: 79, clearance: 0.06 }
+    for (const key of Object.keys(limits))
+      assert.ok(maxima[key] <= limits[key], `${key} exceeds ${limits[key]} in ${JSON.stringify(maxima)}`)
+  })
+
+  test(`spin-off (${side}): feet stay on their own sides from the first step down`, () => {
+    for (const p of spinOffs(group)) {
+      for (let t = 1.21; t <= HOME_S; t += 1 / 120) {
+        const { legs } = p.pose(t)
+        const width = across(p, legs[p.back].ankle, legs[p.front].ankle)
+        assert.ok(width > 0.12, `feet only ${width.toFixed(3)} m apart` + where(p, t))
+        assert.ok(across(p, legs[p.back].knee, legs[p.front].knee) > 0.08, 'knees cross in Broadcast' + where(p, t))
+      }
+    }
+  })
+
+  test(`spin-off (${side}): both legs and shoes clear each other through the turn and walk`, () => {
+    for (const p of spinOffs(group)) {
+      let prev
+      for (let t = 0.45; t <= HOME_S; t += 1 / 120) {
+        const pose = p.pose(t)
+        const [left, right] = pose.legs.map((leg) => legParts(leg, p.build))
+        for (const [a, b, r] of left) for (const [c, d, s] of right) {
+          const gap = segmentDistance(a, b, c, d) - r - s
+          assert.ok(gap > 0, `legs overlap by ${(-gap).toFixed(3)} m` + where(p, t))
+        }
+        if (prev && t > pitchingForm(p.pitcher.playerId).lands + 0.02) {
+          assert.ok(prev.pelvis.distanceTo(pose.pelvis) < 0.03, 'hips jump' + where(p, t))
+          pose.legs.forEach((leg, i) => {
+            const prior = prev.legs[i]
+            assert.ok(prior.knee.distanceTo(leg.knee) < 0.065, 'knee jumps' + where(p, t))
+            if (leg.grip === 1 && prior.grip === 1) {
+              assert.ok(leg.print.distanceTo(prior.print) < 0.001, 'planted shoe moves' + where(p, t))
+              assert.ok(Math.abs(leg.toe - prior.toe) < 0.01, 'planted shoe twists' + where(p, t))
+            }
+          })
+        }
+        prev = pose
+      }
+    }
+  })
+}
 
 test('the ball clears his back thigh and the forearm clears his shirt as the arm swings back', () => {
   for (const p of pitches) {

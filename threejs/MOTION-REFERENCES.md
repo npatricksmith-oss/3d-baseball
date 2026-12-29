@@ -613,6 +613,50 @@ made from them in
 [the delivery study](../docs/research/delivery/2026-12-01-delivery-video-synthesis.md)
 agree with the clips on the order of the finish.
 
+### Stepping out of a spin-off
+
+For [#1099](https://github.com/npatricksmith-oss/3d-baseball/issues/1099),
+two MLB center-field views from May 1, 2025, studied frame by frame.
+Times in the table are on the clips.
+
+| Pitcher | What to watch |
+| --- | --- |
+| [Yusei Kikuchi, left-handed, 0:05.5–0:07.3](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/65d6549f-c36719e4-c4131fec-csvm-diamondgcp-asset_1280x720_59_4000K.mp4) | The left leg swings high and comes across in front. He turns side-on. The left foot takes his weight and the right comes free almost at once. He steps out, then turns back toward the plate. |
+| [Brad Lord, right-handed, 0:03.6–0:05.7](https://mlb-cuts-diamond.mlb.com/FORGE/2025/2025-05/01/104dff03-2aabddcd-e5b9ba0b-csvm-diamondgcp-asset-4000K.mp4) | He comes down on the right toe, still turned to his glove side. The left foot steps through as he rises. He keeps walking to the side. |
+
+Watch the belt as the drive shoe takes the weight. Both men rise and
+carry the turn through the shoulders. The stride thigh swings under the
+hip with little daylight under the shoe. In the viewer he turns back
+toward the plate sooner and backs up the slope to meet the catcher's
+throw. The drive shoe lands about a shoe length nearer the plate than
+the stride shoe. The belt and shoulders turn together as he steps out,
+then the arms swing a little against the legs. The path, the 4.5 cm
+foot lift and the timing are estimates [E]. The steps still end at
+1.21, 1.60 and 1.91 s after release. He is set at 1.92 s.
+See the [viewer comparisons](../docs/media/motion/).
+
+To check the silhouette against 3D movement, I measured both legs at
+120 Hz in the [CMU motion capture database](http://mocap.cs.cmu.edu/)
+(NSF EIA-0196217), using the [BVH files](https://github.com/una-dinosauria/cmu-mocap/tree/master/data).
+The walks are 02_01, 02_02 and 07_01. For the return after the first
+pitch I used frames 535–643 of 124_01 and 535–649 of 124_02, counting
+from zero. These are peaks in a small sample. The last column rounds
+them up for the viewer's three steps on a slope [E].
+
+| Angle | Walk | Pitch recovery | Test limit |
+| --- | ---: | ---: | ---: |
+| Thigh out of the plane perpendicular to the belt | 13.3° | 20.6° | 22° |
+| Knee direction away from the toes | 31.9° | 31.8° | 32° |
+| Thigh away from straight down | 42.0° | 42.0° | 45° |
+| Knee bend from straight | 78.1° | 64.0° | 79° |
+
+For knee direction, project the leg's hinge axis onto the ground and
+take its perpendicular toward the kneecap. Compare with the horizontal
+direction from ankle to toe base. In the captures I left out bends of
+15° or less and feet pitched more than 45° for this angle because the
+directions get hard to read. The viewer test checks every frame from
+first toe-off and also limits sole clearance above the slope to 6 cm [E].
+
 ### Side by side with real pitchers
 
 On 2026-12-26 Nathan asked for a check of small things, such as the grip and an
