@@ -1876,9 +1876,49 @@ real shirt has one cloth from the collar to the sleeve hem, with a seam round th
 
 **Still different:** with the arm straight out or up, the cloth below the armpit is one tight web without folds, and
 the place where the stiff sleeve goes into the cloth shows as a small bend from behind. The far body has no sleeves
-of this kind. When a man puts his head back in a throw, the skin of his neck comes out through the back of the
-collar as a V. A trial that gave the skin at collar height to the bone of the upper back made it worse: in this rig
-that bone is not where the drawn neck base is, and the skin stood out of the collar on a standing man too.
+of this kind. The neck in the collar is corrected in "Neck in the collar" below.
+
+## Neck in the collar, undershirt, cap bill, trouser stripe
+
+From the fresh checker's list of round 13 (9 sheets of standing views and moves beside 21 reference pictures) and
+from pictures of the collar in six moves beside main.
+
+- **Neck in the collar** (`neck_00` in `athlete.js` and `retarget.js`). The neck was one bone from the collar to the
+  head. When a man leaned forward and looked up, as in each throw, the whole neck turned about its base and the
+  back of the neck came out through the back of the collar: a V of skin down into the shirt. In the infield throw
+  of the fixed views, 21 of 28 skin points at the back of the collar band were outside the cloth, by up to 1.5 cm.
+  The near body now has a second neck bone at the same place. It has the line that the neck of a standing man has
+  in the frame of the top of his back (`NECK_LINE`), which is also the frame of the collar, and it turns with the
+  head as the neck bone does. Below the top of the collar the skin goes with it, and from there to 6 cm higher the
+  skin changes to the neck bone (`NECK_STAYS`, `NECK_BENDS`), so the neck bends above the collar. From 1.47 to
+  1.51 m in the base model (`COLLAR_LOW`, `COLLAR_BAND`) the part of the skin that went with the bones of the upper
+  back and the shoulders also goes to the new bone, because those bones are not in the collar's frame. Now 5 of 28
+  points are outside, by 0.5 cm or less, and no skin shows. A standing man does not change above the collar by
+  more than 6 mm.
+  - Trials that failed: a bone that does not turn with the head (the skin between the two bones was wrung into
+    ridges); all of the head piece's skin below the collar on the new bone (the neck bone is drawn 1.28 times
+    longer and 1.15 times thicker than the base model's, so skin far below its joint came out through the shirt);
+    the cloth that follows a shoulder starting farther out (no change: the V was not the cloth).
+- **Skin under the collar** (`TUCK`, `neckSlope` in `athlete.js`). The skin of the head piece below the collar is
+  always under cloth, and it came out through the shirt by up to 2 cm in a throw. It is now 40% nearer the middle
+  line of the neck, from 2 cm below the top of the collar down.
+- **Undershirt** (`uniform.js`). The neckband was an open ring, and the shirt has a flat top end inside the collar.
+  When the throat moved away from the band in a throw, that end showed in the shirt's colour, with the ends of the
+  band as dark points: a torn edge at the throat. The edge of the band now turns up and in, and the undershirt is
+  closed inside it, above the shirt's top end. With the neck in its usual place this part is inside the neck.
+- **Cap bill** (`head.js`). The bill was two plates of 5 mm, 8 mm thick in the picture; a real bill is about 5 mm.
+  It is now 4.4 mm. Its back half was as round as its front, so it met the cap 6 cm from the middle and its ends
+  showed as a step at each side from the front. The ends now go back along the cap to the temples (`BILL_BACK`,
+  `BILL_END`). Measured on the 1.90 m man: bill 17.7 cm wide, 7.5 cm out from the cap, cap 11.5 cm high above the
+  bill: these agree with a real cap and did not change.
+- **Helmet brim.** A hitter's helmet had the cap's bill in the cap's colour, and read as a cap with a shell on it.
+  The brim is part of the shell: 1 cm shorter (`billDepth` 0.064) and in the shell's colour.
+- **Trouser stripe.** The stripe of long trousers stopped above the hem, on the line of the cloth before its folds,
+  and its end showed in pieces. It now goes down to the hem and lies in the folds (`drapeLeg`).
+
+**Still different:** in a throw the cloth of the shirt lies in a pile round the neck, and the throwing sleeve is a
+long cone at release. The trousers are straight tubes without a break at the knee. The crown of the cap is a round
+dome; a real crown has a higher, flatter front. The far body does not match the near body.
 
 ## The far body
 

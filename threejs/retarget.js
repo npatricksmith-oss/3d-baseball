@@ -189,6 +189,15 @@ function makeSide(bones, rest, pose, style, side, far) {
   }
 }
 
+// A second neck bone, which athlete.js adds to the near body. It has the neck bone's place,
+// but the line of the neck of a man who stands and looks ahead, measured in the frame of the
+// top of his back (along it, and across it to the front). The skin of the neck below the top
+// of the collar goes with this bone. With one bone from the collar to the head, a man who
+// leaned forward and looked up turned his whole neck about its base, and the back of the neck
+// came out through the back of his collar (MOTION-REFERENCES.md, "Neck in the collar").
+export const NECK_BASE = 'neck_00'
+const NECK_LINE = [0.962, -0.2728]
+
 export function retarget(skeleton, style, far) {
   const bones = {},
     rest = {},
@@ -249,6 +258,13 @@ export function retarget(skeleton, style, far) {
     const torso = frameOf(curve(1))
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+    if (bones[NECK_BASE]) {
+      // The base of the neck stays with the trunk, in the collar, and the neck bends above it.
+      const place = curve(1)
+      const line = place.up.clone().multiplyScalar(NECK_LINE[0])
+        .addScaledVector(place.up.clone().cross(place.right), NECK_LINE[1])
+      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+    }
     pose.head = new M()
       .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))
