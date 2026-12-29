@@ -5,7 +5,7 @@ import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
-import { Group, Matrix4, Vector3 as V } from 'three'
+import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
 import { fittedBody, profile, sleeveScale } from './profiles.js'
@@ -29,6 +29,28 @@ function align(mesh, from, to, side, length, width = 1) {
   const y = z.clone().cross(x)
   mesh.position.copy(from)
   mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, y, z))
+}
+
+// A sleeve on the upper arm, from the elbow `from` to the shoulder `to`. A sleeve hangs from
+// the shoulder seam and does not turn round the arm. `align` turns it by the direction to his
+// right, which has no answer when the arm points to his side: there the sleeve turned over, and
+// the cloth from it to the shirt (shoulder.js) was wrung to a thin neck in a throw. Here the
+// sleeve turns from one arm direction to the next by the shortest way, from an arm that points
+// down, out and forward. The one direction without an answer is then up and back behind his
+// own neck, where an arm does not go. With the arm down it is as `align` has it.
+const ARM_OUT = 0.6, ARM_FORWARD = 0.5, ARM_DOWN = 0.6
+const turn = new Quaternion(), first = new Quaternion()
+function hang(mesh, from, to, right, up, side, length, width) {
+  const z = to.clone().sub(from)
+  mesh.scale.set(width, width, z.length() / length)
+  z.normalize()
+  const back = right.clone().cross(up).normalize()
+  const middle = right.clone().multiplyScalar(-side * ARM_OUT).addScaledVector(back, ARM_FORWARD).addScaledVector(up, ARM_DOWN).normalize()
+  first.setFromUnitVectors(up, middle)
+  turn.setFromUnitVectors(middle, z).multiply(first)
+  const x = back.applyQuaternion(turn)
+  mesh.position.copy(from)
+  mesh.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(x, z.clone().cross(x), z))
 }
 
 // The guard on a hitter's leg nearest the pitcher, from below the knee to the
@@ -253,7 +275,7 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove, shirt) {
       strap.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(y.clone().cross(z), y, z))
       strap.position.copy(wrist)
     }
-    align(upper, arm.elbow, cap, sideOf(p, p.chest), 0.34, sleeveWidth)
+    hang(upper, arm.elbow, cap, sideOf(p, p.chest), p.neck.clone().sub(p.pelvis).normalize(), side, 0.34, sleeveWidth)
     join(upper)
     if (fore) align(fore, wrist, arm.elbow, sideOf(p, p.chest), 0.31, sleeveWidth)
   }

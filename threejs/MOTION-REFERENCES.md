@@ -1856,9 +1856,19 @@ real shirt has one cloth from the collar to the sleeve hem, with a seam round th
   1.577, 1.570, 1.557, 1.541, 1.494 m; now 1.583, 1.570, 1.545, 1.523, 1.479 m. A real shoulder with cloth, from the
   ANSUR II sizes, is at about 1.565 m at 20.5 cm, 1.54 m at 23.5 cm and 1.50 m at 26 cm. Longer curve handles
   (`FROM_SLEEVE`, `ONTO_SHIRT` 0.3 and 0.35) gave a padded shoulder 1.4 cm too high; they are 0.2.
-- **The base body's shirt** (`tuckedSleeves`, `athlete.js`). The part of it that moves with the arm is not drawn
-  now. It showed behind the armpit as a smooth patch without weave, and when the arm went up in a throw it came out
-  through the new cloth as a ball on the shoulder.
+- **The base body's shirt** is not drawn now (`notDrawn`, `athlete.js`). The jersey, the sleeves and the new cloth
+  are one closed surface over it, and it showed only where it came out through them: a smooth patch behind the
+  armpit, a ball on the shoulder when the arm went up, and a patch on the back in a throw that hid part of the number.
+- **The sleeve does not turn over** (`hang`, `rig.js`). The sleeve was turned round the arm by the direction to the
+  man's right, which has no answer when the arm points to his side. In a throw, a dive or a tag the sleeve turned
+  over there, and the new cloth from it to the shirt was wrung to a thin neck, like a sweet wrapper. A sleeve hangs
+  from its seam and does not turn round the arm, so it now goes from one arm direction to the next by the shortest
+  way, from an arm that points down, out and forward. The one direction without an answer is up and back behind his
+  own neck. With the arm down the sleeve is as it was. The mitt's place at a tag was fitted again (`TAG_OFF`,
+  `tags.js`: 0.1853 and 0.1745, each case with 3 mm or more to spare).
+- **Moves in the fixed views.** Each round of pictures now has a pitcher's throw, an infield and an outfield throw,
+  a high catch, a swing, a dive, a tag and a catcher's throw from two sides, beside main. The first pictures of this
+  cloth were of a standing man only, and the wrung sleeve was not seen until a throw was drawn.
 - **Kits.** A sleeve of another colour (raglan, yoke) keeps a hard colour edge at the armhole. Pinstripes go on
   over the shoulder to the armhole.
 - **The test** "jersey covers both shoulders and stays tucked through a pitch" (`rig.test.js`) now counts the new
@@ -1866,7 +1876,9 @@ real shirt has one cloth from the collar to the sleeve hem, with a seam round th
 
 **Still different:** with the arm straight out or up, the cloth below the armpit is one tight web without folds, and
 the place where the stiff sleeve goes into the cloth shows as a small bend from behind. The far body has no sleeves
-of this kind.
+of this kind. When a man puts his head back in a throw, the skin of his neck comes out through the back of the
+collar as a V. A trial that gave the skin at collar height to the bone of the upper back made it worse: in this rig
+that bone is not where the drawn neck base is, and the skin stood out of the collar on a standing man too.
 
 ## The far body
 
