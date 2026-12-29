@@ -2115,6 +2115,35 @@ the shoulder panels (with the panels held at their standing place the shelf stay
 **Still different:** a crease from the armpit to the buttons of a throwing arm, and the back of a heavy man who
 bends is not smooth.
 
+## One cloth between the legs
+
+Each leg of the trousers is its own skinned piece, and above where the legs part the two lie on one another. When
+the thighs went apart or one went forward (a shortstop's ready crouch, a pitcher's stride, a catcher's squat), each
+leg took its half of the seat with it: from behind the seat was two lobes with a split between them, as tights
+(owner, December 28: no split between the buttocks; checker round 19, fault 3). Real trousers are one piece of
+cloth there.
+
+`seat.js` adds that piece. Its edge on each leg starts on the inner side at the top of the seat, where the legs
+touch, goes out to 30 degrees from the rearmost line of the leg, and comes back to the inner side at the crotch
+(`TOP`, `OUT`, `CROTCH`). So it has no width at its two ends, a man who stands shows no piece at all, and below the
+crotch there is nothing between the thighs, as on real trousers. Each point of it is held by the left leg's thigh
+and belt bones at one edge and by the right leg's at the other, in even steps across, so it is always a straight
+sheet from leg to leg. Its light at each edge is the leg's own (`outOf`). The far body and the umpires do not
+have it.
+
+**Tried, worse (do not repeat):**
+
+- A filler shape at the middle of each leg: a lump below the crotch of a man who stands.
+- The piece along the inner edge of each leg, up the front too: a flat band from thigh to thigh in a crouch seen
+  from the front, and the split behind stayed (the edge was down in the valley, 45 degrees behind the inner side).
+- The same piece from near the rearmost line with a top edge and a light of its own: a panel with hard edges on
+  the seat of a man who stands.
+- A part below the seat, from the lowest line of the back part forward to the crotch: a fresh checker (round 20)
+  saw it first of all faults, as a flat brown sheet between the legs of a man who stands, strides or crouches
+  (it faces down and takes the colour of the ground), and the seat in a crouch had a straight lower edge.
+
+**Still different:** no centre seam and no back pockets; a catcher's seat is wide and very round.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
