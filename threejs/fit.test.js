@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { EASE_S, restsFrom } from './at-ease.js'
 import { across, turn } from './axes.js'
 import { drawCleat } from './cleat.js'
 import { playerPose } from './defense.js'
 import { comesUp, receivingStance } from './footwork.js'
 import { soleHeight } from './legs.js'
+import { momentAt, stagedPlay } from './moment.js'
 import { fittedBody, physique } from './profiles.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
@@ -21,7 +23,7 @@ test('fitting the uniform preserves individual differences in all eight dimensio
   const neutral = Object.fromEntries(Object.keys(physique(actor)).map((key) => [key, 1]))
   const fit = fittedBody({ ...actor, physique: neutral })
   for (const key of Object.keys(neutral)) {
-    assert.ok(fit[key] < 1)
+    assert.ok(fit[key] > 0.8 && fit[key] <= 1)
     for (const ratio of [0.88, 1.14]) {
       const body = fittedBody({ ...actor, physique: { ...neutral, [key]: ratio } })
       assert.deepEqual(body, { ...fit, [key]: fit[key] * ratio })
@@ -122,4 +124,113 @@ test('the mesh follows the ground solver through heel strike, stance and toe-off
     }
     mesh.dispose()
   }
+})
+
+// The length of a tape round the surface at one height: the outline of the points where the
+// triangles cross that height, as a tape lies on it.
+function tape(triangles, height, keep = () => true) {
+  const points = []
+  for (const corners of triangles) {
+    for (let k = 0; k < 3; k++) {
+      const a = corners[k], b = corners[(k + 1) % 3]
+      if ((a.z - height) * (b.z - height) >= 0) continue
+      const p = a.clone().lerp(b, (height - a.z) / (b.z - a.z))
+      if (keep(p)) points.push(p)
+    }
+  }
+  points.sort((a, b) => a.x - b.x || a.y - b.y)
+  const turnOf = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+  const half = (list) => {
+    const edge = []
+    for (const p of list) {
+      while (edge.length > 1 && turnOf(edge.at(-2), edge.at(-1), p) <= 0) edge.pop()
+      edge.push(p)
+    }
+    return edge.slice(0, -1)
+  }
+  const outline = [...half(points), ...half(points.toReversed())]
+  return outline.reduce((sum, p, i) => sum + Math.hypot(p.x - outline.at(i - 1).x, p.y - outline.at(i - 1).y), 0)
+}
+
+// The triangles of the trunk and the legs as they are drawn, without the arms.
+function trunkAndLegs(world, far) {
+  const triangles = []
+  const arms = /arm|hand|clavicle|thumb|index|middle|ring|pinky/
+  world.traverse((mesh) => {
+    if (!mesh.isSkinnedMesh || !mesh.visible) return
+    const name = mesh.name || mesh.parent.name
+    if (far ? name !== 'Field' : !['waist', 'jersey', 'trousers', 'seat'].includes(name)) return
+    const { index, attributes: { skinIndex, skinWeight } } = mesh.geometry
+    const onArm = (i) => {
+      let most = 0
+      for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, most)) most = k
+      return arms.test(mesh.skeleton.bones[skinIndex.getComponent(i, most)].name)
+    }
+    for (let t = 0; t < index.count; t += 3) {
+      const corners = [0, 1, 2].map((k) => index.getX(t + k))
+      if (far && corners.some(onArm)) continue
+      triangles.push(corners.map((i) => mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld)))
+    }
+  })
+  return triangles
+}
+
+test('a man of the usual size has the thighs, the seat and the belt of an athlete at both distances', async () => {
+  const { scene } = await new GLTFLoader().parseAsync(
+    Uint8Array.from(readFileSync('public/models/athlete.glb')).buffer,
+    '',
+  )
+  // 1.87 m and 94 kg: the middle of the players (sim, `physique` in three_replay/body.rs).
+  const usual = { ...Object.fromEntries(Object.keys(physique({ id: 1 })).map((key) => [key, 1])), stature: 1.042, build: 1.02 }
+  const game = wholeGame(2)
+  const stood = new Set()
+  for (let i = 0; i < game.plays.length - 1; i++) {
+    const play = stagedPlay(game.plays[i], game.park, game.plays[i + 1])
+    const info = review(play)
+    for (const actor of play.actors) {
+      // Each fielding position one time, when its man stands at ease after the play.
+      if (!actor.fielding || stood.has(actor.id & 127)) continue
+      const from = restsFrom(play, actor, info.events)
+      if (from == null) continue
+      const man = { ...actor, physique: usual }
+      const at = from + EASE_S + 0.3
+      const pose = momentAt(play, at, info, game.park).poseOf(man)
+      const hips = pose.legs.map((leg) => leg.hip)
+      const hip = (hips[0].z + hips[1].z) / 2
+      if (pose.prone || hip < 0.97) continue
+      stood.add(actor.id & 127)
+      // Which side of the middle of the hips a point is on.
+      const line = hips[0].clone().sub(hips[1]).setZ(0).normalize()
+      const side = (p) => (p.x - (hips[0].x + hips[1].x) / 2) * line.x + (p.y - (hips[0].y + hips[1].y) / 2) * line.y
+      const [near, far] = [false, true].map((distant) => {
+        const world = new Group()
+        const move = playerRig(world, { scene, maps: {} }, man, pose.mirror ?? 1, pose.gloveArm, distant)
+        move(pose, at)
+        world.updateMatrixWorld(true)
+        const triangles = trunkAndLegs(world, distant)
+        move.dispose()
+        // The tape of the survey: round one thigh just under the seat, round the seat where it
+        // is largest, and round the belt.
+        const levels = []
+        for (let z = hip - 0.27; z < hip + 0.005; z += 0.03) levels.push(tape(triangles, z))
+        return {
+          thigh: Math.max(...[-1, 1].map((s) => tape(triangles, hip - 0.18, (p) => s * side(p) > 0.004))),
+          seat: Math.max(...levels.slice(4)),
+          belt: tape(triangles, hip + 0.04),
+          levels,
+        }
+      })
+      // ANSUR II, the leaner third of the 218 men of this size: thigh 65 cm, seat 105 cm and
+      // waist 91 cm on the skin. The cloth adds 2 to 6 cm.
+      assert.ok(near.thigh > 0.65 && near.thigh < 0.7, `thigh ${near.thigh.toFixed(3)}`)
+      assert.ok(near.seat > 1.08 && near.seat < 1.14, `seat ${near.seat.toFixed(3)}`)
+      assert.ok(near.belt < 0.84 * near.seat, `belt ${near.belt.toFixed(3)} of seat ${near.seat.toFixed(3)}`)
+      // The far body is the same man: he must not get thinner when the camera goes away.
+      assert.ok(Math.abs(far.thigh - near.thigh) < 0.04, `far thigh ${far.thigh.toFixed(3)}`)
+      assert.ok(Math.abs(far.seat - near.seat) < 0.06, `far seat ${far.seat.toFixed(3)}`)
+      assert.ok(Math.abs(far.belt - near.belt) < 0.05, `far belt ${far.belt.toFixed(3)}`)
+      near.levels.forEach((girth, k) => assert.ok(Math.abs(far.levels[k] - girth) < 0.08, `level ${k}`))
+    }
+  }
+  assert.ok(stood.size >= 7, `only ${stood.size} positions stood at ease`)
 })

@@ -168,7 +168,10 @@ function makeSide(bones, rest, pose, style, side, far) {
   return (leg, arm, torso, cap, cuff) => {
     const { hip, knee, ankle, toe, heel, bank } = leg
     const out = (leg.side ?? across(toe)).clone().negate()
-    joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.52) * body.thigh))
+    // Far away the thigh is the model's own, which is the thigh of an athlete at 0.93. An umpire's
+    // is slimmer, as his trousers are close up.
+    const lining = far ? (style.umpire ? 0.86 : 0.93) : 0.52
+    joint('thigh', thigh(hip, knee, out, bodyWidth * lining * body.thigh))
     joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 * body.calf : 0.54)))
     const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))

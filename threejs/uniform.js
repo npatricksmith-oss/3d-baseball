@@ -162,7 +162,10 @@ export function trousers(parent, style, kit, side, tapered = false) {
       row[1] *= 0.94 + (thigh - 0.96) * quad + (calf - 0.96) * shin - 0.02 * knee - 0.13 * ankle
       row[2] *= 0.95 + (thigh - 0.95) * quad + (calf - 0.97) * shin - 0.03 * knee - 0.14 * ankle
       // The front of the thigh stays behind the buckle of a man who stands.
-      row[3] = (row[3] ?? 0) + 0.004 * quad + 0.008 * shin
+      // An athlete's thigh is larger in front, on the quadriceps. Behind, the top of the leg stays
+      // where it was: two round legs under the seat showed as two buttocks.
+      const forward = 0.6 * row[1] * (thigh - 0.93) * ease(z, 0.16, 0.27)
+      row[3] = (row[3] ?? 0) + 0.004 * quad + 0.008 * shin - forward
     }
     // Each circular leg opens into half of a common waist ellipse.
     // The two inner edges share the same belt frame above the crotch.
@@ -182,7 +185,7 @@ export function trousers(parent, style, kit, side, tapered = false) {
       // The seat stands 2 cm behind the belt, as on the players in the photos. It was 1.5 cm.
       const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.385) / 0.07) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.019 + 0.009 * Math.sin(arc) ** 2)
+        glute * (0.023 + 0.009 * Math.sin(arc) ** 2)
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
       v.y += (side * (y - MIDDLE) - v.y) * blend
