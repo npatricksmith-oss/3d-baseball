@@ -33,8 +33,11 @@ has loaded.
 - **Playback** pauses and opens the play list, timeline, bookmarks, speed,
   pitch and batter jumps, **Fielder**, saved plays and review tools.
   Choose **Picture & sound** for lighting, the strike zone and sound options.
-  Press **Playback** again or Escape to stay paused, or **Play** to resume.
-  On short or narrow screens, scroll in Playback for more controls.
+  Press **Play** to resume. When Playback fits below the field, it stays open
+  until you press **Playback** again or Escape. The viewer remembers that choice
+  across games and reloads. Reopening it automatically leaves playback and focus alone.
+  On short or narrow screens, scroll in Playback for more controls. The sheet
+  closes when you resume or choose a play, moment or camera so you can see the field.
   The score sits above the field with the matchup below it or alongside it.
 - **Settings** (or the **,** key) opens the game settings screen (`settings.js`, `settings-bridge.js`).
   It pauses while open, keeps its choices across reloads, and stays in step with the playback speed,
