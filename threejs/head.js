@@ -15,7 +15,11 @@ export function helmetPivot(p) {
   return pivot
 }
 
+// How far a cloth cap sits below the place of a helmet, m.
+const CAP_DOWN = 0.006
+
 export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false) {
+  const lowCap = !hitter && !catcher && !style.plateUmpire
   const head = new Group()
   parent.add(head)
   head.scale.set(0.87, 0.81 + (style.jaw - 1) * 0.2, 0.81)
@@ -37,7 +41,9 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
       const plateMask = Boolean(style.plateUmpire)
       const shell = hitter || catcher
       const crown = shell || umpire ? gear : kit.cap ?? kit.primary
-      const panels = [
+      // A helmet is a shell with straight sides. A cloth cap is a dome: from the band it goes
+      // in to the button at its top (MOTION-REFERENCES.md, "Real proportions").
+      const panels = shell ? [
         [0.038, 0.127, 0.112, 0.007],
         [0.048, 0.13, 0.114, 0.006],
         [0.06, 0.132, 0.116, 0.006],
@@ -49,7 +55,21 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         [0.155, 0.079, 0.071],
         [0.164, 0.055, 0.051],
         [0.17, 0.029, 0.028],
+      ] : [
+        [0.038, 0.127, 0.112, 0.007],
+        [0.048, 0.13, 0.114, 0.006],
+        [0.06, 0.132, 0.116, 0.006],
+        [0.083, 0.133, 0.1155, 0.005],
+        [0.103, 0.128, 0.111, 0.004],
+        [0.12, 0.119, 0.103, 0.002],
+        [0.133, 0.107, 0.093],
+        [0.145, 0.091, 0.08],
+        [0.155, 0.073, 0.064],
+        [0.164, 0.051, 0.045],
+        [0.17, 0.027, 0.025],
       ]
+      // The band of a cap is lower at the back of the head than at the brow.
+      const nape = (x, z) => (shell ? 0 : 0.02 * ease(x, -0.03, 0.11) * (1 - ease(z, 0.05, 0.14)))
       const cloth = new Color(crown)
       loft(
         shell ? crown : ({ x, y, z }) => {
@@ -61,6 +81,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         far ? 12 : 40,
         (v, a) => {
           if (shell) return
+          v.z -= nape(v.x, v.z)
           const dart = 0.0015 * Math.cos(6 * a) * Math.sin(22 * (v.z - 0.038))
           v.x -= dart * Math.cos(a)
           v.y -= dart * Math.sin(a)
@@ -72,12 +93,12 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         for (let k = 0; k < 6; k++) {
           const a = k * Math.PI / 3
           const path = panels.map(([z, depth, width, x = 0]) =>
-            [x + depth * Math.cos(a), width * Math.sin(a), z])
+            [x + depth * Math.cos(a), width * Math.sin(a), z - nape(x + depth * Math.cos(a), z)])
           path.push([0, 0, 0.171])
           seam(thread, 0.00145, path)
           const eye = a + Math.PI / 6
           if (Math.cos(eye) > -0.8)
-            oval(kit.dark, 0.13 * Math.cos(eye), 0.112 * Math.sin(eye), 0.113, 0.005, 0.005, 0.005)
+            oval(kit.dark, 0.123 * Math.cos(eye), 0.106 * Math.sin(eye), 0.113, 0.005, 0.005, 0.005)
         }
       }
       if (!catcher) {
@@ -85,7 +106,9 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         // A curved bill with a dark underside and a contrasting bound edge.
         // The plate umpire wears a shorter bill under his mask.
         const billX = plateMask ? -0.118 : -0.14
-        const billDepth = plateMask ? 0.052 : 0.07
+        const billDepth = plateMask ? 0.052 : 0.076
+        // A bill is about 18 cm wide. It was 15.5.
+        const billWide = plateMask ? 0.096 : 0.11
         for (const [z, color] of [
           [0.047, kit.dark],
           [0.052, umpire ? '#22272f' : bill],
@@ -93,8 +116,8 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
           loft(
             color,
             [
-              [z, billDepth, 0.096, billX],
-              [z + 0.005, billDepth, 0.096, billX],
+              [z, billDepth, billWide, billX],
+              [z + 0.005, billDepth, billWide, billX],
             ],
             40,
             (v) => {
@@ -107,7 +130,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
             const stitch = Array.from({ length: 19 }, (_, i) => {
               const a = (i - 9) * Math.PI / 18
               const x = billX - (billDepth - distance) * Math.cos(a)
-              const y = (0.096 - distance) * Math.sin(a)
+              const y = (billWide - distance) * Math.sin(a)
               return [x, y, 0.057 - 2.35 * y * y - 0.132 * (-x - 0.13)]
             })
             seam(new Color(bill).multiplyScalar(0.58), 0.0012, stitch)
@@ -221,6 +244,8 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
   return (p, pivot) => {
     head.quaternion.copy(headTurnOf(p))
     head.position.copy(headCentre(pivot, head.quaternion))
+    // A cap is pulled down to just above the eyebrows. A helmet and a mask stay where they are.
+    if (lowCap) head.position.addScaledVector(new Vector3(0, 0, 1).applyQuaternion(head.quaternion), -CAP_DOWN)
     if (!catcher) return
     // On his head, or where mask.js has it: in his hand, in the air or on the ground.
     mask.quaternion.copy(p.mask?.turned ?? head.quaternion)
