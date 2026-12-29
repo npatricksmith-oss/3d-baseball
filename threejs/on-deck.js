@@ -209,15 +209,14 @@ function buildMat(topMaterial, faceAngle) {
   return matGroup
 }
 
-// Flat low-profile equipment cluster just outside the mat on the dugout side
-// (local +Y points outward toward the dugout curb). No upright racks or buckets.
+// Flat low-profile equipment cluster just outside the mat along local +Y. No upright racks or buckets.
 function buildEquipment(accentColor) {
   const group = new T.Group()
   group.name = 'on-deck-equipment'
 
-  const yEdge = ON_DECK_RADIUS + 0.24
+  const yEdge = ON_DECK_RADIUS + 0.40
   part(group, ({ add, oval }) => {
-    // 1. Weighted warm-up bat lying flat roughly parallel to the dugout curb.
+    // 1. Weighted warm-up bat lying flat across the cluster.
     const batYaw = 0.14
     const batX = -0.04
     const batY = yEdge + 0.26
@@ -351,6 +350,9 @@ export function buildOnDeckCircles(parent, park, uniforms) {
 
     circle.add(buildMat(topMaterial, faceAngle))
     const gear = buildEquipment(branding.accent)
+    // Turn away from the stair approach, toward the backstop. Leave
+    // a little outward bias so the plate approach clears the near end.
+    gear.rotation.z = Math.sign(axisX.y) * (Math.PI / 2 - 0.28)
     gear.visible = false
     equipment[team] = gear
     circle.add(gear)
@@ -369,6 +371,15 @@ export function buildOnDeckCircles(parent, park, uniforms) {
       const nextTex = matTexture(next)
       texture?.dispose()
       texture = nextTex
+      // The sleeve stripe is baked into the merged equipment mesh.
+      // Uniforms arrive after scene construction and can change on replay.
+      if (next.accent !== branding.accent) {
+        for (const gear of equipment) {
+          const mesh = gear.children[0]
+          mesh.geometry.dispose()
+          mesh.geometry = buildEquipment(next.accent).children[0].geometry
+        }
+      }
       branding = next
       topMaterial.map = texture
       topMaterial.color.set(texture ? '#ffffff' : branding.primary)

@@ -74,7 +74,7 @@ const LEAVE = 0.215, RISE = 0.105
 // The armhole on the shirt, in columns of its cloth and heights of its pattern: `HALF` columns
 // to the back and to the front of the side seam, from `LOW` in the armpit to `HIGH` on top of
 // the shoulder.
-const HALF = 6.5, MIDDLE = 0.44, HIGH = 0.545, LOW = 0.3
+const HALF = 4.5, MIDDLE = 0.44, HIGH = 0.545, LOW = 0.35
 // 2 gives an ellipse, and more gives an armhole with more square corners.
 const SQUARE = 4
 

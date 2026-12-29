@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Box3, Group, Vector3 as V } from 'three'
+import { Box3, Color, Group, Vector3 as V } from 'three'
 import { dugoutSpecs, onDeckCircle } from './dugouts.js'
 import {
   MAT_BASE_Z,
@@ -11,7 +11,10 @@ import {
   onDeckBranding,
 } from './on-deck.js'
 import { exportReplay, wholeGames } from './replay-fixtures.js'
-import { sideChangePlan } from './side-change.js'
+import { asDrawn } from './bat-hold.js'
+import { onDeck, onDeckMan, sendBack, sendToPlate } from './hitter-walk.js'
+import { breakPose, isSideChange, sideChangePlan } from './side-change.js'
+import { moverMotion } from './change-steps.js'
 
 const FT = 0.3048
 
@@ -94,7 +97,7 @@ test('on-deck mats and equipment fit every club park, Cedar Hollow, and legacy p
       assert.ok(matBox.min.z <= MAT_BASE_Z + 0.001, `${label} mat bottom rests in turf (${matBox.min.z})`)
       assert.ok(matBox.max.z >= MAT_TOP_Z && matBox.max.z <= 0.01, `${label} mat top low-profile (${matBox.max.z})`)
 
-      // Equipment cluster: strictly outside mat, on dugout side, grounded, low-profile.
+      // Equipment cluster: strictly outside mat, grounded, low-profile.
       const gear = circle.getObjectByName('on-deck-equipment')
       assert.ok(gear, `${label} equipment ${team}`)
       assert.equal(gear.visible, false, `${label} equipment starts hidden`)
@@ -106,11 +109,12 @@ test('on-deck mats and equipment fit every club park, Cedar Hollow, and legacy p
       for (const p of gearPts) {
         const radial = Math.hypot(p.x - spot.x, p.y - spot.y)
         assert.ok(radial > ON_DECK_RADIUS + 0.08, `${label} gear outside mat (${radial.toFixed(3)} m)`)
+        assert.ok(Math.hypot(p.x, p.y) > 13 * FT, label)
         const pFoul = (side * p.x - p.y) / Math.SQRT2
-        assert.ok(clear - pFoul > 1.5, `${label} gear clears dugout curb (${(clear - pFoul).toFixed(2)} m)`)
+        assert.ok(pFoul > 15 * FT, label)
+        assert.ok(clear - pFoul > 3.14, `${label} gear clears dirt and dark edge (${(clear - pFoul).toFixed(2)} m)`)
       }
-      const centerFoul = (side * gearCenter.x - gearCenter.y) / Math.SQRT2
-      assert.ok(centerFoul - c > ON_DECK_RADIUS, `${label} gear sits on dugout side of circle`)
+      assert.ok(gearCenter.y < spot.y - ON_DECK_RADIUS, `${label} gear toward backstop`)
       assert.ok(gearBox.min.z >= -0.015 && gearBox.min.z <= 0.005, `${label} gear grounded (${gearBox.min.z})`)
       assert.ok(gearBox.max.z <= 0.1, `${label} gear stays low-profile (${gearBox.max.z})`)
     }
@@ -175,6 +179,72 @@ test('branding falls back gracefully and repeated updates are idempotent', () =>
   update(1, undefined)
   assert.equal(face.material.version, version0, 'same branding does not rebuild material')
   update(0, [{ cap: '#111111' }, { cap: '#8a1f2d', trim: '#d9b24c', initial: 'P' }])
+  for (const circle of update.group.children) {
+    const gear = circle.getObjectByName('on-deck-equipment')
+    const colors = gear.children[0].geometry.attributes.color
+    const palette = new Set()
+    for (let i = 0; i < colors.count; i++) palette.add(new Color().fromBufferAttribute(colors, i).getHexString())
+    assert.ok(palette.has('d9b24c') && !palette.has('e8c45a'), 'sleeve follows home trim')
+  }
   assert.ok(face.material.version > version0, 'new branding updates material')
   assert.equal(face.material.color.getHexString(), '8a1f2d', 'headless fallback uses new primary color')
+})
+
+test('visible gear clears walkers and carried bats on both sides in every park', async () => {
+  const [{ plays }] = await wholeGames([1])
+  // Exercise both directions and the delayed seventh-inning walk-up.
+  const changes = plays.flatMap((play, i) =>
+    isSideChange(play, plays[i + 1]) && onDeckMan(plays, i + 1)?.play ? [i] : [])
+  const failures = []
+  for (const id of [...Array(30).keys(), undefined]) {
+    const park = exportReplay(1, null, id).park
+    const update = buildOnDeckCircles(new Group(), park)
+    update.group.updateMatrixWorld(true)
+    const seen = new Set()
+    for (const i of changes) {
+      const prev = plays[i]
+      const next = plays[i + 1]
+      const following = onDeck(plays, i + 1, next, park)
+      const plan = sideChangePlan(prev, next, park, { following })
+      const team = onDeckBattingTeam(prev, plan, prev.duration + plan.walkUpAt + 0.01)
+      update(team)
+      const gear = update.group.children[team].getObjectByName('on-deck-equipment')
+      assert.ok(gear.visible)
+      seen.add(team)
+      if (prev.pitch.before.top && prev.pitch.before.inning === 7 && plan.walkUpAt >= 26) seen.add('stretch')
+      // Use the tight box in the gear's own frame. Project bodies and
+      // shoes onto the turf, but allow a raised bat to pass overhead.
+      const local = gear.matrixWorld.clone().invert()
+      const box = new Box3().setFromPoints(verticesOf(gear).map(p => p.applyMatrix4(local)))
+      const gap = p => box.distanceToPoint(p.clone().applyMatrix4(local).setZ(0))
+      // Also check a mid-inning return and walk-up with the equipment still out.
+      const options = { deck: following, movers: [], depart: 0, ahead: next.duration, park }
+      const back = sendBack(options)
+      const up = sendToPlate({ ...options, actor: following.actor, next: onDeckMan(plays, i + 1).play })
+      for (const m of [...plan.movers, back, up]) {
+        let body = Infinity, foot = Infinity, bat = Infinity
+        const start = m === back || m === up ? m.depart : Math.max(plan.walkUpAt, m.depart)
+        for (let t = start; t <= m.arrive; t += 1 / 30) {
+          const { position } = moverMotion(m, t)
+          if (gap(position) > 2) continue
+          const pose = asDrawn(breakPose(m, t, plan))
+          body = Math.min(body, gap(position), gap(pose.pelvis))
+          for (const leg of pose.legs) foot = Math.min(foot, gap(leg.ankle))
+          if (pose.carriedBat) {
+            const { position, rotation } = pose.carriedBat
+            for (let j = 0; j <= 22; j++) {
+              const point = new V(j * 0.04, 0, 0).applyQuaternion(rotation).add(position)
+              bat = Math.min(bat, box.distanceToPoint(point.applyMatrix4(local)))
+            }
+          }
+        }
+        // Allow for torso width, the full cleat from the ankle, and the
+        // barrel radius plus space between samples along the bat.
+        if (body < 0.35 || foot < 0.3 || bat < 0.09)
+          failures.push([park.name, team, m.kind, body, foot, bat].join(' '))
+      }
+    }
+    assert.deepEqual(seen, new Set([0, 1, 'stretch']))
+  }
+  assert.equal(failures.length, 0, failures.join('\n'))
 })

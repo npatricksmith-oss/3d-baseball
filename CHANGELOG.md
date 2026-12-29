@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1078 · The camera moves a little closer to the fielder, looks down from higher up at first and shows a matching third-base inset only with a runner there.
+- 2026-12-29 · #1079 · Repeated pitches and throws take less time to simulate while preserving the same plays and recorded paths.
+- 2026-12-29 · #1093 · The shirt's armhole has the real size so the shoulder goes smoothly into the sleeve, and the back number has the real 8 inch height.
+- 2026-12-29 · #1075 · Warm-up gear stays on grass beside the mat and out of walking paths.
 - 2026-12-29 · #1077 · Home walk-up music fades as the hitter steps in, and slow pictures no longer cut off the opening words of introductions.
 - 2026-12-29 · #1091 · Bent legs have a knee, the catcher's harness is flat webbing that lies on his shirt below and beside his number, and his chest pad goes up to the collar.
 - 2026-12-29 · #1090 · A batter's and a runner's shoulders no longer look like pads, the sides of the shirt have a smooth outline, and the batter's helmet has a round dome.

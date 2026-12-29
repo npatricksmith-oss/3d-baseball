@@ -2072,6 +2072,22 @@ notch seen from behind a man in a squat is where the two legs part, not a gap in
 **Still different:** real cloth is pulled tight across a bent knee and breaks in long folds from the crotch; no back
 pockets; a man who dives or squats has a very round seat.
 
+## The armhole of the shirt, the height of the back number
+
+A fresh checker (round 18) still saw a padded upper body on the batter and the runner: a level shoulder line that
+ends in a round cap, and a sleeve head with a ridge where it goes into the shirt. In debug colours the rigid sleeve
+is only a cuff above the elbow, and the mass is the cloth from it to the armhole on the shirt (`shoulder.js`). That
+armhole was 25 cm from front to back (the whole side of the trunk) and went down to 1.31 m on a man of 1.90 m. The
+armhole seam of a real shirt is about 12 cm wide, and its lowest point is 4 to 6 cm below the armpit (armpit height
+is 0.755 of stature in ANSUR II: 1.43 m), so the cloth was a wide cone, as the shoulder of a jacket. The armhole is
+now 17 cm wide (`HALF` 4.5 columns) and its lowest point is 5 cm higher (`LOW` 0.35). A second trial (4 columns,
+0.37) gave no more and a harder crease at the armpit.
+
+The digits of the back number were 25 cm high on a man of 1.90 m and ended near the belt. Real numbers are 8 inches
+(20.3 cm). `DIGIT_HIGH` 0.036 gives 21 cm with the outline.
+
+**Still different:** the cloth does not lie on the top of the arm and hang below it; it is a tube round the arm.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
