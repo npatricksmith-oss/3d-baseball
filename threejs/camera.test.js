@@ -1141,6 +1141,34 @@ test('Broadcast focuses on the calling fielder during high fair and foul pop fli
   ctx.diagnostic(`${fairPopups} fair and ${foulPopups} foul high pop flies, ${frames} frames checked`)
 })
 
+test('Broadcast tightens on routine infield pickups but keeps the play in view (#931)', t => {
+  for (const aspect of [390 / 660, 844 / 280, 16 / 9]) {
+    const lenses = []
+    for (const { plays, park } of sample) for (const play of plays) {
+      const { timing, events } = review(play)
+      const [first] = events
+      if (!timing || !first || first.caughtInAir || (first.actor.id & 127) > 6) continue
+      if (play.actors.some(a => !a.fielding && a.id !== play.batter)) continue
+      // A grounder with time to close in, away from either foul line.
+      if (first.at < timing.contact + 1.6 || Math.abs(first.point.x) > 0.6 * first.point.y) continue
+      const shot = shotAt('broadcast', first.at, timing, events, play)
+      if (shot.mode !== 'broadcast-high') continue
+      const frame = framing(play, first.at, shot, aspect, events, { park, base: park.base })
+      const cam = makeCamera(frame, aspect)
+      const feet = poseAt(first.actor.track, first.at).position
+      for (const point of [feet, feet.clone().setZ(2.1), ballAt(play.ball, first.at)]) {
+        const p = point.project(cam)
+        assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1)
+      }
+      lenses.push(frame.fov)
+    }
+    assert.ok(lenses.length, 'need unopposed infield pickups')
+    const mean = lenses.reduce((sum, v) => sum + v, 0) / lenses.length
+    t.diagnostic(`${lenses.length} pickups at aspect ${aspect.toFixed(2)}, mean lens ${mean.toFixed(1)}°`)
+    assert.ok(mean < (aspect < 1 ? 39 : 20))
+  }
+})
+
 test('Broadcast holds both outfielders on a rolling ball, closes on the pickup and follows the return', (ctx) => {
   let chases = 0, tight = 0, throws = 0, frames = 0
   for (const { plays, park } of sample) for (const play of plays) {

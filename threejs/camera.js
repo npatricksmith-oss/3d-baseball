@@ -880,12 +880,18 @@ function planHigh(play, events, aspect, base, metrics) {
     let off = Math.max(Math.abs(bearingOf(ground) - bearing), (1 - popup) * Math.abs(bearingOf(live) - bearing))
     const men = chase > 0 ? [first.actor, analysis.backup] : []
     for (const man of men) off = Math.max(off, chase * Math.abs(bearingOf(actorRoot(play, man, t, base)) - bearing))
+    const pull = pullAt(t) * (1 - ease(t, release, release + 0.4))
     if (first) {
-      const pull = pullAt(t) * (1 - ease(t, release, release + 0.4))
       off = Math.max(off, pull * Math.abs(bearingOf(actorRoot(play, first.actor, t, base)) - bearing))
     }
     const across = (2 * Math.atan(Math.tan(Math.min(0.8, off / 0.82 + 0.03)) / Math.max(0.6, aspect)) * 180) / Math.PI
-    return [clamp(Math.max(style * fit, tall, across), HIGH_FOV.tight - 1.5, HIGH_FOV.max)]
+    // Ease in with the pan onto the glove. Keep the existing space for
+    // runners and throws, and let the ball and both fielders set the minimum.
+    // On high popups the ball is already above the shot. Leave its
+    // re-entry into the picture at the same point on the way down.
+    const close = analysis.isHighPopup ? 0 : pull * (1 - elsewhere)
+    const preferred = Math.min(style * fit, HIGH_FOV.max) * (1 - 0.15 * close)
+    return [clamp(Math.max(preferred, tall, across), HIGH_FOV.tight - 1.5, HIGH_FOV.max)]
   })
   const held = crest(lens, LENS_LEAD)
   // Come up from the pitch on the close lens, then let it open for what is ahead.
