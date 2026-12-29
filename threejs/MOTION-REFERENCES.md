@@ -1753,10 +1753,11 @@ from the shoulder blades to the belt.
 | Depth at the belt | 24 cm (ANSUR II) | 27 cm | 25 cm | `BELT.deep` 0.87 in `uniform.js` (the seat goes with it: 27.5 to 25.5 cm) |
 | Shirt above the belt, back | in front of the shoulder blades | 4 cm behind them | 1 cm behind them | rows of `shirtRows` up to 0.27; the push at the loin is 2 mm, not 11 |
 | Shirt width at the waist | waist 33.5 cm wide (ANSUR II) | 39 cm | 35 cm | the same rows; `body-angles.js` has the new outline |
+| Upper chest from the side | the chest is farthest forward at the nipples and goes back to the collarbones (photos; the owner: "chest is protruding") | as far forward below the collar as at the nipples: 23 cm deep at the collarbones | goes back 3 cm from the nipples to the collar | rows of `shirtRows` from 0.38 up: the front goes back, the back stays |
 | Neck | players' necks are thicker than soldiers' (photos); 40 cm on the measured men | 40 cm | 42 cm | `NECK` 1.15 in `retarget.js`, **by eye** |
 | Neck to shoulder | the neck gets wide from above the collar in one slope, and the collar lies close on it (photos) | a column down to the collar | wider from 4 cm above the collar | `neckSlope` in `athlete.js`, up to 1.2 cm each side, **by eye**. A trial with 2.4 cm and a wider collar gave a cone of bare neck |
 | Head | ear above the shoulder joint | 2 cm in front of it | above it | `HEAD_AHEAD` -1 cm in `rig.js` |
-| Sleeve | the hem is 4 to 8 cm above the elbow and hangs near the arm (photos) | hem 8 cm above the elbow, 46 cm round | 6 cm, 43 cm round | sleeve rows in `rig.js`; three wide folds, not six narrow ones. A trial with 4 cm and 47 cm was a bell. The arm is 33 cm round there, and the folds go out only, so that no skin comes through |
+| Sleeve | the hem is 4 to 8 cm above the elbow and hangs near the arm (photos) | hem 8 cm above the elbow, 46 cm round | 6 cm, 44 cm round | sleeve rows in `rig.js`; three wide folds, not six narrow ones. A trial with 4 cm and 47 cm was a bell. The arm is 33 cm round there, the folds go out only, and the arm piece is thin from the hem up (`tuckedArm`, `athlete.js`), so that no skin comes through. Check the catcher: his bent arm came through first |
 | Seat from the side | stands behind the belt (photos) | 1.5 cm behind the belt | 2 cm | `glute` in `seat` (`uniform.js`). A trial with 2.6 cm was a ball on a heavy man |
 | Hands of a standing man | at the seams of the trousers | the bare hand 9 cm out from the thigh | 4 cm out; the hand in the glove is 3.5 cm nearer | `HANG_THIGH` and the standing angles in `strideArm` (`gait.js`). Only an arm that hangs: a swing keeps `PAST_THIGH` |
 | Cap | the band is on the top of the ear, the bill slopes down (photos) | 2 cm above the ear, bill 7.5 degrees down | 0.7 cm lower, bill 9.5 degrees down | `CAP_DOWN`, `BILL_DOWN`, `nape` in `head.js` (a trial with 12 degrees put the eyes in shadow); the crown is 6 mm farther forward so that the brow stays under it |
@@ -1791,6 +1792,8 @@ not.
 - The folds of the shirt are small and do not move, and the trousers have none.
 - Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
 - The far body is a simple shape for men who are small in the picture.
+
+A trial that held the chest and the back flat into a deeper sleeve head, to hide the fold between sleeve and chest, made a lump at each side of the chest. It is out.
 
 ## The far body
 

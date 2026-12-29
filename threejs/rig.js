@@ -153,16 +153,16 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     }
     // Fold the cloth back inside the cuff. The opening contracts to
     // the upper arm instead of ending in a flat disc at the stripe.
-    // The hem is 6 cm above the elbow, as on the players of today, and is 40 cm round: loose,
+    // The hem is 6 cm above the elbow, as on the players of today, and is 44 cm round: loose,
     // but not a bell (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves"). It was 8 cm
     // above the elbow and 46 cm round.
     const rows = [
       [0.088, 0.047, 0.047, -0.004],
       [0.077, 0.056, 0.056, -0.004],
-      [0.061, 0.064, 0.064, -0.004],
-      [0.058, 0.069, 0.068, -0.004],
-      [0.098, 0.072, 0.07, -0.002],
-      [0.108, 0.073, 0.071, -0.001],
+      [0.061, 0.066, 0.066, -0.004],
+      [0.058, 0.071, 0.07, -0.004],
+      [0.098, 0.074, 0.072, -0.002],
+      [0.108, 0.075, 0.073, -0.001],
       [0.135, 0.076, 0.074, 0.001],
       [0.19, 0.081, 0.078, 0.002],
       [0.241, 0.085, 0.08, -0.003],
@@ -190,13 +190,13 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.098, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.065, 0.0715, 0.0705, -0.004],
-      [0.075, 0.0725, 0.0712, -0.004],
+      [0.065, 0.0735, 0.0725, -0.004],
+      [0.075, 0.0745, 0.0732, -0.004],
     ], 24, crease)
     if (!kit.umpire) {
       loft(ivory, [
-        [0.086, 0.0735, 0.0718, -0.003],
-        [0.095, 0.074, 0.0722, -0.003],
+        [0.086, 0.0755, 0.0738, -0.003],
+        [0.095, 0.076, 0.0742, -0.003],
       ], 24, crease)
     }
   }, false, true)

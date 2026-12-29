@@ -422,22 +422,22 @@ function shirtRows(catcher) {
     [0.317, 0.145, 0.203, -0.012],
     [0.339, 0.1447, 0.21, -0.0173],
     [0.36, 0.1448, 0.216, -0.0212],
-    [0.382, 0.1472, 0.225, -0.0238],
-    [0.405, 0.147, 0.231, -0.024],
+    [0.382, 0.1452, 0.225, -0.0218],
+    [0.405, 0.1415, 0.231, -0.0185],
     // From the shoulder blades the back goes forward to the neck in one slope, and the cloth
     // is highest at the neck (MOTION-REFERENCES.md, "The side outline"). The rows were as
     // deep behind the neck as in front of it, so the cloth stood 5 cm behind the neck and
     // 8 cm behind it there was a hump as high as the collar. Below the slope the back is
     // 2 cm nearer the arms, which hung in the front half of the body.
-    [0.427, 0.143, 0.238, -0.024],
-    [TOP_BUTTON, 0.1355, 0.245, -0.0235],
-    [0.468, 0.127, 0.25, -0.023],
-    [0.481, 0.12, 0.252, -0.022],
-    [0.5, 0.11, 0.247, -0.021],
-    [0.519, 0.101, 0.232, -0.022],
-    [0.534, 0.0915, 0.203, -0.0205],
-    [0.545, 0.087, 0.16, -0.013],
-    [0.552, 0.0785, 0.124, -0.0055],
+    [0.427, 0.1325, 0.238, -0.0135],
+    [TOP_BUTTON, 0.121, 0.245, -0.009],
+    [0.468, 0.1105, 0.25, -0.0065],
+    [0.481, 0.104, 0.252, -0.006],
+    [0.5, 0.093, 0.247, -0.004],
+    [0.519, 0.086, 0.232, -0.007],
+    [0.534, 0.0795, 0.203, -0.0085],
+    [0.545, 0.079, 0.16, -0.005],
+    [0.552, 0.0745, 0.124, -0.0015],
     [0.556, 0.0715, 0.095, 0.0005],
   ]
   // A catcher's pad holds his shirt flat on his belly and chest.
@@ -549,7 +549,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // The ribbed neckband tucks into the jersey instead of sitting
     // on a horizontal disc at the top of the shoulders.
     loft(insert, [
-      [0.522, 0.08, 0.1, -0.015],
+      [0.522, 0.075, 0.1, -0.01],
       [0.54, 0.0735, 0.091, -0.0045],
       [0.55, 0.0675, 0.086, -0.0035],
       [0.553, 0.0655, 0.084, -0.0035],

@@ -161,7 +161,9 @@ function tuckedArm({ geometry, skeleton, name }) {
   const v = new Vector3()
   for (let i = 0; i < position.count; i++) {
     const t = v.fromBufferAttribute(position, i).sub(elbow).dot(along) / length
-    const thin = 0.3 * ease(t, 0.3, 0.5)
+    // The hem of the sleeve is 6 cm above the elbow (0.22 of the upper arm). From there
+    // up the arm gets thin, so that a bent arm does not come out through the cloth there.
+    const thin = 0.34 * ease(t, 0.2, 0.37)
     if (thin <= 0) continue
     const out = v.addScaledVector(along, -t * length)
     position.setXYZ(i, ...out.multiplyScalar(-thin).add(new Vector3().fromBufferAttribute(position, i)).toArray())

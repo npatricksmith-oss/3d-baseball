@@ -238,9 +238,9 @@ const TAG_ALONG = [-0.08, -0.18]
 // rig.test.js holds these to the millisecond on every build. Measured again when the sleeve
 // became wider and longer and the arm thicker (MOTION-REFERENCES.md, "Real proportions").
 // And again when its hem came 1 cm nearer the arm ("The side outline"), and when the hem
-// became 43 cm round with its hem 6 cm above the elbow ("Trunk, neck, hair, cap and
+// became 44 cm round with its hem 6 cm above the elbow ("Trunk, neck, hair, cap and
 // sleeves"): each of the 288 cases of the test then has 3 mm or more to spare on each side.
-const TAG_OFF = [0.1879, 0.1774]
+const TAG_OFF = [0.189, 0.1778]
 const TAG_OFF_SLEEVE = 0.0923
 const TAG_OFF_STATURE = [0.0013, -0.003]
 // The mitt's fingers lie across the arm, turned this far back toward
