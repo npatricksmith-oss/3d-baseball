@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1076 · The game now saves the whole highlights reel even when a pickoff has no play number.
 - 2026-12-29 · #1078 · The camera moves a little closer to the fielder, looks down from higher up at first and shows a matching third-base inset only with a runner there.
 - 2026-12-29 · #1079 · Repeated pitches and throws take less time to simulate while preserving the same plays and recorded paths.
 - 2026-12-29 · #1093 · The shirt's armhole has the real size so the shoulder goes smoothly into the sleeve, and the back number has the real 8 inch height.
