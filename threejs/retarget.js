@@ -140,7 +140,7 @@ function fingers(bones, rest, side, suffix) {
 // How thick the neck is drawn, for each 1 of the base model. The base of the usual man's neck
 // is then 44 cm round, as in ANSUR II. It was 40, the girth of a neck at its thinnest place,
 // and the neck stood as a post in the collar.
-const NECK = 1.09
+const NECK = 1.15
 
 // How thick the upper arm is drawn, for each 1 of the base model. The usual man then has an
 // arm of 34 cm round at the middle (ANSUR II: 37 with the muscle tight). The sleeve is 45.
@@ -188,6 +188,15 @@ function makeSide(bones, rest, pose, style, side, far) {
     return cuff
   }
 }
+
+// A second neck bone, which athlete.js adds to the near body. It has the neck bone's place,
+// but the line of the neck of a man who stands and looks ahead, measured in the frame of the
+// top of his back (along it, and across it to the front). The skin of the neck below the top
+// of the collar goes with this bone. With one bone from the collar to the head, a man who
+// leaned forward and looked up turned his whole neck about its base, and the back of the neck
+// came out through the back of his collar (MOTION-REFERENCES.md, "Neck in the collar").
+export const NECK_BASE = 'neck_00'
+const NECK_LINE = [0.962, -0.2728]
 
 export function retarget(skeleton, style, far) {
   const bones = {},
@@ -249,6 +258,13 @@ export function retarget(skeleton, style, far) {
     const torso = frameOf(curve(1))
     torso.setPosition(p.neck)
     pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+    if (bones[NECK_BASE]) {
+      // The base of the neck stays with the trunk, in the collar, and the neck bends above it.
+      const place = curve(1)
+      const line = place.up.clone().multiplyScalar(NECK_LINE[0])
+        .addScaledVector(place.up.clone().cross(place.right), NECK_LINE[1])
+      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+    }
     pose.head = new M()
       .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))

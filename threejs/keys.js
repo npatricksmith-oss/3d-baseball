@@ -73,3 +73,8 @@ export function closePlayShows(event) {
 export function statsOpens(event) {
   return plainKey(event, 'KeyB')
 }
+
+// Comma opens the game settings screen when focus is not in a text input.
+export function settingsOpens(event) {
+  return plainKey(event, 'Comma')
+}

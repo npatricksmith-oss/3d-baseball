@@ -1,4 +1,5 @@
 import {
+  Bone,
   Color,
   DataTexture,
   DoubleSide,
@@ -12,8 +13,9 @@ import {
   Vector3,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { clamp, ease } from './axes.js'
+import { clamp, ease, lerp } from './axes.js'
 import { fieldKit } from './distance.js'
+import { NECK_BASE } from './retarget.js'
 import { undershirtColor } from './uniform.js'
 
 // One download for the whole roster. The UV maps live beside the GLB so
@@ -64,12 +66,17 @@ function faceLight(geometry) {
     const front = ease(z, 0.047, 0.105)
     const brim = ease(y, 1.596, 1.677) * (0.16 + 0.41 * front)
     const orbit = Math.exp(-(((y - 1.64) / 0.016) ** 2 + ((x - 0.032) / 0.024) ** 2))
-    const jaw = (1 - ease(y, 1.502, 1.55)) * (1 - ease(z, 0.087, 0.137))
+    // The shadow of the jaw is on the front of the neck and goes up slowly. It was as dark on the
+    // back of the neck and started in one step, which gave a patch with hard edges on the side.
+    const jaw = (1 - ease(y, 1.49, 1.57)) * (1 - ease(z, 0.087, 0.137)) * (0.35 + 0.65 * ease(z, -0.03, 0.05))
     const shade = (1 - brim) * (1 - 0.21 * orbit * front) * (1 - 0.36 * jaw)
     const bounce = Math.max(0, -normal.getY(i))
     light.set([shade, shade * (1 - 0.049 * bounce), shade * (1 - 0.081 * bounce)], i * 3)
   }
   geometry.setAttribute('color', new Float32BufferAttribute(light, 3))
+  const grown = new Float32Array(position.count)
+  for (let i = 0; i < position.count; i++) grown[i] = scalp(position.getX(i), position.getY(i), position.getZ(i))
+  geometry.setAttribute('scalp', new Float32BufferAttribute(grown, 1))
 }
 
 // Shade the part of the arm that emerges from the sleeve. Keep a
@@ -118,6 +125,101 @@ function fullForearm({ geometry, skeleton, name }) {
   position.needsUpdate = true
 }
 
+// The muscle from the neck to the shoulder. On the base model a neck is a column down to the
+// collar and gets wide only below it, under the shirt. On a player the neck gets wide from
+// 4 cm above the collar, in one slope to the shoulder (MOTION-REFERENCES.md, "Trunk, neck,
+// hair, cap and sleeves"). The throat stays as it is.
+// How much wider the base of the neck is at each side, m. With 1.2 cm the neck was a cone in a
+// wide collar; the collar now lies nearer and hides the rest of the slope.
+const NECK_SLOPE = 0.007
+// How much lower the skin under the collar is, m.
+const NECK_UNDER = 0.02
+// The skin of the neck goes with the second neck bone below NECK_STAYS (the height of the top
+// of the collar at the back, in the base model's own metres) and with the neck bone above
+// NECK_BENDS. Between them the neck bends.
+const NECK_STAYS = 1.53
+const NECK_BENDS = 1.585
+// The skin in the collar and above it does not go with the bones of the back and the
+// shoulders: from COLLAR_LOW up to COLLAR_BAND their part goes to the second neck bone, which
+// is the frame that the collar has. In a throw those bones turned the skin out through the
+// back of the collar by 1 cm. Not lower: the neck bone is drawn longer and thicker than the
+// base model's, and skin far below its joint that goes with it comes out through the shirt.
+const COLLAR_LOW = 1.47
+const COLLAR_BAND = 1.51
+const based = new WeakSet()
+function neckBase(geometry, neck, base, trunk) {
+  if (based.has(geometry)) return
+  based.add(geometry)
+  const { position, skinIndex, skinWeight } = geometry.attributes
+  const [bone, weight] = [skinIndex.array, skinWeight.array]
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i)
+    const slots = [0, 1, 2, 3].map((k) => 4 * i + k)
+    // The weights are whole numbers that add up to one. Keep their sum.
+    const give = (from, share) => {
+      const moved = Math.round(weight[from] * share)
+      if (!moved) return
+      let to = slots.find((k) => bone[k] === base && weight[k] > 0)
+      if (to === undefined && moved === weight[from]) {
+        bone[from] = base
+        return
+      }
+      if (to === undefined) {
+        const others = slots.filter((k) => k !== from).sort((a, b) => weight[a] - weight[b])
+        to = others[0]
+        weight[others[2]] += weight[to]
+        weight[to] = 0
+        bone[to] = base
+      }
+      weight[from] -= moved
+      weight[to] += moved
+    }
+    const stays = 1 - ease(y, NECK_STAYS, NECK_BENDS)
+    const collar = ease(y, COLLAR_LOW, COLLAR_BAND)
+    for (const k of slots) {
+      if (!weight[k]) continue
+      if (bone[k] === neck) give(k, stays)
+      else if (trunk.includes(bone[k])) give(k, collar)
+    }
+  }
+  skinIndex.needsUpdate = true
+  skinWeight.needsUpdate = true
+}
+
+// The skin below the collar is put nearer the middle line of the neck by the share TUCK. It
+// begins 2 cm below the top of the collar: at TUCK_BACK at the back and the sides, and at
+// TUCK_FRONT at the throat, where the collar is lower (the base model's own metres).
+const TUCK = 0.4
+const TUCK_BACK = 1.5
+const TUCK_FRONT = 1.462
+const TUCK_LINE = 0.02
+const sloped = new WeakSet()
+function neckSlope(geometry) {
+  if (sloped.has(geometry)) return
+  sloped.add(geometry)
+  const { position } = geometry.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    const low = (1 - ease(y, 1.53, 1.585)) * ease(y, 1.495, 1.52)
+    const side = ease(Math.abs(x), 0.012, 0.045) * (1 - ease(z, 0.02, 0.06))
+    if (low * side > 0) position.setX(i, x + Math.sign(x) * NECK_SLOPE * low * side)
+    // Below the collar the skin goes out to the shoulders, at the height of the collar's own
+    // edge, and points of the collar came out through it at the side of the neck. That part
+    // is under the cloth: put it lower.
+    const under = (1 - ease(y, 1.5, 1.532)) * ease(Math.abs(x), 0.058, 0.082)
+    if (under > 0) position.setY(i, y - NECK_UNDER * under)
+    // The skin below the collar is always under the cloth. Its bones are those of the back
+    // and the shoulders, not the shirt's, and in a throw it came out through the shirt
+    // below the collar by 2 cm. Make it thin round the middle line of the neck.
+    const hidden = TUCK * ease(lerp(TUCK_BACK, TUCK_FRONT, ease(z, 0.02, 0.07)) - position.getY(i), 0, 0.025)
+    if (hidden > 0) {
+      position.setX(i, position.getX(i) * (1 - hidden))
+      position.setZ(i, TUCK_LINE + (z - TUCK_LINE) * (1 - hidden))
+    }
+  }
+  position.needsUpdate = true
+}
+
 // The top of the arm piece is wide where it goes into the armpit, and with the fuller upper
 // arm its edge came out through the back of the sleeve. This part is always inside the
 // sleeve, so make it thin round its own bone.
@@ -138,7 +240,9 @@ function tuckedArm({ geometry, skeleton, name }) {
   const v = new Vector3()
   for (let i = 0; i < position.count; i++) {
     const t = v.fromBufferAttribute(position, i).sub(elbow).dot(along) / length
-    const thin = 0.3 * ease(t, 0.3, 0.5)
+    // The hem of the sleeve is 6 cm above the elbow (0.22 of the upper arm). From there
+    // up the arm gets thin, so that a bent arm does not come out through the cloth there.
+    const thin = 0.34 * ease(t, 0.2, 0.37)
     if (thin <= 0) continue
     const out = v.addScaledVector(along, -t * length)
     position.setXYZ(i, ...out.multiplyScalar(-thin).add(new Vector3().fromBufferAttribute(position, i)).toArray())
@@ -146,16 +250,91 @@ function tuckedArm({ geometry, skeleton, name }) {
   position.needsUpdate = true
 }
 
-// The jersey is a mesh of its own over this one, which only fills in the shoulders. Lower
-// down it would come out over the belt when a man bends.
-function shouldersOnly(geometry) {
+// The base model has a shirt of its own. The jersey, the sleeves and the cloth over each shoulder
+// (uniform.js, rig.js, shoulder.js) are now one closed surface over it, and this piece showed only
+// where it came out through them: a smooth patch behind the armpit, a ball on the shoulder of a
+// raised arm, and a patch on the back in a throw that hid part of the number. It is not drawn.
+// The piece stays in the rig, because the head and the arms are fitted beside it.
+function notDrawn(geometry) {
+  if (geometry.index?.count) geometry.setIndex([])
+}
+
+// Hair below a cap is one short mass that ends in a soft line at the nape. The base model also
+// has loose strands, which were patches with hard edges round the ear, and its hair went 6 cm
+// down the neck to a point (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves").
+const NAPE = 1.58
+const tidy = new WeakSet()
+function shortHair(geometry) {
+  if (tidy.has(geometry)) return
+  tidy.add(geometry)
   const { index, attributes: { position } } = geometry
+  // The pieces of the mesh: corners at the same place are one corner.
+  const first = new Map(), group = []
+  for (let i = 0; i < position.count; i++) {
+    const key = [position.getX(i), position.getY(i), position.getZ(i)].map((v) => v.toFixed(4)).join()
+    if (!first.has(key)) first.set(key, i)
+    group.push(first.get(key))
+  }
+  const root = (i) => {
+    while (group[i] !== i) i = group[i] = group[group[i]]
+    return i
+  }
+  for (let i = 0; i < index.count; i += 3) {
+    const a = root(index.getX(i))
+    group[root(index.getX(i + 1))] = a
+    group[root(index.getX(i + 2))] = a
+  }
+  const size = new Map()
+  for (let i = 0; i < position.count; i++) size.set(root(i), (size.get(root(i)) ?? 0) + 1)
+  const mass = [...size].sort((a, b) => b[1] - a[1])[0][0]
   const kept = []
   for (let i = 0; i < index.count; i += 3) {
     const face = [0, 1, 2].map((k) => index.getX(i + k))
-    if (face.some((j) => position.getY(j) > 1.22)) kept.push(...face)
+    // Round the ear the hair is short: it is the colour of the skin there (`scalp`), not this
+    // mass, whose edge was torn.
+    const ear = face.some((k) => position.getZ(k) > -0.014 && position.getY(k) < 1.672)
+    if (root(face[0]) === mass && !ear) kept.push(...face)
   }
-  if (kept.length < index.count) geometry.setIndex(kept)
+  geometry.setIndex(kept)
+  // Below the line of the nape the hair goes into the head.
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i)
+    if (y >= NAPE) continue
+    const in_ = 1 - 0.3 * ease(NAPE - y, 0, 0.02)
+    position.setXYZ(i, position.getX(i) * in_, NAPE - 0.2 * (NAPE - y), 0.05 + (position.getZ(i) - 0.05) * in_)
+  }
+  geometry.computeVertexNormals()
+}
+
+// Where short hair grows on the skin of the head, 0 to 1: above the nape, over the ear and
+// in front of it. Round the ears the hair of a cut is a few millimetres long, and the skin
+// there has the colour of the hair.
+function scalp(x, y, z) {
+  // Behind the ear the line of the hair is the nape. Over the ear (z 0.02 to 0.06, top at
+  // 1.644) it is 1 cm above the ear, in front of the ear it goes down to the middle of the
+  // ear, and at the temple it goes up to the forehead.
+  const back = ease(y, NAPE - 0.022, NAPE + 0.002)
+  const over = ease(y, 1.648, 1.662)
+  const burn = ease(y, 1.61, 1.635)
+  const brow = ease(y, 1.7, 1.712)
+  if (z < 0.022) return lerp(back, over, ease(z, 0.004, 0.02))
+  if (z < 0.07) return lerp(over, burn, ease(z, 0.056, 0.064))
+  return lerp(burn, brow, ease(z, 0.072, 0.084))
+}
+
+// The skin's material, with the colour of short hair where hair grows.
+function skinWithHair(material, hair) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.stubble = { value: hair }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float scalp;\nvarying float vScalp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvScalp = scalp;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 stubble;\nvarying float vScalp;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, stubble, 0.88 * vScalp);')
+  }
+  material.customProgramCacheKey = () => 'scalp'
+  return material
 }
 
 // A batting glove is white leather in the palm and on the fingers, with the
@@ -219,10 +398,18 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const bind = asset.scene.getObjectByName('Field').skeleton
   const joints = new Map()
   root.traverse((bone) => joints.set(bone.name, bone))
-  const skeleton = new Skeleton(
-    bind.bones.map((b) => joints.get(b.name)),
-    bind.boneInverses,
-  )
+  const bones = bind.bones.map((b) => joints.get(b.name))
+  const inverses = [...bind.boneInverses]
+  if (!far) {
+    // The near body has a second neck bone, for the part of the neck that is in the collar.
+    const neck = bind.bones.findIndex((b) => b.name === 'neck_01')
+    const base = new Bone()
+    base.name = NECK_BASE
+    bones[neck].parent.add(base)
+    bones.push(base)
+    inverses.push(bind.boneInverses[neck])
+  }
+  const skeleton = new Skeleton(bones, inverses)
   const pieces = {}
   for (const original of asset.scene.children) {
     if (!original.isSkinnedMesh || (original.name === 'Field') !== !!far) continue
@@ -234,7 +421,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     model.add(mesh)
   }
   if (far) {
-    fieldKit(pieces.Field, style, kit, hitter, gloveArm)
+    fieldKit(pieces.Field, style, kit, hitter, gloveArm, parent.scale.x)
     return { skeleton }
   }
   const [tone, ...usual] = faces[style.face]
@@ -257,9 +444,13 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const bare = surface(dye, maps['skin' + style.face], { roughness: 0.74, vertexColors: true })
   const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
-  shouldersOnly(pieces.Shirt.geometry)
+  notDrawn(pieces.Shirt.geometry)
+  shortHair(pieces.Hair.geometry)
+  neckSlope(pieces.Face.geometry)
+  neckBase(pieces.Face.geometry, bind.bones.findIndex((b) => b.name === 'neck_01'), bind.bones.length,
+    ['spine_03', 'clavicle_l', 'clavicle_r', 'upperarm_l', 'upperarm_r'].map((name) => bind.bones.findIndex((b) => b.name === name)))
   const materials = {
-    Face: surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }),
+    Face: skinWithHair(surface(dye, maps['skin' + style.face], { roughness: 0.71, vertexColors: true }), hair.clone().multiplyScalar(0.8)),
     FaceLow: surface(tint, null, { vertexColors: true }),
     Hair: surface(hair.clone().multiplyScalar(40), maps.hair, {
       alphaTest: 0.45,
@@ -267,7 +458,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     }),
     Eyes: surface(0xffffff, maps.eyes, { roughness: 0.24, vertexColors: true }),
     Brows: surface(hair, maps.brows, { alphaTest: 0.31, side: DoubleSide }),
-    // Only the shoulders of this piece show, between the shirt and the sleeves.
+    // Not drawn (`notDrawn`).
     Shirt: surface(kit.sleeve ?? kit.primary),
     Leggings: surface(kit.pants),
   }

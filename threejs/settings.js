@@ -258,7 +258,7 @@ function pctText(value) {
 
 // Build an accessible settings form bound to `store`. Uses standard DOM elements and
 // `textContent` only so it works cleanly in browsers and headless DOM tests alike.
-export function renderSettingsForm(store, { teams, onClose } = {}) {
+export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
   const catalog = normalizeTeamList(teams ?? store.getTeams())
   const current = store.get()
   const form = el('form', null, 'settings-form')
@@ -289,6 +289,7 @@ export function renderSettingsForm(store, { teams, onClose } = {}) {
       field.append(select)
       teamSection.append(field)
     }
+    if (teamNote) teamSection.append(el('div', teamNote, 'settings-note'))
   } else {
     teamSection.append(el('div', 'Team choices appear when a league or exhibition roster is loaded.', 'settings-note'))
   }
@@ -317,6 +318,7 @@ export function renderSettingsForm(store, { teams, onClose } = {}) {
   breakInput.min = String(MIN_BREAK_S)
   breakInput.max = String(MAX_BREAK_S)
   breakInput.step = '0.5'
+  breakInput.inputMode = 'decimal'
   breakInput.setAttribute?.('aria-label', 'Break between halves (seconds)')
   breakInput.onchange = () => {
     store.update({ sideCardHoldS: breakInput.value })
@@ -345,7 +347,7 @@ export function renderSettingsForm(store, { teams, onClose } = {}) {
   volumeInput.type = 'range'
   volumeInput.min = '0'
   volumeInput.max = '1'
-  volumeInput.step = '0.05'
+  volumeInput.step = '0.01'
   const volumeOut = el('output', pctText(current.volume), 'settings-output')
   volumeInput.oninput = () => {
     store.update({ volume: Number(volumeInput.value) })
@@ -359,7 +361,7 @@ export function renderSettingsForm(store, { teams, onClose } = {}) {
   crowdInput.type = 'range'
   crowdInput.min = '0'
   crowdInput.max = '1'
-  crowdInput.step = '0.05'
+  crowdInput.step = '0.01'
   const crowdOut = el('output', pctText(current.crowdVolume), 'settings-output')
   crowdInput.oninput = () => {
     store.update({ crowdVolume: Number(crowdInput.value) })
@@ -424,40 +426,80 @@ export function renderSettingsForm(store, { teams, onClose } = {}) {
   }
 
   sync()
+  form._cleanup = store.subscribe(sync)
   return form
 }
 
-export function settingsDialog(dialog, store, { teams } = {}) {
+export function settingsDialog(dialog, store, { teams, pause, resume, teamNote } = {}) {
+  const mount = dialog?.querySelector?.('#settings-body') ?? dialog
+  const closeBtn = dialog?.querySelector?.('#settings-close') ?? null
   let open = false
+  let wasRunning = false
+  let cleanupForm = null
+
+  function mountForm() {
+    cleanupForm?.()
+    const form = renderSettingsForm(store, { teams, onClose: hide, teamNote })
+    cleanupForm = form._cleanup ?? null
+    mount?.replaceChildren?.(form)
+  }
+
+  function finishClose() {
+    cleanupForm?.()
+    cleanupForm = null
+    open = false
+    if (dialog) {
+      dialog.hidden = true
+      dialog.setAttribute?.('aria-hidden', 'true')
+    }
+    if (wasRunning) {
+      wasRunning = false
+      resume?.()
+    }
+  }
 
   function show() {
+    if (!open) wasRunning = Boolean(pause?.())
     open = true
     if (dialog) {
       dialog.hidden = false
       dialog.setAttribute?.('aria-hidden', 'false')
-      if (typeof dialog.showModal === 'function') dialog.showModal()
-      else dialog.open = true
-      dialog.replaceChildren(
-        renderSettingsForm(store, { teams, onClose: hide }),
-      )
+      mountForm()
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal()
+      } else dialog.open = true
+      dialog.querySelector?.('#settings-close, select, input, button')?.focus?.()
     }
   }
 
   function hide() {
     if (!open && !dialog?.open) return
-    open = false
     if (dialog) {
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close()
-      else dialog.open = false
-      dialog.hidden = true
-      dialog.setAttribute?.('aria-hidden', 'true')
+      if (typeof dialog.close === 'function' && dialog.open) {
+        dialog.close()
+        // Fake DOMs in tests do not fire a native 'close' event.
+        if (open) finishClose()
+        return
+      }
+      dialog.open = false
     }
+    finishClose()
+  }
+
+  const onClose = () => {
+    if (open || (dialog && !dialog.hidden)) finishClose()
+  }
+  const onBackdropClick = (event) => {
+    if (event?.target === dialog) hide()
   }
 
   if (dialog) {
     dialog.hidden = true
     dialog.setAttribute?.('aria-hidden', 'true')
+    dialog.addEventListener?.('close', onClose)
+    dialog.addEventListener?.('click', onBackdropClick)
   }
+  if (closeBtn) closeBtn.onclick = hide
 
   return {
     get visible() {
@@ -470,11 +512,7 @@ export function settingsDialog(dialog, store, { teams } = {}) {
       else show()
     },
     refresh() {
-      if (open && dialog) {
-        dialog.replaceChildren(
-          renderSettingsForm(store, { teams, onClose: hide }),
-        )
-      }
+      if (open && mount) mountForm()
     },
     handleKey(event) {
       if (event?.key === 'Escape' && open) {
@@ -485,8 +523,14 @@ export function settingsDialog(dialog, store, { teams } = {}) {
       return false
     },
     destroy() {
+      dialog?.removeEventListener?.('close', onClose)
+      dialog?.removeEventListener?.('click', onBackdropClick)
+      if (closeBtn) closeBtn.onclick = null
+      wasRunning = false
       hide()
-      dialog?.replaceChildren?.()
+      cleanupForm?.()
+      cleanupForm = null
+      mount?.replaceChildren?.()
     },
   }
 }

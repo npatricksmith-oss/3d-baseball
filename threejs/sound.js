@@ -37,6 +37,8 @@ function hashSeed(gameSeed, playIndex) {
   return (h ^ Math.imul(playIndex ?? 0, 16777619)) >>> 0
 }
 
+const CROWD_LAYERS = new Set(['crowd', 'stands', 'cheer', 'applause', 'roar'])
+
 export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   const introductions = musicVolume && stadiumIntroductions()
   const music = musicVolume && stadiumMusic(musicVolume)
@@ -44,6 +46,7 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   const layers = new Map()
   let pendingResume, retryAt = 0
   let muted = false
+  let crowdVolume = 1, voicesEnabled = true
   const sources = new Set(), fallback = new Map()
   const section = new Map()
   const defaults = new Map()
@@ -146,8 +149,8 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       })
     }
   }
-  button.onclick = () => {
-    muted = !muted
+  function setMuted(next, { activate = false } = {}) {
+    muted = Boolean(next)
     button.setAttribute('aria-pressed', String(muted))
     button.textContent = muted ? 'Unmute' : 'Mute'
     if (muted) {
@@ -156,8 +159,9 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       introductions?.stop()
     }
     if (muted && master) master.gain.setTargetAtTime(0, context.currentTime, .012)
-    if (!muted) enable()
+    if (!muted && activate) enable()
   }
+  button.onclick = () => setMuted(!muted, { activate: true })
   slider.oninput = enable
   if (musicVolume) musicVolume.oninput = enable
   kitButton.onclick = () => {
@@ -189,17 +193,17 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
   // Hold the vendor until the action dies down, usually between pitches.
   function nearby(time, elapsed, attendance, strength) {
     const dt = Math.min(.5, time - lastTick)
-    if (!(dt > 0)) return
+    if (!(dt > 0) || crowdVolume <= 0) return
     aisleIn -= dt
     vendorIn -= dt
     if (strength > .09 || attendance < .15) return
     const pan = seed & 1 ? .67 : -.67
     if (vendorIn <= 0 && attendance > .55 && scene.lull(elapsed)) {
-      track(standEffect(context, master, kit, { kind: 'vendor', level: .13, pan }, seed))
+      track(standEffect(context, master, kit, { kind: 'vendor', level: .13 * crowdVolume, pan }, seed))
       vendorIn = 117 + seed % 74
       aisleIn = Math.max(aisleIn, 5)
     } else if (aisleIn <= 0) {
-      track(standEffect(context, master, kit, { kind: 'aisle', level: .095, pan }, seed))
+      track(standEffect(context, master, kit, { kind: 'aisle', level: .095 * crowdVolume, pan }, seed))
       aisleIn = 16 + seed % 23
     }
   }
@@ -258,9 +262,9 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         // draw between beats cannot drop or bunch the claps. Never
         // catch up old beats when joining in the middle of a windup.
         if (cue.coordinated) {
-          if (rate !== 1 || section.has(cue) || cue.at <= from || elapsed - cue.at > .2) continue
+          if (rate !== 1 || crowdVolume <= 0 || section.has(cue) || cue.at <= from || elapsed - cue.at > .2) continue
           const when = time + Math.max(0, cue.at - elapsed)
-          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, seed, when)
+          const source = standEffect(context, master, kit, { ...cue, level: cue.level * attendance * crowdVolume }, seed, when)
           if (source) {
             section.set(cue, source)
             track(source)
@@ -271,7 +275,8 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
         // Keep recent impacts on a slow frame, but never catch up a whole
         // backlog when a tab comes back from the background.
         if (step > .5 && elapsed - cue.at > .75 * rate) continue
-        if (isVoice(cue.kind) && !resolveVoice(kit, cue.kind)) continue
+        const voice = isVoice(cue.kind)
+        if (voice && (!voicesEnabled || !resolveVoice(kit, cue.kind))) continue
         const plate = /^umpire\/(ball|strike)/.test(cue.kind)
         const key = plate ? callSeed :
           (seed ^ Math.imul(Math.round(cue.at * 1000), 2654435761) ^ Math.imul(i + 1, 2246822519)) >>> 0
@@ -279,9 +284,12 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
           announcement = standEffect(context, pa, kit, cue, hashSeed(nextSeed, 0) + cue.message)
           track(announcement)
         } else if (cue.level != null) {
-          track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance }, key))
+          if (crowdVolume > 0)
+            track(standEffect(context, master, kit, { ...cue, level: cue.level * attendance * crowdVolume }, key))
         } else {
-          track(playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key))
+          const source = playEffect(context, field(scene.point(cue), cue.kind), kit, fallback, cue, key)
+          if (source && voice) source.isVoice = true
+          track(source)
         }
       }
       const levels = scene?.levels(elapsed, strength, attendance)
@@ -294,12 +302,41 @@ export function stadiumSound(button, slider, kitButton, files, musicVolume) {
       const fade = scene?.finalAt == null ? 1 : ease(scene.finalAt - elapsed, 0, .65)
       master.gain.setTargetAtTime(audible ? Number(slider.value) * fade : 0, time, .012)
       for (const [name, { gain }] of layers) {
-        const target = levels?.[name] ?? 0
+        const target = (levels?.[name] ?? 0) * (CROWD_LAYERS.has(name) ? crowdVolume : 1)
         const swell = name === 'cheer' || name === 'applause' || name === 'roar'
         // Release a pre-pitch swell quickly enough for the mitt. After
         // a jump, replace the old play's residual roar immediately.
         const decay = skip || from == null ? .012 : swell && target < gain.value && elapsed > .5 ? .37 : .1
         gain.setTargetAtTime(target, time, decay)
+      }
+    },
+    applySettings({ muted: nextMuted, volume, crowdVolume: nextCrowd, voices } = {}, { activate = false } = {}) {
+      if (typeof nextMuted === 'boolean') {
+        if (nextMuted !== muted) setMuted(nextMuted, { activate })
+        else {
+          button.setAttribute('aria-pressed', String(muted))
+          button.textContent = muted ? 'Unmute' : 'Mute'
+        }
+      }
+      if (typeof volume === 'number' && Number.isFinite(volume)) {
+        const clamped = Math.max(0, Math.min(1, volume))
+        slider.value = String(clamped)
+        if (context && master && !muted && master.gain.value > 0)
+          master.gain.setTargetAtTime(clamped, context.currentTime, .012)
+      }
+      if (typeof nextCrowd === 'number' && Number.isFinite(nextCrowd)) {
+        crowdVolume = Math.max(0, Math.min(1, nextCrowd))
+        if (crowdVolume <= 0) stopSection()
+      }
+      if (typeof voices === 'boolean') {
+        voicesEnabled = voices
+        if (!voicesEnabled) {
+          for (const source of [...sources]) {
+            if (!source.isVoice) continue
+            source.stop()
+            sources.delete(source)
+          }
+        }
       }
     },
     finalCardAt(t) { scene.finalAt = t },

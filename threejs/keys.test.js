@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closeupToggles, spaceToggles, statsOpens, trackingToggles, typesText, zoneToggles } from './keys.js'
+import { closeupToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, typesText, zoneToggles } from './keys.js'
 
 const space = (target, mods = {}) => ({ code: 'Space', key: ' ', target, ...mods })
 const zKey = (target, mods = {}) => ({ code: 'KeyZ', key: 'z', target, ...mods })
@@ -78,4 +78,12 @@ test('B opens the statistics, but not while typing or with another key held', ()
   assert.equal(statsOpens(key({ target: { tagName: 'TEXTAREA' } })), false)
   assert.equal(statsOpens(key({ ctrlKey: true })), false)
   assert.equal(statsOpens(key({ code: 'KeyV' })), false)
+})
+
+test('Comma opens game settings outside text inputs and ignores modifiers', () => {
+  const key = (more = {}) => ({ code: 'Comma', key: ',', target: { tagName: 'BODY' }, ...more })
+  assert.equal(settingsOpens(key()), true)
+  for (const target of textBoxes) assert.equal(settingsOpens(key({ target })), false, target.tagName)
+  for (const mod of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey'])
+    assert.equal(settingsOpens(key({ [mod]: true })), false, mod)
 })

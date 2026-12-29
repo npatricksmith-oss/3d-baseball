@@ -36,6 +36,14 @@ has loaded.
   Press **Playback** again or Escape to stay paused, or **Play** to resume.
   On short or narrow screens, scroll in Playback for more controls.
   The score sits above the field with the matchup below it or alongside it.
+- **Settings** (or the **,** key) opens the game settings screen (`settings.js`, `settings-bridge.js`).
+  It pauses while open, keeps its choices across reloads, and stays in step with the playback speed,
+  **Mute**, and **Stadium** volume controls. It sets **playback speed**, the **break between halves**
+  (0 to 30 real seconds; default 5 s, 0 skips the wait), **mute**, **master volume**, **crowd volume**
+  (ambient murmur, cheers, chants, aisle and vendor cues without changing wind, rain, field impacts or
+  PA announcements), and **umpire and fielder voice calls**. **Away** and **Home** team choices appear
+  when a league is loaded and swap if you pick the same club twice; starting a new exhibition game with
+  custom teams from Settings is not supported yet (use **League** for club and practice games).
 - Choose a **play** to pause at the start of its setup. Switching **camera**
   keeps the current time. **Play** and **Pause** also work with the space bar,
   wherever the focus is (a button, the camera or play list, or the slider).

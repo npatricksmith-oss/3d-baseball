@@ -73,6 +73,9 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
     const move = playerRig(world, athlete, actor, 1, pose(0).gloveArm)
     const jersey = world.getObjectByName('jersey')
     const { position } = jersey.geometry.attributes
+    // The cloth over each shoulder is a piece of its own, between the shirt and the sleeve.
+    const shoulders = ['shoulder_l', 'shoulder_r'].map((name) => world.getObjectByName(name))
+    assert.ok(shoulders.every(Boolean))
     const v = new Vector3()
     for (const t of [-1.8, -0.78, -0.13, 0, 0.08, 0.29, 0.74, 0]) {
       const p = pose(t)
@@ -91,6 +94,9 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
         for (const [j, arm] of p.arms.entries())
           nearest[j] = Math.min(nearest[j], v.distanceTo(arm.shoulder))
       }
+      for (const [j, cloth] of shoulders.entries())
+        for (let i = 0; i < cloth.geometry.attributes.position.count; i++)
+          nearest[j] = Math.min(nearest[j], cloth.getVertexPosition(i, v).distanceTo(p.arms[j].shoulder))
       for (const d of nearest) assert.ok(d < 0.055, `gap of ${d} m at ${t} s`)
     }
   }

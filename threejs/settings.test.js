@@ -290,3 +290,77 @@ test('renderSettingsForm and settingsDialog handle team swap, sound/break/speed 
     controller.destroy()
   })
 })
+
+test('settingsDialog mounts into #settings-body, pauses/resumes, closes on backdrop or native close, shows teamNote, and syncs live updates', () => {
+  withFakeDom(() => {
+    const storage = makeStorage()
+    const store = createSettingsStore({ storage, teams: TEAMS })
+    const body = makeEl('div')
+    const closeBtn = makeEl('button')
+    const listeners = new Map()
+    let focused = false
+    closeBtn.focus = () => { focused = true }
+    const dialog = makeEl('dialog')
+    dialog.querySelector = (sel) => {
+      if (sel === '#settings-body') return body
+      if (sel === '#settings-close') return closeBtn
+      if (sel.includes('#settings-close')) return closeBtn
+      return null
+    }
+    dialog.addEventListener = (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(fn)
+    }
+    dialog.removeEventListener = (type, fn) => listeners.get(type)?.delete(fn)
+    const emit = (type, event = {}) => {
+      for (const fn of listeners.get(type) ?? []) fn(event)
+    }
+
+    let paused = 0, resumed = 0
+    const controller = settingsDialog(dialog, store, {
+      teams: TEAMS,
+      teamNote: 'Saved for later.',
+      pause: () => { paused++; return true },
+      resume: () => { resumed++ },
+    })
+
+    controller.open()
+    assert.equal(paused, 1)
+    assert.equal(focused, true)
+    assert.equal(body.children.length, 1)
+    const form = body.children[0]
+    assert.ok(findByClass(form.children[0], 'settings-note').textContent.includes('Saved for later.'))
+
+    // External store updates sync immediately into the open form.
+    store.update({ muted: true, volume: 0.42, speed: 6 })
+    assert.equal(findByClass(form, 'settings-mute').checked, true)
+    assert.equal(findByClass(form, 'settings-volume').value, '0.42')
+    assert.equal(findByClass(form, 'settings-speed').value, '6')
+
+    // Native Escape 'close' event cleans up subscription and resumes playback.
+    dialog.open = false
+    emit('close')
+    assert.equal(controller.visible, false)
+    assert.equal(dialog.hidden, true)
+    assert.equal(resumed, 1)
+
+    // Backdrop click closes modal and resumes.
+    controller.open()
+    assert.equal(paused, 2)
+    emit('click', { target: form })
+    assert.equal(controller.visible, true)
+    emit('click', { target: dialog })
+    assert.equal(controller.visible, false)
+    assert.equal(resumed, 2)
+
+    // #settings-close closes modal and resumes.
+    controller.open()
+    closeBtn.onclick()
+    assert.equal(controller.visible, false)
+    assert.equal(resumed, 3)
+
+    controller.destroy()
+    assert.equal(listeners.get('close').size, 0)
+    assert.equal(listeners.get('click').size, 0)
+  })
+})

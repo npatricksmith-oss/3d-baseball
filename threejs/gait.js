@@ -2025,8 +2025,9 @@ export function strideArm(shoulder, heading, side, run, style) {
   const upper = lerp(lerp(lerp(lerp(0.02, arm * pump, size), side < 0 ? swung : -0.6, settled), 0.1, hang), side < 0 ? -1.6 : 0.62, fling)
   const bent = lerp(0.24, elbow, going) * (1 - 0.1 * braking)
   const bend = lerp(lerp(lerp(bent, side < 0 ? 0.48 : 1.1, settled), 0.4, hang), side < 0 ? 0.35 : 2.3, fling)
-  const wide = lerp(0.13, out, going) + 0.25 * braking + 0.1 * Math.max(0, style.build - 1)
-  const inward = lerp(0.06, fore, going) + 0.45 * braking
+  // A man who stands has his arms down along his body: the upper arm is 5 degrees out.
+  const wide = lerp(0.08, out, going) + 0.25 * braking + 0.1 * Math.max(0, style.build - 1)
+  const inward = lerp(0.02, fore, going) + 0.45 * braking
   // On a curve the arms hang along the leaning trunk, not straight down.
   const tilt = 1.9 * run.bank * (1 - run.shuffle)
   const length = 0.34 * style.stature
@@ -2050,6 +2051,8 @@ export function strideArm(shoulder, heading, side, run, style) {
   return {
     shoulder, elbow: joint, hand,
     open: lerp(0.22, 0.12, quick), fist: 0.45 * quick * going, roll: 0.12 * quick * going, hinge: 0,
+    // How much the arm only hangs: 1 when he stands.
+    loose: 1 - going,
   }
 }
 
@@ -2072,11 +2075,15 @@ export function runningArm(shoulder, heading, side, run, style) {
 // A hand that swings past the thigh goes round the outside of it. `share` is how
 // much of the arm is this running arm.
 const PAST_THIGH = 0.18
+// The hand of an arm that only hangs is at the thigh: a real man who stands has his hands at
+// the seams of his trousers. With the room of a swing, a man who stood held both arms 12 to
+// 15 degrees out from his body (MOTION-REFERENCES.md, "Trunk, neck, hair, cap and sleeves").
+const HANG_THIGH = 0.118
 export function passThigh(arm, { hip, knee }, hips, side, style, share = 1) {
   if (!share) return arm
   const upper = knee.clone().sub(hip)
   const out = across(hips).multiplyScalar(side)
-  const margin = (PAST_THIGH + 0.09 * (style.build - 1)) * style.stature
+  const margin = (lerp(PAST_THIGH, HANG_THIGH, arm.loose ?? 0) + 0.09 * (style.build - 1)) * style.stature
   const length = arm.shoulder.distanceTo(arm.elbow)
   const lower = arm.elbow.distanceTo(arm.hand)
   const most = Math.max(0.99 * (length + lower), arm.hand.distanceTo(arm.shoulder) * (1 - share))
