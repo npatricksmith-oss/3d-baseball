@@ -211,9 +211,12 @@ export function trousers(parent, style, kit, side, tapered = false) {
     seam(
       kit.umpire ? '#363b42' : kit.primary,
       0.0039,
-      rows.map(([z, , width, x = 0]) => {
+      // The stripe goes down to the hem and lies in the folds of the cloth there. It ended
+      // above the hem of long trousers, on the line of the cloth before its folds, and its
+      // end showed in pieces. The two lowest rows of an open leg are turned in, inside it.
+      (open ? rows.slice(2) : rows).map(([z, , width, x = 0]) => {
         const v = new Vector3(x, side * width, z)
-        seat(v, side * Math.PI / 2)
+        drapeLeg(v, side * Math.PI / 2)
         return v.toArray()
       }),
     )
@@ -605,7 +608,11 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // Its top edge turns in to the neck. An upright band met the skin at a small angle, in a
     // ragged line with dark points up the side of the neck.
     const [bandTop, , , bandMid] = NECKBAND[NECKBAND.length - 1]
-    loft(insert, [...NECKBAND, [bandTop - 0.002, 0.052, 0.062, bandMid]], 36, (v, a) => { v.z += neckbandLift(a) })
+    // Inside its edge the undershirt is closed, above the flat top end of the shirt. The band
+    // was an open ring: when a man put his head back in a throw, the top end of the shirt
+    // showed in the shirt's colour between his throat and the band, and the ends of the band
+    // showed as dark points.
+    loft(insert, [...NECKBAND, [bandTop + 0.004, 0.055, 0.066, bandMid], [bandTop + 0.012, 0.03, 0.036, bandMid], [bandTop + 0.014, 0.001, 0.001, bandMid]], 36, (v, a) => { v.z += neckbandLift(a) })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
       const v = new Vector3(x + depth * Math.cos(theta), y, z)

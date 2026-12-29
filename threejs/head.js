@@ -19,6 +19,10 @@ export function helmetPivot(p) {
 const CAP_DOWN = 0.013
 // How much the bill of a cap goes down to the front, for each metre of its length.
 const BILL_DOWN = 0.165
+// The back half of the bill is this many times longer than its front half, and it stops
+// in the cap at BILL_END.
+const BILL_BACK = 3.6
+const BILL_END = -0.05
 
 export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false) {
   const lowCap = !hitter && !catcher && !style.plateUmpire
@@ -108,21 +112,34 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         // A curved bill with a dark underside and a contrasting bound edge.
         // The plate umpire wears a shorter bill under his mask.
         const billX = plateMask ? -0.118 : -0.146
-        const billDepth = plateMask ? 0.052 : 0.076
+        // The brim of a helmet is part of its shell: shorter than a cap's bill, and in the
+        // shell's colour. It was the cap's bill in the cap's colour.
+        const billDepth = plateMask ? 0.052 : shell ? 0.064 : 0.076
         // A bill is about 18 cm wide. It was 15.5.
         const billWide = plateMask ? 0.096 : 0.11
-        for (const [z, color] of [
-          [0.047, kit.dark],
-          [0.052, umpire ? '#22272f' : bill],
+        // A bill is about 5 mm thick. It was two plates of 5 mm, one on the other: a slab.
+        for (const [z, thick, color] of [
+          [0.0495, 0.0025, kit.dark],
+          [0.052, 0.003, umpire ? '#22272f' : shell ? crown : bill],
         ])
           loft(
             color,
             [
               [z, billDepth, billWide, billX],
-              [z + 0.005, billDepth, billWide, billX],
+              [z + thick, billDepth, billWide, billX],
             ],
             40,
             (v) => {
+              // The ends of a bill go back along the cap to the temples. The back half of
+              // this one was as round as its front, so its ends came to the cap 6 cm from
+              // the middle and showed as a step at each side, seen from the front.
+              if (v.x > billX) {
+                v.x = billX + (v.x - billX) * BILL_BACK
+                if (v.x > BILL_END) {
+                  v.x = BILL_END
+                  v.y *= 0.85
+                }
+              }
               v.z -= 2.35 * v.y ** 2 + BILL_DOWN * (-v.x - 0.13)
             },
           )
@@ -133,7 +150,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
               const a = (i - 9) * Math.PI / 18
               const x = billX - (billDepth - distance) * Math.cos(a)
               const y = (billWide - distance) * Math.sin(a)
-              return [x, y, 0.057 - 2.35 * y * y - BILL_DOWN * (-x - 0.13)]
+              return [x, y, 0.055 - 2.35 * y * y - BILL_DOWN * (-x - 0.13)]
             })
             seam(new Color(bill).multiplyScalar(0.58), 0.0012, stitch)
           }
