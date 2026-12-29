@@ -397,14 +397,18 @@ const NECKBAND = [
   [0.55, 0.0675, 0.08, -0.0035],
   [0.553, 0.0655, 0.078, -0.0035],
 ]
-const neckbandLift = (angle) => 0.012 * Math.cos(angle) - 0.002
+const neckbandLift = (angle) => 0.005 * Math.cos(angle) - 0.009
 // The height of a point of the collar, kept `under` below the top edge of the neckband. The
 // neckband is lower at the throat than at the back of the neck. The top of the shirt, its
 // piping and the inset were level, 2 cm above the neckband at the throat: the line of the
 // collar on the neck was flat, with a dark point of the inset at each side of the neck.
+// Only at the front. At the sides and the back of the neck the collar of the shirt is the
+// higher of the two, with the neckband inside it: there a neckband above the collar showed
+// from the side as a dark flap in front of the neck.
 function belowNeckband(x, y, z, under) {
   const [top, deep, wide, middle] = NECKBAND[NECKBAND.length - 1]
-  return Math.min(z, top + neckbandLift(Math.atan2(y / wide, (x - middle) / deep)) - under)
+  const angle = Math.atan2(y / wide, (x - middle) / deep)
+  return lerp(z, Math.min(z, top + neckbandLift(angle) - under), ease(-Math.cos(angle), 0, 0.3))
 }
 
 // Cut the undershirt to the piping curve, tapering to a point beneath
@@ -602,7 +606,16 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // Two stitched sides to the placket, opening into a short V.
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
-      const panel = [...shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002)),
+      // From the top of the V to the side of the neck the piping goes round the edge of the
+      // shirt. As one straight piece it lay inside the edge, and the cloth hid it from the side.
+      const [rimZ, rimDeep, rimWide, rimMid] = shirt[shirt.length - 1]
+      const open = front(shirt[shirt.length - 2], side * placket(shirt[shirt.length - 2][0]), 0.002)
+      const from = Math.atan2(Math.abs(open[1]) / rimWide, (rimMid - open[0]) / rimDeep)
+      const rim = [1, 2].map((k) => {
+        const a = from + (Math.PI / 2 - from) * k / 3
+        return [rimMid - 1.02 * rimDeep * Math.cos(a), side * 1.02 * rimWide * Math.sin(a), rimZ + 0.001]
+      })
+      const panel = [...shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002)), ...rim,
         [-0.002, side * 0.09, 0.557], [0.05, side * 0.067, 0.558], [0.074, 0, 0.559],
       ].map(([x, y, z]) => [x, y, kit.umpire ? z : belowNeckband(x, y, z, 0.004)])
       seam(piping, 0.0033, panel)
@@ -668,9 +681,6 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
 const COLLAR_TILT = 0.026
 // How far the cloth goes up to lie on the top of the shoulder, m.
 const YOKE_RISE = 0.043
-// How much of that rise is taken off at the point of the shoulder, so that the line of the
-// shoulder goes down to the arm.
-const YOKE_SLOPE = 0.75
 
 // Sculpt the complete garment once in its bind pose so the buttons,
 // crest, piping and number follow the same chest and waist as the cloth.
@@ -692,7 +702,11 @@ function foldValley(x, side, z) {
   const clear = ease(side, 0.04, 0.1) * (1 - back * (1 - ease(side, 0.105, 0.15) * (1 - ease(z, 0.16, 0.21))))
   const hang = ease(z, 0.045, 0.1) * (1 - ease(z, 0.26, 0.37))
   const wave = Math.sin(58 * z - 26 * side + 1.1 * Math.sin(31 * z + 40 * side))
-  return Math.max(0, wave) ** 2 * hang * clear
+  // No fold on the line of the side piping: a fold there was deeper than the cloth between
+  // its two nearest columns of points, and the piping showed in short pieces.
+  const round = Math.atan2(side / 0.22, x / 0.12)
+  const piping = ease(Math.abs(round - (Math.PI / 2 + 0.33 + 0.24 * Math.sin(6 * z))), 0.1, 0.3)
+  return Math.max(0, wave) ** 2 * hang * clear * piping
 }
 const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
@@ -751,11 +765,8 @@ function shapeJersey(geometry, body, padded, rows) {
     const tilt = COLLAR_TILT * ease(z, 0.462, 0.55) * ease(-x, -0.08, 0.075) * (1 - ease(side, 0.1, 0.17))
     // The cloth lies on the top of the shoulder, out to its point. It was 2 cm below the
     // body there, and the shoulder had the shape of a ball that came out of a slope.
-    const yoke = YOKE_RISE * ease(side, 0.085, 0.175) * ease(z, 0.41, 0.52) * (1 - YOKE_SLOPE * ease(side, 0.15, 0.2))
-    // At its end the shirt goes down steeply into the head of the sleeve, so the two cross
-    // in one clean line, as a seam.
-    const tuck = 0.022 * ease(side, 0.172, 0.202) * ease(z, 0.44, 0.5)
-    const drop = throat * (0.006 + 0.017 * front) + tilt - yoke + tuck
+    const yoke = YOKE_RISE * ease(side, 0.085, 0.175) * ease(z, 0.41, 0.52)
+    const drop = throat * (0.006 + 0.017 * front) + tilt - yoke
     // The shirt ends at the point of the shoulder, and from there the head of the sleeve is the
     // surface. The shirt went 4 cm farther out, nearly level with the sleeve head, and the line
     // between the two was ragged.

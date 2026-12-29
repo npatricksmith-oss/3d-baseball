@@ -1805,15 +1805,15 @@ The iris of the eye picture (`public/models/eyes.webp`) was a saturated red. It 
 were left. Its sizes from pixels were checked on the surface of the model before a change: the standing arms are 7 to
 11 degrees out from the trunk, as on the photos, and did not change.
 
-- **Shoulders.** The head of the sleeve was a level dome, and the end of the shirt lay on it nearly level, so the
-  shoulder had a square corner and a ragged line between the two cloths. Now the top of the sleeve head leans 3 cm to
-  the neck (`HEAD_LEAN`, `rig.js`), the rise of the shirt on the shoulder is 75% less at its end (`YOKE_SLOPE`), and
-  the end of the shirt goes down 2.2 cm into the sleeve head (`tuck`, `uniform.js`). The line of the shoulder goes
-  down from the collar to the arm (1.62 m at 10 cm from the middle line, 1.57 m at 20 cm, 1.50 m at 26 cm, for a man
-  of 1.90 m), and the two cloths cross in one clean line, as a seam.
+- **Shoulders.** A trial made the top of the sleeve head lean 3 cm to the neck and put the end of the shirt down into
+  it. From the front and the back the shoulder was rounder, but from the front quarter and the side the corner of the
+  shirt on the shoulder showed above the sleeve head as a pointed flap. It is out. Shirt and sleeve are two pieces
+  that overlap; the next step is one connected cloth over the shoulder.
 - **Collar and neck.** The collar and the neckband are 6 to 7 mm nearer the neck at each side, and the neck base is
   0.7 cm wider at each side (`NECK_SLOPE`; 1.2 cm gave a cone of bare neck in a wide collar). The top edge of the
-  neckband turns in to the neck. Below the collar the skin of the base model goes out to the shoulders at the height
+  neckband turns in to the neck. The collar stays below the neckband only at the front (`belowNeckband`): at the
+  sides and the back the neckband is inside the collar, because a neckband above the collar showed from the side as
+  a dark flap. From the top of the V to the side of the neck the piping goes round the edge of the shirt. Below the collar the skin of the base model goes out to the shoulders at the height
   of the collar's own edge, and points of the collar came out through it at the sides of the neck; that part of the
   skin is 2 cm lower now (`NECK_UNDER`, `athlete.js`).
 - **Trousers.** An open leg was as wide at the hem as at the calf (53 cm round) and ended in a level edge 8 cm above
@@ -1823,6 +1823,8 @@ were left. Its sizes from pixels were checked on the surface of the model before
 - **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
   about 1.4 cm high now, with soft edges, and the skin shows through a little.
 - **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
+- **Side piping.** A fold on the line of the side piping was deeper than the cloth between its two nearest columns
+  of points, and the piping showed in short pieces. The folds stay off that line now (`foldValley`).
 
 **Still different:**
 
