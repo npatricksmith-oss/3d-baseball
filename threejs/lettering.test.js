@@ -195,8 +195,9 @@ test('the undershirt fills the collar and ends at the piping on both sides', () 
     check([-1, 0, 0.463], kit.dark)
     for (const side of [-1, 1]) {
       check([-1, side * 0.02, 0.488], kit.dark)
-      check([-1, side * 0.045, 0.488], kit.cut === 'yoke' ? kit.trim : kit.primary)
-      check([-1, side * 0.045, 0.528], kit.dark)
+      // The collar is lower at the throat than at the back of the neck, so it opens lower.
+      check([-1, side * 0.045, 0.47], kit.cut === 'yoke' ? kit.trim : kit.primary)
+      check([-1, side * 0.045, 0.5], kit.dark)
       check([-0.04, side * 0.06, 1], kit.dark, [0, 0, -1])
     }
     move.dispose()

@@ -11,7 +11,7 @@ import { maskPlan } from './mask.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { wholeGame } from './replay-fixtures.js'
 import { review } from './review.js'
-import { playerRig } from './rig.js'
+import { BACK_RISE, playerRig } from './rig.js'
 import { backCurve } from './spine.js'
 import { kits } from './uniform.js'
 
@@ -53,7 +53,8 @@ function dressed(actor, pose, far) {
     assert.ok(first([helmet], centre, new V(0, 0, -1).applyQuaternion(helmet.quaternion)), label)
     assert.ok(first([mask], mask.localToWorld(new V(0, 0, -0.026)), new V(1, 0, 0).applyQuaternion(mask.quaternion)), label)
 
-    const curve = backCurve(p)
+    // The back as it is drawn: the base of the neck is higher than the pose has it.
+    const curve = backCurve({ ...p, neck: p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis), BACK_RISE) })
     // Up to just below the yoke, which has the colour of the shirt.
     for (const u of [0.44, 0.53, 0.62]) {
       const { point, back } = curve(u)

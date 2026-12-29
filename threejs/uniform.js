@@ -72,22 +72,34 @@ export const BELT = { deep: 0.95, wide: 0.97 }
 // Where the middle of the body is for one leg, from that leg's own middle.
 const MIDDLE = 0.102 / BELT.wide
 
-export function trousers(parent, style, kit, side) {
-  const hem = style.socks ? -0.144 : -0.378
+// Where long trousers end, from the knee: at the top of the shoe. They ended 5 cm higher, in a
+// band at the ankle, and the leg was narrow at the knee and wide at the calf.
+const LONG_HEM = -0.45
+
+export function trousers(parent, style, kit, side, tapered = false) {
+  const hem = style.socks ? -0.144 : LONG_HEM
   function cut({ add, loft, seam }) {
     const rows = [
-      [hem - 0.029, 0.076, 0.07],
-      [hem - 0.016, 0.082, 0.074],
-      [hem, 0.087, 0.077],
-      [hem + 0.016, 0.082, 0.074],
-      [hem + 0.029, 0.085, 0.076],
+      // Trousers to the knee end in a band that holds them on the calf. Long ones hang
+      // straight down to the top of the shoe, open at the hem.
       ...(style.socks
-        ? []
+        ? [
+            [hem - 0.029, 0.076, 0.07],
+            [hem - 0.016, 0.082, 0.074],
+            [hem, 0.087, 0.077],
+            [hem + 0.016, 0.082, 0.074],
+            [hem + 0.029, 0.085, 0.076],
+          ]
         : [
-            [-0.28, 0.084, 0.073],
-            [-0.22, 0.086, 0.076, 0.005],
-            [-0.164, 0.092, 0.082, 0.01],
-            [-0.116, 0.085, 0.075, 0.004],
+            [hem + 0.012, 0.07, 0.064, 0.004],
+            [hem - 0.002, 0.086, 0.079, 0.004],
+            [hem, 0.089, 0.081, 0.004],
+            [hem + 0.03, 0.088, 0.08, 0.004],
+            [-0.33, 0.087, 0.079, 0.005],
+            [-0.28, 0.087, 0.078, 0.006],
+            [-0.22, 0.088, 0.078, 0.007],
+            [-0.164, 0.089, 0.079, 0.007],
+            [-0.116, 0.086, 0.077, 0.004],
           ]),
       [-0.094, 0.08, 0.073],
       [-0.071, 0.082, 0.074],
@@ -123,11 +135,12 @@ export function trousers(parent, style, kit, side) {
       const quad = ease(z, 0.025, 0.21) * (1 - ease(z, 0.342, 0.43))
       const knee = 1 - ease(Math.abs(z), 0.02, 0.114)
       const shin = ease(-z, 0.062, 0.18) * (1 - ease(-z, 0.22, 0.34))
-      const ankle = ease(-z, 0.20, 0.34)
+      // A hitter's shin guard goes on over the cloth, so his trousers go in to the ankle.
+      const ankle = tapered ? 1.25 * ease(-z, 0.20, 0.34) : 0
       // The folded cloth used to add a second layer of bulk over
       // the quads. Taper both dimensions into a snug knee and cuff.
-      row[1] *= 0.94 + (thigh - 0.96) * quad + (calf - 0.96) * shin - 0.05 * knee - 0.13 * ankle
-      row[2] *= 0.95 + (thigh - 0.95) * quad + (calf - 0.97) * shin - 0.09 * knee - 0.14 * ankle
+      row[1] *= 0.94 + (thigh - 0.96) * quad + (calf - 0.96) * shin - 0.02 * knee - 0.13 * ankle
+      row[2] *= 0.95 + (thigh - 0.95) * quad + (calf - 0.97) * shin - 0.03 * knee - 0.14 * ankle
       // The front of the thigh stays behind the buckle of a man who stands.
       row[3] = (row[3] ?? 0) + 0.004 * quad + 0.008 * shin
     }
@@ -399,13 +412,14 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     ])
     const brass = '#cfa963'
     for (const sign of [-1, 1]) {
-      const y = sign * 0.035,
-        z = 0.066 + sign * 0.017
-      bar(brass, [-0.158, y, 0.049], [-0.158, y, 0.083], 0.0045)
-      bar(brass, [-0.158, -0.035, z], [-0.158, 0.035, z], 0.0045)
+      // A buckle of 5 cm by 3 cm. It was 7 cm by 3.5 cm, a sixth of the width of his waist.
+      const y = sign * 0.025,
+        z = 0.066 + sign * 0.014
+      bar(brass, [-0.158, y, 0.052], [-0.158, y, 0.08], 0.0035)
+      bar(brass, [-0.158, -0.025, z], [-0.158, 0.025, z], 0.0035)
     }
-    bar(brass, [-0.159, -0.036, 0.066], [-0.16, 0.009, 0.066], 0.003)
-    oval(kit.dark, -0.154, 0, 0.066, 0.003, 0.033, 0.014)
+    bar(brass, [-0.159, -0.026, 0.066], [-0.16, 0.007, 0.066], 0.0025)
+    oval(kit.dark, -0.154, 0, 0.066, 0.003, 0.024, 0.012)
     for (const y of [-0.1, 0.1]) {
       for (const side of [-1, 1])
         bar(kit.pants, [side * 0.128, y, 0.038], [side * 0.124, y, 0.094], 0.01)
@@ -418,38 +432,45 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }
   })
   function jersey({ loft, oval, seam, add }) {
+    // The cloth stands out over the top of the belt, hangs 1 cm down over it, and hangs
+    // straight down from the chest: a real shirt is loose there. It was 3 cm narrower at each
+    // side between the two, and it stopped in a straight line at the top of the belt.
     const shirt = [
       [0.025, 0.115, 0.156],
-      [0.092, 0.148, 0.183],
-      [0.106, 0.157, 0.196],
-      [0.118, 0.16, 0.202],
-      [0.128, 0.16, 0.203],
-      [0.141, 0.158, 0.196],
-      [0.154, 0.155, 0.19],
-      [0.167, 0.153, 0.192],
-      [0.18, 0.152, 0.196],
-      [0.195, 0.15, 0.197],
-      [0.212, 0.146, 0.197],
-      [0.231, 0.143, 0.198],
-      [0.25, 0.144, 0.199],
-      [0.27, 0.146, 0.202, -0.002],
-      [0.294, 0.148, 0.206, -0.003],
-      [0.317, 0.151, 0.211, -0.005],
-      [0.339, 0.152, 0.215, -0.009],
-      [0.36, 0.154, 0.217, -0.012],
-      [0.382, 0.157, 0.224, -0.014],
-      [0.405, 0.157, 0.225, -0.014],
-      [0.427, 0.154, 0.229, -0.013],
-      [TOP_BUTTON, 0.149, 0.233, -0.01],
-      [0.468, 0.143, 0.236, -0.007],
-      [0.481, 0.138, 0.231, -0.004],
-      [0.5, 0.131, 0.229],
-      [0.519, 0.123, 0.212],
-      [0.534, 0.112, 0.187],
+      [0.075, 0.15, 0.186],
+      [0.08, 0.164, 0.197],
+      [0.089, 0.168, 0.201],
+      [0.103, 0.169, 0.203],
+      [0.118, 0.168, 0.203],
+      [0.128, 0.166, 0.202],
+      [0.141, 0.163, 0.2],
+      [0.154, 0.16, 0.198],
+      [0.167, 0.157, 0.197],
+      [0.18, 0.155, 0.198],
+      [0.195, 0.153, 0.199],
+      [0.212, 0.15, 0.199],
+      [0.231, 0.148, 0.2],
+      [0.25, 0.148, 0.201],
+      [0.27, 0.149, 0.204, -0.002],
+      [0.294, 0.15, 0.208, -0.003],
+      [0.317, 0.152, 0.212, -0.005],
+      [0.339, 0.153, 0.216, -0.009],
+      [0.36, 0.154, 0.219, -0.012],
+      [0.382, 0.157, 0.226, -0.014],
+      [0.405, 0.157, 0.231, -0.014],
+      [0.427, 0.154, 0.238, -0.013],
+      [TOP_BUTTON, 0.149, 0.245, -0.01],
+      [0.468, 0.143, 0.25, -0.007],
+      [0.481, 0.138, 0.252, -0.004],
+      [0.5, 0.131, 0.247],
+      [0.519, 0.123, 0.232],
+      [0.534, 0.112, 0.203],
       [0.545, 0.098, 0.15, -0.002],
       [0.552, 0.08, 0.108, -0.004],
       [0.556, 0.066, 0.074, -0.005],
     ]
+    // A catcher's pad holds his shirt flat on his belly and chest.
+    if (catcher) for (const row of shirt) if (row[0] > 0.07 && row[0] < 0.35) row[1] -= row[0] < 0.15 ? 0.011 : 0.006
     // Darken the collar and the folds under the breast and belt.
     const jerseyTint = cloth(kit.primary, 0.081, 0.37)
     const insert = new Color(undershirtColor(kit, style.pitcher))
@@ -469,8 +490,8 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
       // The collar lies down on his shoulders, close round the neck.
       loft(kit.dark, [
-        [0.549, 0.092, 0.131, -0.003],
-        [0.553, 0.08, 0.107, -0.004],
+        [0.553, 0.092, 0.133, -0.003],
+        [0.555, 0.08, 0.107, -0.004],
         [0.557, 0.069, 0.078, -0.005],
         [0.56, 0.065, 0.073, -0.005],
       ], 36)
@@ -497,7 +518,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }
     // Place piping on the actual folds, not on a straight line through them.
     for (const side of [-1, 1]) {
-      const panel = shirt.slice(1, -8).map(([z, depth, width, x = 0]) => {
+      const panel = shirt.slice(1, -10).map(([z, depth, width, x = 0]) => {
         const theta = side * (Math.PI / 2 + 0.33 + 0.24 * Math.sin(6 * z))
         const v = new Vector3(x + depth * Math.cos(theta), width * Math.sin(theta), z)
         drape(v, theta)
@@ -582,15 +603,20 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   })
   body.parent.name = 'jersey'
-  shapeJersey(body.parent.geometry, style.body)
+  shapeJersey(body.parent.geometry, style.body, catcher)
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
   return { hem, back: [[loin, LOIN], [ribs, RIBS], [body, SHIRT]], body, shoulders: [left, right], waist, folds }
 }
 
+// How much lower the collar is at the throat than at the back of the neck, m.
+const COLLAR_TILT = 0.034
+// How far the cloth goes up to lie on the top of the shoulder, m.
+const YOKE_RISE = 0.015
+
 // Sculpt the complete garment once in its bind pose so the buttons,
 // crest, piping and number follow the same chest and waist as the cloth.
 // Negative X is the front. Leave the shoulder joint and opening free.
-function shapeJersey(geometry, body) {
+function shapeJersey(geometry, body, padded) {
   const p = geometry.attributes.position
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
@@ -604,20 +630,27 @@ function shapeJersey(geometry, body) {
     // shoulder height creates a bump behind the neck in profile.
     const depth = 1 + (body.waist - 1) * taper +
       (body.depth - 1) * rib * (1 - ease(z, 0.505, 0.566))
-    // Subtle paired pectoral and shoulder blade contours under the kit.
+    // Shoulder blades show under the kit. A loose shirt hides almost all of the chest muscles.
     const contour = Math.exp(-(((side - 0.098) / 0.075) ** 2 + ((z - 0.394) / 0.071) ** 2))
     const sternum = 1 - ease(side, 0.005, 0.057)
     const front = ease(-x, 0.04, 0.123)
     const back = ease(x, 0.053, 0.121)
     // The cloth hangs over the hollow of the loin, from the ribs to the belt.
     const loin = back * Math.exp(-(((z - 0.222) / 0.062) ** 2))
-    const shape = (0.007 * back - 0.008 * front) * contour + 0.004 * front * sternum * upper + 0.011 * loin
-    const flank = 1 - 0.03 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
-    // Slope from the trapezius into the sleeve instead of a level
-    // shelf. Lower the opening at the throat, including the piping.
-    const shoulder = ease(side, 0.087, 0.226) * ease(z, 0.406, 0.525)
+    // The cloth goes straight from the chest to the front of the shoulder. An ellipse was 2 cm
+    // behind the sleeve there, and the join looked like the edge of a chest muscle.
+    const bridge = (padded ? 0 : 0.014) * ease(side, 0.09, 0.2) * ease(z, 0.14, 0.46) * (1 - ease(z, 0.5, 0.545)) * ease(-x, 0, 0.06)
+    const shape = (0.007 * back - 0.003 * front) * contour + 0.001 * front * sternum * upper + 0.011 * loin - bridge
+    const flank = 1 - 0.01 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
+    // Lower the opening at the throat, including the piping.
     const throat = ease(z, 0.455, 0.553) * (1 - ease(side, 0.045, 0.105))
-    const drop = 0.021 * shoulder + throat * (0.006 + 0.017 * front)
+    // The base of a neck is not level: the pit of the throat is about 8 cm below the bone at
+    // the back of the neck (ANSUR II). The collar goes down with it to the front.
+    const tilt = COLLAR_TILT * ease(z, 0.462, 0.55) * ease(-x, -0.08, 0.075) * (1 - ease(side, 0.1, 0.17))
+    // The cloth lies on the top of the shoulder, out to its point. It was 2 cm below the
+    // body there, and the shoulder had the shape of a ball that came out of a slope.
+    const yoke = YOKE_RISE * ease(side, 0.12, 0.185) * ease(z, 0.44, 0.52)
+    const drop = throat * (0.006 + 0.017 * front) + tilt - yoke
     p.setXYZ(i, x * depth + shape, y * width * flank, z - drop)
   }
   geometry.computeVertexNormals()

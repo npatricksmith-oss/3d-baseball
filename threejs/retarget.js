@@ -137,6 +137,10 @@ function fingers(bones, rest, side, suffix) {
   }
 }
 
+// How thick the upper arm is drawn, for each 1 of the base model. The usual man then has an
+// arm of 34 cm round at the middle (ANSUR II: 37 with the muscle tight). The sleeve is 45.
+const UPPER_ARM = 1.03
+
 function makeSide(bones, rest, pose, style, side, far) {
   const { build: bodyWidth, body } = style
   const s = side === -1 ? '_l' : '_r'
@@ -168,7 +172,7 @@ function makeSide(bones, rest, pose, style, side, far) {
     const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
     // Leave room for the turn of the biceps under the cuff. At
     // distance the upper arm is itself the visible sleeve.
-    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm * 0.89))
+    joint('upperarm', upper(cap, arm.elbow, pole, bodyWidth * body.arm * UPPER_ARM))
     joint('lowerarm', lower(arm.elbow, cuff, pole, bodyWidth * 1.08 * Math.sqrt(body.arm)))
     joint('hand', matrix)
     return cuff

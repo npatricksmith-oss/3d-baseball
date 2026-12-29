@@ -27,9 +27,11 @@ export function drawnArms(pose, stature) {
 
 // The shirt's outline up the spine from the belt (uniform.js): height as a
 // share of the trunk, then half its depth and half its width in metres.
+// The shirt hangs over the belt in front and behind. At the sides of the waist
+// it must stay this narrow, because the elbows of a man who runs go there.
 const shirt = [
-  [0.02, 0.115, 0.156], [0.2, 0.16, 0.2], [0.45, 0.144, 0.199],
-  [0.65, 0.154, 0.217], [0.82, 0.15, 0.233], [0.93, 0.138, 0.231], [1, 0.123, 0.212],
+  [0.02, 0.115, 0.156], [0.2, 0.169, 0.203], [0.45, 0.148, 0.2],
+  [0.65, 0.153, 0.217], [0.82, 0.15, 0.238], [0.93, 0.138, 0.25], [1, 0.123, 0.232],
 ]
 
 // How deep a point is inside the shirt, in metres. Less than zero is outside.

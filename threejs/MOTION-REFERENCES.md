@@ -1673,6 +1673,34 @@ The owner looked at the men close up on 2026-12-28 and named three faults. His w
 
 **Still different:** real clothes hang over the belt and fold, and ours are smooth. A man who bends very low is still a little flatter than on film. Many real pitchers step off the mound to the side after a pitch.
 
+## Real proportions
+
+The owner asked for a full check of the body of the drawn man against real players (2026-12-29): proportions, sizes and
+details. The man who stands was drawn from all sides next to photos of MLB players, and two fresh checkers, who knew
+nothing about the work, listed each difference (21, then 25). The moves did not change.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [ANSUR II](https://www.openlab.psu.edu/ansur2/), [public file for men](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv), the same 218 men as in "The back and the build" | The base of the neck is at 0.85 of the height (0.82 at the notch in front, 0.87 at the bone behind) and the shoulder point at 0.82. Upper arm 34 cm round when it hangs (37 flexed), forearm 32 flexed, wrist 18, hand 20 cm long. Shoulders 43 cm from point to point and 52 across the muscles | The skeleton of the poses has the base of the neck at 0.83: the back is about 4 cm short and the legs are that much long. `BACK_RISE` in `rig.js` draws the neck and the collar 2.5 cm higher, and the cloth on the shoulders half of that. The upper arm was 30 cm round and is now 34 (`UPPER_ARM` in `retarget.js`). The forearm was thin near the wrist (`fullForearm` in `athlete.js`). The hand was already 20 cm |
+| 30 photos of MLB players at games from [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Major_League_Baseball_players), free licences, most by Keith Allison. Reference only, not in the repository | The shoulder of the jersey lies flat on top with a seam where the sleeve starts. The sleeve is wide and ends 5 to 10 cm above the elbow. The shirt is flat across the chest and hangs a little over the belt. Long trousers are straight and open, and end on the shoe. The cap is a round dome, pulled down to just above the eyebrows, with a bill as wide as the face. The buckle is small | Top rows of `shirt`, `YOKE_RISE`, `bridge` and the rows at the belt in `uniform.js`; sleeve rows in `rig.js`; `LONG_HEM` and the straight rows of `trousers`; the dome rows, `nape`, `billWide` and `CAP_DOWN` in `head.js`; the buckle is 5 cm by 3 cm. All these shapes are **by eye** from the photos |
+
+What follows from these changes in other files:
+
+- A hitter's long trousers go in to the ankle (`tapered`), because the shin guard is strapped over them.
+- The catcher's shirt is flatter under the chest pad.
+- The place of the glove in a dive tag is fitted to the thicker sleeve (`TAG_OFF` in `tags.js`). Fit it again when the arm or the sleeve changes.
+- The outline for "elbow in shirt" (`body-angles.js`) follows the new rows up to the chest. The cloth that stands over the shoulders is not part of the trunk there.
+
+**Still different:**
+
+- Professional players are heavier in the shoulders, the neck and the thighs than soldiers of the same height and weight. Each man keeps the build that his own height and weight give.
+- The skeleton keeps its short back and its low shoulder joints. To correct them, each move must be fitted again: a trial that moved the shoulder joints up changed the dives, the tags and the throws.
+- The head is about 4 percent large.
+- A man who stands holds his arms about 20 degrees out from his sides, and real players let them hang.
+- Real cloth has folds and the shirt hangs farther over the belt. The seat has no pockets.
+- A real sleeve hangs on the arm. Ours is a stiff cone that is widest at its hem.
+- The neck has no slope of muscle to the shoulders. The collar is as the owner asked on 2026-12-28.
+
 ## Before the pitch
 
 Every fielder used to stand still in the same half crouch until just before the pitch arrived. `prep-step.js` gives

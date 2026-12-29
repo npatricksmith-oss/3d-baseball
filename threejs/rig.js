@@ -59,7 +59,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   if (shield) shield.name = side < 0 ? 'catcher-left' : 'catcher-right'
   if (far) return ({ ankle, knee, toe, side = across(toe) }) =>
     align(shield, ankle, knee, side, 0.45, style.build * 0.96)
-  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
+  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side, hitter)
   const gear = kit.gear ?? kit.dark
   const shin = part(rig, ({ loft }) => {
     const top = style.socks ? 0.306 : 0.115
@@ -120,6 +120,15 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   }
 }
 
+// The poses were made for a back that is too short: the base of the neck is 0.83 of the way up
+// a man, and it is 0.85 on real men (MOTION-REFERENCES.md, "Real proportions"). The neck and
+// the collar are drawn this share of the back higher, which is a little more than half of the
+// difference. The head, the shoulder joints and the arms stay where the pose has them, so no
+// move changes. The cloth on the shoulders goes up by YOKE_SHARE of that, as over the muscle
+// that goes from the neck to the shoulder.
+export const BACK_RISE = 0.04
+const YOKE_SHARE = 0.5
+
 function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
@@ -138,15 +147,17 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     }
     // Fold the cloth back inside the cuff. The opening contracts to
     // the upper arm instead of ending in a flat disc at the stripe.
+    // The hem is 8 cm above the elbow and stands off the arm (MOTION-REFERENCES.md,
+    // "Real proportions"). It was 11 cm above it.
     const rows = [
-      [0.14, 0.049, 0.046],
-      [0.129, 0.068, 0.064],
-      [0.112, 0.079, 0.078],
-      [0.109, 0.084, 0.083],
-      [0.151, 0.089, 0.086],
-      [0.162, 0.085, 0.082],
-      [0.177, 0.088, 0.084, 0.003],
-      [0.208, 0.085, 0.081],
+      [0.112, 0.052, 0.049],
+      [0.101, 0.071, 0.067],
+      [0.085, 0.085, 0.084],
+      [0.082, 0.091, 0.09],
+      [0.124, 0.094, 0.091],
+      [0.135, 0.091, 0.088],
+      [0.152, 0.092, 0.088, 0.003],
+      [0.19, 0.088, 0.084],
       [0.241, 0.088, 0.084, -0.003],
       [0.252, 0.085, 0.082],
       [0.286, 0.091, 0.086],
@@ -162,17 +173,17 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
       v.x += fold * Math.cos(a)
       v.y += fold * Math.sin(a)
     }
-    loft(cloth(fabric, 0.11, 0.22), rows, 24, crease)
-    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.151, 0.362)
+    loft(cloth(fabric, 0.083, 0.22), rows, 24, crease)
+    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.124, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.116, 0.086, 0.085],
-      [0.126, 0.087, 0.086],
+      [0.089, 0.093, 0.092],
+      [0.099, 0.094, 0.093],
     ])
     if (!kit.umpire) {
       loft(ivory, [
-        [0.137, 0.09, 0.088],
-        [0.146, 0.091, 0.089],
+        [0.11, 0.096, 0.094],
+        [0.119, 0.097, 0.094],
       ])
     }
   }, false, true)
@@ -316,11 +327,14 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     if (glove) glove(p, p.arms[gloveArm])
     // Both levels of detail and the tucked uniform follow the same back.
     if (catcher) p = fitKneePads(p, style.build * 0.96)
+    // The base of the neck is drawn higher than the pose has it, with the collar (BACK_RISE).
+    const rise = p.neck.clone().sub(p.pelvis).multiplyScalar(BACK_RISE)
+    p = { ...p, neck: p.neck.clone().add(rise) }
     const hips = pelvisTurn(p)
     const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
-      wear(p, pivot, caps, wrists, hips, t)
+      wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE))
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -343,7 +357,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
   const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hips, t) => {
+  return (p, pivot, caps, wrists, hips, t, yoke) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
@@ -386,7 +400,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       panel.scale.copy(body.scale)
       const anchor = new V(0, i ? 0.19 : -0.19, 0.475)
       anchor.multiply(panel.scale).applyQuaternion(panel.quaternion)
-      panel.position.copy(cap).sub(anchor)
+      panel.position.copy(cap).sub(anchor).add(yoke)
     })
     arms.forEach((move, i) => move(p, p.arms[i], caps[i], wrists[i]))
   }
