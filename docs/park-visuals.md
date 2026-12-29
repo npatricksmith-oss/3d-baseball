@@ -264,7 +264,10 @@ stair returns, masonry, seat pitch and colors in each club's park.
 
 The straight canopy covers the rear 1.25 m of the 3.2 m pit. Players sit
 on a long wooden bench or use the padded rail in front of it. Two separate
-flights of steps rise through gaps in that rail. The recorded roof height
+flights of steps rise through gaps in that rail. Incoming fielders with
+longer runs get first choice of departure times. Starts on each flight
+are at least 1.1 seconds apart, and the two flights can run together.
+The recorded roof height
 and field edge stay fixed. Crossing the front still takes the ball out of
 play even at the stairs. During the animation after a foul recording ends,
 a descending ball in the open strip drops out of sight below the lip.
