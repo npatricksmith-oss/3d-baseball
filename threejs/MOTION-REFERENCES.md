@@ -1866,7 +1866,8 @@ were left. Its sizes from pixels were checked on the surface of the model before
   tapered leg did not change.
   The heel of the shoe is 12 cm high, and it stood 1 to 1.4 cm behind the cloth from 6 to 10 cm above the ground: its
   top came out through the back of the leg. The hem now goes 2 cm out to the rear, round the heel (`HEM_BEHIND`),
-  as long trousers lie on a real shoe.
+  as long trousers lie on a real shoe. Clips of a right fielder who runs to the wall and throws, main beside the
+  change: `docs/media/motion/1115-trouser-hem-close.mp4`, `1115-trouser-hem-broadcast.mp4`.
 - **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
   about 1.4 cm high now, with soft edges, and the skin shows through a little.
 - **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
