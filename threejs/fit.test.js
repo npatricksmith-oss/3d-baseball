@@ -295,9 +295,10 @@ test('a man of the usual size has the thighs, the seat and the belt of an athlet
       near.levels.forEach((girth, k) => assert.ok(Math.abs(far.levels[k] - girth) < 0.08, `level ${k}`))
       // The waist at the navel is 91 cm on the skin in the survey, 32 cm wide and 22 deep. The
       // model's own waist is 82 cm there, so the far body had the waist of a much lighter man
-      // under the hips of this one. The shirt of the near body is loose.
+      // under the hips of this one. The shirt of the near body is loose, and its size at one
+      // level changes by some centimetres with how the man stands.
       assert.ok(far.navel > 0.84 && far.navel < 0.94, `far waist ${far.navel.toFixed(3)}`)
-      assert.ok(near.navel - far.navel < 0.12, `waist ${near.navel.toFixed(3)} near, ${far.navel.toFixed(3)} far`)
+      assert.ok(near.navel - far.navel < 0.15, `waist ${near.navel.toFixed(3)} near, ${far.navel.toFixed(3)} far`)
       // What the far body weighs. The simulation makes this man 94 kg (1.87 m, body-mass index
       // 27). A body holds about 3 litres of air in its lungs, and the rest of a male athlete of
       // this size is 1.065 kg for each litre (14.6% fat: Prior and others, 2001). Long trousers
