@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1085 · Player model: the neck stays in the collar in a throw, the undershirt is closed at the throat, the cap bill is thin, and a helmet's brim is part of its shell.
 - 2026-12-29 · #1084 · Players' shirts and sleeves are now one cloth over the shoulder, so the shoulder slopes into the sleeve with one clean seam.
 - 2026-12-29 · #1083 · Viewer: players have a collar that lies nearer the neck, long trousers that taper and lie on the shoe, looser shirts, brown eyes and thinner eye black.
 - 2026-12-29 · #1081 · Players look more like real players: the trunk goes in at the waist, the neck is thicker, the hair is clean, the cap sits lower, the sleeves hang nearer the arm, the shirt has folds, the upper chest slopes back to the collar, and a standing man holds his arms nearer his sides. Players far from the camera have a belt, a number, hair, long trousers and shoes.
