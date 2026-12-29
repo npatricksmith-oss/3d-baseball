@@ -86,8 +86,13 @@ export function waitingWords(again, kept = true, note = '') {
 
 // Send the reports and keep each one until the launcher has it. `tell` gets one of
 //   { sent: [{ report, result }] }, { waiting: report, kept } or { refused: report, error, final }.
-export function reportSender({ outbox = browserOutbox, tell, send = post, again = 10000, timer = setTimeout }) {
+export function reportSender({ outbox = browserOutbox, channel, tell, send = post, again = 10000, timer = setTimeout }) {
   const unsaved = new Map() // Reports that the browser could not keep. They last as long as the page.
+  // Another tab can drain this tab's outbox. Share receipts only, never notes or pictures.
+  const writing = new Set()
+  if (channel) channel.onmessage = ({ data: { id, result } }) => {
+    if (writing.delete(id)) tell({ sent: [{ report: { id }, result }] })
+  }
   let retry = null
   let line = Promise.resolve()
 
@@ -102,6 +107,7 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
   }
 
   async function forget(id) {
+    writing.delete(id)
     unsaved.delete(id)
     await outbox.drop(id).catch(() => {})
   }
@@ -118,6 +124,7 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
         const result = await deliver(report)
         await forget(report.id)
         sent.push({ report, result })
+        channel?.postMessage({ id: report.id, result: { issue: result.issue, problem: result.problem } })
       } catch (error) {
         if (error.unreachable) {
           retry = timer(() => queue(true), again)
@@ -141,6 +148,7 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
   return {
     flush: queue,
     async add(report) {
+      writing.add(report.id)
       try {
         await outbox.keep(report)
       } catch {
@@ -258,7 +266,13 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       note.focus()
     }))
   }
-  const sender = reportSender({ tell })
+  let channel
+  try {
+    channel = new BroadcastChannel('play-reports')
+  } catch {
+    // Reports can still be sent from this tab when storage is blocked.
+  }
+  const sender = reportSender({ tell, channel })
   sender.flush() // Reports that an earlier page could not send.
 
   form.onsubmit = async (event) => {

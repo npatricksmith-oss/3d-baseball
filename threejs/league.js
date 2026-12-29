@@ -1114,6 +1114,12 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       if (!started) return
       watching = action === 'practice' ? 'practice' : 'managed'
       managed = game
+      // Closing the tab drops this request even if it never sends an end order.
+      // Reconnect if the browser times out an idle socket.
+      function connect() {
+        if (watching && managed === game) post('/live', { token }).catch(() => setTimeout(connect, 500))
+      }
+      connect()
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {

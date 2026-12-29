@@ -27,6 +27,7 @@ from pathlib import Path
 import random
 import re
 import secrets
+import select
 import shutil
 import signal
 import stat
@@ -35,7 +36,6 @@ import sys
 import tempfile
 from threading import Event, Lock, Thread
 import time
-from urllib.parse import parse_qs, urlsplit
 
 from threejs_files import Workspace, create, directory, publish, read_file
 import threejs_flags
@@ -836,11 +836,10 @@ def respond_json(handler, answer, limit, failure="Could not keep the play report
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         session = getattr(self.server, "session", None)
-        parsed = urlsplit(self.path)
-        if parsed.path == "/flag" and session:
+        if self.path == "/flag" and session:
             with session.save_lock:
                 info = session.status()
-            if not info["game"] or parse_qs(parsed.query).get("id", [info["game"]["id"]])[0] != info["game"]["id"]:
+            if not info["game"]:
                 self.send_error(404)
                 return
             data = json.dumps(info).encode()
@@ -861,7 +860,6 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         if info["game"]:
-            self.send_header("X-Baseball-Game-Id", info["game"]["id"])
             self.send_header("X-Baseball-Session", json.dumps(info))
         self.end_headers()
         self.wfile.write(data)
@@ -883,6 +881,10 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
             respond_json(self, lambda data: threejs_saved_plays.respond(
                 data, folder=ROOT / "saved-plays", flagged=list_flagged_plays, open_flagged=open_flagged_play),
                 threejs_saved_plays.MAX_REQUEST)
+            return
+        if self.path == "/live" and session and self.server.leagues is not None:
+            respond_json(self, lambda data: session.watch_live(data, self.connection), 1024,
+                         failure="Could not connect to the live game.")
             return
         if self.path == "/exhibition" and session and self.server.leagues is not None:
             respond_json(self, session.exhibition, threejs_reports.MAX_REQUEST,
@@ -938,6 +940,7 @@ class Session:
         self.viewer = None
         self.replay = None
         self.saved_path = None
+        self.source_play = None
         self.saved_by_flag = False
         self.fragment = ""
         self.commit = ""
@@ -1200,6 +1203,13 @@ class Session:
         for key in ("away", "home", "codes"):
             if game.get(key) is not None:
                 self.meta[key] = game[key]
+        if self.source_play:
+            # The archived viewer counts from zero. Keep the original position
+            # and game mode in its session, including for reports sent later.
+            for key in ("mode", "inning", "half"):
+                self.meta[key] = self.source_play.get(key)
+            self.meta["whole_game"] = self.meta["mode"] == "whole"
+            self.meta["play_offset"] = self.source_play["play"]
         self.saved_path = Path(game["path"])
         self.commit = game.get("game_commit") or ""
         self.start_work()
@@ -1228,6 +1238,7 @@ class Session:
         if not resimulate and archive_name:
             self.progress("Opening saved play…")
             archive = _load_play_archive(folder, archive_name)
+            self.source_play = record
             self.fragment = archive.get("archive_link") or _archive_link(record)
             try:
                 return self.open_saved(archive, resimulate=False)
@@ -1289,6 +1300,26 @@ class Session:
             self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
             return self.saved_path
 
+    def watch_live(self, data, connection):
+        """The owning tab holds this request open even when background timers stop."""
+        with self.save_lock:
+            game = self.league_jobs.practice
+            if not game or not isinstance(data, dict) or data.get("token") != game.token:
+                raise threejs_flags.FlagError("This live game is no longer open.")
+            game.owner = connection
+        try:
+            # A tab can disappear without sending an end order. Never hold the
+            # game lock while waiting for it, or end a replacement game.
+            while self.league_jobs.practice is game and game.owner is connection:
+                if select.select([connection], [], [], 1)[0]:
+                    break
+        finally:
+            with self.save_lock:
+                if game.owner is connection:
+                    game.owner = None
+                    game.protected_until = time.monotonic() + 2  # Give a dropped connection time to retry.
+        return {}
+
     def exhibition(self, data):
         if not isinstance(data, dict):
             raise threejs_flags.FlagError("The request is not in the expected form.")
@@ -1331,8 +1362,11 @@ class Session:
                 raise threejs_flags.FlagError("A new game is already starting.")
             if ticket != self.ticket:
                 raise threejs_flags.FlagError("This start is no longer current.")
-            if self.league_requests or self.league_jobs.practice:
+            live = self.league_jobs.practice
+            if self.league_requests or (live and (live.owner or time.monotonic() < live.protected_until)):
                 raise threejs_flags.FlagError("Finish the league action or leave your live game first.")
+            if live:
+                self.league_jobs.end("practice")
             self.starting = True
         self.notify_window()
         try:
@@ -1404,9 +1438,12 @@ class Session:
                         raise LaunchError("Wait for the new game before flagging a play.")
                     here = game is None or isinstance(game, dict) and game.get("id") == self.id
                     meta, commit = (self.meta, self.commit) if here else threejs_flags.clean_game(game)
+                    report["play"] += meta.get("play_offset", 0)
+                    if report["play"] >= 100000:
+                        raise threejs_flags.FlagError("The saved play position is invalid.")
                     # Seed-only games normally keep the whole save. An offline report
                     # that outlived the game carries its own copy of the moment.
-                    source = raw_report if here else raw_report.get("fallback", raw_report)
+                    source = raw_report if here and not self.source_play else raw_report.get("fallback", raw_report)
                     archive = threejs_flags.clean_play_archive(source, report, meta, commit=commit)
                     path, record = self.keep_report(report, picture, archive, meta, commit, here, report_id)
             threejs_flags.send_record(path, record, root=ROOT, env=tool_env(), add_picture=add_picture)
@@ -1423,6 +1460,8 @@ class Session:
             self.saved_path = save_game(meta, self.replay, self.viewer, "Flagged: " + report["note"])
             self.saved_by_flag = True
         saved = self.saved_path.name if whole and self.saved_path else None
+        if whole and self.source_play:
+            saved = self.source_play.get("saved_game")
         play_archive = save_play_archive(archive, self.viewer).name if archive else None
         link = threejs_flags.hash_link(report)
         issue_meta = dict(meta, seed=archive["meta"]["seed"]) if archive else meta

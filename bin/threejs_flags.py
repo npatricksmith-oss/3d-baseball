@@ -340,6 +340,11 @@ def clean_game(raw):
     if not valid_teams(raw):
         raise FlagError("The report does not say which teams played.")
     game = {"seed": seed, "mode": mode, "inning": inning, "half": half, "whole_game": mode == "whole"}
+    if "play_offset" in raw:
+        offset = raw["play_offset"]
+        if type(offset) is not int or not 0 <= offset < 100000:
+            raise FlagError("The saved play position is invalid.")
+        game["play_offset"] = offset
     custom = _custom_teams(raw)
     if custom:
         game["away"], game["home"], clean_codes = custom
@@ -416,6 +421,8 @@ def body(report, meta, *, commit, saved, hash_link, archive=None):
     else:
         if saved:
             lines.append(f"- Exactly as Nathan saw it: `bin/threejs_launcher.py --open-saved \"{saved}\" --open`")
+        elif not archive:
+            lines.append("- No recording was kept with this report. Only re-simulation is available.")
         team_flags = f" --teams {custom[0]} {custom[1]}" if custom else ""
         flags = _what(meta)[1]
         lines.append(f"- With today's code: `bin/threejs_launcher.py --serve {meta.get('seed')}"

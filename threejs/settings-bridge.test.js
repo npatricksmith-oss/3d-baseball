@@ -273,45 +273,31 @@ test('only the game that wrote a league or play position resumes it', () => {
 })
 
 test('a covered viewer admits one start and reconciles broken replies before releasing controls', async t => {
-  const globals = ['document', 'location', 'history', 'fetch', 'navigator', 'BroadcastChannel']
-  const previous = globals.map(key => Object.getOwnPropertyDescriptor(globalThis, key))
-  t.after(() => globals.forEach((key, i) => {
-    if (previous[i]) Object.defineProperty(globalThis, key, previous[i])
-    else delete globalThis[key]
-  }))
-  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
-    locks: { request: async (name, options, fn) => fn() },
-  } })
-  globalThis.BroadcastChannel = class { postMessage() {} }
-  const session = { game: { id: 'old' }, starting: false, ticket: 'next' }
-  let active = session, busy = true, dialog = false, reloads = 0
-  const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
-  cover.querySelector = sel => sel === 'button' ? button : message
-  globalThis.document = { getElementById: () => cover, querySelector: () => dialog || cover.open }
-  globalThis.history = { replaceState: (state, title, url) => assert.equal(url, '/') }
-  globalThis.location = { reload: () => reloads++ }
+  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+  const { session, cover, button } = page
+  page.pending = true
   const reply = Promise.withResolvers()
-  globalThis.fetch = async url => url === '/flag' ? Response.json(active) : reply.promise
-  const start = await exhibitionSession(session, () => busy)
+  globalThis.fetch = async url => url === '/flag' ? Response.json(page.active) : reply.promise
+  const start = await page.join()
   await assert.rejects(start({}), /live game/)
-  busy = false
-  dialog = true
+  page.pending = false
+  page.note = true
   await assert.rejects(start({}), /dialog/)
-  dialog = false
+  page.note = false
   const pending = start({})
   assert.ok(cover.open)
   await assert.rejects(start({}))
-  active = { ...session, ticket: 'retry' }
+  page.active = { ...session, ticket: 'retry' }
   reply.resolve(new Response('{"game":', { headers: { 'content-type': 'application/json' } }))
   await pending
   assert.equal(cover.open, false)
-  assert.equal(reloads, 0)
-  active = { ...session, game: { id: 'retry' }, ticket: 'other' }
+  assert.equal(page.reloads, 0)
+  page.active = { ...session, game: { id: 'retry' }, ticket: 'other' }
   start({})
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(reloads, 1)
+  assert.equal(page.reloads, 1)
   assert.ok(cover.open)
-  active = session
+  page.active = session
   const next = await exhibitionSession(session, () => false)
   globalThis.fetch = async () => { throw new TypeError('offline') }
   next({})
@@ -319,5 +305,77 @@ test('a covered viewer admits one start and reconciles broken replies before rel
   assert.ok(cover.open)
   assert.equal(button.textContent, 'Reload')
   button.onclick()
-  assert.equal(reloads, 2)
+  assert.equal(page.reloads, 2)
+})
+
+function launcherPage(t, locks) {
+  const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
+  cover.querySelector = sel => sel === 'button' ? button : message
+  const session = { game: { id: 'old' }, starting: false, ticket: 'next' }
+  const page = { session, active: session, cover, button, reloads: 0, note: false, pending: false }
+  const globals = {
+    navigator: { locks },
+    BroadcastChannel: class { postMessage() {} },
+    window: Object.assign(new EventTarget(), { setInterval() {} }),
+    document: Object.assign(new EventTarget(), {
+      getElementById: () => cover, querySelector: () => page.note || cover.open,
+    }),
+    history: { replaceState: (state, title, url) => assert.equal(url, '/') },
+    location: { reload: () => page.reloads++ },
+    fetch: async () => Response.json(page.active),
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    const prev = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    t.after(() => {
+      if (prev) Object.defineProperty(globalThis, key, prev)
+      else delete globalThis[key]
+    })
+  }
+  page.join = () => exhibitionSession(session, () => page.pending, () => {})
+  return page
+}
+
+for (const [name, locks] of [
+  ['missing', undefined],
+  ['denied', { request: async () => { throw new Error('The request was denied.') } }],
+  ['older browser', { request: async (_, opts, fn) => fn() }],
+]) {
+  test('Start still works with ' + name + ' lock support', async t => {
+    const page = launcherPage(t, locks)
+    const original = Promise.withResolvers
+    if (name === 'older browser') delete Promise.withResolvers
+    t.after(() => { Promise.withResolvers = original })
+    const start = await page.join()
+    assert.equal(page.cover.open, false)
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, '/exhibition')
+      assert.equal(JSON.parse(opts.body).ticket, 'next')
+      return Response.json({ game: { id: 'next' } })
+    }
+    await start({ awayTeam: 0, homeTeam: 27 })
+    assert.equal(page.reloads, 1)
+  })
+}
+
+test('returning to a game changed in another profile waits for the open note and delivery', async t => {
+  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+  await page.join()
+  page.active = { ...page.session, game: { id: 'other' } }
+  const focus = async () => {
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  page.note = true
+  await focus()
+  assert.equal(page.reloads, 0)
+  assert.equal(page.cover.open, false)
+  page.note = false
+  page.pending = true
+  await focus()
+  assert.equal(page.reloads, 0)
+  page.pending = false
+  await focus()
+  assert.equal(page.reloads, 1)
+  assert.ok(page.cover.open)
 })

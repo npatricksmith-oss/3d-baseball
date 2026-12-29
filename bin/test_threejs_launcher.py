@@ -2,6 +2,7 @@
 
 The determinism check also needs Rust: it is skipped without cargo, and set BB_SKIP_SLOW=1 to skip it."""
 import base64
+import http.client
 import io
 import json
 import os
@@ -16,7 +17,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from queue import Queue
 from threading import Event, Thread
@@ -2222,6 +2223,38 @@ class CustomExhibitionTests(unittest.TestCase):
         self.assertRegex(app.parse_seed(""), r"^\d+$")
         self.assertEqual(app.parse_seed("007"), "7")
 
+    def test_start_protects_live_practice_and_recovers_after_its_tab_disappears(self):
+        session = app.Session(open_browser=False)
+        url, _ = self._serve(session)
+        jobs = session.league_jobs
+        jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
+        with patch.object(jobs, "practice", app.threejs_league.Live(None, "")) as game, \
+                patch.object(jobs, "end") as end:
+            self.assertEqual(self._start(session)[0], 400)  # Still opening.
+            self.assertEqual(self._post(url, "/live", dict(token="old"))[0], 400)
+            owner = http.client.HTTPConnection("127.0.0.1", session.server.server_port, timeout=5)
+            with closing(owner):
+                owner.request("POST", "/live", json.dumps(dict(token=game.token)),
+                              {"Origin": url.rstrip("/"), "Content-Type": "application/json"})
+                for _ in range(100):
+                    if game.owner is not None:
+                        break
+                    time.sleep(.01)
+                self.assertIsNotNone(game.owner)
+                game.protected_until = 0  # The tab can stay idle indefinitely.
+                self.assertEqual(self._start(session)[0], 400)
+                end.assert_not_called()
+            # Closing the connection without sending an end order abandons the game.
+            for _ in range(100):
+                if game.owner is None:
+                    break
+                time.sleep(.01)
+            self.assertIsNone(game.owner)
+            self.assertEqual(self._start(session)[0], 400)  # A brief reconnect window.
+            game.protected_until = 0
+            self.assertEqual(self._start(session)[0], 200)
+            end.assert_called_once_with("practice")
+
     def test_exhibition_endpoint_teams_cache_start_and_guards(self):
         session = app.Session(open_browser=False)
         sample_teams = [
@@ -2250,7 +2283,7 @@ class CustomExhibitionTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
         ticket = session.ticket
-        with patch.object(session.league_jobs, "practice", object()):
+        with patch.object(session.league_jobs, "practice", app.threejs_league.Live(None, "")):
             self.assertEqual(self._start(session)[0], 400)
             self.assertEqual(len(calls), 1)
         status, result = self._start(session)
@@ -2349,10 +2382,10 @@ class CustomExhibitionTests(unittest.TestCase):
         self.assertEqual(session.meta["codes"], ["BOS", "DEN"])
         self.assertEqual((session.meta["away"], session.meta["home"]), (0, 27))
 
-        # Reloading /replay.json returns Game 2 with matching X-Baseball-Game-Id header.
+        # Reloading /replay.json returns Game 2 with its session.
         status, raw_replay, replay_headers = self._get(url, "/replay.json")
         self.assertEqual(status, 200)
-        self.assertEqual(replay_headers.get("X-Baseball-Game-Id"), session.id)
+        self.assertEqual(json.loads(replay_headers["X-Baseball-Session"])["game"]["id"], session.id)
         self.assertEqual(json.loads(raw_replay)["seed"], "777")
         status, raw_flag, _ = self._get(url, "/flag")
         self.assertEqual(status, 200)
@@ -2476,6 +2509,40 @@ class CustomExhibitionTests(unittest.TestCase):
             files.cleanup_sessions(session.work.parent)
         self.assertFalse(session.work.exists())
 
+    def test_flagging_a_reopened_clip_keeps_the_original_game_and_position(self):
+        session = app.Session(open_browser=False)
+        _, saves = self._serve(session)
+        plays = [dict(self.pitch, index=i) for i in range(4)]
+        game = dict(self.recording, plays=plays)
+        session.league_jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(game).encode())
+        self.assertEqual(self._start(session)[0], 200)
+        report = dict(note="first", time=1, play=len(plays) - 2, playData=plays[-2], nextPlay=plays[-1],
+                      park=self.park, matchup="BOS @ DEN")
+        self.enterContext(patch.object(app.threejs_flags, "send_record"))
+        first = session.flag(report)
+        clip = app.Session(open_browser=False)
+        self.addCleanup(clip.stop)
+        clip.open_saved_play({"name": Path(first["record"]).name}, folder=saves)
+        for local, pitch in enumerate(json.loads(clip.replay.read_bytes())["plays"]):
+            again = clip.flag(dict(report, game=clip.status()["game"], note="again", play=local,
+                                   playData=pitch, nextPlay=None))
+            record = json.loads(Path(again["record"]).read_text())
+            self.assertEqual(record["play"], report["play"] + local)
+            self.assertEqual(record["saved_game"], first["saved"])
+            self.assertIn(f'--open-saved "{first["saved"]}"', record["issue_body"])
+            self.assertIn("--teams 0 27 --whole-game", record["issue_body"])
+            resim = app.Session(open_browser=False)
+            with patch.object(resim, "new_game") as new:
+                resim.open_saved_play({"name": Path(again["record"]).name}, resimulate=True, folder=saves)
+            new.assert_called_once_with("777", app.WHOLE, 1, "both", away=0, home=27)
+            self.assertEqual(resim.fragment, f'#play={record["play"] + 1}&t=1.000')
+            # A different launcher can also deliver a queued flag from this clip.
+            late = session.flag(dict(report, game=clip.status()["game"], play=local, playData=pitch, nextPlay=None))
+            queued = json.loads(Path(late["record"]).read_text())
+            self.assertEqual(queued["viewer_link"], record["viewer_link"])
+            self.assertEqual(queued["mode"], record["mode"])
+            self.assertIsNone(queued["saved_game"])
+
     def test_replay_carries_its_own_game_and_offline_flags_keep_their_play(self):
         session = app.Session(open_browser=False)
         url, _ = self._serve(session)
@@ -2487,9 +2554,10 @@ class CustomExhibitionTests(unittest.TestCase):
         session.on_game_change = MagicMock(side_effect=RuntimeError("ui callback failed"))
         with patch("sys.stderr", io.StringIO()):
             self.assertEqual(self._start(session)[1]["game"]["id"], session.id)
-        with self.assertRaises(urllib.error.HTTPError):
-            self._get(url, "/flag?id=" + game["id"])
+        self.assertNotEqual(json.loads(self._get(url, "/flag")[1])["game"]["id"], game["id"])
         with patch.object(app.threejs_flags, "send_record"):
+            legacy = session.flag(dict(note="older viewer", game=game, play=0, time=1))
+            self.assertIn("Only re-simulation", json.loads(Path(legacy["record"]).read_text())["issue_body"])
             result = session.flag(dict(note="offline", game=game, play=0, time=1,
                                        fallback=dict(playData=self.pitch, park=self.park)))
         self.assertIsNotNone(result["play_archive"])

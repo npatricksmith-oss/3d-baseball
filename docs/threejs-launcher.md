@@ -42,8 +42,10 @@ To change teams, open **Settings** in a new game. Pick different away and home c
 choose **Start new game**. Finish any live game or play report first, including in another tab.
 The game is covered while the launcher checks the new recording. Choose **Cancel** to keep
 the old game before the switch. Once the launcher switches, each tab reloads at the beginning
-of the exhibition. If the connection drops, use **Reload** to check which game is active.
-**Save exhibition** and **Flag play** use that same game. Earlier saves stay available.
+of the exhibition. Other browsers and profiles check with the launcher when you return.
+If a note is open, you can finish it for the original game before the page switches.
+If the connection drops, use **Reload** to check which game is active.
+**Save exhibition** saves the launcher's current game. Earlier saves stay available.
 
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
@@ -436,7 +438,9 @@ standings, the statistics, the playoffs and your pitchers' tired arms.
 
 Choose **My club** first. On the Hub, under **Manage a practice game**, pick an opponent and
 where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
-count, is not saved, and never changes the league.
+count, is not saved, and never changes the league. While the tab is connected, it blocks
+**Start new game** in other tabs. After closing the practice tab, give the launcher
+two seconds to notice. If you closed it during setup, allow up to 30 seconds after the game opens.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, and fills
   open positions for yours after a pinch hitter or runner.
@@ -591,7 +595,8 @@ If the browser interrupts sound just after play resumes, the viewer tries again 
 runs. Sounds missed during the interruption stay skipped.
 
 - The launcher saves the game once, the same way as **Save exhibition**, with a note starting
-  `Flagged:`. Later flags in the same game point to that save.
+  `Flagged:`. Later flags in the same game point to that save. Flagging a reopened
+  play keeps its position in the original game, including the teams and game mode.
 - In a league or practice game the launcher keeps a recording of the flagged play and the next one, in
   `~/3D Baseball Saved Games/Play archives/`. **Open a saved play…** shows it again, with the clubs and
   your note. It does not need the league file. This also works while the players walk back.
