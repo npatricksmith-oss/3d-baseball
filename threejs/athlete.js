@@ -130,6 +130,8 @@ function fullForearm({ geometry, skeleton, name }) {
 // How much wider the base of the neck is at each side, m. With 1.2 cm the neck was a cone in a
 // wide collar; the collar now lies nearer and hides the rest of the slope.
 const NECK_SLOPE = 0.007
+// How much lower the skin under the collar is, m.
+const NECK_UNDER = 0.02
 const sloped = new WeakSet()
 function neckSlope(geometry) {
   if (sloped.has(geometry)) return
@@ -140,6 +142,11 @@ function neckSlope(geometry) {
     const low = (1 - ease(y, 1.53, 1.585)) * ease(y, 1.495, 1.52)
     const side = ease(Math.abs(x), 0.012, 0.045) * (1 - ease(z, 0.02, 0.06))
     if (low * side > 0) position.setX(i, x + Math.sign(x) * NECK_SLOPE * low * side)
+    // Below the collar the skin goes out to the shoulders, at the height of the collar's own
+    // edge, and points of the collar came out through it at the side of the neck. That part
+    // is under the cloth: put it lower.
+    const under = (1 - ease(y, 1.5, 1.532)) * ease(Math.abs(x), 0.058, 0.082)
+    if (under > 0) position.setY(i, y - NECK_UNDER * under)
   }
   position.needsUpdate = true
 }

@@ -1801,11 +1801,34 @@ that goes under the collar at the sides.
 
 The iris of the eye picture (`public/models/eyes.webp`) was a saturated red. It is brown now.
 
+**Shoulders, collar, trousers and eye black (third group).** A fresh checker, with 19 photos, ranked the faults that
+were left. Its sizes from pixels were checked on the surface of the model before a change: the standing arms are 7 to
+11 degrees out from the trunk, as on the photos, and did not change.
+
+- **Shoulders.** The head of the sleeve was a level dome, and the end of the shirt lay on it nearly level, so the
+  shoulder had a square corner and a ragged line between the two cloths. Now the top of the sleeve head leans 3 cm to
+  the neck (`HEAD_LEAN`, `rig.js`), the rise of the shirt on the shoulder is 75% less at its end (`YOKE_SLOPE`), and
+  the end of the shirt goes down 2.2 cm into the sleeve head (`tuck`, `uniform.js`). The line of the shoulder goes
+  down from the collar to the arm (1.62 m at 10 cm from the middle line, 1.57 m at 20 cm, 1.50 m at 26 cm, for a man
+  of 1.90 m), and the two cloths cross in one clean line, as a seam.
+- **Collar and neck.** The collar and the neckband are 6 to 7 mm nearer the neck at each side, and the neck base is
+  0.7 cm wider at each side (`NECK_SLOPE`; 1.2 cm gave a cone of bare neck in a wide collar). The top edge of the
+  neckband turns in to the neck. Below the collar the skin of the base model goes out to the shoulders at the height
+  of the collar's own edge, and points of the collar came out through it at the sides of the neck; that part of the
+  skin is 2 cm lower now (`NECK_UNDER`, `athlete.js`).
+- **Trousers.** An open leg was as wide at the hem as at the calf (53 cm round) and ended in a level edge 8 cm above
+  the ground: a pipe. Now it is 46 cm round at the hem, the hem is 4 cm lower at the heel than on the laces
+  (`HEM_HEEL`), and the cloth above it lies in folds 5 mm deep (`HEM_FOLD`). Trousers to the knee and a hitter's
+  tapered leg did not change.
+- **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
+  about 1.4 cm high now, with soft edges, and the skin shows through a little.
+- **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
+
 **Still different:**
 
-- The folds of the shirt are small and do not move, and the trousers have none.
-- Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
-- The far body is a simple shape for men who are small in the picture.
+- The folds of the shirt and the trousers do not move.
+- The cap, the catcher's pad, the lower leg in high socks and the hands are not corrected yet.
+- The far body has no name, buttons, stripes or face.
 
 The hard fold between sleeve and chest was a step, not light: the front of the sleeve head stood 2.5 cm in front of the chest beside it (shirt 9 to 10 cm in front of the middle at 16 to 18 cm from the middle line, sleeve 11 cm), and its back was 1 cm inside the back of the shoulder. The sleeve head is now 1.4 cm farther back (`HEAD_BACK`, `rig.js`), so its front is level with the chest. Two trials that changed only the light (normals of the sleeve and of the shirt at the join) gave no visible change and are out.
 
