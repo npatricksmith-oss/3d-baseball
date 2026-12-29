@@ -509,7 +509,7 @@ async function start(initial = null) {
   function stage(raw, next) {
     const known = stagedPlays.get(raw)
     if (known && known.next === next) return known.play
-    const staged = stagedPlay(raw, data.park, next)
+    const staged = stagedPlay(raw, data.park, next, data.plays)
     stagedPlays.set(raw, { next, play: staged })
     return staged
   }

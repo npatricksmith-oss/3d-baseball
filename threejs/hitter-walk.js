@@ -204,7 +204,7 @@ function deckBody(deck, t) {
       inMirror(going, mirror), (t - dodge.depart + 0.35) / 0.5)
     at = moverMotion(dodge, t).position
   } else pose = inMirror(standing(actor, at, angle(MOUND.clone().sub(at)), t, specs), mirror)
-  const look = gazeAt(play, Math.min(t, play.ball.at(-1)[0]), at, WATCH).heading
+  const look = gazeAt(play, play.reset ? t : Math.min(t, play.ball.at(-1)[0]), at, WATCH).heading
   const heading = mirror === 1 ? look : Math.PI - look
   return { ...pose, head: neckTurn(pose.chest, heading, NECK) }
 }

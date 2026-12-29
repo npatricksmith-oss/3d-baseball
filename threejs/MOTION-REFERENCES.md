@@ -1117,6 +1117,21 @@ Sources do not all agree: one page puts the left foot on the bag. These are esti
 eye, with no source: how far apart his feet are, how low he sits, how far out the mitt is,
 the two hops and their times, and how much room he leaves the runner before the lead.
 
+### Returning to first between pitches (#1107)
+
+* [Oakland at Anaheim, June 26, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/26/2728096f-e8a3f14b-11793fcc-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  0:01.5–0:06.5. After the throw over, the first baseman comes up out of the
+  tag, steps clear on the infield side and takes the ball out of the mitt.
+  The runner is still flat. The umpire signals safe and steps away as the
+  runner gets to his knees. The replay around 0:09 shows how wide the
+  first baseman starts, with the runner's lane clear beside him.
+* [Cleveland at Baltimore, June 24, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/24/2baa3c3e-974ab10e-21613b54-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  3:16–3:25. After the foul the pitcher walks upright, the catcher rises
+  and the hitter steps away. In the cut to the runner his shoulders turn
+  first and his arms swing low as he comes back. They reset at different
+  times. Neither shot follows the entire return to the hold. The number
+  and spacing of the infielder's return steps are estimates.
+
 ## Tags between the bases and rundowns (#244)
 
 | Source | What it says | In the viewer |

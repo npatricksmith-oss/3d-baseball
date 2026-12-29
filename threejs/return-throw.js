@@ -145,7 +145,7 @@ export function nextSetup(play, nextPlay, catcher, pitcher) {
     }
     return setups.get(from)
   }
-  const same = (man) => nextPlay?.pitch && nextPlay.actors.find((a) => a.fielding && a.id === man.id && a.playerId === man.playerId)
+  const same = (man) => man && nextPlay?.pitch && nextPlay.actors.find((a) => a.fielding === man.fielding && a.id === man.id && a.playerId === man.playerId)
   return {
     pose(man, base) {
       const actor = same(man)
@@ -240,8 +240,16 @@ export function returnAt(play, t, base, park) {
 }
 
 // The hitter comes back to his stance the way he left it while he waits.
-export function hitterReset({ finish }, t) {
+export function hitterReset({ finish }, t, end = 0) {
   // Early enough to have it out of the way before the catcher is up.
   const from = finish + RETURN.follow
-  return lerp(finish, 0, ease(t, from, from + RETURN.reset))
+  const ready = from + RETURN.reset
+  // With a long wait for a runner, let the bat tip back over his shoulder
+  // and come forward again. Both the hands and bat use this setup clock.
+  const wait = end - ready
+  if (wait > 1 && t > ready && t < end) {
+    const rock = Math.sin(Math.PI * (t - ready) / wait)
+    return -Math.min(1.3, wait / Math.PI) * rock * rock
+  }
+  return lerp(finish, 0, ease(t, from, ready))
 }

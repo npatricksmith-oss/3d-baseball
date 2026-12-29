@@ -1,6 +1,6 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget, overFeet, withinReach } from './legs.js'
+import { legTarget, overFeet, solveLeg, withinReach } from './legs.js'
 import { pitchesFrom } from './delivery.js'
 import { COME_SET_S, setTime } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -268,5 +268,47 @@ export function holdRunner(pose, plan, t, style, blend, atCatch) {
     moves.map(({ done }, i) => hold.legs[i].print.clone().lerp(pose.legs[i].print, done)),
     moves.map(({ done }, i) => turn(hold.legs[i].toe, pose.legs[i].toe, done)),
     body.hips, style, moves.map(({ lift }) => HOP_M * lift))
+  return body
+}
+
+// Close the wide fielding stance first. Step toward home with the left,
+// then bring the right in, finishing with that shoe against first. Keep the
+// steps on the infield side of the runner even as he reaches the bag.
+export function backToHold(from, to, u, style, blend) {
+  const body = blend(from, to, evenly(u), turn(0, to.hips - from.hips, 1))
+  const steps = [
+    [[1, 2, 0.33], [3, 4, 0.68], [5, 6, 1]],
+    [[0, 1, 0.22], [2, 3, 0.54], [4, 5, 0.89], [6, 7, 1]],
+  ]
+  const moves = steps.map(s => stepAt(s, 7 * u))
+  const sway = moves[0].lift - moves[1].lift
+  const walking = ease(u, 0, 0.18) * (1 - ease(u, 0.84, 1))
+  const offset = across(body.hips).multiplyScalar(0.045 * sway)
+  offset.z = 0.026 * Math.abs(sway) - 0.045 * walking
+  lower(body, offset)
+  const feet = moves.map(({ done, lift }, i) => {
+    const a = from.legs[i], b = to.legs[i]
+    const print = a.print.clone().lerp(b.print, done)
+    print.z += 0.08 * lift
+    return { hip: body.legs[i].hip.clone().add(offset), print, length: a.length,
+      pitch: lerp(a.pitch, b.pitch, done) + 0.1 * lift, toe: turn(a.toe, b.toe, done),
+      opening: lerp(a.opening, b.opening, done) }
+  })
+  // Let the knees take the weight instead of dragging a planted shoe.
+  const shift = overFeet(feet.map(leg => ({ ...leg, print: leg.print.clone().setZ(0.092), pitch: 0 })))
+  lower(body, shift)
+  body.legs = feet.map(leg => {
+    leg.hip.add(shift)
+    return solveLeg({ ...leg, ankle: leg.print.clone() })
+  })
+  // A low arm swing, with the eyes returning to the pitcher ahead of the hips.
+  body.head = turn(from.head, to.head, ease(u, 0, 0.55))
+  body.arms.forEach((arm, i) => {
+    const side = i ? 1 : -1
+    const swing = forward(body.hips).multiplyScalar(0.09 * side * sway)
+    arm.hand.add(swing).addScaledVector(across(body.hips), side * 0.035 * walking)
+    arm.hand.z -= 0.07 * walking
+    arm.elbow = joint(arm.shoulder, arm.hand, arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)), 0.343 * style.stature)
+  })
   return body
 }
