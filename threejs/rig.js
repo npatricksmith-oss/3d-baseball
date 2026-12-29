@@ -59,7 +59,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   if (shield) shield.name = side < 0 ? 'catcher-left' : 'catcher-right'
   if (far) return ({ ankle, knee, toe, side = across(toe) }) =>
     align(shield, ankle, knee, side, 0.45, style.build * 0.96)
-  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side)
+  const [calf, bend, thigh, belt] = trousers(rig, style, kit, side, hitter)
   const gear = kit.gear ?? kit.dark
   const shin = part(rig, ({ loft }) => {
     const top = style.socks ? 0.306 : 0.115
@@ -120,6 +120,19 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
   }
 }
 
+// The poses were made for a back that is too short: the base of the neck is 0.83 of the way up
+// a man, and it is 0.85 on real men (MOTION-REFERENCES.md, "Real proportions"). The neck and
+// the collar are drawn this share of the back higher, which is 3 cm of the 4 cm that are
+// missing. The head, the shoulder joints and the arms stay where the pose has them, so no
+// move changes. The cloth on the shoulders goes up by YOKE_SHARE of that, as over the muscle
+// that goes from the neck to the shoulder.
+// How far a head in a cap is carried in front of the neck, m. It was 2.2 cm, and with the
+// forward lean of a man who stands, the head was in front of his chest.
+const HEAD_AHEAD = 0.004
+
+export const BACK_RISE = 0.055
+const YOKE_SHARE = 0.5
+
 function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
   const sleeve = (style.sleeves & (side === 1 ? 2 : 1)) !== 0
   const fabric = kit.sleeve ?? kit.primary
@@ -138,41 +151,47 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove) {
     }
     // Fold the cloth back inside the cuff. The opening contracts to
     // the upper arm instead of ending in a flat disc at the stripe.
+    // The hem is 8 cm above the elbow and stands off the arm (MOTION-REFERENCES.md,
+    // "Real proportions"). It was 11 cm above it.
     const rows = [
-      [0.14, 0.049, 0.046],
-      [0.129, 0.068, 0.064],
-      [0.112, 0.079, 0.078],
-      [0.109, 0.084, 0.083],
-      [0.151, 0.089, 0.086],
-      [0.162, 0.085, 0.082],
-      [0.177, 0.088, 0.084, 0.003],
-      [0.208, 0.085, 0.081],
+      [0.112, 0.052, 0.049],
+      [0.101, 0.066, 0.063],
+      [0.085, 0.076, 0.075],
+      [0.082, 0.081, 0.08],
+      [0.124, 0.084, 0.082],
+      [0.135, 0.083, 0.081],
+      [0.152, 0.085, 0.082, 0.003],
+      [0.19, 0.086, 0.082],
       [0.241, 0.088, 0.084, -0.003],
-      [0.252, 0.085, 0.082],
+      [0.252, 0.087, 0.083],
       [0.286, 0.091, 0.086],
       [0.318, 0.092, 0.086],
-      [0.342, 0.086, 0.081],
-      [0.362, 0.074, 0.069],
-      [0.382, 0.051, 0.046],
-      [0.394, 0.024, 0.022],
-      [0.397, 0.011, 0.01],
+      // The head of the sleeve is round over the muscle of the shoulder, 3 cm above where it
+      // was: the top of a real shoulder is 4 cm above the joint, and ours was level with it.
+      [0.342, 0.09, 0.085],
+      [0.365, 0.089, 0.085],
+      [0.388, 0.085, 0.081],
+      [0.407, 0.076, 0.072],
+      [0.421, 0.062, 0.058],
+      [0.43, 0.04, 0.037],
+      [0.433, 0.015, 0.014],
     ]
     const crease = (v, a) => {
       const fold = v.z < 0.16 ? 0 : 0.004 * Math.sin(6 * a + 19 * v.z) * Math.sin(16 * (v.z - 0.11))
       v.x += fold * Math.cos(a)
       v.y += fold * Math.sin(a)
     }
-    loft(cloth(fabric, 0.11, 0.22), rows, 24, crease)
-    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.151, 0.362)
+    loft(cloth(fabric, 0.083, 0.22), rows, 24, crease)
+    if (kit.cut === 'pins') pinstripes(add, rows.slice(4), crease, pinColor(kit), 16, 0.124, 0.362)
     // A sleeve in the accent color takes its stripe from the shirt.
     loft(fabric === kit.trim ? kit.primary : kit.trim, [
-      [0.116, 0.086, 0.085],
-      [0.126, 0.087, 0.086],
+      [0.089, 0.083, 0.082],
+      [0.099, 0.084, 0.083],
     ])
     if (!kit.umpire) {
       loft(ivory, [
-        [0.137, 0.09, 0.088],
-        [0.146, 0.091, 0.089],
+        [0.11, 0.086, 0.084],
+        [0.119, 0.087, 0.084],
       ])
     }
   }, false, true)
@@ -300,7 +319,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // chin close to the collar, especially as the shoulders roll.
     if (!helmet) {
       pivot.z -= 0.022
-      pivot.addScaledVector(forward(p.head), 0.022)
+      pivot.addScaledVector(forward(p.head), HEAD_AHEAD)
       // Carry the skull above the collar along the spine as the
       // fielder bends. Leave the helmet, mask and bat clearances alone.
       if (actor.fielding) pivot.addScaledVector(p.neck.clone().sub(p.pelvis), 0.047)
@@ -316,11 +335,14 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     if (glove) glove(p, p.arms[gloveArm])
     // Both levels of detail and the tucked uniform follow the same back.
     if (catcher) p = fitKneePads(p, style.build * 0.96)
+    // The base of the neck is drawn higher than the pose has it, with the collar (BACK_RISE).
+    const rise = p.neck.clone().sub(p.pelvis).multiplyScalar(BACK_RISE)
+    p = { ...p, neck: p.neck.clone().add(rise) }
     const hips = pelvisTurn(p)
     const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
-      wear(p, pivot, caps, wrists, hips, t)
+      wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE))
     }
   }
   // Release per-player geometry and materials between games. The GLB's
@@ -343,7 +365,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
   const legs = [-1, 1].map((s) => legModel(rig, style, kit, s, catcher, hitter, far))
   const arms = far ? [] : [-1, 1].map((s, i) => armModel(rig, style, kit, s, hitter, catcher && i === gloveArm, i === gloveArm))
   waist.name = 'waist'
-  return (p, pivot, caps, wrists, hips, t) => {
+  return (p, pivot, caps, wrists, hips, t, yoke) => {
     head(p, pivot)
     // The belt sits above the hip joints. Let the rear rise with the
     // lower back so the jersey and both trouser panels stay together.
@@ -386,7 +408,7 @@ function equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far) {
       panel.scale.copy(body.scale)
       const anchor = new V(0, i ? 0.19 : -0.19, 0.475)
       anchor.multiply(panel.scale).applyQuaternion(panel.quaternion)
-      panel.position.copy(cap).sub(anchor)
+      panel.position.copy(cap).sub(anchor).add(yoke)
     })
     arms.forEach((move, i) => move(p, p.arms[i], caps[i], wrists[i]))
   }

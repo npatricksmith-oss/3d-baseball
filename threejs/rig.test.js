@@ -12,7 +12,7 @@ import { sideArm, slotOf } from './throw-arm.js'
 import { ballAt } from './tracks.js'
 import { review } from './review.js'
 import { fieldingAt } from './tags.js'
-import { playerRig } from './rig.js'
+import { BACK_RISE, playerRig } from './rig.js'
 import { pelvisPitch } from './spine.js'
 import { BUILD, STATURE, profile } from './profiles.js'
 import { swingPose, swingTiming } from './swing.js'
@@ -85,7 +85,8 @@ test('jersey covers both shoulders and stays tucked through a pitch', () => {
       belt.addScaledVector(side, -belt.dot(side)).normalize()
       for (let i = 0; i < position.count; i++) {
         jersey.getVertexPosition(i, v)
-        if (position.getZ(i) < 0.085) assert.ok(v.clone().sub(p.pelvis).dot(belt) < 0.086)
+        // The part that is tucked in. Above it the cloth hangs 1 cm down over the belt.
+        if (position.getZ(i) < 0.07) assert.ok(v.clone().sub(p.pelvis).dot(belt) < 0.086)
         if (position.getZ(i) < 0.4) continue
         for (const [j, arm] of p.arms.entries())
           nearest[j] = Math.min(nearest[j], v.distanceTo(arm.shoulder))
@@ -217,7 +218,8 @@ test('the imported skeleton follows the replay pose on both sides of the plate a
         world.updateMatrixWorld()
         const near = (a, b) => assert.ok(a.distanceTo(b) < 1e-6, actor.id + ' at ' + t)
         near(bone('pelvis'), p.pelvis)
-        near(bone('neck_01'), p.neck)
+        // The base of the neck is drawn higher than the pose has it.
+        near(bone('neck_01'), p.neck.clone().addScaledVector(p.neck.clone().sub(p.pelvis), BACK_RISE))
         for (const [i, suffix] of ['_l', '_r'].entries()) {
           near(bone('thigh' + suffix), p.legs[i].hip)
           near(bone('calf' + suffix), p.legs[i].knee)
