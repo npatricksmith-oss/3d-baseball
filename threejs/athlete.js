@@ -445,6 +445,10 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   const batting = hitter ? surface('#ffffff', gloveColors(kit.gear ?? kit.primary)) : null
   for (const mesh of [pieces.Face, pieces.FaceLow, pieces.Eyes]) faceLight(mesh.geometry)
   notDrawn(pieces.Shirt.geometry)
+  // The same for its legs: the trousers, the socks and the shoes are a closed surface over
+  // them. They came out through the trousers as smooth pale patches in the fold of the hip
+  // when a man bent or lifted his knee.
+  notDrawn(pieces.Leggings.geometry)
   shortHair(pieces.Hair.geometry)
   neckSlope(pieces.Face.geometry)
   neckBase(pieces.Face.geometry, bind.bones.findIndex((b) => b.name === 'neck_01'), bind.bones.length,

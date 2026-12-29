@@ -2,7 +2,7 @@ import { restMotion } from './locomotion.js'
 import { fitKneePads, legGuard } from './catcher-gear.js'
 import { drawCleat } from './cleat.js'
 import { swingArm } from './bat-arm.js'
-import { shoulderCap, solveArm } from './arms.js'
+import { shoulderCap, solveArm, settleArm, shoulderSettle } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
 import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
@@ -326,9 +326,12 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     // The deltoid lies just below the neck. The seam moves with the cap
     // of the shoulder even when the throwing elbow rises above it.
     const caps = p.arms.map((arm) => shoulderCap(p, arm))
+    const settle = shoulderSettle(p)
     const cuffs = p.arms.map((arm, i) => {
       if (arm.grip || arm.finishGrip) swingArm(p, arm, caps[i], i ? 1 : -1, style.stature)
       else solveArm(arm, caps[i], i ? 1 : -1, style.stature, gloveArm === i ? p.glove : null)
+      // The shoulders of a man in a play are drawn where a man's shoulders are. His hands stay.
+      settleArm(arm, caps[i], settle[i], p.legs)
       return arm.wrist
     })
     if (glove) glove(p, p.arms[gloveArm])

@@ -209,3 +209,100 @@ export function catchGrip(event, atCatch, stature) {
 export function shoulderCap(p, arm) {
   return arm.shoulder.clone().lerp(p.neck, 0.055).add(p.pelvis.clone().sub(p.neck).setLength(0.045))
 }
+
+// A pose puts its two shoulder joints level with the base of the neck. On a real man the
+// shoulders are well below it when his arms are low: 12.6% of the length of his trunk, which
+// is where a man who stands at ease has them. Drawn at the level of the pose, each man in a
+// play had his shoulders up at his jaw and no neck (MOTION-REFERENCES.md, "Shoulders in
+// play"). A raised arm takes its shoulder up with it.
+// This gives how far down the trunk each drawn shoulder goes. It reads the pose only, before
+// the arms are solved, so that the same pose gives the same answer each time.
+const SETTLED = 0.126, RAISED_FROM = 0.75, RAISED_FULL = -0.5
+const STRAIGHT_ARM = 0.9, BENT_ARM = 1.75, BEND_MORE = 0.5
+const LEG_ROOM = 0.19
+const LYING = 0.45, UPRIGHT = 0.75
+export function shoulderSettle(p) {
+  const down = p.pelvis.clone().sub(p.neck)
+  const trunk = down.length()
+  down.divideScalar(trunk)
+  const below = p.arms.reduce((sum, arm) => sum + arm.shoulder.clone().sub(p.neck).dot(down), 0) / p.arms.length
+  // A man who slides or dives has his trunk along the ground, and the tags on him are fitted to
+  // the arms and sleeves that he has there. His shoulders stay as the pose has them.
+  const level = clamp((-down.z - LYING) / (UPRIGHT - LYING), 0, 1)
+  const upright = level * level * (3 - 2 * level)
+  return p.arms.map((arm) => {
+    // 1 with the upper arm down at his side, less than 0 with it above level. The solvers put
+    // the drawn elbow in place of the pose's: for a pose that is drawn again, use what it was.
+    const seen = drawn.get(arm)
+    const hangs = seen?.elbow === arm.elbow ? seen.hangs : (arm.guide ?? arm.elbow).clone().sub(arm.shoulder).normalize().dot(down)
+    const u = clamp((RAISED_FROM - hangs) / (RAISED_FROM - RAISED_FULL), 0, 1)
+    const settle = down.clone().multiplyScalar(Math.max(0, SETTLED * trunk - Math.max(0, below)) * (1 - u * u * (3 - 2 * u)) * upright)
+    settle.hangs = hangs
+    return settle
+  })
+}
+const drawn = new WeakMap()
+
+// Lowers one solved arm's shoulder by `settle`. The hand, the wrist and the palm stay exactly
+// where the solver put them, so each catch, tag, grip and release is as it was: only the
+// elbow moves, on the circle that the two bones allow.
+// A straight arm stays as straight as it was: 1 cm less from shoulder to wrist bends it by 16
+// degrees, and a throw at its release or a glove at full reach must not get a bent elbow from
+// this. Its shoulder goes round the wrist, not toward it. An arm that is bent already can
+// bend more. No arm gets straighter: a hand above the shoulder is as far from it as before.
+export function settleArm(arm, cap, settle, legs = []) {
+  goDown(arm, cap, settle, legs)
+  drawn.set(arm, { elbow: arm.elbow, hangs: settle.hangs })
+}
+function goDown(arm, cap, settle, legs) {
+  if (settle.lengthSq() < 1e-12) return
+  const upper = arm.elbow.distanceTo(cap), lower = arm.wrist.distanceTo(arm.elbow)
+  const across = (bend) => Math.sqrt(upper * upper + lower * lower + 2 * upper * lower * Math.cos(bend))
+  const from = cap.distanceTo(arm.wrist)
+  const now = Math.acos(clamp((from * from - upper * upper - lower * lower) / (2 * upper * lower), -1, 1))
+  const eased = clamp((now - STRAIGHT_ARM) / (BENT_ARM - STRAIGHT_ARM), 0, 1)
+  const least = across(Math.min(Math.max(now, maxBend), now + BEND_MORE * eased * eased * (3 - 2 * eased)))
+  const pole = arm.elbow.clone().sub(cap)
+  const solve = (share) => {
+    const axis = cap.clone().addScaledVector(settle, share).sub(arm.wrist)
+    const distance = clamp(axis.length(), Math.min(least, from), from)
+    if (axis.lengthSq() < 1e-12) return null
+    const shoulder = arm.wrist.clone().addScaledVector(axis.normalize(), distance)
+    axis.negate()
+    const along = (upper * upper - lower * lower + distance * distance) / (2 * distance)
+    const out = Math.sqrt(Math.max(0, upper * upper - along * along))
+    const side = pole.clone().addScaledVector(axis, -pole.dot(axis))
+    if (side.lengthSq() < 1e-10) return null
+    return { shoulder, elbow: shoulder.clone().addScaledVector(axis, along).addScaledVector(side.normalize(), out) }
+  }
+  // A man who bends low has his forearms just in front of his thighs. His elbows do not go
+  // nearer to a leg for this than they were, or than a forearm's width from the trousers.
+  const bones = legs.flatMap((leg) => [[leg.hip, leg.knee], [leg.knee, leg.ankle]])
+  const room = (elbow) => Math.min(Infinity, ...bones.map(([a, b]) => between(elbow, arm.wrist, a, b)))
+  const needed = Math.min(room(arm.elbow), LEG_ROOM) - 1e-9
+  let best = solve(1)
+  if (best && room(best.elbow) < needed) {
+    let low = 0, high = 1
+    best = null
+    for (let i = 0; i < 14; i++) {
+      const middle = (low + high) / 2
+      const trial = solve(middle)
+      if (trial && room(trial.elbow) >= needed) [low, best] = [middle, trial]
+      else high = middle
+    }
+  }
+  if (!best) return
+  cap.copy(best.shoulder)
+  arm.elbow = best.elbow
+}
+
+// The least distance between two straight pieces, a to b and c to d.
+function between(a, b, c, d) {
+  const u = b.clone().sub(a), v = d.clone().sub(c), w = a.clone().sub(c)
+  const uu = u.dot(u), uv = u.dot(v), vv = v.dot(v), uw = u.dot(w), vw = v.dot(w)
+  const base = uu * vv - uv * uv
+  let s = base > 1e-12 ? clamp((uv * vw - vv * uw) / base, 0, 1) : 0
+  let t = vv > 1e-12 ? clamp((uv * s + vw) / vv, 0, 1) : 0
+  s = uu > 1e-12 ? clamp((uv * t - uw) / uu, 0, 1) : 0
+  return w.addScaledVector(u, s).addScaledVector(v, -t).length()
+}
