@@ -163,10 +163,10 @@ export function trousers(parent, style, kit, side, tapered = false) {
       // and round the back, tapering to the exact belt radius on top.
       const seat = (1 - ease(v.z, 0.412, 0.492)) * (hips / waist - 1)
       const width = (0.196 - 0.017 * ease(v.z, 0.428, 0.499)) * (1 + seat)
-      // The seat stands 2.6 cm behind the belt, as on the players in the photos. It was 1.5 cm.
+      // The seat stands 2 cm behind the belt, as on the players in the photos. It was 1.5 cm.
       const glute = kit.umpire ? 0 : Math.exp(-(((v.z - 0.385) / 0.07) ** 2))
       const x = (0.154 - 0.012 * ease(v.z, 0.472, 0.499)) * Math.cos(arc) * (1 + seat) +
-        glute * (0.025 + 0.009 * Math.sin(arc) ** 2)
+        glute * (0.019 + 0.009 * Math.sin(arc) ** 2)
       const y = outer ? width * Math.sin(arc) : 0
       v.x += (x - v.x) * blend
       v.y += (side * (y - MIDDLE) - v.y) * blend
@@ -640,6 +640,9 @@ const YOKE_RISE = 0.043
 // back is flat from one shoulder blade to the other, and a chest is flat from one side to the
 // other (MOTION-REFERENCES.md, "The side outline"). An oval was 3 to 5 cm in front of the
 // shoulder blades, where the body came out through the cloth, and it made the chest a keel.
+// How deep a fold of the shirt is, and how far the cloth stands out above the belt, as a
+// share of the body's half width there (about 17 cm).
+const FOLD = 0.05, BLOUSE = 0.03
 const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
 const SHOULDER_END = 0.2
@@ -688,7 +691,7 @@ function shapeJersey(geometry, body, padded, rows) {
     const back = ease(x, 0.053, 0.121)
     // The cloth hangs over the hollow of the loin, from the ribs to the belt.
     const loin = back * Math.exp(-(((z - 0.222) / 0.062) ** 2))
-    const shape = (0.007 * back - 0.003 * front) * contour + 0.001 * front * sternum * upper + 0.002 * loin
+    const shape = (0.004 * back - 0.003 * front) * contour + 0.001 * front * sternum * upper + 0.002 * loin
     const flank = 1 - 0.01 * Math.exp(-(((z - 0.236) / 0.097) ** 2))
     // Lower the opening at the throat, including the piping.
     const throat = ease(z, 0.455, 0.553) * (1 - ease(side, 0.045, 0.105))
@@ -704,7 +707,15 @@ function shapeJersey(geometry, body, padded, rows) {
     // between the two was ragged.
     const end = ease(z, 0.39, 0.45) * Math.max(0, side - SHOULDER_END)
     y -= Math.sign(y) * 0.7 * end
-    p.setXYZ(i, x * depth + shape, y * width * flank, z - drop - 0.5 * end)
+    // Loose cloth hangs in folds from the chest to the belt and lies uneven over the belt
+    // (MOTION-REFERENCES.md, "Cloth that hangs"). The folds are valleys only, so nothing
+    // under the shirt comes through. The placket and the number on the back stay flat.
+    const clear = ease(side, 0.04, 0.1) * (1 - back * (1 - ease(side, 0.105, 0.15) * (1 - ease(z, 0.16, 0.21))))
+    const hang = ease(z, 0.045, 0.1) * (1 - ease(z, 0.26, 0.37))
+    const wave = Math.sin(58 * z - 26 * side + 1.1 * Math.sin(31 * z + 40 * side))
+    const blouse = BLOUSE * Math.exp(-(((z - 0.082) / 0.028) ** 2)) * (0.45 + 0.55 * Math.sin(4.3 * Math.atan2(y, x) + 0.6))
+    const loose = 1 - FOLD * Math.max(0, wave) ** 2 * hang * clear + blouse
+    p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end)
   }
   geometry.computeVertexNormals()
 }

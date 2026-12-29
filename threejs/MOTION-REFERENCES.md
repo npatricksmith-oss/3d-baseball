@@ -1757,7 +1757,7 @@ from the shoulder blades to the belt.
 | Neck to shoulder | the neck gets wide from above the collar in one slope, and the collar lies close on it (photos) | a column down to the collar | wider from 4 cm above the collar | `neckSlope` in `athlete.js`, up to 1.2 cm each side, **by eye**. A trial with 2.4 cm and a wider collar gave a cone of bare neck |
 | Head | ear above the shoulder joint | 2 cm in front of it | above it | `HEAD_AHEAD` -1 cm in `rig.js` |
 | Sleeve | the hem is 4 to 8 cm above the elbow and hangs near the arm (photos) | hem 8 cm above the elbow, 46 cm round | 6 cm, 43 cm round | sleeve rows in `rig.js`; three wide folds, not six narrow ones. A trial with 4 cm and 47 cm was a bell. The arm is 33 cm round there, and the folds go out only, so that no skin comes through |
-| Seat from the side | stands behind the belt (photos) | 1.5 cm behind the belt | 2.6 cm | `glute` in `seat` (`uniform.js`) |
+| Seat from the side | stands behind the belt (photos) | 1.5 cm behind the belt | 2 cm | `glute` in `seat` (`uniform.js`). A trial with 2.6 cm was a ball on a heavy man |
 | Hands of a standing man | at the seams of the trousers | the bare hand 9 cm out from the thigh | 4 cm out; the hand in the glove is 3.5 cm nearer | `HANG_THIGH` and the standing angles in `strideArm` (`gait.js`). Only an arm that hangs: a swing keeps `PAST_THIGH` |
 | Cap | the band is on the top of the ear, the bill slopes down (photos) | 2 cm above the ear, bill 7.5 degrees down | 0.7 cm lower, bill 9.5 degrees down | `CAP_DOWN`, `BILL_DOWN`, `nape` in `head.js` (a trial with 12 degrees put the eyes in shadow); the crown is 6 mm farther forward so that the brow stays under it |
 
@@ -1779,9 +1779,16 @@ on the side of the neck. The neck part of `skin0` to `skin8` now has the tone of
 - The glove of a dive tag was fitted again to the new sleeve (`TAG_OFF`, `TAG_OFF_STATURE` in `tags.js`, measured
   on the 288 cases of `rig.test.js`).
 
+**Cloth that hangs.** A fresh checker said that the shirt lay on the body like paint, with the shoulder blades as
+hard lumps and a clean line at the belt. Now the shirt has folds from below the chest to the belt, at the sides and at
+the front beside the buttons, and its edge over the belt is uneven (`FOLD`, `BLOUSE` in `shapeJersey`, `uniform.js`).
+The folds are valleys of up to 8 mm, so nothing under the shirt comes through, and the buttons and the number stay
+flat. The shoulder blades show 4 mm, not 7 mm. This is **by eye** against the photos; real cloth moves, and ours does
+not.
+
 **Still different:**
 
-- The shirt and the trousers have no real folds, and the shirt is not loose over the belt.
+- The folds of the shirt are small and do not move, and the trousers have none.
 - Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
 - The far body is a simple shape for men who are small in the picture.
 
