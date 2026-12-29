@@ -28,6 +28,7 @@ export const BATTER_WALK_MPS = 1.7
 // Out of the dugout, a little faster than from the circle.
 const COME_OUT_MPS = 2.1
 export const TURN_PAUSE_S = 0.25
+const STAIR_GAP_S = 1.1 // At 0.92 m/s this leaves about a metre between fielders.
 export const SETTLE_LEAD_S = 0.4
 
 const HOME = new V(0, 0, 0)
@@ -226,6 +227,11 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
 
   // The man on deck takes his bat back past the men who come out. If he fields, he is the last of them.
   const incoming = (nextPlay.actors ?? []).filter((a) => a.fielding && nextFieldDugout)
+  // Let players with the longest run leave first so traffic on the
+  // steps need not hold up the next half inning.
+  const distance = actor => nextFieldDugout.mid.distanceToSquared(new V(...actor.track[0][1]))
+  incoming.sort((a, b) => distance(b) - distance(a))
+  const flights = [[], []]
   const waited = deck && incoming.find((a) => matchesIncoming(deck.actor, a))
   for (const actor of [...incoming.filter((a) => a !== waited), ...(deck ? [waited] : [])]) {
     if (actor === waited) {
@@ -258,10 +264,21 @@ export function sideChangePlan(prevPlay, nextPlay, park, { deck = null, followin
     }
     const route = stairRoute(from, to, nextFieldDugout, speed, true)
     const length = route?.duration ?? travelTime(dist, speed)
-    // Nobody runs into a man who comes back with his bat.
-    const depart = struck ? clearWay([0, 1, 2, 3, 4, 5].map((wait) => () =>
-      ({ from, to, route, depart: waitUntil + wait, arrive: waitUntil + wait + length })), walkersOf([struck])).mover.depart : waitUntil
-    const arrive = depart + (route?.duration ?? travelTime(dist, speed))
+    // Keep earlier slots free when a runner must change gear.
+    const flight = flights[from.clone().sub(nextFieldDugout.mid).dot(nextFieldDugout.awayAlong) > 0 ? 1 : 0]
+    function departure(wait) {
+      let depart = waitUntil + wait
+      for (const start of flight) {
+        if (Math.abs(depart - start) < STAIR_GAP_S) depart = start + STAIR_GAP_S
+      }
+      return { from, to, route, depart, arrive: depart + length }
+    }
+    // Check the bat carrier against the actual slot, including any delay.
+    const { depart, arrive } = struck
+      ? clearWay([0, 1, 2, 3, 4, 5].map(wait => () => departure(wait)), walkersOf([struck])).mover
+      : departure(0)
+    flight.push(depart)
+    flight.sort((a, b) => a - b)
     const finalFacing = angle(HOME.clone().sub(to))
     const side = throwingSideOf(actor, nextEvents, matched?.actor)
     movers.push({
