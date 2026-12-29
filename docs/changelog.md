@@ -10,7 +10,7 @@ Put one plain-English sentence under the **Change-log line** heading in the PR d
 Runners now slide through close plays at second base.
 ```
 
-Draft PRs can leave the sentence blank. **Changelog tests (draft)** runs only the offline tests. Marking the PR ready for review starts the required **Changelog line** check, even if the commit hasn't changed. A draft result can't satisfy that check.
+GitHub lets a draft PR leave the sentence blank, but agents write it when they open the draft ([rule 8](../AGENTS.md)). **Changelog tests (draft)** runs only the offline tests. Marking the PR ready for review starts the required **Changelog line** check, even if the commit hasn't changed. A draft result can't satisfy that check.
 
 For PRs to main that are ready for review, **Changelog line** also runs when the PR opens, reopens, changes description or receives commits. It uses the first paragraph under that heading, joins wrapped lines and ignores template comments. Reviewers check the wording. Leave the date and PR number to GitHub.
 
