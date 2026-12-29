@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1088 · Player model: a turned head stays in the collar (no notch of bare skin on batters and pitchers), the chest leans with the shoulders in a throw, the catcher's shoulder caps are whole, and the shoe has a round toe.
 - 2026-12-29 · #1082 · Added a Game Settings button, shortcut, and responsive dialog to the Three.js viewer for playback speed, half-inning break duration, sound controls, and remembered preferences.
 - 2026-12-29 · #1085 · Player model: the neck stays in the collar in a throw, the undershirt is closed at the throat, the cap bill is thin, and a helmet's brim is part of its shell.
 - 2026-12-29 · #1084 · Players' shirts and sleeves are now one cloth over the shoulder, so the shoulder slopes into the sleeve with one clean seam.
