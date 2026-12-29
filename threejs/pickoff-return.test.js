@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Euler, Matrix4, Vector3 } from 'three'
+import { bagPenetration, drawCleat } from './cleat.js'
+import { geometry } from './shapes.js'
 import { segmentDistance } from './arms.js'
 import { differences } from './boundary-sweep.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -11,7 +14,7 @@ import { playStart } from './swing.js'
 const defender = (play, role) => play.actors.find(a => a.fielding && (a.id & 127) === role)
 const hitter = play => play.actors.find(a => a.id === play.batter)
 const attempts = []
-for (const seed of [3, 4]) {
+for (const seed of [1, 2, 3, 4, 5]) {
   const { plays, park } = wholeGame(seed)
   for (const [i, raw] of plays.entries()) {
     const { before, after, call } = raw.pitch
@@ -27,17 +30,46 @@ for (const seed of [3, 4]) {
   }
 }
 
-test('each cleat clears the other throughout the step back after a safe throw to first', ctx => {
+// The viewer fits each leg to the base before drawing the shoe. Check the
+// same mesh against both the dirt and the rounded top and sides of first.
+const cleat = geometry(draw => drawCleat(draw, {}))
+function clearance({ ankle, toe, heel, bank }, base) {
+  const matrix = new Matrix4().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX')).setPosition(ankle)
+  const vertices = cleat.attributes.position
+  const point = new Vector3()
+  let dirt = Infinity
+  for (let i = 0; i < vertices.count; i++) {
+    dirt = Math.min(dirt, point.fromBufferAttribute(vertices, i).applyMatrix4(matrix).z)
+  }
+  const d = base / Math.SQRT2
+  return Math.min(dirt, -bagPenetration(cleat, matrix, d, d))
+}
+
+test('one cleat supports him and both stay apart throughout the step back after a safe throw to first', ctx => {
   assert.ok(attempts.length)
-  let closest = Infinity, shoes = Infinity
+  let closest = Infinity, shoes = Infinity, highest = 0, frames = 0
+  let slips = 0, longest = 0
+  const unsupported = []
   for (const { live, park, label } of attempts) {
     const info = review(live)
     const first = defender(live, 3)
-    // Check the follow-through, both steps and the final plant as drawn.
+    let previous
+    // Check the follow-through, weight transfers and final plant as drawn.
     for (let frame = 0; ; frame++) {
       const t = Math.min(live.duration, live.toss.throwAt + frame / 60)
       const { legs } = momentAt(live, t, info, park).poseOf(first)
       for (const leg of legs) fitToBase(leg, park.base)
+      const gaps = legs.map(leg => clearance(leg, park.base))
+      const support = Math.min(...gaps)
+      // At least one shoe must stay down in the same place across each
+      // pair of frames. A sliding foot could pass the height check alone.
+      if (previous && !legs.some(({ ankle }, i) => Math.abs(gaps[i]) < 0.003 &&
+          Math.abs(previous.gaps[i]) < 0.003 && ankle.distanceTo(previous.legs[i].ankle) < 0.003)) slips++
+      previous = { legs, gaps }
+      for (const { hip, ankle, length } of legs) longest = Math.max(longest, hip.distanceTo(ankle) / length)
+      highest = Math.max(highest, support)
+      frames++
+      if (support > 0.003) unsupported.push(`${label} at ${t.toFixed(3)} s: ${support.toFixed(3)} m`)
       const [a, b] = legs
       const gap = a.ankle.distanceTo(b.ankle)
       const sole = leg => [-0.05, 0.16].map(d => leg.ankle.clone().addScaledVector(forward(leg.toe), d))
@@ -48,6 +80,10 @@ test('each cleat clears the other throughout the step back after a safe throw to
       if (t === live.duration) break
     }
   }
+  ctx.diagnostic(`${frames} frames, highest support gap ${highest.toFixed(3)} m`)
+  assert.equal(unsupported.length, 0, `both cleats off the ground in ${unsupported.length} frames, first at ${unsupported[0]}`)
+  assert.equal(slips, 0, 'no stationary supporting cleat between frames')
+  assert.ok(longest < 2.04, 'overstretched leg') // Same two-link limit as hold-runner.test.js.
   ctx.diagnostic(`${attempts.length} returns, closest ankles ${closest.toFixed(3)} m, shoe axes ${shoes.toFixed(3)} m`)
 })
 

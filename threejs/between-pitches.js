@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { setsOff } from './at-ease.js'
 import { handOver } from './defense.js'
-import { backToHold, holdsRunner } from './hold-runner.js'
+import { afterThrowBack, backToHold, holdsRunner } from './hold-runner.js'
 import { angle, turn } from './motion.js'
 import { profile } from './profiles.js'
 import { nextSetup } from './return-throw.js'
@@ -70,11 +70,12 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
   // but allow time to step across even on the shortest walk back. On a
   // pickoff he must finish his throw first.
   const end = play.duration - 0.05
-  const start = play.toss ? play.toss.throwAt + 0.23
+  const start = play.toss ? play.toss.throwAt + 0.15
     : Math.max(0.85, Math.min((runner?.turnsBack ?? 1.6) - 0.35, end - 2.9))
   const ready = Math.min(end, Math.max(play.returnThrow?.end ?? 0, (runner?.backOn ?? end) + 0.25))
   const movers = new Map()
   const targets = new Map()
+  let followThrough
 
   function reset(actor, pose, t) {
     const role = actor.fielding ? actor.id & 127 : 0
@@ -126,10 +127,12 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
       settle = end - 0.65
       if (t <= settle) return pose
     }
-    // After throwing back, clear the right shoe to the bag first.
-    // The left shoe needs the space the right just vacated.
-    const lead = first && play.toss ? 1 : to.gloveArm
-    return handOver(pose, to, (t - settle) / (end - settle), turn(0, to.hips - pose.hips, 1), lead)
+    const u = (t - settle) / (end - settle)
+    const body = handOver(pose, to, u, turn(0, to.hips - pose.hips, 1))
+    if (!first || !play.toss) return body
+    // Keep his planted foot and the top of the kick fixed on a seek.
+    followThrough ??= bodyAt(actor, from)
+    return afterThrowBack(followThrough, to, body, u)
   }
   return { ...play, reset }
 }

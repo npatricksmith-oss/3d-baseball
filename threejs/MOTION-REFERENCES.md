@@ -1132,6 +1132,11 @@ the two hops and their times, and how much room he leaves the runner before the 
   times. Neither shot follows the entire return to the hold. The number
   and spacing of the infielder's return steps are estimates.
 
+After the throw back, the viewer brings the right foot down partway to
+first. The left gathers under the hips before he steps right to the bag
+and brings the left across. Both cleats stay down briefly at each change
+of support. The timing of that weight transfer is an estimate too.
+
 ## Tags between the bases and rundowns (#244)
 
 | Source | What it says | In the viewer |

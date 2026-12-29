@@ -312,3 +312,43 @@ export function backToHold(from, to, u, style, blend) {
   })
   return body
 }
+
+// After throwing back, let the kicking foot come down halfway to first.
+// Gather the left underneath him, then step right to the bag and follow
+// with the left. Leave time on both cleats at each change of support.
+export function afterThrowBack(from, to, body, u) {
+  const [left, right] = from.legs
+  const [trail, lead] = to.legs
+  const land = ease(u, 0, 0.21)
+  const gather = ease(u, 0.25, 0.42)
+  const step = ease(u, 0.46, 0.70)
+  const follow = ease(u, 0.75, 0.95)
+  const midway = left.print.clone().lerp(lead.print, 0.52)
+  const under = left.print.clone().lerp(trail.print, 0.62)
+  const feet = [
+    left.print.clone().lerp(under, gather).lerp(trail.print, follow),
+    right.print.clone().lerp(midway, land).lerp(lead.print, step),
+  ]
+  const swing = phase => Math.sin(Math.PI * phase)
+  const lift = [0.065 * (swing(gather) + swing(follow)), 0.085 * swing(step)]
+  const done = [0.6 * gather + 0.4 * follow, 0.5 * (land + step)]
+
+  // Carry his weight across with the right foot. Only after the left
+  // catches up does he give the runner room again.
+  const center = left.print.clone().lerp(midway, 0.71)
+    .lerp(under.clone().lerp(midway, 0.28), ease(u, 0.32, 0.48))
+    .lerp(under.clone().lerp(lead.print, 0.65), ease(u, 0.45, 0.79))
+    .lerp(to.pelvis, ease(u, 0.79, 1))
+  const shift = center.sub(body.pelvis).multiplyScalar(ease(u, 0.02, 0.28))
+  shift.z = -0.055 * ease(u, 0, 0.22) * (1 - ease(u, 0.78, 1))
+  lower(body, shift)
+  body.legs = feet.map((print, i) => {
+    const a = from.legs[i], b = to.legs[i]
+    const hip = body.legs[i].hip.clone().add(shift)
+    print.z += lift[i]
+    return solveLeg({ hip, print, ankle: print.clone(), length: a.length,
+      toe: turn(a.toe, b.toe, done[i]), opening: lerp(a.opening, b.opening, done[i]),
+      pitch: lerp(a.pitch, b.pitch, i ? land : gather) })
+  })
+  return body
+}
