@@ -1787,6 +1787,20 @@ The folds are valleys of up to 8 mm, so nothing under the shirt comes through, a
 flat. The shoulder blades show 4 mm, not 7 mm. This is **by eye** against the photos; real cloth moves, and ours does
 not.
 
+**Looser cloth, collar and eyes (second group).** Folds of 8 mm did not show on dark cloth in soft light. The folds
+are now up to 15 mm deep (`FOLD` 0.09) and the cloth's own colour is 30% darker at the bottom of a fold (`FOLD_SHADE`,
+`foldValley`; the trim, the number and the letters keep their colour, and a catcher's pad has no folds). The roll of
+cloth over the belt stands 1.5 cm out at the front and the back and half of that at the sides, where the forearms
+hang (`BLOUSE` 0.1): on the photos a tucked shirt hangs over the top of the belt.
+
+The top of the shirt, its piping and the undershirt inset were level, 2 cm above the undershirt's neckband at the
+throat, because only the neckband was made lower at the throat on 28 December. The line of the collar on the neck
+was flat, and the two top corners of the inset showed as dark points on the skin at the sides of the neck. Now all
+three stay below the top edge of the neckband (`belowNeckband`, `uniform.js`), so the undershirt is a round crew neck
+that goes under the collar at the sides.
+
+The iris of the eye picture (`public/models/eyes.webp`) was a saturated red. It is brown now.
+
 **Still different:**
 
 - The folds of the shirt are small and do not move, and the trousers have none.

@@ -52,9 +52,10 @@ function drape(v, theta) {
 
 // Short shadows in the folds and at the seams remain visible when the
 // field camera is too far away for the shadow map to pick them up.
-export function cloth(color, hem, top, trunk = false) {
+export function cloth(color, hem, top, trunk = false, folds = false) {
   const dye = new Color(color)
   return ({ z, y, x }) => {
+    const valley = folds ? FOLD_SHADE * foldValley(x, Math.abs(y), z) : 0
     const edge = Math.max(0, 1 - Math.abs(z - hem) / 0.052)
     // On the trunk the shadow stops at the armpit: above it is the side of the shoulder.
     const underarm = Math.max(0, 1 - Math.abs(z - top) / (trunk && z > top ? 0.04 : 0.14))
@@ -65,7 +66,7 @@ export function cloth(color, hem, top, trunk = false) {
     const dark = trunk ? ease(Math.abs(y), 0.15, 0.22) : Math.min(1, Math.abs(y) * 5)
     return dye
       .clone()
-      .multiplyScalar(1 - fold - 0.34 * edge - 0.29 * underarm * dark)
+      .multiplyScalar((1 - fold - 0.34 * edge - 0.29 * underarm * dark) * (1 - valley))
   }
 }
 
@@ -369,6 +370,24 @@ function shirtCut(add, kit, shirt) {
 export const SHIRT = 0.52
 const LOIN = 0.16, RIBS = 0.28
 
+// The ribbed neckband of the undershirt: its rows, how much higher it is at the back of the
+// neck than at the throat, and how far the inset below it stays under its top edge.
+const NECKBAND = [
+  [0.522, 0.075, 0.1, -0.01],
+  [0.54, 0.0735, 0.091, -0.0045],
+  [0.55, 0.0675, 0.086, -0.0035],
+  [0.553, 0.0655, 0.084, -0.0035],
+]
+const neckbandLift = (angle) => 0.014 * Math.cos(angle) - 0.006
+// The height of a point of the collar, kept `under` below the top edge of the neckband. The
+// neckband is lower at the throat than at the back of the neck. The top of the shirt, its
+// piping and the inset were level, 2 cm above the neckband at the throat: the line of the
+// collar on the neck was flat, with a dark point of the inset at each side of the neck.
+function belowNeckband(x, y, z, under) {
+  const [top, deep, wide, middle] = NECKBAND[NECKBAND.length - 1]
+  return Math.min(z, top + neckbandLift(Math.atan2(y / wide, (x - middle) / deep)) - under)
+}
+
 // Cut the undershirt to the piping curve, tapering to a point beneath
 // the top button. Sample the arc evenly so the fabric follows the bend
 // at the neck. The inset is part of the same skinned mesh as the jersey.
@@ -385,7 +404,7 @@ function collarInset(add, shirt, front, insert) {
     const half = z === TOP_BUTTON ? 0.002 : Math.min(width, placket(z) + 0.002)
     const angle = -position.getX(i) * Math.asin(half / width)
     const [x, y] = front(row, width * Math.sin(angle), 0.0016)
-    position.setXYZ(i, x, y, z + 0.001 * ease(z, 0.49, 0.556))
+    position.setXYZ(i, x, y, belowNeckband(x, y, z + 0.001 * ease(z, 0.49, 0.556), 0.003))
     uv.setXY(i, -y / 0.24, (z + x) / 0.24)
   }
   add(inset, ({ y, z }) => {
@@ -491,7 +510,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   function jersey({ loft, oval, seam, add }) {
     const shirt = shirtRows(catcher)
     // Darken the collar and the folds under the breast and belt.
-    const jerseyTint = cloth(kit.primary, 0.081, 0.37, true)
+    const jerseyTint = cloth(kit.primary, 0.081, 0.37, true, true)
     const insert = new Color(undershirtColor(kit, style.pitcher))
     const yokeTint = kit.cut === 'yoke' ? cloth(kit.trim, 0.081, 0.37, true) : null
     loft(({ x, y, z }) => {
@@ -504,7 +523,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }, yokeTint ? splitAt(shirt, YOKE_Z) : shirt, 48, (v, angle) => {
       drape(v, angle)
       // Tuck the top of the chest beneath the crew neck.
-      if (!kit.umpire) v.z -= 0.007 * ease(v.z, 0.526, 0.56) * ease(-v.x, 0, 0.04)
+      if (!kit.umpire) v.z = belowNeckband(v.x, v.y, v.z - 0.007 * ease(v.z, 0.526, 0.56) * ease(-v.x, 0, 0.04), 0.005)
     })
     if (kit.umpire) {
       // Classic umpire polo collar, short dark placket and chest pocket; no number or team crest.
@@ -548,12 +567,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     }
     // The ribbed neckband tucks into the jersey instead of sitting
     // on a horizontal disc at the top of the shoulders.
-    loft(insert, [
-      [0.522, 0.075, 0.1, -0.01],
-      [0.54, 0.0735, 0.091, -0.0045],
-      [0.55, 0.0675, 0.086, -0.0035],
-      [0.553, 0.0655, 0.084, -0.0035],
-    ], 36, (v, a) => { v.z += 0.014 * Math.cos(a) - 0.006 })
+    loft(insert, NECKBAND, 36, (v, a) => { v.z += neckbandLift(a) })
     const front = ([z, depth, width, x = 0], y, offset) => {
       const theta = Math.PI - Math.asin(y / width)
       const v = new Vector3(x + depth * Math.cos(theta), y, z)
@@ -566,9 +580,9 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
     // Two stitched sides to the placket, opening into a short V.
     const piping = new Color(kit.primary).multiplyScalar(0.49)
     for (const side of [-1, 1]) {
-      const panel = shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002))
-      panel.push([-0.002, side * 0.097, 0.557],
-        [0.05, side * 0.07, 0.558], [0.074, 0, 0.559])
+      const panel = [...shirt.slice(1, -1).map(row => front(row, side * placket(row[0]), 0.002)),
+        [-0.002, side * 0.097, 0.557], [0.05, side * 0.07, 0.558], [0.074, 0, 0.559],
+      ].map(([x, y, z]) => [x, y, kit.umpire ? z : belowNeckband(x, y, z, 0.004)])
       seam(piping, 0.0033, panel)
       // Raise the braid over its dark backing where it turns into the V.
       const braid = panel.map(([x, y, z]) => [
@@ -642,7 +656,19 @@ const YOKE_RISE = 0.043
 // shoulder blades, where the body came out through the cloth, and it made the chest a keel.
 // How deep a fold of the shirt is, and how far the cloth stands out above the belt, as a
 // share of the body's half width there (about 17 cm).
-const FOLD = 0.05, BLOUSE = 0.03
+const FOLD = 0.09, BLOUSE = 0.1
+// How much darker the bottom of a fold is. Less light comes into a fold, and without this
+// shade a fold of 1.5 cm does not show on dark cloth in soft light.
+const FOLD_SHADE = 0.3
+// How deep in a fold a point of the shirt is, from 0 to 1. `side` is its distance from the
+// middle line. The placket and the number on the back stay flat.
+function foldValley(x, side, z) {
+  const back = ease(x, 0.053, 0.121)
+  const clear = ease(side, 0.04, 0.1) * (1 - back * (1 - ease(side, 0.105, 0.15) * (1 - ease(z, 0.16, 0.21))))
+  const hang = ease(z, 0.045, 0.1) * (1 - ease(z, 0.26, 0.37))
+  const wave = Math.sin(58 * z - 26 * side + 1.1 * Math.sin(31 * z + 40 * side))
+  return Math.max(0, wave) ** 2 * hang * clear
+}
 const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
 const SHOULDER_END = 0.2
@@ -710,11 +736,13 @@ function shapeJersey(geometry, body, padded, rows) {
     // Loose cloth hangs in folds from the chest to the belt and lies uneven over the belt
     // (MOTION-REFERENCES.md, "Cloth that hangs"). The folds are valleys only, so nothing
     // under the shirt comes through. The placket and the number on the back stay flat.
-    const clear = ease(side, 0.04, 0.1) * (1 - back * (1 - ease(side, 0.105, 0.15) * (1 - ease(z, 0.16, 0.21))))
-    const hang = ease(z, 0.045, 0.1) * (1 - ease(z, 0.26, 0.37))
-    const wave = Math.sin(58 * z - 26 * side + 1.1 * Math.sin(31 * z + 40 * side))
-    const blouse = BLOUSE * Math.exp(-(((z - 0.082) / 0.028) ** 2)) * (0.45 + 0.55 * Math.sin(4.3 * Math.atan2(y, x) + 0.6))
-    const loose = 1 - FOLD * Math.max(0, wave) ** 2 * hang * clear + blouse
+    // The roll of cloth over the belt is fullest at the front and the back. At the sides the
+    // forearms hang near it.
+    const blouse = BLOUSE * Math.exp(-(((z - 0.082) / 0.028) ** 2)) * (0.7 + 0.3 * Math.sin(4.3 * Math.atan2(y, x) + 0.6)) *
+      (1 - 0.5 * ease(side, 0.1, 0.17))
+    // A catcher's pad lies on the front of the shirt: no folds there.
+    const valley = padded && x < 0 ? 0 : foldValley(x, side, z)
+    const loose = 1 - FOLD * valley + blouse
     p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end)
   }
   geometry.computeVertexNormals()
