@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1103 · Agents test only what they changed and let GitHub run the full tests, and changes to how players look or move come with slow-motion clips.
 - 2026-12-29 · #1096 · The seat of the trousers is one piece of cloth when a player crouches or strides: the split between the two legs is gone.
 - 2026-12-29 · #1087 · Broadcast moves closer as an outfielder fields the ball so the play is as easy to see as a grounder on the infield.
 - 2026-12-29 · #1094 · The front of a player's shirt stays smooth when he bends forward in a throw, with no hard shelf below the chest.
