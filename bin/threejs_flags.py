@@ -110,12 +110,17 @@ def league_game(league):
     return practice, None if practice else league.get("day"), clubs
 
 
-def _check_play(play_data):
+def _check_play(play_data, *, allow_unnumbered_pickoff=False):
     """Refuse one play's recording unless the viewer can show it."""
     if not isinstance(play_data, dict):
         raise FlagError("The saved play data is not in the expected form.")
     index = play_data.get("index")
-    if type(index) is not int or index < 0:
+    # As in threejs/validate.js, a throw between pitches takes no pitch number.
+    # Standalone play reports still need a number to identify the play.
+    pitch = play_data.get("pitch")
+    unnumbered_pickoff = (allow_unnumbered_pickoff and index is None
+                          and isinstance(pitch, dict) and pitch.get("call") == "Pickoff")
+    if not unnumbered_pickoff and (type(index) is not int or index < 0):
         raise FlagError("The saved play is missing its play number.")
     duration = play_data.get("duration")
     if not _is_finite(duration) or not 0 < duration <= 600:
@@ -133,7 +138,8 @@ def _check_play(play_data):
             if not isinstance(sample, list) or len(sample) < 2 or not _is_finite(sample[0]) or not _is_vec3(sample[1]):
                 raise FlagError("The saved play has a corrupted player position.")
     ball = play_data.get("ball")
-    if ball is not None:
+    # The viewer needs the ball track to play a throw. Keep accepting older numbered archives.
+    if ball is not None or unnumbered_pickoff:
         if not isinstance(ball, list) or not ball:
             raise FlagError("The saved play has an invalid ball track.")
         for sample in ball:

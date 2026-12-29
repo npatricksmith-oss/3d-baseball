@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import { MAX_HIGHLIGHTS, highlightRecording, homeChance, pickHighlights, wholeGame as isWhole } from './highlights.js'
-import { wholeGame } from './replay-fixtures.js'
+import { wholeGame, wholeGames } from './replay-fixtures.js'
 import { pitchCounts } from './scoreboard.js'
 import { computeBoxScore } from './box-score.js'
 import { validateReplay } from './validate.js'
@@ -75,6 +76,35 @@ for (const seed of [1, 2, 3]) {
     assert.ok(pitchCounts(plays))
   })
 }
+
+test('the launcher accepts whole-game highlights with unnumbered pickoffs in place', async () => {
+  let affected = 0
+  for (let seed = 1; seed <= 32 && affected < 2; seed += 4) {
+    for (const game of await wholeGames([seed, seed + 1, seed + 2, seed + 3])) {
+      const original = JSON.stringify(game)
+      const picks = pickHighlights(game.plays)
+      const expected = game.plays.filter((_, i) => picks.some(({ at }) => Math.abs(at - i) <= 1))
+      if (!expected.some((play) => play.pitch.call === 'Pickoff' && play.index == null)) continue
+      affected++
+      const reel = highlightRecording(game, picks)
+      assert.ok(JSON.stringify(game) === original, 'the whole game is unchanged')
+      assert.deepEqual(reel.plays, expected)
+      assert.equal(reel.highlights.length, picks.length)
+      reel.highlights.forEach(({ at }, i) => assert.deepEqual(reel.plays[at], game.plays[picks[i].at]))
+      const check = await validateReplay(reel)
+      assert.ok(check.ok, check.errors.join(' '))
+      // The viewer and the launcher must agree on the same recording.
+      execFileSync('python3', ['-B', '-c', `
+import json, sys
+from threejs_highlights import clean
+recording = json.load(sys.stdin)
+cleaned = clean(recording)
+assert cleaned == recording
+`], { cwd: '../bin', input: JSON.stringify(reel) })
+    }
+  }
+  assert.ok(affected, 'no highlight or neighbouring play was an unnumbered pickoff')
+})
 
 test('a part of a game has no highlights', () => {
   const { plays } = wholeGame(1)

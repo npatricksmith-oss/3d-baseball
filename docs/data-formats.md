@@ -385,9 +385,10 @@ the previous vector into a roll, a glove or an unmeasured throw.
 
 **Kept highlights** (since 2026-12-24, D9). `~/3D Baseball Saved Games/Highlights/` has two files for each
 game. `<date time> <first 12 of the SHA-256>.replay.json.gz` is a replay JSON as above with only some of the
-plays: each highlight, the play before it and the play after it, unchanged. The game's `index` on each play
-shows the gaps, so the viewer counts nothing from them. `highlights` lists the plays to show: `at` (place in
-`plays`), `inning`, `top`, `text`, `tag` (why it was chosen) and `score` after it. `codes`, `names` and `title`
+plays. Each highlight and the plays immediately before and after it stay in game order, unchanged.
+Gaps in pitch numbers (`index`) tell the viewer to skip pitch counts. A pickoff keeps its null `index`,
+whether it is a highlight or beside one. Each entry in `highlights` gives the play's `at` (place in `plays`),
+`inning`, `top`, `text`, `tag` (why it was chosen) and `score` after it. `codes`, `names` and `title`
 name the game. The `.json` file beside it is the list entry: `title`, `about`, `saved_at`, `count`, `kept`
 (held for good), `sha256` of the unpacked recording, `size` of the packed file and `game_commit`. The launcher
 keeps the newest 30 games that are not `kept` (`KEEP_GAMES` in `bin/threejs_highlights.py`).
