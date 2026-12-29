@@ -708,6 +708,8 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
 // edge. With the shirt whole under that cloth, the two were one above the other for some
 // centimetres, and their line had teeth. The cloth of the shirt ends in points that are exactly
 // on the edge. Trim that is all inside the hole goes too.
+// A point this many times as far from the middle line as the cloth is not on the cloth.
+const STANDS_OUT = 1.04
 function cutArmholes(geometry, pattern, rings, shirt, rows) {
   const { index, attributes: { position, normal, color, skinIndex, skinWeight } } = geometry
   const heights = rings.map((row) => row[0])
@@ -727,12 +729,16 @@ function cutArmholes(geometry, pattern, rings, shirt, rows) {
     }
     const [x, y, z] = [0, 1, 2].map((k) => pattern[3 * i + k])
     const [deep, wide, middle] = rowAt(z)
-    return [(Math.atan2(Math.abs(y) / wide, (x - middle) / deep) / (2 * Math.PI)) * 48 - 12, z, Math.sign(y) || 1]
+    return [(Math.atan2(Math.abs(y) / wide, (x - middle) / deep) / (2 * Math.PI)) * 48 - 12, z, Math.sign(y) || 1,
+      Math.hypot((x - middle) / deep, y / wide)]
   }
   const inside = new Float32Array(position.count)
   for (let i = 0; i < position.count; i++) {
-    const [columns, z] = place(i)
-    inside[i] = z > 0.25 ? inArmhole(columns, z) : 2
+    const [columns, z, , out] = place(i)
+    // A catcher's pad and its straps stand out from the shirt, over the hole. They are not
+    // trim on the cloth: cut with the cloth, the caps of the pad on his shoulders had holes
+    // with teeth.
+    inside[i] = z > 0.25 && !(out > STANDS_OUT) ? inArmhole(columns, z) : 2
   }
   const kept = [], edge = new Set()
   for (let i = 0; i < index.count; i += 3) {

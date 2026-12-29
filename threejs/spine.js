@@ -84,3 +84,24 @@ export function backCurve(p, from = p.pelvis, turned = pelvisTurn(p)) {
     return { point, up, right, back: right.clone().cross(up), stretch }
   }
 }
+
+// How much of the tilt of the line of the shoulders is in the ribs, the most that they take
+// (radians), and the tilt from which they take it: a man who stands has none.
+const SHOULDER_ROLL = 0.65, ROLL_MOST = 0.3, ROLL_FROM = 0.04, ROLL_FULL = 0.14
+
+// The top of the back with the lean of the ribs to the side. A man who throws has one
+// shoulder high: the line of his shoulders is not square to his back. Most of that is in his
+// ribs, which lean to the side below the neck, and the rest is the shoulder, which goes up on
+// the ribs. `caps` are the two shoulders, left first (MOTION-REFERENCES.md, "Shoulders in a
+// throw").
+export function chestTop(curve, caps) {
+  const place = curve(1)
+  const tilt = Math.asin(clamp(caps[1].clone().sub(caps[0]).normalize().dot(place.up), -1, 1))
+  const full = clamp((Math.abs(tilt) - ROLL_FROM) / (ROLL_FULL - ROLL_FROM), 0, 1)
+  const roll = clamp(SHOULDER_ROLL * tilt * full * full * (3 - 2 * full), -ROLL_MOST, ROLL_MOST)
+  if (roll) {
+    place.up.applyAxisAngle(place.back, roll)
+    place.right.applyAxisAngle(place.back, roll)
+  }
+  return place
+}

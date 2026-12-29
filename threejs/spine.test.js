@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Group, Vector3 as V } from 'three'
 import { garment } from './shapes.js'
-import { backCurve, pelvisPitch, resting } from './spine.js'
+import { backCurve, chestTop, pelvisPitch, resting } from './spine.js'
 
 const DEG = 180 / Math.PI
 
@@ -87,5 +87,26 @@ test('each point of the clothes hangs on its bones with a whole weight', () => {
   for (let i = 0; i < skinWeight.count; i++) {
     const sum = [0, 1, 2, 3].reduce((all, k) => all + skinWeight.getComponent(i, k), 0)
     assert.ok(Math.abs(sum - 1) < 1e-6, `point ${i}: ${sum}`)
+  }
+})
+
+test('the chest and the collar lean to the side with a high shoulder, and not on a man who stands', () => {
+  for (const lean of [0, 0.5]) {
+    const p = man(lean)
+    const curve = backCurve(p)
+    const top = curve(1)
+    const caps = (rise) => [-1, 1].map((side) => p.neck.clone().addScaledVector(top.right, 0.2 * side).addScaledVector(top.up, 0.2 * side * Math.tan(rise) - 0.07))
+    // Level shoulders, and the small tilt of a man who stands: no change.
+    for (const rise of [0, 0.03, -0.03]) assert.ok(chestTop(curve, caps(rise)).up.distanceTo(top.up) < 1e-9, `tilt ${rise}`)
+    for (const rise of [0.38, -0.38]) {
+      const rolled = chestTop(curve, caps(rise))
+      // Toward the high shoulder, by a part of the tilt, about the line from chest to back.
+      const turned = Math.asin(rolled.right.dot(top.up))
+      assert.ok(Math.sign(turned) === Math.sign(rise) && Math.abs(turned) > 0.4 * Math.abs(rise) && Math.abs(turned) < 0.8 * Math.abs(rise), `turned ${turned} for ${rise}`)
+      assert.ok(Math.abs(rolled.up.dot(rolled.right)) < 1e-9 && rolled.back.distanceTo(top.back) < 1e-9)
+      assert.ok(rolled.point.distanceTo(top.point) < 1e-9)
+    }
+    // The most that the ribs lean.
+    assert.ok(Math.abs(Math.asin(chestTop(curve, caps(1.1)).right.dot(top.up))) <= 0.3 + 1e-9)
   }
 })

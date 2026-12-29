@@ -1920,6 +1920,40 @@ from pictures of the collar in six moves beside main.
 long cone at release. The trousers are straight tubes without a break at the knee. The crown of the cap is a round
 dome; a real crown has a higher, flatter front. The far body does not match the near body.
 
+
+## Shoulders in a throw, a turned head, catcher's pad, shoe toe
+
+From pictures of the throws beside 15 photos of real players in a throw (pitchers at release, infielders, catchers;
+project files, reference only) and from close pictures of the neck with the head turned.
+
+- **A turned head** (`retarget.js`, `neck_00`). The base of the neck turned with the head. It is wider than it is
+  deep, so with the head turned to the side, as each batter and each pitcher in the set position has it, the base
+  came out through the back and the side of the collar: a notch of bare skin 6 to 8 cm down into the shirt, and a
+  hole below the collar in an infield throw. The base now has the direction of the top of the back and does not
+  turn; the neck turns above the collar, as a real neck does at its top. The fault began with the closer collar of
+  the earlier rounds, not with the second neck bone. The ridges of the earlier trial without the turn do not show
+  with the present weights (pictures of a batter and a pitcher from eight sides).
+  - Trials that did not help and were taken out: more tuck under the collar, a higher start of the tuck, all the
+    skin from 3 cm below the collar on the second neck bone.
+- **Shoulders in a throw** (`chestTop` in `spine.js`, used by `rig.js` and `retarget.js`). In the poses of a throw
+  the line of the shoulders is not square to the back: 22 degrees in the outfield throw of the fixed views, with
+  the throwing shoulder 8 cm above the base of the neck. The chest and the collar had none of that tilt, so the
+  cloth went up 10 cm from the collar to the high shoulder, in a lump beside the neck. A real man has most of that
+  tilt in his ribs, which lean to the side below the neck, and the rest in the shoulder, which goes up on the
+  ribs. The top piece of the shirt (chest, collar, number) and the base of the neck now lean to the side by 0.65
+  of the tilt, 0.3 radians at the most, and not at all below 0.04 radians, so a man who stands does not change.
+  The lump is 4.5 cm.
+- **Catcher's pad** (`cutArmholes` in `uniform.js`). The pad and its straps are in the same piece as the shirt.
+  The cut for the armholes also took the faces of the pad's shoulder caps that are over the hole, and the caps had
+  holes with teeth. Points that stand out from the cloth by more than 4% of its radius are not cut.
+- **Shoe toe** (`cleat.js`). The top of the toe went down to the sole in a thin wedge. It is now a round, full toe
+  box. The underside did not change.
+
+**Still different:** the catcher's pad stands off his upper chest and its straps go under the shirt in front. In
+the poses of most moves the two shoulders are as high as the base of the neck, 7 cm higher than in a man who
+stands, so the shoulders look square. The crown of the cap is a round dome. The far body does not match the near
+body.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
