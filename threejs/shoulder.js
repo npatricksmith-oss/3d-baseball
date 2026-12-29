@@ -74,7 +74,7 @@ const LEAVE = 0.215, RISE = 0.105
 // The armhole on the shirt, in columns of its cloth and heights of its pattern: `HALF` columns
 // to the back and to the front of the side seam, from `LOW` in the armpit to `HIGH` on top of
 // the shoulder.
-const HALF = 6.5, MIDDLE = 0.44, HIGH = 0.545, LOW = 0.3
+const HALF = 4.5, MIDDLE = 0.44, HIGH = 0.545, LOW = 0.35
 // 2 gives an ellipse, and more gives an armhole with more square corners.
 const SQUARE = 4
 
@@ -91,6 +91,8 @@ export function onArmhole(columns, z) {
 }
 // How far each end of the cloth goes on in its own direction, as a share of the gap.
 const FROM_SLEEVE = 0.2, ONTO_SHIRT = 0.2
+// From this share of the way to the armhole, the cloth moves with the shirt only.
+const WITH_SHIRT = 0.75
 // How much of the cloth above the shoulder joint stays with the shoulder, on the outside of the arm.
 const CAP = 1
 // It lies this far above the sleeve and the shirt, so that it is the outer surface.
@@ -170,7 +172,10 @@ export function shoulderCloth(parent, shirt, side, wide, tint, seam, pins) {
       const p = start.clone().multiplyScalar(v ** 3).addScaledVector(b, 3 * v * v * u).addScaledVector(c, 3 * v * u * u).addScaledVector(end, u ** 3)
       points.push(p)
       normals.push(j === ACROSS ? hole.normal : null)
-      const onShirt = Math.max(ease(u, 0, 1), capped(p.clone().applyMatrix4(local).z))
+      // The last quarter of the cloth, next to the armhole, is all the shirt's. With a share of
+      // the sleeve in it, a raised arm pulled it across the edge of the armhole and through the
+      // shirt, and the line between the two was torn (a throw at its release).
+      const onShirt = Math.max(ease(u, 0, WITH_SHIRT), capped(p.clone().applyMatrix4(local).z))
       const dye = tint(p.clone().applyMatrix4(local))
       tints.push(seam ? dye : dye.lerp(new Color().setFromVector3(hole.color), onShirt))
       skins.push([...trunk.map((w) => w * onShirt), 1 - onShirt])

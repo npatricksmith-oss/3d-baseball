@@ -2032,6 +2032,89 @@ Three faults that a first look at the men in play showed, each measured on the m
   the skull and it is 20 cm wide. But its sides were straight up to 12 cm and its top flat, as a bucket. The dome is
   round now. The catcher's shell is as it was, for its ribs.
 
+## The cloth of the shoulder in a throw
+
+In a throw at its release, the line between the shirt and the cloth of the shoulder was torn, with small flaps. The
+cloth next to the armhole had a share of the sleeve's motion (4% in its last row). An arm that goes up by 120 degrees
+pulled that row across the edge of the armhole and through the shirt, and two surfaces that cross at a small angle
+give a ragged line. The last quarter of the cloth now moves with the shirt only (`WITH_SHIRT` in `shoulder.js`). A
+share of 0.6 put a dent in a batter's shoulder; 0.87 left the flaps.
+
+**Still different:** a lobe of cloth in front of the armpit of a raised arm.
+
+## The catcher's chest protector
+
+Compared with photos of catchers from the front, the side and behind (reference only), three parts were wrong
+(`catcher-gear.js`). The harness on the back was round tubes 3 to 4 cm thick on fixed points: they went across the
+number and stood 2 to 3 cm off the back, round the catcher as a hoop. It is now flat webbing 2 cm wide that lies on
+the shirt (`onShirt` puts each point of it 7 mm outside the shirt's own pattern): a strap over each shoulder, outside
+the digits, down to one band round the back below the number. The pad's
+top rows were vertical and stood 3 to 4 cm off the upper chest, since the shirt goes back to the collar there; they
+now have the shirt's slope. For a club without a gear colour the top band of the pad had the shirt's colour, so the
+pad seemed to end a hand below the collar; it has the pad's colour now, and the piping stays in the trim colour. The
+shoulder caps are smaller.
+
+**Still different:** a real pad has a tongue below the belt and separate flaps at the shoulders; the straps do not
+move on the cloth when the catcher throws.
+
+## Knees and the seat of the trousers
+
+A fresh checker (round 18) put the trouser legs first: a bent leg was a hose with no knee, with a wavy outline.
+The cloth turned from the thigh to the shin over 14 cm above and below the kneecap; it is 5 cm now (`KNEE_BEND` in
+`uniform.js`), so a bent leg has a knee. The folds round the knee were all round the leg and 6 mm deep, which made
+the outline of a bent leg wavy; they are behind the knee only and 3.5 mm deep, and the kneecap stands 7 mm out in
+front (`KNEECAP`). Below the seat the cloth hangs 1.4 cm behind the thigh (`SEAT_SLACK`): it went in under the
+buttock as tights do.
+
+**Tried, no gain:** more of the belt's hold on the middle of the seat, to join its two halves when a man bends. The
+notch seen from behind a man in a squat is where the two legs part, not a gap in the cloth.
+
+**Still different:** real cloth is pulled tight across a bent knee and breaks in long folds from the crotch; no back
+pockets; a man who dives or squats has a very round seat.
+
+## The armhole of the shirt, the height of the back number
+
+A fresh checker (round 18) still saw a padded upper body on the batter and the runner: a level shoulder line that
+ends in a round cap, and a sleeve head with a ridge where it goes into the shirt. In debug colours the rigid sleeve
+is only a cuff above the elbow, and the mass is the cloth from it to the armhole on the shirt (`shoulder.js`). That
+armhole was 25 cm from front to back (the whole side of the trunk) and went down to 1.31 m on a man of 1.90 m. The
+armhole seam of a real shirt is about 12 cm wide, and its lowest point is 4 to 6 cm below the armpit (armpit height
+is 0.755 of stature in ANSUR II: 1.43 m), so the cloth was a wide cone, as the shoulder of a jacket. The armhole is
+now 17 cm wide (`HALF` 4.5 columns) and its lowest point is 5 cm higher (`LOW` 0.35). A second trial (4 columns,
+0.37) gave no more and a harder crease at the armpit.
+
+The digits of the back number were 25 cm high on a man of 1.90 m and ended near the belt. Real numbers are 8 inches
+(20.3 cm). `DIGIT_HIGH` 0.036 gives 21 cm with the outline.
+
+**Still different:** the cloth does not lie on the top of the arm and hang below it; it is a tube round the arm.
+
+## The front of the shirt of a man who bends
+
+A fresh checker (round 19: 13 sheets against 36 photos) put the heavy man in a throw first: a barrel chest with two
+chest muscles through the shirt, as a bodybuilder. His size was not the cause. Against tall men of 108 to 125 kg in
+ANSUR II, with tall men of 86 to 102 kg as 1, our heaviest man has a chest girth of 1.12 (real 1.11), a waist girth
+of 1.17 (real 1.15) and a seat girth of 1.13 (real 1.09). Only the line of his shoulders is too wide (1.09 against
+1.03), which is 1.6 cm over the sleeves.
+
+The cause was in the skin weights of the shirt, on each man who bends forward. Then the front of the shirt is 10 cm
+shorter from the chest to the belt. The cloth went from the bone of the ribs to the bone of the chest in 11 cm of
+its pattern, with a slow start and a slow end, so half of the 10 cm was in 5 cm of cloth below the chest: the cloth
+was in a pile there, a hard shelf across the shirt, and the chest above it stood out. On the front (`front`, not on
+a catcher's pad) each bone now lets go of the cloth at an even rate from its own height to the height of the next
+(`FRONT`), and the front gets shorter by the same share at each height.
+
+The bones also hold each point by the height that it has on the man, not by its height in the pattern (`stood`). A
+shoulder panel of a man who stands is 7.7 cm below its place in the pattern (`STANDS`), and the cloth at the side of
+the chest is lower by its share of that (`panelReach`), so the side of the chest went with the top of the chest
+where the middle at the same height went with the ribs. A panel holds no more of a point than the chest bone does;
+the rest of its share is in the shape of the cloth (`shapeJersey`, `shaped`), so a man who stands is as he was.
+
+Not the cause, each tested: the valleys of the folds, the fold shapes of a turn, the flat chest, and the moves of
+the shoulder panels (with the panels held at their standing place the shelf stayed).
+
+**Still different:** a crease from the armpit to the buttons of a throwing arm, and the back of a heavy man who
+bends is not smooth.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour

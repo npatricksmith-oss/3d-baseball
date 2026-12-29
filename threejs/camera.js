@@ -137,30 +137,23 @@ function followHomeRun(play, t, hitter, base, liveBall, smoothed) {
   smoothed.copy(liveBall)
 }
 
-// Select the two men once, from the pickup. The closest man to the
+// Select backup fielders once, from the pickup. The closest man to the
 // moving ball can change several times while it rolls through the gap.
-function outfieldBackup(play, first, contact) {
-  if (!first || first.caughtInAir || (first.actor.id & 127) < 7 || contact == null) return null
+function outfieldBackups(play, first, contact) {
+  if (!first || first.caughtInAir || (first.actor.id & 127) < 7 || contact == null) return []
   const onGround = play.ball.some(([at, p]) => at > contact && at < first.at && p[2] < 0.18)
-  if (!onGround) return null
-  let backup = null
-  let nearest = 27 // within about one base path of the pickup
-  for (const a of play.actors) {
-    if (!a.fielding || (a.id & 127) < 7 || a === first.actor) continue
-    const distance = (t) => poseAt(a.track, t).position.distanceTo(first.point)
-    const gap = distance(first.at)
-    if (gap < nearest && gap < distance(contact)) {
-      nearest = gap
-      backup = a
-    }
-  }
-  return backup
+  if (!onGround) return []
+  const gap = (a, t) => poseAt(a.track, t).position.distanceTo(first.point)
+  return play.actors.filter(a => a.fielding && (a.id & 127) >= 7 && a !== first.actor &&
+    gap(a, first.at) < Math.min(27, gap(a, contact)))
+    .sort((a, b) => gap(a, first.at) - gap(b, first.at))
 }
 
 // Peak vertical angle (radians) between the calling fielder's feet and the
 // airborne ball from the High Home press-box mount. When this exceeds what
 // HIGH_FOV.max can frame comfortably, tilting up for the ball drops the
-// fielder off the bottom of the screen, so Broadcast stays on the fielder.
+// fielder off the bottom of the screen, so the infield stays on the caller. In the outfield
+// the lens can open farther to follow both (#1086).
 const POPUP_SPAN_LIMIT = (32 * Math.PI) / 180
 function popupMaxSpan(play, first, contact, camPos) {
   if (!first?.caughtInAir || contact == null || !play.ball?.length) return 0
@@ -238,7 +231,7 @@ function analyzePlay(play, events, camPos = { x: 0, y: -27.288, z: 19.8 }) {
   cached = {
     eventCount: events.length,
     camY: camPos.y,
-    backup: outfieldBackup(play, firstEvent, contact),
+    backups: outfieldBackups(play, firstEvent, contact),
     isHighPopup: popupSpan > POPUP_SPAN_LIMIT,
     contact,
     callAt: flyCallAt(firstEvent, contact),
@@ -727,8 +720,7 @@ const STILL_MAX_FOV = 56
 
 // The shot from the press box that holds the lead runner and the ball (#216):
 // weight, bearing, tilt and lens, or null when no runner is on his way.
-function watchHigh(play, events, analysis, aspect, base, mount, limitAt) {
-  const watch = runnerWatch(play, events, analysis, base)
+function watchHigh(play, events, analysis, aspect, mount, limitAt, watch) {
   if (!watch) return null
   const from = analysis.contact
   // Half the lens that puts an angle `off` the axis at `edge` of the frame.
@@ -803,13 +795,13 @@ function planHigh(play, events, aspect, base, metrics) {
     if (analysis.isHomeRun) followHomeRun(play, t, hitter, base, live, smooth)
     return { live, smooth }
   }
-  // On a high fair or foul pop fly, stay on the fielder who called for it
-  // instead of tilting into empty sky and dropping him out the bottom (#569).
+  // Start with the caller on a high pop fly. The outfield pass can widen
+  // this shot for the ball without dropping the caller (#569, #1086).
   const popupAt = (t) => analysis.isHighPopup
     ? ease(t, contact + 0.1, contact + 0.95) * (1 - ease(t, release - 0.35, release + 0.25)) : 0
   // On a gap hit hold both routes as the ball leaves the infield, then ease
   // onto the glove. Reopen for the return as the ball leaves his hand.
-  const chaseAt = (t) => analysis.backup
+  const chaseAt = (t) => analysis.backups[0]
     ? ease(t, contact + 0.4, contact + 1.15) * (1 - ease(t, release - 0.55, release + 0.1)) : 0
   const tightenAt = (t) => ease(t, (first?.at ?? 0) - 1.5, first?.at ?? 0)
 
@@ -826,7 +818,7 @@ function planHigh(play, events, aspect, base, metrics) {
     const pull = pullAt(t)
     const ground = playSubject(play, t, events, pull, smooth, base)
     if (chase > 0) {
-      const middle = actorRoot(play, first.actor, t, base).lerp(actorRoot(play, analysis.backup, t, base), 0.5)
+      const middle = actorRoot(play, first.actor, t, base).lerp(actorRoot(play, analysis.backups[0], t, base), 0.5)
       ground.lerp(middle, 0.48 * chase * (1 - tightenAt(t)))
     }
     const elsewhere = analysis.isHomeRun ? 0 : actionElsewhereWeight(play, t, ground, events, base)
@@ -878,14 +870,20 @@ function planHigh(play, events, aspect, base, metrics) {
     const span = Math.max(0, lerp(Math.max(head, ball), head, popup) - feet)
     const tall = (((span + 0.085) * 180) / Math.PI) / 0.72
     let off = Math.max(Math.abs(bearingOf(ground) - bearing), (1 - popup) * Math.abs(bearingOf(live) - bearing))
-    const men = chase > 0 ? [first.actor, analysis.backup] : []
+    const men = chase > 0 ? [first.actor, analysis.backups[0]] : []
     for (const man of men) off = Math.max(off, chase * Math.abs(bearingOf(actorRoot(play, man, t, base)) - bearing))
+    const pull = pullAt(t) * (1 - ease(t, release, release + 0.4))
     if (first) {
-      const pull = pullAt(t) * (1 - ease(t, release, release + 0.4))
       off = Math.max(off, pull * Math.abs(bearingOf(actorRoot(play, first.actor, t, base)) - bearing))
     }
     const across = (2 * Math.atan(Math.tan(Math.min(0.8, off / 0.82 + 0.03)) / Math.max(0.6, aspect)) * 180) / Math.PI
-    return [clamp(Math.max(style * fit, tall, across), HIGH_FOV.tight - 1.5, HIGH_FOV.max)]
+    // Ease in with the pan onto the glove. Keep the existing space for
+    // runners and throws, and let the ball and both fielders set the minimum.
+    // On high popups the ball is already above the shot. Leave its
+    // re-entry into the picture at the same point on the way down.
+    const close = analysis.isHighPopup ? 0 : pull * (1 - elsewhere)
+    const preferred = Math.min(style * fit, HIGH_FOV.max) * (1 - 0.15 * close)
+    return [clamp(Math.max(preferred, tall, across), HIGH_FOV.tight - 1.5, HIGH_FOV.max)]
   })
   const held = crest(lens, LENS_LEAD)
   // Come up from the pitch on the close lens, then let it open for what is ahead.
@@ -914,8 +912,9 @@ function planHigh(play, events, aspect, base, metrics) {
     return [clamp(lerp(Math.max(field, elevation - half * 0.76), man, popup), -0.95, 1.25)]
   })
 
-  const watching = watchHigh(play, events, analysis, aspect, base, mount, limitAt)
-  return (t) => {
+  const watch = runnerWatch(play, events, analysis, base)
+  const watching = watchHigh(play, events, analysis, aspect, mount, limitAt, watch)
+  const normal = (t) => {
     let { bearing, distance } = aimAt(t)
     const [tilt] = glide(tilts, t, TILT_REACH)
     let height = Math.max(0, mount.z + distance * Math.tan(tilt))
@@ -935,6 +934,94 @@ function planHigh(play, events, aspect, base, metrics) {
       mount.y + distance * Math.cos(bearing),
       height,
     )
+    return { position: mount.clone(), target, fov }
+  }
+  if (analysis.contact == null || !first || (first.actor.id & 127) < 7) return normal
+  return outfieldPlan(play, first, analysis, aspect, mount, normal, { watching, watch })
+}
+
+// #1086. A 1.85 m player on an ordinary infield grounder fills about
+// 7.7% of the picture (3.8% upright). Use the vertical angle he would
+// subtend at the catch, keeping the same press-box mount and pan stops.
+function outfieldPlan(play, first, analysis, aspect, mount, normal, { watching, watch }) {
+  const { contact, backups, callAt } = analysis
+  const { at, actor, throwAt } = first
+  const feet = poseAt(actor.track, at).position.setZ(0).sub(mount)
+  const range = Math.hypot(feet.x, feet.y)
+  const limit = cornerLimit(aspect)
+  const pan = clamp(Math.atan2(feet.x, feet.y), -limit, limit)
+  const slope = Math.atan2(1 - mount.z, range)
+  const share = 0.078 / Math.max(1, boxAspect / aspect)
+  const height = Math.atan2(1.85 - mount.z, range) - Math.atan2(-mount.z, range)
+  const tight = 2 * Math.atan(Math.tan(height / 2) / share)
+
+  // Blend into the glove over the descent and back to the existing throw
+  // plan by the time the ball is on its way. Keep the lead runner's shot
+  // when he and the fielder have to share the picture.
+  const open = throwAt == null ? Infinity : Math.max(at + 1.25, throwAt + 0.55)
+  const goals = planPath(contact, play.duration, t => {
+    const { target, fov } = normal(t)
+    const aim = target.sub(mount)
+    const close = ease(t, Math.max(contact + 0.25, at - 2.5), at - 0.12)
+      * (1 - ease(t, at, open)) * (1 - (watching?.(t).weight ?? 0))
+    const yaw = lerp(Math.atan2(aim.x, aim.y), pan, close)
+    let tilt = lerp(Math.atan2(aim.z, Math.hypot(aim.x, aim.y)), slope, close)
+    // A very high popup normally stays on the caller. Split the angle
+    // with the ball so both remain visible without a huge change of scale.
+    if (analysis.isHighPopup && t < at) {
+      const b = ballAt(play.ball, t).sub(mount)
+      const elevation = Math.atan2(b.z, Math.hypot(b.x, b.y))
+      tilt = Math.max(tilt, lerp(slope, elevation, 0.46))
+    }
+    return [yaw, tilt, lerp(Math.log(fov * Math.PI / 180), Math.log(tight), close)]
+  })
+  const pointing = t => glide(goals, t, 0.36)
+
+  // Fit the actual ball against the smoothed view, including at the top
+  // of its flight and off-axis in the corners. Keep both routes on a chase.
+  const follow = Math.min(at - 0.4, callAt ?? Infinity, backups.length ? contact + 1 : Infinity)
+  const lens = planPath(contact, play.duration, t => {
+    const [yaw, tilt, zoom] = pointing(t)
+    const points = [ballAt(play.ball, t)]
+    // Hold the last runner briefly as the smoothed pan hands off to
+    // the next one, so he stays visible through his last step.
+    if (watch && t >= at + 0.25) {
+      for (const time of [t, t - 0.12]) {
+        const runner = watch.at(time)?.runner
+        if (runner) points.push(runner.setZ(1))
+      }
+    }
+    if (t >= follow && t <= at + 0.1) {
+      for (const man of [actor, ...backups]) {
+        const p = poseAt(man.track, t).position.setZ(0)
+        points.push(p, p.clone().setZ(2.1))
+      }
+    }
+    let need = 0
+    for (const point of points) {
+      const { x, y, z } = point.sub(mount)
+      const along = x * Math.sin(yaw) + y * Math.cos(yaw)
+      const depth = along * Math.cos(tilt) + z * Math.sin(tilt)
+      const across = x * Math.cos(yaw) - y * Math.sin(yaw)
+      const high = z * Math.cos(tilt) - along * Math.sin(tilt)
+      need = Math.max(need, Math.abs(across) / aspect / depth, Math.abs(high) / depth)
+    }
+    return [Math.max(zoom, Math.log(2 * Math.atan(need / 0.8)))]
+  })
+
+  // Work in log angles so the same rate feels as smooth on a long lens.
+  // Look both ways to open early for peaks and settle gently after them.
+  const step = 1.35 * PATH_STEP
+  const rows = lens.values
+  for (let i = 1; i < rows.length; i++) rows[i][0] = Math.max(rows[i][0], rows[i - 1][0] - step)
+  for (let i = rows.length - 2; i >= 0; i--) rows[i][0] = Math.max(rows[i][0], rows[i + 1][0] - step)
+  return t => {
+    const [yaw, tilt] = pointing(t)
+    const target = new V(Math.sin(yaw), Math.cos(yaw), Math.tan(tilt)).multiplyScalar(range).add(mount)
+    const width = Math.exp(glide(lens, t, 0.4)[0]) * 180 / Math.PI
+    // Respect the first High Home lens at the cut.
+    const initial = HIGH_FOV.contact * Math.max(1, boxAspect / aspect)
+    const fov = lerp(Math.min(initial, width), width, ease(t, contact + 0.25, contact + 0.9))
     return { position: mount.clone(), target, fov }
   }
 }
@@ -1282,12 +1369,11 @@ export function framing(play, t, shot, aspect, events, { base = 27.432, park, or
           .copy(target)
           .addScaledVector(new V(camSide * 8.2, -5.8, 3.1 + early * 1.1), Math.max(1, 1.35 / aspect) * room)
       } else if (event.base === 1 || (!event.base && bag.x > 6 && bag.y > 10)) {
-        // Play at 1st base: MLB Camera 1 (Low Third) from the third-base dugout
-        // side looking across the diamond so the first baseman's front/glove,
-        // the incoming throw, the bag and the runner stay clear of the
-        // first-base coach (#547).
-        position.set(-0.825 * d, 0.31 * d, 2.8)
-        fov = (14.5 + 11 * early) * Math.max(1, 1.45 / aspect)
+        // Look down across first from above the third-base dugout. The
+        // extra height separates the two cleats on the bag. Keep room
+        // for the feed, then fill more of a phone screen at the catch.
+        position.set(-0.825 * d, 0.31 * d, 13)
+        fov = (13.75 + 11.75 * early) * Math.max(1, (1.1 + 0.35 * early) / aspect)
         return { position, target, fov }
       } else {
         // Play at 3rd base (or off-bag tag): broadcast foul-line angle from the

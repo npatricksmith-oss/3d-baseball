@@ -253,6 +253,8 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
         .collect()
 }
 
+mod break_cache;
+
 /// How far a pitch's movement at the plate may be from the batter's picture of its type: SD
 /// across and in height, m, for each arsenal pitch (agent-models §3.3, the prior of the break
 /// deviation). Not a parameter: it is what the errors his picture starts with (`ModelError`,
@@ -265,6 +267,10 @@ pub fn draw_offsets(p: &PitcherAttrs, arsenal: &[ArsenalPitch], e: &ModelError, 
 /// directions [E] until 2026-12-06, which left him a quarter too sure of where a pitch would
 /// cross side to side (plate-discipline note §40).
 pub fn break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
+    break_cache::get(mu, sc)
+}
+
+fn compute_break_doubt(mu: &Matchup, sc: &Scouting) -> Vec<batter::BreakDoubt> {
     let own = ReleaseNoise::new(0.0, 1.0, 1.0);
     let e = mu.model_error.unwrap_or(ModelError { spin_axis_deg: 0.0, spin_rate_rel: 0.0, efficiency: 0.0, speed: 0.0 });
     sc.types

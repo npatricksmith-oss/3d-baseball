@@ -84,6 +84,13 @@ const LONG_HEM = -0.45
 // How deep the folds above an open hem are, and how much lower the hem is at the heel, m.
 const HEM_FOLD = 0.005, HEM_HEEL = 0.042
 
+// How far above and below the kneecap the cloth turns from the thigh to the shin, m. With 14 cm
+// a bent leg was a hose with no knee.
+const KNEE_BEND = 0.05
+// How far the cloth below the seat hangs behind the thigh, m.
+const SEAT_SLACK = 0.014
+// How far the kneecap stands out in front, m.
+const KNEECAP = 0.007
 export function trousers(parent, style, kit, side, tapered = false) {
   const hem = style.socks ? -0.144 : LONG_HEM
   function cut({ add, loft, seam }) {
@@ -186,6 +193,9 @@ export function trousers(parent, style, kit, side, tapered = false) {
     const drapeLeg = (v, theta) => {
       seat(v, theta)
       const depth = Math.cos(theta)
+      // Below the seat the cloth hangs down to the back of the thigh. It went in under the
+      // buttock as tights do, and the seat stood out sharply in the side view.
+      if (!kit.umpire) v.x += SEAT_SLACK * Math.max(0, depth) ** 2 * ease(v.z, 0.1, 0.27) * (1 - ease(v.z, 0.3, 0.385))
       if (open && v.z < hem + 0.2) {
         const height = v.z - hem
         const stack = Math.sin(190 * height + 1.6 * Math.sin(theta + 0.9)) * (1 - ease(height, 0.03, 0.13)) * ease(height, 0, 0.012)
@@ -197,13 +207,17 @@ export function trousers(parent, style, kit, side, tapered = false) {
       }
       const wave = Math.sin(118 * v.z + 3 * Math.sin(theta) + 2 * depth)
       const fold =
-        0.006 *
+        0.0035 *
         wave *
         (1 - Math.abs(Math.sin(theta)) ** 6) *
-        (1 - ease(Math.abs(v.z), 0.092, 0.19)) *
-        (0.75 + 0.25 * depth)
+        (1 - ease(Math.abs(v.z), 0.06, 0.14)) *
+        // The folds are behind the knee. On its front the cloth is tight: folds there made the
+        // outline of a bent leg wavy, as a stuffed hose.
+        ease(depth, -0.35, 0.6)
       v.x += depth * fold
       v.y += Math.sin(theta) * fold
+      // The kneecap, under the cloth.
+      v.x -= KNEECAP * Math.max(0, -depth) ** 2 * Math.exp(-(((v.z - 0.008) / 0.034) ** 2))
     }
     loft(cloth(kit.pants, hem - 0.03, 0.512), rows, 24, drapeLeg)
     if (kit.cut === 'pins' && kit.pants === kit.primary)
@@ -222,8 +236,8 @@ export function trousers(parent, style, kit, side, tapered = false) {
     )
   }
   const bones = garment(parent, cut, 4, ({ x, y, z }) => {
-    const low = 1 - ease(z, -0.14, 0)
-    const high = ease(z, 0, 0.14)
+    const low = 1 - ease(z, -KNEE_BEND, 0)
+    const high = ease(z, 0, KNEE_BEND)
     // The middle of the seat stays with the belt, so that a stride does not open it.
     const rear = ease(x, 0.04, 0.13) * (1 - ease(Math.abs(y + side * MIDDLE), 0.02, 0.13))
     const belt = ease(z, 0.262 - 0.03 * rear, 0.43 - 0.085 * rear)
@@ -261,6 +275,11 @@ const digits = [
   [[-1, 0.38], [-0.62, 0], [0.62, 0], [1, 0.38], [1, 1.65], [0.62, 2], [-0.62, 2], [-1, 2.35], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.35], [0.62, 2], [-0.62, 2], [-1, 1.65], [-1, 0.38]],
 ]
 digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
+// A quarter of the height of a digit in the shirt's pattern. On the back of a man of 1.90 m the
+// pattern is drawn 1.28 times as high, so a digit with its outline is 21 cm, as the 8 inch
+// (20.3 cm) numbers of real shirts. With 0.043 a digit was 25 cm high and narrow, and the
+// number ended near the belt.
+const DIGIT_HIGH = 0.036
 function number(add, value, mirror, kit, shirt, top = 0.423) {
   const string = String(value)
   const paths = []
@@ -270,7 +289,7 @@ function number(add, value, mirror, kit, shirt, top = 0.423) {
     if (digit === '1') strokes.push([[-0.94, 4], [0.94, 4]])
     if (digit === '3') strokes.push([[-0.39, 2], [0.77, 2]])
     for (const points of strokes)
-      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - 0.043 * y]))
+      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - DIGIT_HIGH * y]))
   }
   sew(add, paths, [
     [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
@@ -679,23 +698,41 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
       oval(ivory, ...badge(0, 0.19, 0.01), 0.004, 0.007, 0.007)
     }
     if (style.number != null) jerseyBack(add, style, mirror, kit, shirt, catcher)
-    if (catcher) chestProtector({ loft, seam, oval }, kit, false)
+    if (catcher) chestProtector({ loft, seam, oval }, kit, false, shirt)
   }
   // In wide shots the Field mesh already supplies the shirt and belt.
-  const draw = far ? (tools) => chestProtector(tools, kit, true) : jersey
+  const draw = far ? (tools) => chestProtector(tools, kit, true, shirtRows(true)) : jersey
   // Anchor the hem to the belt. As the arm reaches, let the panel
   // above the ribs follow its own shoulder without shifting the collar.
   // Between the two, the cloth follows the back at LOIN and RIBS.
   const weights = ({ x, y, z }) => {
-    // Over the belly it stays with the belt for longer, so that it folds under the ribs
-    // when he bends, not over the belt. A catcher's pad holds his shirt flat there.
+    // Toward the front it stays with the belt for longer. A catcher's pad holds his shirt
+    // flat there.
     const belly = catcher ? 0 : 0.055 * ease(-x, 0.02, 0.11)
+    const front = catcher || far ? 0 : ease(-x, 0.02, 0.11)
     // From far away there is only the pad, which is stiff down to its edge.
     const hem = far ? 0.055 : 0
-    const [low, middle, high] = [ease(z, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(z, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(z, 0.28 + 0.4 * belly, 0.41)]
-    const lift = ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
+    // A shoulder panel of a man who stands is `STANDS` below its place in the pattern, and the
+    // cloth that it holds is lower by its share of that. The bones of the back hold each
+    // point by that height, where it is on the man. By its height in the pattern, the cloth
+    // at the side of the chest went with the top of the chest, and the cloth at the same
+    // height in the middle went with the ribs, so the two did not bend at the same height.
+    const reach = panelReach(y, z)
+    const stood = z + STANDS * reach
+    const zones = [ease(stood, 0.088 - hem + 0.4 * belly, 0.19 - hem + belly), ease(stood, 0.17 + 0.8 * belly, 0.29 + 0.6 * belly), ease(stood, 0.28 + 0.4 * belly, 0.41)]
+    // On the front, each bone lets go of the cloth at an even rate from its own height to the
+    // height of the next bone (`FRONT`). When a man bends forward, the front of his shirt is
+    // 10 cm shorter. With a short change from one bone to the next, half of that was in 5 cm
+    // of cloth below the chest: one hard shelf across the shirt.
+    const ramp = (k) => Math.max(0, Math.min(1, (stood - FRONT[k]) / (FRONT[k + 1] - FRONT[k])))
+    const even = [ramp(0), ramp(1), ramp(2)]
+    const [low, middle, high] = zones.map((zone, k) => zone + (even[k] - zone) * front)
+    // A panel turns with the top of the chest, so it holds no more than the top of the chest
+    // does. The rest of its share is in the shape of the cloth (`shapeJersey`).
+    const lift = Math.min(reach, high)
     return [1 - low, low * (1 - middle), middle * (1 - high), high - lift, y < 0 ? lift : 0, y > 0 ? lift : 0]
   }
+  const shaped = (point) => { const w = weights(point); return panelReach(point.y, point.z) - w[4] - w[5] }
   const [hem, loin, ribs, body, left, right] = garment(parent, draw, 6, weights)
   body.parent.name = 'jersey'
   const { geometry } = body.parent
@@ -703,7 +740,7 @@ export function uniform(parent, style, kit, catcher, mirror, far = false) {
   // The cloth over a shoulder (shoulder.js) starts on it, and moves with it there.
   const rings = fineTop(kit.cut === 'yoke' ? splitAt(shirtRows(catcher), YOKE_Z) : shirtRows(catcher))
   const pattern = far ? null : geometry.attributes.position.array.slice()
-  shapeJersey(geometry, style.body, catcher, shirtRows(catcher))
+  shapeJersey(geometry, style.body, catcher, shirtRows(catcher), shaped)
   const shirt = far ? null : { at: clothAt(geometry, pattern, rings.map((row) => row[0])), weights, bones: [hem, loin, ribs, body, left, right] }
   if (shirt) cutArmholes(geometry, pattern, rings, shirt, shirtRows(catcher))
   const folds = !kit.umpire && !catcher ? jerseyFolds(body.parent) : null
@@ -835,7 +872,15 @@ const FLAT_BACK = 2.7, FLAT_CHEST = 2.5
 // Half the width of the shirt at the points of the shoulders, before the build of the man.
 const SHOULDER_END = 0.2
 
-function shapeJersey(geometry, body, padded, rows) {
+// The heights on the front of the shirt where the belt, the loin, the ribs and the top of the
+// chest each hold all of the cloth.
+const FRONT = [0.1, 0.19, 0.27, 0.45]
+// The cloth that a shoulder panel holds, by its place in the pattern, and how far a panel of a
+// man who stands is below its place in the pattern (the pattern has the shoulders high).
+const STANDS = -0.077
+const panelReach = (y, z) => ease(z, 0.29, 0.487) * ease(Math.abs(y), 0.058, 0.196)
+
+function shapeJersey(geometry, body, padded, rows, shaped = () => 0) {
   const p = geometry.attributes.position
   const rowAt = (z) => {
     const found = rows.findIndex((row) => row[0] >= z)
@@ -847,6 +892,7 @@ function shapeJersey(geometry, body, padded, rows) {
   for (let i = 0; i < p.count; i++) {
     let x = p.getX(i), y = p.getY(i)
     const z = p.getZ(i)
+    const stays = shaped({ x, y, z })
     // The corners of the oval go out. The middle of the back, of the chest and of each side stay.
     const square = ease(z, 0.2, 0.36) * (1 - ease(z, 0.505, 0.55))
     if (square > 0) {
@@ -905,7 +951,7 @@ function shapeJersey(geometry, body, padded, rows) {
     // A catcher's pad lies on the front of the shirt: no folds there.
     const valley = padded && x < 0 ? 0 : foldValley(x, side, z)
     const loose = 1 - FOLD * valley + blouse
-    p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end)
+    p.setXYZ(i, (x * depth + shape) * loose, y * width * flank * loose, z - drop - 0.5 * end + stays * STANDS)
   }
   geometry.computeVertexNormals()
 }
