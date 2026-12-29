@@ -275,6 +275,11 @@ const digits = [
   [[-1, 0.38], [-0.62, 0], [0.62, 0], [1, 0.38], [1, 1.65], [0.62, 2], [-0.62, 2], [-1, 2.35], [-1, 3.62], [-0.62, 4], [0.62, 4], [1, 3.62], [1, 2.35], [0.62, 2], [-0.62, 2], [-1, 1.65], [-1, 0.38]],
 ]
 digits[9] = digits[6].map(([x, y]) => [-x, 4 - y])
+// A quarter of the height of a digit in the shirt's pattern. On the back of a man of 1.90 m the
+// pattern is drawn 1.28 times as high, so a digit with its outline is 21 cm, as the 8 inch
+// (20.3 cm) numbers of real shirts. With 0.043 a digit was 25 cm high and narrow, and the
+// number ended near the belt.
+const DIGIT_HIGH = 0.036
 function number(add, value, mirror, kit, shirt, top = 0.423) {
   const string = String(value)
   const paths = []
@@ -284,7 +289,7 @@ function number(add, value, mirror, kit, shirt, top = 0.423) {
     if (digit === '1') strokes.push([[-0.94, 4], [0.94, 4]])
     if (digit === '3') strokes.push([[-0.39, 2], [0.77, 2]])
     for (const points of strokes)
-      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - 0.043 * y]))
+      paths.push(points.map(([x, y]) => [centre + 0.036 * x, top - DIGIT_HIGH * y]))
   }
   sew(add, paths, [
     [0.019, 0.0037, kit.numeral ? kit.trim : kit.dark],
