@@ -98,6 +98,7 @@ const ABOVE = 0.0015
 const AROUND = 96, ON_SLEEVE = 4, ACROSS = 9
 // How far the cloth goes on past the edge of the armhole, in the colour of the shirt.
 const LAP = 0.006
+const SINK = 0.002
 // A pinstripe: every sixth column, as on the sleeve below, and this wide and this far above the cloth.
 const STRIPE = 0.0013, STRIPE_ABOVE = 0.0008
 
@@ -177,8 +178,11 @@ export function shoulderCloth(parent, shirt, side, wide, tint, seam, pins) {
     // The cloth goes on a little past the edge of the armhole, flat on the shirt. The edge of
     // the shirt is made of straight pieces and the edge of this cloth is a curve: where the two
     // only met, a line of light showed between them.
+    // Its last edge goes down into the shirt. Flat above the shirt, it left a slit below it:
+    // from behind and to the side, the eye went under the edge and through the armhole, and a
+    // thin line of the field showed beside the name on the back.
     for (const far of [0, LAP]) {
-      points.push(end.clone().addScaledVector(flat, -far))
+      points.push(end.clone().addScaledVector(flat, -far).addScaledVector(hole.normal, far ? -(ABOVE + SINK) : 0))
       normals.push(hole.normal)
       tints.push(new Color().setFromVector3(hole.color))
       skins.push([...trunk, 0])

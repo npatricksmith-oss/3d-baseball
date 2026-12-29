@@ -1954,6 +1954,62 @@ the poses of most moves the two shoulders are as high as the base of the neck, 7
 stands, so the shoulders look square. The crown of the cap is a round dome. The far body does not match the near
 body.
 
+## Shoulders in play, batter's helmet, trousers, the name on the back, the shirt over the belt
+
+From a fresh checker's list (11 sheets of our model beside 24 photos of real players, project files, reference
+only), each item then looked at and measured on the model.
+
+- **Shoulders in play** (`shoulderSettle`, `settleArm` in `arms.js`; `rig.js`). A pose has its two shoulder joints
+  level with the base of the neck: measured on 12 moments of a game, the middle of the shoulders was 0 cm below the
+  neck joint (batter, runner, fielder, catcher, thrower), and 3.5 cm for a pitcher in the set position. Only a man
+  who stands at ease had them where a man's shoulders are, 6.9 cm lower (12.6% of the trunk; ANSUR II has the
+  acromion 8 cm below the cervicale). So each man in a play had his shoulders up at his jaw and no neck: a batter in
+  his stance and a runner from the front were the plainest. The drawn shoulder now goes down the trunk to that
+  level when the upper arm is low, and less and less as the arm comes up (none from 120 degrees), because a
+  raised arm takes its shoulder up. The tilt between the two shoulders stays. Nothing in the pose changes: the hand,
+  the wrist and the palm stay exactly where the arm solver put them, so each catch, tag, grip and release is as it
+  was. Only the elbow moves.
+  - *Trials that failed.* (1) The same move inside `shoulderCap`: the arm solver turns the whole arm about the
+    hand, so each mitt and glove turned 6 degrees and moved 2 to 3 cm, and tests of catches, exchanges and dives
+    failed. (2) The shoulder straight down after the solve: a hand above the shoulder got a straighter arm (35
+    degrees of bend became 18 at a release) and a hand below it a more bent one; 1 cm from shoulder to wrist is 16
+    degrees on a straight arm. Now the shoulder goes round the wrist at the distance it had. An arm bent more than
+    50 degrees can bend up to 29 degrees more. (3) A man who bends low for an underhand toss had his forearm 1 cm
+    from his thigh: the elbow does not go nearer to a leg than it was, or than 19 cm between the two bones.
+  - *Limits.* A man who slides or dives keeps the shoulders of his pose (no move when the trunk is less than 27
+    degrees from level, all of it from 49 degrees): the tags on a head-first slider are fitted to his sleeve. When a
+    pose has its shoulders above the neck, the move is the at-ease amount and not more, so a reach above the head
+    is as it was. The amount for an arm is recorded with its drawn elbow, so a pose that is drawn two times gives
+    the same shoulders.
+- **Batter's helmet** (`headgear` in `head.js`). It had two ear flaps, a cap's button on top and a cap's rows of
+  stitches on the brim, and each ear hole was a round knob. It has one flap now, on the side of the front shoulder,
+  which is toward the pitcher (a batter is built with that side on +X and the rig is turned over for the other
+  hand). On the other side the edge goes above the ear and down behind it to the nape. The ear hole is flat and
+  only on the flap. A catcher's helmet keeps its shape.
+- **Pale patches on the trousers** (`athlete.js`). The base body's legs (`Leggings`) are drawn in the colour of the
+  trousers with a smooth surface. They came out through the trousers in the fold of the hip when a man lifted his
+  knee or went down (pitcher, catcher, dive). The trousers, socks and shoes are a closed surface, so those legs are
+  not drawn, as the base body's shirt is not.
+- **The name on the back** (`jerseyBack` in `uniform.js`). A long name was 30 cm wide and its first and last letters
+  went into the armholes, where the cloth of the shoulder begins. It is 21 cm at the most, between the armholes.
+- **A slit beside the name** (`shoulder.js`). The last edge of the cloth over the shoulder lay 1.5 mm above the
+  shirt. From behind and to the side the eye went under it and through the armhole, and a thin line of the field
+  showed. The edge now goes down into the shirt.
+- **The shirt over the belt** (`shirtRows` in `uniform.js`). The cloth came out over the top of the belt in 5 mm of
+  height, and that slope went through the wall of the belt in a line of teeth, seen from below when a man leans away
+  in a throw. It comes out in 1.5 mm now, as a ledge. At the sides the cloth was inside the top of the belt: it is 5
+  mm wider there.
+
+**Checked and not changed:** the checker's "glove arm through the body" in the outfield throw is the glove tucked at
+the hip. The side profile of a man who stands: seat 2 cm behind the belt, chest 26.8 cm deep, waist 27.8 cm.
+
+**Still different:** the catcher's pad stands off his upper chest and its back harness is thick; the collar opening
+is wide with a large piece of undershirt; the helmet has a ledge above its brim; trousers in moves have no knee; the
+far body does not match the near body. A second fresh checker (12 sheets, 36 photos) put first the cloth of the
+shoulder and armpit with a raised arm (a crumpled patch, a ridge from the collar to the shoulder), then the catcher's
+gear, the heavy build's flat chest and wide collar opening, and bent legs without a knee. A trial of back pockets as
+a slit with two welts did not show from behind and was taken out.
+
 ## The far body
 
 A man who is less than about a ninth of the picture's height is drawn as the far body: one simple shape with a colour
