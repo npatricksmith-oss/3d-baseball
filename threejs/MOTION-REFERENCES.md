@@ -1787,11 +1787,52 @@ The folds are valleys of up to 8 mm, so nothing under the shirt comes through, a
 flat. The shoulder blades show 4 mm, not 7 mm. This is **by eye** against the photos; real cloth moves, and ours does
 not.
 
+**Looser cloth, collar and eyes (second group).** Folds of 8 mm did not show on dark cloth in soft light. The folds
+are now up to 15 mm deep (`FOLD` 0.09) and the cloth's own colour is 30% darker at the bottom of a fold (`FOLD_SHADE`,
+`foldValley`; the trim, the number and the letters keep their colour, and a catcher's pad has no folds). The roll of
+cloth over the belt stands 1.5 cm out at the front and the back and half of that at the sides, where the forearms
+hang (`BLOUSE` 0.1): on the photos a tucked shirt hangs over the top of the belt.
+
+The top of the shirt, its piping and the undershirt inset were level, 2 cm above the undershirt's neckband at the
+throat, because only the neckband was made lower at the throat on 28 December. The line of the collar on the neck
+was flat, and the two top corners of the inset showed as dark points on the skin at the sides of the neck. Now all
+three stay below the top edge of the neckband (`belowNeckband`, `uniform.js`), so the undershirt is a round crew neck
+that goes under the collar at the sides.
+
+The iris of the eye picture (`public/models/eyes.webp`) was a saturated red. It is brown now.
+
+**Shoulders, collar, trousers and eye black (third group).** A fresh checker, with 19 photos, ranked the faults that
+were left. Its sizes from pixels were checked on the surface of the model before a change: the standing arms are 7 to
+11 degrees out from the trunk, as on the photos, and did not change.
+
+- **Shoulders.** A trial made the top of the sleeve head lean 3 cm to the neck and put the end of the shirt down into
+  it. From the front and the back the shoulder was rounder, but from the front quarter and the side the corner of the
+  shirt on the shoulder showed above the sleeve head as a pointed flap. It is out. Shirt and sleeve are two pieces
+  that overlap; the next step is one connected cloth over the shoulder.
+- **Collar and neck.** The collar and the neckband are 6 to 7 mm nearer the neck at each side, and the neck base is
+  0.7 cm wider at each side (`NECK_SLOPE`; 1.2 cm gave a cone of bare neck in a wide collar). The top edge of the
+  neckband turns in to the neck. The collar stays below the neckband only at the front (`belowNeckband`): at the
+  sides and the back the neckband is inside the collar, because a neckband above the collar showed from the side as
+  a dark flap. From the top of the V to the side of the neck the piping goes round the edge of the shirt. Below the collar the skin of the base model goes out to the shoulders at the height
+  of the collar's own edge, and points of the collar came out through it at the sides of the neck; that part of the
+  skin is 2 cm lower now (`NECK_UNDER`, `athlete.js`).
+- **Trousers.** An open leg was as wide at the hem as at the calf (53 cm round) and ended in a level edge 8 cm above
+  the ground: a pipe. Now it is 46 cm round at the hem, the hem is 4 cm lower at the heel than on the laces
+  (`HEM_HEEL`), and the cloth above it lies in folds 5 mm deep (`HEM_FOLD`). Trousers to the knee and a hitter's
+  tapered leg did not change.
+- **Eye black.** The marks under the eyes on three of the skin pictures were 2.2 cm high with hard edges. They are
+  about 1.4 cm high now, with soft edges, and the skin shows through a little.
+- **Shoes** use the smooth material. With the weave of the cloth they looked knitted.
+- **Side piping.** A fold on the line of the side piping was deeper than the cloth between its two nearest columns
+  of points, and the piping showed in short pieces. The folds stay off that line now (`foldValley`).
+
 **Still different:**
 
-- The folds of the shirt are small and do not move, and the trousers have none.
-- Face, hands, shoes, gloves and catcher's gear are not compared with the photos yet.
-- The far body is a simple shape for men who are small in the picture.
+- The folds of the shirt and the trousers do not move.
+- The cap, the catcher's pad, the lower leg in high socks and the hands are not corrected yet.
+- The far body has no name, buttons, stripes or face.
+
+The hard fold between sleeve and chest was a step, not light: the front of the sleeve head stood 2.5 cm in front of the chest beside it (shirt 9 to 10 cm in front of the middle at 16 to 18 cm from the middle line, sleeve 11 cm), and its back was 1 cm inside the back of the shoulder. The sleeve head is now 1.4 cm farther back (`HEAD_BACK`, `rig.js`), so its front is level with the chest. Two trials that changed only the light (normals of the sleeve and of the shirt at the join) gave no visible change and are out.
 
 A trial that held the chest and the back flat into a deeper sleeve head, to hide the fold between sleeve and chest, made a lump at each side of the chest. It is out.
 
