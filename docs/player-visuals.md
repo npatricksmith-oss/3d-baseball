@@ -18,6 +18,8 @@
 
 Use the player’s height, build, proportions and handedness consistently in the simulation and the viewer. Model 2 supplies the skeleton. Establish its size once. Preserve its joint offsets, bone lengths and original skin weights through the play. The root can travel and the joints can turn. A change of camera or uniform must leave the same player in the same pose.
 
+For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the same fielder at quarter speed.
+
 ## 2. Movement and equipment
 
 A target describes an attempt. Plan the turn, step or dive that would put the body in position. Let joint rotations carry the hands and feet. Keep the glove attached to the hand, the bat in the grip and a held ball in the pocket or fingers. Solve constraints together, including any foot that must stay planted. If the player falls short, the ball can get by him.

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Group, Vector3 } from 'three'
+import { Box3, Group, Skeleton, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { baseBody } from './athlete.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
+import { bodyProportions, buildIndividualBody } from './rigid-body.js'
 import { umpires } from './umpires.js'
 
 const bytes = Uint8Array.from(readFileSync('public/models/athlete.glb'))
@@ -88,4 +89,36 @@ test('only cleats and a fielding mitt follow the review body in both camera rang
     }
   }
   for (const role of ['batter', 1, 2, 3]) assert.ok(roles.has(role), 'missing role ' + role)
+})
+
+test('neutral bare build has a shallow lower chest, distinct neck and tapered legs', () => {
+  const source = asset.baseBody()
+  const original = source.attributes.position.array.slice()
+  const bind = scene.getObjectByName('Field').skeleton
+  const props = Object.fromEntries(Object.keys(bodyProportions({}, {})).map(key => [key, 1]))
+  const copy = new Skeleton(bind.bones.map(bone => bone.clone(false)))
+  const { geometry } = buildIndividualBody(source, bind, copy, props)
+  assert.deepEqual(source.attributes.position.array, original)
+  const pos = geometry.attributes.position
+  // Sample horizontal bands of the neutral bind mesh in metres, independent
+  // of vertex order, player selection and the recorded pose.
+  function band(y, left, right) {
+    const points = []
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i)
+      if (x >= left && x <= right && Math.abs(pos.getY(i) - y) < 0.015)
+        points.push(new Vector3().fromBufferAttribute(pos, i))
+    }
+    assert.ok(points.length, `empty section at ${y} m`)
+    return new Box3().setFromPoints(points)
+  }
+  for (const side of [-1, 1]) {
+    const chest = y => band(y, side < 0 ? -0.12 : 0.04, side < 0 ? -0.04 : 0.12).max.z
+    assert.ok(chest(1.27) <= chest(1.34) + 0.005, 'lower pec projects beyond upper chest')
+  }
+  assert.ok(band(1.51, 0, 0.13).max.x < band(1.46, 0, 0.18).max.x)
+  const width = y => band(y, 0, 0.29).getSize(new Vector3()).x
+  assert.ok(width(0.72) > width(0.51), 'thigh tapers toward knee')
+  assert.ok(width(0.36) > width(0.15), 'calf tapers toward ankle')
+  geometry.dispose()
 })
