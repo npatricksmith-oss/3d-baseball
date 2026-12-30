@@ -1,5 +1,11 @@
 # Player visuals: figures, motions, kit
 
+> **Change of direction · [Owner decision D28](../PLAN.md#0-purpose)**
+>
+> Each player has his own body and reach. His hands move the bat, his glove follows his hand and the ball travels with him until release. If he needs more reach, he must turn, lean, step or dive. His bones stay the same length. If he still falls short, the ball can get past him.
+>
+> This goal governs the work below. Older clips and notes document earlier approaches. Flag an impossible recorded contact instead of stretching a player to reproduce it.
+
 [Watch the 26-second fielding review](media/motion-review-4.mp4) for the ground-ball approach (0:00), the rise into a relay (0:07), the running throw (0:12), a high catch (0:18) and a close view of the glove turning for the handoff (0:23). Clip numbers refer to the previous review.
 
 [Watch the 35-second lower-body and glove review](media/motion-review-3.mp4) for right- and left-handed crow hops (0:00), a running catch into a hop (0:09), a relay (0:15), a throw on the run (0:20), the pitching stride (0:25) and both glove hands (0:31).

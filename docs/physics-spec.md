@@ -1,5 +1,9 @@
 # Physics Specification
 
+> **Change of direction · [Owner decision D28](../PLAN.md#0-purpose)**
+>
+> Players move their bodies and the equipment they hold. The ball leaves the actual hand at release. From then on, physics determines its path. Test contact against the bat or glove where the player can put it at that instant. A predicted interception point guides the fielder’s attempt and guarantees nothing.
+
 **Last updated:** 2026-10-30
 **Status:** Draft v1. Gates milestones M1 (pitch flight) and M2 (bat and contact).
 **Parent:** [PLAN.md](../PLAN.md) §6 and §13

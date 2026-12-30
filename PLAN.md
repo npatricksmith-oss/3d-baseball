@@ -1,6 +1,14 @@
 # 3D Physics-Based Baseball Management Game: Master Plan
 
-**Last updated:** 2026-10-31
+## Change of direction — simulate the players, then score the play
+
+**Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
+
+**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
+
+**Owner decision D28 · 2026-12-30.** This is the design goal for the entire game. It supersedes any earlier instruction to fit a player to a predetermined result. Existing implementations and recordings may still reflect older approximations.
+
+**Last updated:** 2026-12-30
 **Status:** Implementation. M0 (except the Unreal spike), M1, and M2 are done; M3 mechanisms are done with calibration open; the M4 walking skeleton plays full AI-vs-AI games in the CLI. Live status: [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues).
 **Sources:** [brainstorming note (2026-10-26)](./2026-10-26--physics-based-baseball-game__note.docx) · [Pass 1, Gemini](./docs/archive/PLAN-pass1-gemini.md) · [Pass 2, Claude](./docs/archive/PLAN-pass2-claude.md)
 
@@ -10,7 +18,14 @@ This is the single living plan. It merges Passes 1 and 2 and the owner's answers
 
 ## 0. Purpose
 
-> **3D players play baseball, and every outcome comes from their physical and mental attributes, never from statistical or dice rolls.**
+**The players create the play.** Every player has a body on the same 3D field. His height, weight and build define his physique. His bone lengths stay fixed during play. His perception, judgment, skill and physical limits shape what he attempts and what he can execute.
+
+1. **Move the body.** A player plants, turns, bends, reaches or changes his footing. His joints determine where his hands and feet can go. A target tells him where he wants to reach.
+2. **Carry the equipment.** His hands move the bat, his glove follows his hand and a ball he holds travels with him. His actual grip and motion at release determine where the ball starts, when it leaves and how it flies.
+3. **Let the ball go.** Once free, the ball follows physics. The moving bat, gloves, players, ground, walls and other field geometry can change its path through contact. A fielder must move his body to intercept it and secure it for a catch.
+4. **Apply the rules to what happened.** A miss, deflection, catch or throw changes what the next player can do. Possession and the order of touches decide a close play. Record those events and show them in the viewer.
+
+**The same test applies with the screen off.** The simulation must be able to explain how the player got there and what he touched, even in a background game. Computing a play ahead of playback (D8) is fine. Choosing an out first and then stretching an arm, moving a glove independently or redirecting the ball to make it fit violates D28.
 
 The human is the **manager**. They pick lineups, tactics, pitching changes, and positioning while watching the game live in 3D. Autonomous players perceive, decide, and act. Physics resolves what actually happens. Season statistics are an *output* of that process, never a target, and the league does not have to match MLB.
 
@@ -49,6 +64,7 @@ The human is the **manager**. They pick lineups, tactics, pitching changes, and 
 | D25 | **A fielder's jump at contact leans on the evidence only (owner Q84, 2026-12-01).** He leans by how far his reads (pitch location, the bat, the swing's timing) move the expected direction from the batter's average, not by where that average lies against his own line; with no useful read he stays set. Before, middle infielders leaned toward second on nearly every ball in play (play 86) | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §5.10). Q85 (owner, 2026-12-01): kept as built: every fielder leans the way his reads move the expected direction, so on a "pulled" read the corner outfielders lean toward the line | observations play 86 |
 | D26 | **A tag at home takes 0.3 s longer (owner Q86, 2026-12-01).** A tag on a runner going home takes the catcher 0.55 s from securing the ball (0.25 s at the other bases): a long throw taken often off line, and a tag swept on a sliding runner. Runners and fielders know it. Unsourced; a measurement replaces it | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §6.4, `HOME_TAG_EXTRA_S`) | [extra-base race note](docs/calibration/2026-12-01-extra-base-race.md) |
 | D27 | **League layer (owner, 2026-12-12): decisions L1–L28 in [docs/league-spec.md](docs/league-spec.md) §1.1.** 30 teams in two leagues of 15 (3 divisions of 5), MLB-style interleague; 162 games with MLB's series mix; 8-team playoffs; the human is manager and GM with per-job auto switches, no firing; an equal $100M hard cap, no revenue; cut players keep half of what is owed on the cap and enter free agency; rookie deals 3 years at the $0.5M minimum from big-league debut, clock forced at the 4th organization season; potential fixed at creation, development once a season, no rolls (D1); scouting fog with exact measurables; players-only trades first; one 20-man farm club per team with 60 real games (D3); no age-forced retirement; each CPU club's GM has his own personality (L28, owner, 2026-12-14); league state saved in one SQLite file per league with day-barrier commits and resume at the last pitch | **Decided** (owner, 2026-12-12) | docs/league-spec.md |
+| D28 | **[Players create the play](#0-purpose).** Each player's physical movement drives the equipment he holds. Free ball flight, actual contact and possession determine what the rules can call. | **Decided** (owner, 2026-12-30) | Governs simulation and presentation. Clarifies D1–D4 and D8. A reach target can guide an attempt but cannot guarantee contact. |
 
 ---
 
@@ -91,7 +107,7 @@ flowchart LR
 | Sim core | **Rust** (stable, Cargo workspace) | Engine-agnostic through a C ABI, so it links into Unreal, Godot, or Unity with no rewrite. Native speed plus `rayon` for parallel seasons. The strict compiler is valuable when AI writes most of the code, since many mistakes become compile errors instead of silent bugs. Crate boundaries can enforce D1 at compile time (§16). |
 | Deterministic math | `libm` crate (pure-Rust math functions); `f64` throughout | Same transcendental results on every platform. Rust never fuses multiply-adds implicitly. Together these make cross-platform determinism *achievable* rather than just hoped for. |
 | Sim ↔ client boundary | C ABI (`cbindgen` header), opaque handles, **FlatBuffers** blobs for timelines, state, and commands | Tiny API surface, zero-copy reads in C++, schema-versioned |
-| Presentation | **Unreal Engine 5** (C++-first, minimal Blueprints) | Best available ceiling for realistic humans and sports presentation: Motion Matching for locomotion that follows sim-driven paths, Control Rig / full-body IK to lock hands to the physical bat and gloves to physical catch points, MetaHuman tooling for varied realistic players, cinematic cameras for broadcast framing. Linux editor available. Royalty applies only above $1M revenue. |
+| Presentation | **Unreal Engine 5** (C++-first, minimal Blueprints) | Best available ceiling for realistic humans and sports presentation: Motion Matching for locomotion that follows sim-driven paths, Control Rig / full-body IK to reproduce the player’s grip and reachable contacts (D28), MetaHuman tooling for varied realistic players, cinematic cameras for broadcast framing. Linux editor available. Royalty applies only above $1M revenue. |
 | Debug visualization | **Rerun** (Rust SDK) | Log pitch trajectories, swings, beliefs, and fielder routes from the CLI and scrub through them in 3D, without involving the game engine |
 | Persistence | SQLite (`rusqlite`) | Single-file saves, queryable stats |
 | CLI | `clap`-based `sim-cli` | Cage lab, sweeps, games, seasons |
@@ -295,7 +311,7 @@ This is allowed under D1 because the tables are beliefs. It also stops AIs from 
 ### 8.7 Fielders, runners, and coordination
 - **Fielder perception:** after `Reaction`, a noisy estimate of the landing or intercept point that sharpens at a rate set by `ReadSkill`. Bad first steps and imperfect routes emerge from it.
 - **Movement:** acceleration- and turn-limited kinematics toward the current estimate, re-planned at 20–50 Hz.
-- **Capture:** the glove moves to the predicted catch point under a hand-speed limit. At the catch instant the glove pose has Gaussian error (σ from `Hands`, inflated by ball speed, late reads, reaching, short hops). Outcome is purely geometric: pocket gives a catch; rim gives a damped physical deflection; outside gives a miss. Validation: routine plays must succeed well above 98%.
+- **Capture:** the fielder tries to bring his glove to the predicted catch point. His route, footing, reach and hand speed limit where the glove actually goes (D28). Model Gaussian placement error in the attempted movement (σ from `Hands`, inflated by ball speed, late reads, reaching, short hops). Outcome is purely geometric: pocket gives a catch; rim gives a damped physical deflection; outside gives a miss. Validation: routine plays must succeed well above 98%.
 - **First base:** foot-on-bag reach volume, a stretch that trades time for distance, scoops as short-hop captures with higher σ, and a decision to come off the bag when the throw is out of reach.
 - **Throws:** ballistic solve to the receiver's target, with noise from `ArmAccuracy` inflated by rushed transfers. The receiver runs the same capture test.
 - **Coordination:** a defensive coordinator assigns primary fielder, backups, coverage, and cutoffs from **beliefs**. Mix-ups can emerge.
@@ -361,7 +377,7 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 
 - **Timeline player:** interpolates sim trajectories (ball, bat pose, player roots) at render rate. Fully decoupled from sim timing.
 - **Through M7: geometric visuals** (D13). Capsule players, a primitive bat and glove, ball trails, a strike-zone overlay, a field with lines, a scoreboard.
-- **M8 characters:** the sim drives root motion. **Motion Matching** picks locomotion poses that fit sim velocities. Authored pitching, swinging, and throwing clips are **time-warped to sim timings** (release, contact, catch). **IK** locks hands to the physical bat and gloves to physical catch points. Animation sources: Epic's free Game Animation Sample for locomotion; baseball-specific motions purchased or captured later.
+- **M8 characters:** the sim drives root motion. **Motion Matching** picks locomotion poses that fit sim velocities. Authored pitching, swinging, and throwing clips are **time-warped to sim timings** (release, contact, catch). **IK** can guide a player toward a grip or catch within his reach. The viewer must preserve the actual contact or miss recorded by the simulation (D28). Animation sources: Epic's free Game Animation Sample for locomotion; baseball-specific motions purchased or captured later.
 - **Cameras:** broadcast center-field and behind-plate views, a tracking camera on balls in play, a replay director.
 - **Overlays:** Statcast panel, pitch tunnels, spin axes, swing path, fielder routes, explanation cards (§10.3).
 - **Manager HUD/UI:** CommonUI/UMG built in C++ for AI editability. Final UI approach decided at M6.
