@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-30 · #1124 · Added a Stage 0 baseline test that measures how much player model 2 bones stretch, shift, and shear and how accurately hands, mitts, and cleats meet their contacts.
 - 2026-12-30 · #1121 · Games now use the original gray player body with current cleats and fielding gloves, with the umpires still in uniform.
 - 2026-12-29 · #1108 · The first baseman walks back to hold the runner between pitches.
 - 2026-12-29 · #1098 · Players have fuller thighs, a slightly fuller seat and a smaller belt, and they keep that shape when the camera is far away.
