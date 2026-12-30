@@ -131,8 +131,7 @@ function desk({ broken = false } = {}) {
     all: async () => [...kept.values()],
   }
   const now = { launcher: async () => reply(200, { issue: 'https://github.com/o/r/issues/7' }), told: [], timers: [], arrived: [] }
-  const page = (channel) => reportSender({
-    channel,
+  const page = () => reportSender({
     outbox,
     tell: (news) => now.told.push(news),
     timer: (work) => now.timers.push(work),
@@ -213,18 +212,20 @@ test('no message about a closed launcher uses the words of the browser', async (
   assert.match(waitingWords(null, true, 'Bad throw'), /Copy your note.*Bad throw/)
 })
 
-test('delivery in another tab acknowledges only its report to the waiting writer', async () => {
+test('a late failure cannot undo delivery by the new controller', async () => {
   const { now, page } = desk()
   const send = now.launcher
-  now.launcher = closed
-  const channel = {}
-  const writer = page(channel)
-  await writer.add({ id: 'a', at: 1, note: 'first' })
+  const delayed = Promise.withResolvers()
+  now.launcher = () => delayed.promise
+  const writer = page()
+  const first = writer.add({ id: 'a', at: 1, note: 'first' })
+  await new Promise(resolve => setImmediate(resolve))
   now.launcher = send
-  const other = page({ postMessage: data => channel.onmessage?.({ data }) })
-  await other.flush()
-  await other.add({ id: 'b', at: 2, note: 'unrelated' })
-  await writer.flush()
-  assert.deepEqual(now.arrived, ['a', 'b'])
-  assert.deepEqual(now.told.filter(news => news.sent).map(news => news.sent[0].report.id), ['a', 'a', 'b'])
+  await page().flush()
+  delayed.reject(Object.assign(new Error('closed'), { unreachable: true }))
+  await first
+  assert.deepEqual(now.arrived, ['a'])
+  assert.equal(now.told[0].sent[0].report.id, 'a')
+  assert.equal(now.told.some(news => news.waiting || news.refused), false)
+  assert.equal(now.told.at(-1).delivered, 'a')
 })

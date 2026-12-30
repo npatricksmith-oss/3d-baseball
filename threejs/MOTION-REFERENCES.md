@@ -386,9 +386,9 @@ and 90° the pitcher.
 
 The shoulders used to stay shut and then whip round after the hips, with the
 front leg still bent. The trunk was twisted more than 55° in about 130 pictures
-of each game tested. That no longer happens. What is still off: the shoulders
-are about 10° behind the study at contact, because the hands must stay on the
-simulation's bat, and the head still moves about 15 cm back from the plate and
+of each game tested. That no longer happens. In this replay comparison the shoulders
+lagged the study by about 10° at contact. The older viewer fitted the hands to a
+recorded bat path. The head moved about 15 cm back from the plate and
 in again as the hands come through.
 
 The clips are 27 MLB swings and misses (13 left-handers, 14 right-handers) and
@@ -548,8 +548,8 @@ The reference pitch takes about 0.7 s from the top of the lift to release.
 [The delivery](./delivery.js) adapts those poses to the current skeleton.
 The hips start turning before foot strike. The chest follows, then the upper
 arm turns as the elbow opens. Shoulder and elbow angles guide the hand.
-The body leans toward the recorded release point and the hand reaches that
-point at time zero. The ball follows its original recorded flight.
+At time zero compare the hand with the first recorded ball sample.
+Measure any gap and preserve the recorded flight.
 
 The lead foot stays planted from 0.14 s before release until the back foot
 is down. The next section has the finish.
@@ -727,9 +727,8 @@ an arm 46, 32 and 15° above level goes with a trunk leaned 34 ± 8, 30 ± 9 and
 24 ± 11° to the glove side. The upper arm stays close to square to the trunk.
 The viewer had this the wrong way round: sidearm pitchers leaned 41 to 42°,
 and high arms 25 to 29°. Now an arm 15° above level has a lean of about 17°, one
-at 32° has 23° and one at 46° has 29°. The hips and the front foot go to the side
-of his throwing arm as far as that lean needs to bring the hand to the recorded
-point.
+at 32° has 23° and one at 46° has 29°. Check the hip and foot positions along
+with the hand at release. A torso lean changes the reach available to the arm.
 
 Not shown: a slide step with the bases empty (1 of the 53 pitchers), and a
 style copied from a real pitcher.
@@ -1361,8 +1360,8 @@ and stopped at different moments. The swinging foot went in an arc and the knee 
 hand went through points in space and the elbow followed, so it could turn over in one frame.
 
 **What the viewer does.** On a step, the angles of the leg come first and the shoe follows from them. On a
-throw, the angles of the shoulder and the elbow come first and the hand follows. A small correction
-puts the hand on the ball at the recorded release, and he stands where that correction is small. The feet on the ground stay where they were planned.
+throw, the angles of the shoulder and elbow come first and the hand follows.
+Check the hand at release together with the planted foot. Measure any miss against the recording.
 
 **From the game, not changed.** Where and when he catches and throws, his place and his speed.
 

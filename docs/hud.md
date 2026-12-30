@@ -16,7 +16,7 @@ Carried over from the park plan: the lead builds alone in short sessions, shows 
 
 - **Everything shown is read from the sim,** never counted in the client: the score, the line score and the batters' lines from `bb_game_box_score` (statistics are functions of the event log, invariant 6); names, numbers and positions from `bb_game_roster`; the pitch's speed, type and plate location from the timeline. If a figure the HUD needs is not exported (the pitcher's pitch count, the pitch's type), it is added as a read-only export under the players plan's rule (Q21): digests unchanged, one ledger line.
 - **A HUD apart from the game mode.** New `client/Source/BaseballClient/BbHud.cpp` holds the panels; each panel is a small function over one plain struct of what to show, so the director fills structs and never draws.
-- **One place for the look.** Panel colours, sizes and the clubs' colours come from `client/Source/BaseballClient/BbLook.h`. The clubs' names and short forms come from [player-visuals §5](player-visuals.md#5-proposed-by-the-lead-for-the-owner-to-overrule).
+- **One place for the look.** Panel colours, sizes and the clubs' colours come from `client/Source/BaseballClient/BbLook.h`. The clubs' names and short forms come from [player-visuals §5](player-visuals.md#5-exhibition-uniforms).
 - **Canvas drawing,** scaled from a 720-line layout as now. No widget assets.
 - **The scoreboard in the park keeps working** and must agree with the bug: both read the same box score.
 

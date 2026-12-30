@@ -8,7 +8,6 @@ import secrets
 import signal
 import stat
 import subprocess
-import time
 from threading import Condition, Lock
 
 from threejs_files import directory
@@ -64,8 +63,6 @@ class Live:
         self.process = process
         self.gone = gone  # What to say when it has stopped.
         self.token = secrets.token_hex(8)
-        self.owner = None
-        self.protected_until = float("inf")  # Still opening.
         self.lock = Lock()
 
     def read(self):
@@ -137,26 +134,24 @@ class Jobs:
         if not live.opening.endswith(b"\n"):
             self.end(kind)
             return None
-        live.protected_until = time.monotonic() + 30  # Allow the viewer to claim the game.
         return live
 
-    def start_practice(self, command, root, env):
-        game = self.start("practice", "The practice game has stopped. Start a new one from the Hub.",
-                          command, root, env)
-        return game and {**json.loads(game.opening), "token": game.token}
-
-    def start_managed(self, command, root, env):
-        """Begin a league game, or go on with it. The save keeps it, so it can stop at any time."""
-        game = self.start("practice", "The game has stopped. It is saved: go back to the Hub to go on with it.",
-                          command, root, env)
+    def start_game(self, name, command, root, env, practice=False):
+        gone = ("The practice game has stopped. Start a new one from the Hub." if practice else
+                "The game has stopped. It is saved: go back to the Hub to go on with it.")
+        game = self.start("practice", gone, command, root, env)
         if not game:
-            return None
-        opening = game.opening.strip()
-        if opening == b'{"changed":true}':  # Today's simulator plays this game in another way.
+            raise LeagueError("Could not open the game. Reopen the league and try again.")
+        snapshot = json.loads(game.opening)
+        if snapshot.get("changed"):
             self.end("practice")
-            return {"changed": True}
-        # The plays so far can be a whole game. Pass them straight through, as for a replay.
-        return opening[:-1] + b',"token":"' + game.token.encode() + b'"}'
+            return snapshot
+        game.name = name
+        game.states = [*snapshot.get("earlier", []), snapshot["before"], snapshot["state"]]
+        game.skip = None
+        snapshot.update(token=game.token, released=snapshot.pop("resumed", False))
+        game.snapshot = snapshot
+        return json.dumps(snapshot).encode()
 
     def end(self, kind):
         with self._condition:
@@ -359,7 +354,7 @@ def execute(root, env, args, jobs):
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
           "walk": ("batter",), "sign": ("sign",), "tactic": ("about", "tell"), "throw": ("base",), "warm": ("player",),
           "sit": ("player",), "visit": (), "fielder": ("player", "position"),
-          "switch": ("player", "position"), "auto": ("until",), "look": (), "end": ()}
+          "switch": ("player", "position"), "auto": ("until",), "look": (), "release": (), "end": ()}
 # The orders that carry a word in place of a number.
 WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning", "end"),
          "about": ("pitching", "batting", "infield", "outfield", "running"),
@@ -370,6 +365,8 @@ WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning",
 def order(data, jobs):
     """Pass one order to the live game. The simulator itself keeps a league game in its save."""
     game = jobs.practice
+    if data["action"] == "end" and not game and data.get("token"):
+        return {}  # The previous Leave succeeded but its reply was lost.
     if not game or data.get("token") != game.token:
         raise LeagueError("This game is not open here any more. Open a game from the Hub.")
     if data["action"] == "end":
@@ -382,9 +379,41 @@ def order(data, jobs):
                 raise LeagueError("Unknown order.")
         elif type(value) is not int or not 0 <= value < 2**31:
             raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
+    snapshot = game.snapshot
+    current = snapshot["state"]
+    if data["action"] == "release":
+        if fields["at"] != current["at"] or fields["at"] != len(snapshot["recording"]["plays"]):
+            raise LeagueError("That pitch has changed. Reload the game.")
+        snapshot["released"] = True
+        return {}
     if data.get("takeBack") is True:
+        if fields["at"] < current["at"] and snapshot["released"]:
+            raise LeagueError("That pitch cannot be taken back.")
         fields["takeBack"] = True  # The pitch it was made for is computed, but nobody has seen it.
-    return game.ask({"do": data["action"], **fields})
+    try:
+        answer = game.ask({"do": data["action"], **fields})
+    except Stopped:
+        jobs.end("practice")
+        raise
+    # Mirror the viewer's history in memory. A repeated next can return the
+    # same play, and an early order can retract it until the next pitch.
+    if "state" in answer:
+        plays = snapshot["recording"]["plays"]
+        state = answer["state"]
+        at = state["at"]
+        if "play" in answer and at != current["at"]:
+            plays[at - 1:] = [answer["play"]]
+        states = game.states
+        states[at:] = [state]
+        snapshot.update(earlier=states[:-2],
+                        before=states[-2] if len(states) > 1 else state, state=state)
+        if data["action"] == "auto":
+            game.skip = current["auto"] if data.get("skip") else None
+        if at != current["at"]:
+            snapshot["released"] = bool(game.skip)
+        elif data["action"] not in ("look", "next"):
+            snapshot["released"] = at == len(plays)
+    return answer
 
 
 # What each question about the statistics carries, besides the season and the level (0 the regular
@@ -476,6 +505,15 @@ def ask(saves, filename, stamp, root, env, data, jobs):
 def request(saves, root, env, data, jobs):
     if type(data) is dict and type(data.get("action")) is str and data["action"] in ORDERS:
         return order(data, jobs)
+    if isinstance(data, dict) and data.get("action") == "resume":
+        if not jobs.practice or jobs.practice.name != data.get("name"):
+            raise LeagueError("The live game has ended.")
+        game = jobs.practice
+        state = game.snapshot["state"]
+        # Only Skip borrows control. An explicit "To the end" is permanent.
+        if game.skip and not state["over"]:
+            order(dict(action="auto", token=game.token, at=state["at"], until=game.skip), jobs)
+        return json.dumps(game.snapshot).encode()
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager", "answer",
             "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", "seen", *QUESTIONS,
@@ -492,7 +530,13 @@ def request(saves, root, env, data, jobs):
         except BlockingIOError:
             raise LeagueError("Another window is saving a league. Try again shortly.") from None
         if action == "list":
-            return list_leagues(folder)
+            library = list_leagues(folder)
+            if jobs.practice:
+                library["live"] = jobs.practice.name
+            return library
+        if (action in ("practice", "manage", "finish", "abandon") and jobs.practice
+                and jobs.practice.snapshot["recording"].get("practice")):
+            raise LeagueError("Leave the practice game first.")
         name = check_name(data.get("name"))
         if action == "restore":
             # A new league from a point. The league it comes from is not touched, and need not exist.
@@ -590,10 +634,7 @@ def request(saves, root, env, data, jobs):
                 if type(club) is not int or club not in range(30) or data.get("place") not in ("home", "away"):
                     raise LeagueError("Choose another club and where to play.")
                 args += [str(club), data["place"], str(secrets.randbits(32))]
-                opening = jobs.start_practice(simulator(root, args), root, env)
-                if opening is None:
-                    raise LeagueError("Could not start the practice game. Reopen the league and try again.")
-                return opening
+                return jobs.start_game(name, simulator(root, args), root, env, practice=True)
             elif action == "day":
                 day = data.get("day")
                 if type(day) is not int or not 0 < day < 2**16:
@@ -612,10 +653,7 @@ def request(saves, root, env, data, jobs):
                 if action == "manage":
                     # The save knows the newest window by this name and takes no pitch from an older one.
                     args.append(secrets.token_hex(8))
-                    opening = jobs.start_managed(simulator(root, args), root, env)
-                    if opening is None:
-                        raise LeagueError("Could not open the game. Reopen the league and try again.")
-                    return opening
+                    return jobs.start_game(name, simulator(root, args), root, env)
         view = execute(root, env, args, jobs)
         if action in ("replay", "box"):
             return view
@@ -623,31 +661,3 @@ def request(saves, root, env, data, jobs):
         read = news_read(folder).get("%s %s" % (name, view.get("seed")), 0)
         return {**view, "name": name, "revision": revision(folder, filename), "points": restore_points(folder),
                 "newsRead": read}
-
-
-def respond(handler, saves, root, env):
-    host = "127.0.0.1:%d" % handler.server.server_port
-    headers = handler.headers
-    if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
-            or headers.get_content_type() != "application/json" or "Transfer-Encoding" in headers):
-        handler.send_error(403)
-        return
-    try:
-        length = int(headers.get("Content-Length", "0"))
-        if not 0 < length <= 1024:
-            raise ValueError()
-        data = json.loads(handler.rfile.read(length))
-        result = handler.server.leagues.request(saves, root, env, data)
-        status = 200
-    except LeagueError as error:
-        result, status = {"error": str(error)}, 409
-    except (ValueError, RecursionError):
-        result, status = {"error": "Invalid league data."}, 400
-    except OSError:
-        result, status = {"error": "Could not access the local league folder or simulator."}, 500
-    payload = result if isinstance(result, bytes) else json.dumps(result).encode()
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json")
-    handler.send_header("Content-Length", str(len(payload)))
-    handler.end_headers()
-    handler.wfile.write(payload)

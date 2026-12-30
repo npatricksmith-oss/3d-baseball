@@ -110,16 +110,14 @@ def league_game(league):
     return practice, None if practice else league.get("day"), clubs
 
 
-def _check_play(play_data, *, allow_unnumbered_pickoff=False):
+def _check_play(play_data):
     """Refuse one play's recording unless the viewer can show it."""
     if not isinstance(play_data, dict):
         raise FlagError("The saved play data is not in the expected form.")
     index = play_data.get("index")
     # As in threejs/validate.js, a throw between pitches takes no pitch number.
-    # Standalone play reports still need a number to identify the play.
     pitch = play_data.get("pitch")
-    unnumbered_pickoff = (allow_unnumbered_pickoff and index is None
-                          and isinstance(pitch, dict) and pitch.get("call") == "Pickoff")
+    unnumbered_pickoff = (index is None and isinstance(pitch, dict) and pitch.get("call") == "Pickoff")
     if not unnumbered_pickoff and (type(index) is not int or index < 0):
         raise FlagError("The saved play is missing its play number.")
     duration = play_data.get("duration")
@@ -190,11 +188,11 @@ def clean_play_archive(raw_report, report, meta, *, commit=""):
     if not isinstance(raw_report, dict) or raw_report.get("playData") is None:
         return None
     play_data = raw_report["playData"]
-    duration = _check_play(play_data, allow_unnumbered_pickoff=True)
+    duration = _check_play(play_data)
     plays = [play_data]
     # The viewer needs the next play to show the end of this one, such as the change of sides.
     if raw_report.get("nextPlay") is not None:
-        _check_play(raw_report["nextPlay"], allow_unnumbered_pickoff=True)
+        _check_play(raw_report["nextPlay"])
         plays.append(raw_report["nextPlay"])
 
     park = raw_report.get("park")
@@ -345,6 +343,8 @@ def clean_game(raw):
         if type(offset) is not int or not 0 <= offset < 100000:
             raise FlagError("The saved play position is invalid.")
         game["play_offset"] = offset
+        if raw.get("source_label"):
+            game["source_label"] = _text(raw["source_label"], 200, "play label")
     custom = _custom_teams(raw)
     if custom:
         game["away"], game["home"], clean_codes = custom
