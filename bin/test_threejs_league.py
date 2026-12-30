@@ -138,6 +138,18 @@ for line in sys.stdin:
             # A handoff resumes the same process, even with a repeated next.
             for _ in range(2):
                 self.post(dict(action="next", at=1, token=first["token"]))
+            newest = self.post({"action": "resume", "name": name})["pitch"]
+            delivery = dict(token=first["token"], at=2, stamp=newest["stamp"])
+            released = self.post(dict(delivery, action="release"))["pitch"]
+            self.assertFalse(released["shown"])
+            self.assertFalse(released["canTakeBack"])
+            self.post(dict(order, at=1, takeBack=True), 409)
+            shown = self.post(dict(delivery, action="show"))
+            self.assertTrue(shown["pitch"]["shown"])
+            self.assertFalse(shown["pitch"]["canTakeBack"])
+            self.post(dict(action="next", at=1, token=first["token"]))  # duplicate
+            self.post(dict(action="show", at=2, token=first["token"], stamp=first["pitch"]["stamp"]), 409)
+            self.post(dict(order, at=1, takeBack=True), 409)
             old_key = self.session.controller
             self.session.controller = "b" * 32
             self.post(start, 409)
@@ -146,6 +158,8 @@ for line in sys.stdin:
             self.assertEqual(self.post({"action": "list"})["live"], name)
             resumed = self.post({"action": "resume", "name": name})
             self.assertEqual(resumed["token"], first["token"])
+            self.assertEqual(resumed["pitch"], shown["pitch"])
+            self.post(dict(order, at=1, takeBack=True), 409)
             self.assertEqual(resumed["recording"]["plays"], [1, 2])
             self.assertEqual(resumed["earlier"], [{"at": 0}])
             self.assertIsNone(old.poll())
@@ -179,7 +193,7 @@ if sys.argv[3] == "9":
     print('{"changed":true}')
     sys.exit()
 keep()
-print('{"recording":{"plays":[1.50]},"earlier":[],"writer":"%s"}' % sys.argv[4], flush=True)
+print('{"recording":{"plays":[1.50]},"before":{"at":0},"state":{"at":1},"earlier":[],"writer":"%s"}' % sys.argv[4], flush=True)
 for line in sys.stdin:
     keep()
     print(json.dumps({"echo": json.loads(line)}), flush=True)

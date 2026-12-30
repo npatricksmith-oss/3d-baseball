@@ -2,7 +2,7 @@
 // with an editor for the note, pictures, comments and closing. The launcher
 // does the GitHub work (POST /reports); a static Vite build has no Reports.
 import { parseFlagLink } from './flag.js'
-import { post } from './launcher-link.js'
+import { draft, post } from './launcher-link.js'
 
 // "Inning 1 · Pitch 7/307 · Logan Marshall (entry 7 in the viewer's play list)" → the list's name.
 export function playName(play) {
@@ -145,10 +145,20 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
     const note = make('textarea', { id: 'report-note', rows: 5, maxLength: 4000, value: report.note })
     const caption = make('input', { id: 'report-caption', maxLength: 200, placeholder: 'Optional caption' })
     const comment = make('textarea', { id: 'report-comment', rows: 3, maxLength: 8000 })
+    const key = field => field.id + '-' + report.number
+    for (const field of [title, note, caption, comment]) {
+      const original = field.value
+      field.value = draft(key(field)) ?? original
+      field.oninput = () => draft(key(field), field.value === original ? null : field.value)
+    }
     const file = make('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true })
     const update = async (words, action, fields) => {
       const next = await work(words, action, { number: report.number, ...fields })
-      if (next) draw(next)
+      if (next) {
+        const saved = { update: [title, note], comment: [comment], picture: [caption] }
+        for (const field of saved[action] ?? []) draft(key(field), null)
+        draw(next)
+      }
       return next
     }
     const addPicture = (picture) =>
@@ -317,7 +327,10 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
       picture,
       caption: el('report-caption')?.value || '',
     })
-    if (next) draw(next)
+    if (next) {
+      draft('report-caption-' + next.number, null)
+      draw(next)
+    }
   })
   open.onclick = () => {
     pause()

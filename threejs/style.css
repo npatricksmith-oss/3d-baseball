@@ -212,7 +212,13 @@ nav button[aria-current='step'] {
   min-width: 95px;
   font-weight: 760;
 }
-#toggle:hover {
+#toggle:disabled {
+  background: var(--ink);
+  color: var(--soft);
+  cursor: default;
+}
+#toggle:disabled::before { display: none; }
+#toggle:enabled:hover {
   background: #ffda87;
 }
 #toggle::before {

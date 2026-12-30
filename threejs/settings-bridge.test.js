@@ -408,3 +408,20 @@ test('Watch cannot race Take back while the live game is opening', async t => {
   assert.equal(page.choice.open, false)
   assert.equal(page.take.disabled, false)
 })
+
+test('a lost league reply keeps takeover covered until Retry actually opens the game', async t => {
+  const { control } = await import('./launcher-link.js')
+  const page = launcherPage(t)
+  page.active = { ...page.session, owner: false }
+  await page.join()
+  page.active = page.session
+  let attempts = 0
+  control.follow = async () => { if (!attempts++) throw new Error('offline') }
+  t.after(() => { delete control.follow })
+  await page.take.onclick()
+  assert.ok(page.choice.open)
+  assert.equal(page.take.textContent, 'Retry')
+  await page.take.onclick()
+  assert.equal(attempts, 2)
+  assert.equal(page.choice.open, false)
+})

@@ -25,12 +25,12 @@ export function managerMoment(play, seen) {
 // lost on the way back (a call to a game on another laptop, say). `ask` then fails without a
 // `status`, and the simulator may have done what it was asked or not. A game that goes on after a
 // stop brings what he knew before its `earlier` plays.
-export function liveGame(ask, token, before, first, earlier = []) {
+export function liveGame(ask, token, before, first, earlier = [], pitch, watching = false) {
   // states[i] is what the manager knows before play i, so the last one is about a play to come.
-  const states = [...earlier, before, first]
+  const states = pitch?.takenBack && !first.at ? [first] : [...earlier, before, first]
   const latest = () => states.at(-1)
   // The answer to the last call for a pitch was lost, so that pitch may be waiting there, unseen.
-  let pitchLost = false
+  let pitchLost = false, orderLost = false, releasing, publishing
   let ended = null
   // The stops he has had already, by key.
   const seen = new Set()
@@ -40,30 +40,35 @@ export function liveGame(ask, token, before, first, earlier = []) {
   async function send(action, fields = {}) {
     game.busy = true
     try {
-      return await ask(action, { token, ...fields })
+      if (watching) throw new Error('Take control first.')
+      const reply = await ask(action, { token, ...fields })
+      if (reply.pitch) pitch = reply.pitch
+      return reply
     } finally {
       game.busy = false
     }
   }
   const game = {
-    busy: false,
+    watching,
+    get pitch() { return pitch },
+    busy: watching,
     timeCalled: false,
     // The menu is open before the newest pitch, which is computed but not seen yet.
     early: false,
     // An order took that pitch back. The next one replaces it.
-    takenBack: false,
-    // The answer to an order was lost, so nobody here knows whether it counts. Until `settle` has
-    // asked, the newest pitch may have been taken back.
-    unsure: false,
+    takenBack: pitch?.takenBack ?? false,
+    // Playback must wait both for lost decisions and for permission to
+    // show this delivery. An order in the setup does not publish the pitch.
+    get unsure() { return orderLost || !!pitch && (watching ? !pitch.shown : pitch.canTakeBack) },
     get over() {
-      return latest().over
+      return pitch?.over ?? latest().over
     },
     get state() {
-      return game.early && !game.takenBack ? states.at(-2) : latest()
+      return game.early && !game.takenBack && (pitch?.canTakeBack ?? true) ? states.at(-2) : latest()
     },
     // Why the game should stop here for him, or null. `all` also gives the important moments.
     stop(all = true) {
-      if (latest().over) return null
+      if (watching || game.over) return null
       const due = [...handedBack(), ...(all ? latest().stops ?? [] : [])].filter(({ key }) => !seen.has(key))
       return due.length ? due.map(({ text }) => text).join(' ') : null
     },
@@ -75,7 +80,25 @@ export function liveGame(ask, token, before, first, earlier = []) {
     before: (i) => states[Math.min(i, states.length - 1)],
     // See what the simulator made of an order whose answer was lost.
     async settle() {
-      if (!game.unsure) return
+      await game.checkOrder()
+      if (game.unsure && !watching) {
+        releasing ??= send('release', { at: pitch.at, stamp: pitch.stamp })
+          .finally(() => { releasing = null })
+        await releasing
+      }
+    },
+    // Do not stall play for the spectator update or let a late acknowledgement
+    // overwrite the next pitch. Release already made this pitch irrevocable.
+    shown() {
+      if (!pitch || watching || pitch.shown || pitch.takenBack || publishing === pitch.stamp) return
+      const { at, stamp } = pitch
+      publishing = stamp
+      return ask('show', { token, at, stamp }).then(reply => {
+        if (pitch.stamp === stamp) pitch = reply.pitch
+      }).catch(() => { if (publishing === stamp) publishing = null })
+    },
+    async checkOrder() {
+      if (!orderLost) return
       const { state } = await send('look', { at: latest().at })
       if (state.at === latest().at - 1) {
         states.pop()
@@ -83,16 +106,17 @@ export function liveGame(ask, token, before, first, earlier = []) {
       }
       // One pitch ahead is a pitch whose answer was lost. `next` still gets it.
       if (state.at === latest().at) states[states.length - 1] = state
-      game.unsure = false
+      orderLost = false
     },
     async next() {
-      await game.settle()
+      await game.checkOrder()
       const { play, state } = await send('next', { at: latest().at }).catch((error) => {
         pitchLost = !error.status
         throw error
       })
       pitchLost = false
       game.takenBack = false
+      game.release = play?.ball?.[0][0]
       states.push(state)
       return play
     },
@@ -101,15 +125,15 @@ export function liveGame(ask, token, before, first, earlier = []) {
     async order(action, fields) {
       let state, early
       try {
-        await game.settle()
-        early = game.early && !game.takenBack
+        await game.checkOrder()
+        early = game.early && !game.takenBack && (pitch?.canTakeBack ?? true)
         const takeBack = early || pitchLost
-        ;({ state } = await send(action, { at: game.state.at, ...fields, ...(takeBack && { takeBack }) }))
+        ;({ state } = await send(action, { at: early ? game.state.at : latest().at, ...fields, ...(takeBack && { takeBack }) }))
       } catch (error) {
         if (error.status) throw error
-        game.unsure = true
-        await game.settle().catch(() => {})
-        throw new Error(game.unsure ? 'No answer from the game. Try again.'
+        orderLost = true
+        await game.checkOrder().catch(() => {})
+        throw new Error(orderLost ? 'No answer from the game. Try again.'
           : 'The answer to your order was lost. This menu shows the game as it is now.')
       }
       pitchLost = false
@@ -517,7 +541,7 @@ export function managerPanel(root, { open, play, conditions, onHitter }) {
     // Open the menu for the pitch to come, or `early` for the newest one, not thrown yet.
     open(early) {
       live.timeCalled = false
-      live.early = early
+      live.early = early && (live.pitch?.canTakeBack ?? true)
       tab = null
       changing = null
       const why = early ? null : live.stop()
@@ -534,7 +558,7 @@ export function managerPanel(root, { open, play, conditions, onHitter }) {
     },
     toggle() {
       if (stopSkip) return stopSkip()
-      if (!live || button.hidden && panel.hidden) return
+      if (!live || live.watching || button.hidden && panel.hidden) return
       if (!panel.hidden) {
         close()
         play()
@@ -562,6 +586,7 @@ export function managerPanel(root, { open, play, conditions, onHitter }) {
     },
     follow(index, done) {
       if (!live || stopSkip) return
+      if (live.watching) return live.follow(done)
       // Only the end of the last play gives away that the game is over.
       button.hidden = !panel.hidden || (live.over && done)
       const state = live.before(index)

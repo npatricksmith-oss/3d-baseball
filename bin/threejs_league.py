@@ -136,30 +136,21 @@ class Jobs:
             return None
         return live
 
-    def remember(self, name, opening):
-        game = self.practice
-        game.name = name
-        snapshot = game.snapshot = json.loads(opening) if isinstance(opening, bytes) else opening
-        game.states = [*snapshot.get("earlier", []), snapshot.get("before"), snapshot.get("state")]
-        return opening
-
-    def start_practice(self, command, root, env):
-        game = self.start("practice", "The practice game has stopped. Start a new one from the Hub.",
-                          command, root, env)
-        return game and {**json.loads(game.opening), "token": game.token}
-
-    def start_managed(self, command, root, env):
-        """Begin a league game, or go on with it. The save keeps it, so it can stop at any time."""
-        game = self.start("practice", "The game has stopped. It is saved: go back to the Hub to go on with it.",
-                          command, root, env)
+    def start_game(self, name, command, root, env, practice=False):
+        gone = ("The practice game has stopped. Start a new one from the Hub." if practice else
+                "The game has stopped. It is saved: go back to the Hub to go on with it.")
+        game = self.start("practice", gone, command, root, env)
         if not game:
-            return None
-        opening = game.opening.strip()
-        if opening == b'{"changed":true}':  # Today's simulator plays this game in another way.
+            raise LeagueError("Could not open the game. Reopen the league and try again.")
+        snapshot = json.loads(game.opening)
+        if snapshot.get("changed"):
             self.end("practice")
-            return {"changed": True}
-        # Preserve the original response bytes for the manager who opened it.
-        return opening[:-1] + b',"token":"' + game.token.encode() + b'"}'
+            return snapshot
+        game.name = name
+        game.states = [*snapshot.get("earlier", []), snapshot["before"], snapshot["state"]]
+        snapshot.update(token=game.token, pitch=pitch(snapshot, shown=snapshot.pop("resumed", False)))
+        game.snapshot = snapshot
+        return json.dumps(snapshot).encode()
 
     def end(self, kind):
         with self._condition:
@@ -362,12 +353,21 @@ def execute(root, env, args, jobs):
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
           "walk": ("batter",), "sign": ("sign",), "tactic": ("about", "tell"), "throw": ("base",), "warm": ("player",),
           "sit": ("player",), "visit": (), "fielder": ("player", "position"),
-          "switch": ("player", "position"), "auto": ("until",), "look": (), "end": ()}
+          "switch": ("player", "position"), "auto": ("until",), "look": (), "release": (), "show": (), "end": ()}
 # The orders that carry a word in place of a number.
 WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning", "end"),
          "about": ("pitching", "batting", "infield", "outfield", "running"),
          "tell": ("normal", "attack", "around", "take", "patient", "protect", "in", "corners", "lines", "shift",
                   "shallow", "deep", "careful", "bold")}
+
+
+def pitch(snapshot, shown=False):
+    """One publication boundary for every viewer. A replacement can reuse the same number."""
+    state = snapshot["state"]
+    at = state["at"]
+    withdrawn = at < len(snapshot["recording"]["plays"])
+    return dict(at=at, shown=shown, takenBack=withdrawn, canTakeBack=not (shown or withdrawn),
+                over=state.get("over", False), stamp=secrets.token_hex(8))
 
 
 def order(data, jobs):
@@ -387,7 +387,18 @@ def order(data, jobs):
                 raise LeagueError("Unknown order.")
         elif type(value) is not int or not 0 <= value < 2**31:
             raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
+    snapshot = game.snapshot
+    current = snapshot["pitch"]
+    if data["action"] in ("release", "show"):
+        if data.get("stamp") != current["stamp"] or current["takenBack"] or fields["at"] != current["at"]:
+            raise LeagueError("That pitch has changed. Reload the game.")
+        # Lock before playback. Publish the result to Watch only when it reaches the board.
+        shown = current["shown"] or data["action"] == "show"
+        snapshot["pitch"] = dict(current, shown=shown, canTakeBack=False)
+        return {"pitch": snapshot["pitch"]}
     if data.get("takeBack") is True:
+        if fields["at"] < current["at"] and not current["canTakeBack"]:
+            raise LeagueError("That pitch cannot be taken back.")
         fields["takeBack"] = True  # The pitch it was made for is computed, but nobody has seen it.
     try:
         answer = game.ask({"do": data["action"], **fields})
@@ -397,16 +408,20 @@ def order(data, jobs):
     # Mirror the viewer's history in memory. A repeated next can return the
     # same play, and an early order can retract it until the next pitch.
     if "state" in answer:
-        snapshot = game.snapshot
         plays = snapshot["recording"]["plays"]
         state = answer["state"]
         at = state["at"]
-        if "play" in answer:
+        if "play" in answer and at != current["at"]:
             plays[at - 1:] = [answer["play"]]
         states = game.states
         states[at:] = [state]
-        snapshot.update(takenBack=at < len(plays), earlier=states[:-2],
+        snapshot.update(earlier=states[:-2],
                         before=states[-2] if len(states) > 1 else state, state=state)
+        if at != current["at"]:
+            current = pitch(snapshot)
+        elif data["action"] not in ("look", "next") and not current["takenBack"]:
+            current = dict(current, canTakeBack=False)
+        snapshot["pitch"] = answer["pitch"] = current
     return answer
 
 
@@ -623,10 +638,7 @@ def request(saves, root, env, data, jobs):
                 if type(club) is not int or club not in range(30) or data.get("place") not in ("home", "away"):
                     raise LeagueError("Choose another club and where to play.")
                 args += [str(club), data["place"], str(secrets.randbits(32))]
-                opening = jobs.start_practice(simulator(root, args), root, env)
-                if opening is None:
-                    raise LeagueError("Could not start the practice game. Reopen the league and try again.")
-                return jobs.remember(name, opening)
+                return jobs.start_game(name, simulator(root, args), root, env, practice=True)
             elif action == "day":
                 day = data.get("day")
                 if type(day) is not int or not 0 < day < 2**16:
@@ -645,10 +657,7 @@ def request(saves, root, env, data, jobs):
                 if action == "manage":
                     # The save knows the newest window by this name and takes no pitch from an older one.
                     args.append(secrets.token_hex(8))
-                    opening = jobs.start_managed(simulator(root, args), root, env)
-                    if opening is None:
-                        raise LeagueError("Could not open the game. Reopen the league and try again.")
-                    return opening if isinstance(opening, dict) else jobs.remember(name, opening)
+                    return jobs.start_game(name, simulator(root, args), root, env)
         view = execute(root, env, args, jobs)
         if action in ("replay", "box"):
             return view

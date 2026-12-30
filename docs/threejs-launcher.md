@@ -45,7 +45,9 @@ On a phone, **Playback** reveals the button to take control later.
 
 Reload or reopen the address to return. After a crash you may need **Take over**.
 If the launcher restarts, the old window keeps its place until you choose **Reconnect**.
-Finish an open report in its original window. Take control there to send it if needed.
+Reopen **Reports** and the same report in this tab to find unfinished edits, comments
+and captions. **Flag play** returns to your unfinished note and its original play.
+If a report is still waiting after a restart, **Reconnect** can send it before opening the new game.
 
 To change teams, finish your live game or report, open **Settings**, pick two clubs and
 choose **Start new game**. **Cancel** keeps the old game if the launcher hasn't switched
@@ -444,7 +446,10 @@ Choose **My club** first. On the Hub, under **Manage a practice game**, pick an 
 where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
 count, is not saved, and never changes the league. The launcher keeps practice running if the
 connection drops or you close the tab. Reopen the address or take over to continue at the
-latest pitch. **Watch** shows the plays so far. To end practice, choose **Back to Hub**
+latest pitch. In practice and league games, **Watch** follows the latest available pitch.
+A pitch taken back before delivery stays off the board. Once a result is shown it stands,
+even after a reload or a change of manager. If the game fails to open, choose **Retry**.
+To end practice, choose **Back to Hub**
 and confirm. Closing the launcher itself ends practice.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, and fills

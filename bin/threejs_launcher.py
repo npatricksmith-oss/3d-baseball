@@ -1323,7 +1323,10 @@ class Session:
                     self.controller = key
                 elif action == "leave" and key == self.controller:
                     self.controller = None
-            return dict(self.status(), owner=self.controller == key)
+            game = self.league_jobs.practice
+            snapshot = getattr(game, "snapshot", None)
+            return dict(self.status(), owner=self.controller == key,
+                        pitch=snapshot and snapshot["pitch"])
 
     def require_control(self, key):
         if self.legacy and key is None:

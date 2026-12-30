@@ -428,3 +428,33 @@ test('manager panel CSS pins footer via flex layout instead of sticky overlay (#
   assert.match(block('#manager .manager-body'), /overflow-y\s*:\s*auto/, 'manager-body owns scrolling')
   assert.match(block('#manager .manager-footer'), /flex\s*:\s*none/, 'manager-footer stays pinned')
 })
+
+test('publication waits for the launcher, and the next window cannot undo that pitch', async () => {
+  const before = state(0, 'Starter'), after = state(1, 'Starter')
+  const pending = { at: 1, stamp: 'delivery', shown: false, canTakeBack: true, takenBack: false, over: false }
+  const published = { ...pending, shown: true, canTakeBack: false }
+  const allowed = Promise.withResolvers()
+  const game = liveGame(async (action, fields) => {
+    if (action === 'show') return { pitch: published }
+    assert.equal(action, 'release')
+    assert.deepEqual(fields, { token: 'game', at: 1, stamp: 'delivery' })
+    return allowed.promise
+  }, 'game', before, after, [], pending)
+  const release = game.settle()
+  assert.ok(game.unsure)
+  allowed.resolve({ pitch: { ...pending, canTakeBack: false } })
+  await release
+  assert.equal(game.unsure, false)
+  assert.equal(game.pitch.shown, false)
+  await game.shown()
+  assert.equal(game.pitch.shown, true)
+  const resumed = liveGame(async (action, fields) => {
+    assert.equal(fields.at, 1)
+    assert.equal(fields.takeBack, undefined)
+    return { pitch: published, state: after }
+  }, 'game', before, after, [], game.pitch)
+  resumed.early = true
+  assert.equal(resumed.state, after)
+  await resumed.order('warm', { player: 7 })
+  assert.equal(resumed.takenBack, false)
+})

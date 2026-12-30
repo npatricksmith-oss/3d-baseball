@@ -2,7 +2,7 @@
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
 import { typesText } from './keys.js'
-import { control, NO_LAUNCHER, post } from './launcher-link.js'
+import { control, draft, NO_LAUNCHER, post } from './launcher-link.js'
 import { browserOutbox } from './outbox.js'
 import { pitchCounts } from './scoreboard.js'
 
@@ -193,6 +193,11 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     } catch {
       state.picture = null // A picture is a bonus; the report still goes.
     }
+    const saved = draft('flag-note')
+    if (saved) {
+      state = saved.state
+      note.value = saved.note
+    }
     el('flag-picture').disabled = !state.picture
     el('flag-where').textContent = where(state)
     status.textContent = ''
@@ -201,7 +206,13 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     note.focus()
   }
   button.onclick = open
-  el('flag-cancel').onclick = () => dialog.close()
+  note.oninput = () => draft('flag-note', note.value ? { state: { ...state, picture: null }, note: note.value } : null)
+  function discard() {
+    note.value = ''
+    draft('flag-note', null)
+  }
+  dialog.oncancel = discard
+  el('flag-cancel').onclick = () => { discard(); dialog.close() }
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.metaKey || event.ctrlKey || event.repeat) return
     if (event.key !== 'f' && event.key !== 'F') return
@@ -256,7 +267,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       return
     }
     if (waiting) {
-      const words = lostControl ? 'Your report is waiting. Take control to send it.' : waitingWords(again, kept, waiting.note)
+      const words = lostControl ? 'Your report is waiting. Take control to send it.' + (kept ? '' : ' Copy your note: “' + waiting.note + '”') : waitingWords(again, kept, waiting.note)
       notice(words, push('Try now', () => {
         notice('Sending the report to GitHub…')
         sender.flush()
@@ -278,6 +289,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       pause()
       state = moment
       note.value = refused.note
+      note.oninput()
       status.textContent = error.message
       dialog.showModal()
       note.focus()
@@ -298,7 +310,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     const picture = el('flag-picture').checked && state.picture ? state.picture : undefined
     const report = { ...flagPayload(state, words, picture), id: crypto.randomUUID(), at: Date.now() }
     moments.set(report.id, state)
-    note.value = '' // The report has it now.
+    discard() // The report has it now.
     dialog.close()
     notice('Sending the report to GitHub…')
     sender.add(report)
