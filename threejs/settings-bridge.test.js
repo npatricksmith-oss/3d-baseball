@@ -351,7 +351,7 @@ test('a different launcher at the same address never resets the play on focus', 
   await focus()
   assert.equal(page.reloads, 0)
   assert.equal(page.take.textContent, 'Reconnect')
-  page.watch.onclick()
+  await page.watch.onclick()
   await focus()
   assert.equal(page.reloads, 0)
   await page.take.onclick()
@@ -363,7 +363,7 @@ test('a second window watches or takes over, and losing control offers both choi
   page.active = { ...page.session, owner: false }
   const start = await page.join()
   assert.ok(page.choice.open)
-  page.watch.onclick()
+  await page.watch.onclick()
   await assert.rejects(start({}), /control/)
   page.active = page.session
   await page.take.onclick()
@@ -373,4 +373,38 @@ test('a second window watches or takes over, and losing control offers both choi
   assert.ok(page.choice.open)
   assert.match(page.title.textContent, /took control/)
   assert.equal(page.take.textContent, 'Take back')
+})
+
+test('a lost Start uses the game returned by Cancel when it was too late', async t => {
+  const page = launcherPage(t)
+  const start = await page.join()
+  const calls = []
+  globalThis.fetch = async (_, opts) => {
+    const { action } = JSON.parse(opts.body)
+    calls.push(action)
+    if (action === 'start') throw new Error('dropped')
+    if (action === 'cancel') return Response.json({ ...page.session, canceled: false, game: { id: 'next' }, ticket: 'new' })
+    return Response.json(page.session)
+  }
+  await start({})
+  assert.equal(page.reloads, 1)
+  assert.deepEqual(calls, ['start', 'check', 'cancel'])
+})
+
+test('Watch cannot race Take back while the live game is opening', async t => {
+  const { control } = await import('./launcher-link.js')
+  const page = launcherPage(t)
+  await page.join()
+  page.active = { ...page.session, owner: false }
+  await focus()
+  const opening = Promise.withResolvers()
+  control.follow = () => opening.promise
+  t.after(() => { delete control.follow })
+  const watching = page.watch.onclick()
+  assert.ok(page.choice.open)
+  assert.ok(page.take.disabled)
+  opening.resolve()
+  await watching
+  assert.equal(page.choice.open, false)
+  assert.equal(page.take.disabled, false)
 })

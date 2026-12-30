@@ -77,10 +77,17 @@ export async function exhibitionSession(session, busy, pause) {
     take.textContent = later.textContent = restart ? 'Reconnect' : lost ? 'Take back' : 'Take over'
     if (!choice.open) choice.showModal()
   }
-  watch.onclick = () => {
-    choice.close()
-    if (!replaced) control.follow?.()
+  // Keep the old manager's controls covered until the latest pitch is ready.
+  async function follow() {
+    watch.disabled = take.disabled = later.disabled = true
+    try {
+      if (!replaced) await control.follow?.()
+      choice.close()
+    } finally {
+      watch.disabled = take.disabled = later.disabled = false
+    }
   }
+  watch.onclick = follow
   take.onclick = later.onclick = async () => {
     if (replaced) {
       if (control.pending?.()) {
@@ -109,7 +116,7 @@ export async function exhibitionSession(session, busy, pause) {
     const request = windowRequest(action, session)
     checking = request
     try {
-      const state = await request
+      let state = await request
       if (request !== checking) return
       const lost = ready && control.owner
       control.owner = state.owner
@@ -117,13 +124,13 @@ export async function exhibitionSession(session, busy, pause) {
       later.hidden = state.owner
       if (state.window !== session.window) return offer(lost, true)
       if (!state.owner && (lost || action === 'join')) return offer(lost, false)
-      if (state.owner) choice.close()
+      if (state.owner && action !== 'take') choice.close()
       // Withdraw a lost Start before a delayed request can change the game.
-      if (attempt === state.ticket && !state.starting && state.owner) {
-        const canceled = await exhibitionRequest('cancel', { ticket: attempt })
-        if (!canceled.canceled) return check('check', attempt)
-        ticket = canceled.ticket
-      } else ticket = state.ticket
+      if (attempt && attempt === state.ticket && !state.starting && state.owner && state.game.id === session.game.id) {
+        // Cancel also returns the current game if publication won the race.
+        state = { ...await exhibitionRequest('cancel', { ticket: attempt }), owner: true }
+      }
+      ticket = state.ticket
       if (state.starting && state.owner) {
         block()
         setTimeout(() => check('check', ticket), 250)
@@ -135,7 +142,7 @@ export async function exhibitionSession(session, busy, pause) {
         return reloadGame()
       }
       cover.close()
-      if (action === 'take') control.follow?.()
+      if (action === 'take') await follow()
     } catch {
       if (request !== checking || (ready && !attempt && action === 'check')) return
       if (!cover.open) cover.showModal()

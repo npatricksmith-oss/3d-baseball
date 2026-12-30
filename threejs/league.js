@@ -849,18 +849,8 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   // Rejoin the existing simulator, including pitches whose reply never
   // reached the old window. Spectators get just the plays so far.
-  control.follow = async () => {
+  async function follow(initial = false) {
     const library = await discoverLeagues()
-    if (!library) return
-    if (managed || watching === 'snapshot') {
-      managed = watching = null
-      backToExhibition()
-      launch.textContent = 'League'
-    }
-    if (library.live) live('resume', { name: library.live }, 'Opening game…')
-  }
-  pending = !!history.state?.league
-  discoverLeagues().then((library) => {
     pending = false
     if (library?.relaunch) {
       const notice = el('league-upgrade')
@@ -870,8 +860,13 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     }
     if (!Array.isArray(library?.saves)) return // Archived or unsupported page.
     launch.hidden = false
+    if (managed || watching === 'snapshot') {
+      managed = watching = null
+      backToExhibition()
+      launch.textContent = 'League'
+    }
     if (library.live) return live('resume', { name: library.live }, 'Opening game…')
-    if (!control.owner) return
+    if (!initial) return
     const resume = history.state?.league
     if (resume && library.saves.includes(resume.name)) {
       pause()
@@ -880,7 +875,19 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       // the browser was waiting for a response from the launcher.
       load('open', { name: resume.name }, 'Hub', { game: resume.game })
     }
-  })
+  }
+  control.follow = async () => {
+    launch.disabled = true
+    try {
+      await follow()
+    } finally {
+      launch.disabled = false
+    }
+  }
+  if (control.owner) {
+    pending = !!history.state?.league
+    follow(true)
+  }
 
   launch.onclick = async () => {
     pause()
