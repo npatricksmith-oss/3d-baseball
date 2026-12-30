@@ -203,5 +203,8 @@ export function tossAt(play, t, base, park) {
   if (t < throwAt) ball = glove(man).lerp(man.arms[1 - man.gloveArm].hand, ease(t, handoff - 0.05, handoff + 0.05))
   else if (t < at) ball = ballAt(thrown.ball, t).addScaledVector(UP, lift * (t - throwAt) / (at - throwAt))
   else ball = glove(taker).addScaledVector(UP, lift)
-  return { ball, poses }
+  const possession = t < throwAt
+    ? { actor: thrower, glove: t < handoff }
+    : t >= at ? { actor: pitcher, glove: true } : null
+  return { ball, possession, poses }
 }

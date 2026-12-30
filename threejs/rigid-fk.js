@@ -2,6 +2,7 @@ import { basis, clamp } from './axes.js'
 import { ballSeat, gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
+import { batFromHands, gripping, gripPoint, sharedReach } from './rigid-grip.js'
 import { backCurve } from './spine.js'
 
 const up = new V(0, 0, 1)
@@ -314,34 +315,9 @@ export function rigidRetarget(skeleton, style) {
     const legUnreachableCm = [0, 0]
     let heldBall = null
 
-    for (const [i, limb] of sides.entries()) {
-      const { s, side } = limb
-      const leg = p.legs[i]
-      const arm = p.arms[i]
-      const out = (leg.side ?? across(leg.toe)).clone().negate()
-
-      // Leg: 2-bone rigid IK from actual FK hip socket to ankle target using exact immutable lengths.
-      const hipOrigin = childOrigin('pelvis', 'thigh' + s)
-      const ankleTarget = leg.ankle.clone().multiplyScalar(invStature)
-      const kneeHint = leg.knee.clone().multiplyScalar(invStature).sub(hipOrigin)
-      const legIK = solveTwoBone(hipOrigin, ankleTarget, kneeHint, limb.thighLen, limb.calfLen)
-      legUnreachableCm[i] = legIK.unreachableCm
-
-      scratchDir.copy(legIK.mid).sub(hipOrigin)
-      if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('thigh' + s, qFromM(basis(scratchDir, out).multiply(limb.thighBind)))
-
-      const kneeActual = childOrigin('thigh' + s, 'calf' + s)
-      scratchDir.copy(legIK.end).sub(kneeActual)
-      if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('calf' + s, qFromM(basis(scratchDir, out).multiply(limb.calfBind)))
-
-      setBone(
-        'foot' + s,
-        qFromM(new M().makeRotationFromEuler(new Euler(leg.bank, -leg.heel, -leg.toe, 'ZYX')).multiply(facing(0))),
-      )
-      ankles.push(toRigSpace('foot' + s))
-
+    // Establish both shoulder sockets before solving a two-handed grip.
+    const targets = sides.map((limb, i) => {
+      const { s } = limb
       // Clavicle: aim toward shoulder cap, then rotate boundedly toward wrist when arm nears full reach.
       const clavOrigin = childOrigin('spine_03', 'clavicle' + s)
       const capTarget = caps[i].clone().multiplyScalar(invStature)
@@ -358,9 +334,47 @@ export function rigidRetarget(skeleton, style) {
 
       // Arm: 2-bone rigid IK from actual FK shoulder socket to wrist target using exact immutable lengths.
       const shoulderActual = childOrigin('clavicle' + s, 'upperarm' + s)
+      return { shoulderActual, wristTarget }
+    })
+    if (p.arms.every(gripping)) {
+      const shift = sharedReach(
+        targets.map(({ shoulderActual, wristTarget }) => delta(wristTarget, shoulderActual)),
+        sides.map(limb => limb.upperLen + limb.lowerLen - REACH_EPS),
+      )
+      for (const target of targets) target.wristTarget.add(shift)
+    }
+
+    for (const [i, limb] of sides.entries()) {
+      const { s, side } = limb
+      const leg = p.legs[i]
+      const arm = p.arms[i]
+      const out = (leg.side ?? across(leg.toe)).clone().negate()
+
+      // Leg: 2-bone rigid IK from actual FK hip socket to ankle target using exact immutable lengths.
+      const hipOrigin = childOrigin('pelvis', 'thigh' + s)
+      const ankleTarget = leg.ankle.clone().multiplyScalar(invStature)
+      const kneeHint = leg.knee.clone().multiplyScalar(invStature).sub(hipOrigin)
+      const legIK = solveTwoBone(hipOrigin, ankleTarget, kneeHint, limb.thighLen, limb.calfLen)
+
+      scratchDir.copy(legIK.mid).sub(hipOrigin)
+      if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
+      setBone('thigh' + s, qFromM(basis(scratchDir, out).multiply(limb.thighBind)))
+
+      const kneeActual = childOrigin('thigh' + s, 'calf' + s)
+      scratchDir.copy(legIK.end).sub(kneeActual)
+      if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
+      setBone('calf' + s, qFromM(basis(scratchDir, out).multiply(limb.calfBind)))
+
+      setBone(
+        'foot' + s,
+        qFromM(new M().makeRotationFromEuler(new Euler(leg.bank, -leg.heel, -leg.toe, 'ZYX')).multiply(facing(0))),
+      )
+      ankles.push(toRigSpace('foot' + s))
+      legUnreachableCm[i] = ankles[i].distanceTo(leg.ankle) * 100
+
+      const { shoulderActual, wristTarget } = targets[i]
       const elbowHint = arm.elbow.clone().multiplyScalar(invStature).sub(shoulderActual)
       const armIK = solveTwoBone(shoulderActual, wristTarget, elbowHint, limb.upperLen, limb.lowerLen)
-      armUnreachableCm[i] = armIK.unreachableCm
 
       scratchPole.copy(armIK.mid).sub(shoulderActual).cross(armIK.end.clone().sub(armIK.mid))
       if (scratchPole.lengthSq() < 1e-10) scratchPole.copy(torsoTop.right)
@@ -385,6 +399,11 @@ export function rigidRetarget(skeleton, style) {
       setBone('hand' + s, handQ)
       const wristPos = toRigSpace('hand' + s)
       wrists.push(wristPos)
+      armUnreachableCm[i] = wristPos.distanceTo(cuffs[i]) * 100
+      if (gripping(arm)) {
+        hands.push(gripPoint(arm, side, wristPos))
+        continue
+      }
 
       // Compute the body-driven hand anchor (mitt pocket / palm centre / held-ball seat)
       // directly from the actual FK wrist bone + palm frame so the body drives equipment (D28).
@@ -400,7 +419,7 @@ export function rigidRetarget(skeleton, style) {
       hands.push(handAnchor)
 
       // If this hand holds the ball, the held ball rides directly with the FK hand.
-      if (p.heldBall && arm.ballGrip != null && gloveArm !== i) {
+      if (p.heldBall && gloveArm !== i) {
         heldBall = handAnchor.clone()
       }
     }
@@ -410,6 +429,7 @@ export function rigidRetarget(skeleton, style) {
       ankles,
       hands,
       heldBall,
+      heldBat: batFromHands(p.arms, hands, p.mirror),
       residuals: { armUnreachableCm, legUnreachableCm },
     }
   }

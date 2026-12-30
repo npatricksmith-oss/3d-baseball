@@ -1,3 +1,5 @@
+import { BAT_PROFILE } from './bat-drop.js'
+import { BALL_RADIUS } from './ball-trail.js'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 
 // Anatomical parent->child links on the 53-bone MakeHuman game_engine skeleton.
@@ -290,4 +292,25 @@ export function rigidViolations(sample, stature = 1, tol = 1e-4) {
     }
   }
   return errors
+}
+
+// Surface gap at one instant, including the knob, taper and flat end caps.
+// Rotational symmetry reduces the solid bat to its axial half-section.
+export function batGapCm(bat, ball) {
+  const local = ball.clone().sub(bat.position).applyQuaternion(bat.rotation.clone().invert())
+  const x = local.x, radius = Math.hypot(local.y, local.z)
+  let nearest = Infinity
+  let [a, r] = BAT_PROFILE[0]
+  for (const [b, s] of BAT_PROFILE.slice(1)) {
+    const dx = b - a, dr = s - r
+    if (x >= a && x <= b && radius <= r + dr * (x - a) / dx) return 0
+    const u = Math.max(0, Math.min(1, ((x - a) * dx + (radius - r) * dr) / (dx * dx + dr * dr)))
+    nearest = Math.min(nearest, Math.hypot(x - a - dx * u, radius - r - dr * u))
+    a = b
+    r = s
+  }
+  for (const [end, rim] of [BAT_PROFILE[0], BAT_PROFILE.at(-1)]) {
+    nearest = Math.min(nearest, Math.hypot(x - end, Math.max(0, radius - rim)))
+  }
+  return 100 * Math.max(0, nearest - BALL_RADIUS)
 }

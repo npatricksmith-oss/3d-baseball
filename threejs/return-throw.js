@@ -237,7 +237,10 @@ export function returnAt(play, t, base, park) {
   } else {
     ball = taker.arms[taker.gloveArm].hand.clone().addScaledVector(UP, lift)
   }
-  return { ball, poses: new Map([[catcher.id, man], [pitcher.id, taker]]) }
+  const possession = t < throwAt
+    ? { actor: catcher, glove: t < from + (RETURN.handoff[0] + RETURN.handoff[1]) / 2 }
+    : t >= at ? { actor: pitcher, glove: true } : null
+  return { ball, possession, poses: new Map([[catcher.id, man], [pitcher.id, taker]]) }
 }
 
 // The hitter comes back to his stance the way he left it while he waits.

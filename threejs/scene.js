@@ -29,7 +29,8 @@ import { contactShadows } from './contact-shadow.js'
 import { fitToBase } from './motion.js'
 import { part } from './shapes.js'
 import { playerRig } from './rig.js'
-import { batDrop, batPose, swingClock } from './bat-drop.js'
+import { bareBatting, releaseFromGrip } from './rigid-bat.js'
+import { batDrop, batPose, batReleaseTime, swingClock } from './bat-drop.js'
 import { applyHbpBat, hbpInfo, hbpMotion } from './hbp.js'
 import { carriedBat, swingBat } from './swing.js'
 import { fieldWeather } from './field-weather.js'
@@ -216,6 +217,7 @@ function createScene(renderer, canvas, data, athlete) {
   world.add(trail)
   const trailPoints = Array.from({ length: trailCount }, () => new T.Vector3())
   const rigs = new Map()
+  const releasedBats = new WeakMap()
   let active = new Set()
   let lastUniforms
   let lastPlays = data.plays
@@ -231,6 +233,7 @@ function createScene(renderer, canvas, data, athlete) {
     slowFrames = 0
   const size = new T.Vector2()
   const draw = (play, t, view, info, running, dt, uniforms, weather, showZone = false, extra = null) => {
+    if (athlete.baseBody) info = bareBatting(play, info)
     const { timing, batting, ballEnd, events: sequence } = info
     updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
     updateBoard(extra?.boardFrame ?? false)
@@ -266,7 +269,7 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
+    const { ball: ballPos, ballVisible, possession, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
       momentAt(play, t, info, data.park, changing, running, !athlete.baseBody)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
@@ -276,20 +279,34 @@ function createScene(renderer, canvas, data, athlete) {
     // Older recordings can run straight through the raised ground.
     ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = ballVisible
-    // A bat on the ground stays there while the next hitter comes up.
-    const drop = (!changing || sideChange.walkUp) && batting && batDrop(play, hitter, batting, data.park.base)
-    const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
-    const hbp = !changing && batting && hbpInfo(play, hitter, batting)
-    const mirror = Math.sign(hitter.track[0][1][0]) || 1
-    const drawnBat = walksOff || changing && !(drop && playTime > drop.at)
-      ? null
-      : drop && playTime > drop.at
-        ? batPose(drop, playTime)
-        // Between his two hands and the dirt only the bottom hand has it.
-        : (drop && playTime > batting.finish && carriedBat(play, hitter, playTime, batting, data.park.base))
-          || batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
     for (const each of bats) each.visible = false
-    if (drawnBat) drawBat(drawnBat)
+    const releaseAt = athlete.baseBody && batting ? batReleaseTime(play, hitter, batting) : null
+    const released = releaseAt != null && playTime > releaseAt
+    if (athlete.baseBody) {
+      // Held bats are emitted only by the hands in drawActor, including on deck.
+      if (released && !walksOff && (!changing || sideChange.walkUp)) {
+        if (!releasedBats.has(play)) {
+          const poseAt = when => momentAt(play, when, info, data.park, false, false, false).poseOf(hitter)
+          releasedBats.set(play, releaseFromGrip(athlete, hitter, poseAt, releaseAt))
+        }
+        const loose = releasedBats.get(play)
+        if (loose) drawBat(loose(playTime - releaseAt))
+      }
+    } else {
+      // A bat on the ground stays there while the next hitter comes up.
+      const drop = (!changing || sideChange.walkUp) && batting && batDrop(play, hitter, batting, data.park.base)
+      const heldAt = batting ? swingClock(batting, hitterTime) : hitterTime
+      const hbp = !changing && batting && hbpInfo(play, hitter, batting)
+      const mirror = Math.sign(hitter.track[0][1][0]) || 1
+      const drawnBat = walksOff || changing && !(drop && playTime > drop.at)
+        ? null
+        : drop && playTime > drop.at
+          ? batPose(drop, playTime)
+          // Between his two hands and the dirt only the bottom hand has it.
+          : (drop && playTime > batting.finish && carriedBat(play, hitter, playTime, batting, data.park.base))
+            || batting && applyHbpBat(swingBat(play, hitter, heldAt), hbpMotion(hbp, hitterTime), hitter, mirror)
+      if (drawnBat) drawBat(drawnBat)
+    }
     const shot = (!changing && closeShot(view, play, info, data.park)) || shotAt(view, t, timing, sequence, play.followed ?? play, sideChange)
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
@@ -359,17 +376,19 @@ function createScene(renderer, canvas, data, athlete) {
       fitMound(pose, data.park, playTime)
       // The hitter keeps the guard on his shin until the next pitch.
       pose.batting = !actor.fielding && (actor.id === play.batter || Boolean(pose.carriedBat))
-      if (pose.heldBall) {
+      if (!athlete.baseBody && pose.heldBall) {
         ball.position.copy(pose.heldBall)
         ball.position.z += pose.moundLift
         ball.visible = true
       }
-      if (pose.carriedBat) drawBat(pose.carriedBat)
+      if (!athlete.baseBody && pose.carriedBat) drawBat(pose.carriedBat)
       const hip = pose.pelvis
       bounds.center.set(hip.x * pose.mirror, hip.z + pose.moundLift, -hip.y)
       const inMain = frustum.intersectsSphere(bounds)
       const detail = closeups.detail(bounds)
-      if (!inMain && !detail) return
+      const ownsBall = possession?.actor === actor
+      const holding = athlete.baseBody && (ownsBall || pose.heldBall || pose.arms[1].grip)
+      if (!inMain && !detail && !holding) return
       const inDugout = Boolean(actor.bench || actor.manager)
       if (!inDugout) {
         for (const leg of pose.legs) fitToBase(leg, data.park.base)
@@ -393,11 +412,16 @@ function createScene(renderer, canvas, data, athlete) {
       // A pause changes render resolution, not the camera. Keep facial
       // features and fingers at the same LOD while playing and scrubbing.
       const fk = move(pose, t, pixels * maxRatio)
-      if (pose.heldBall && fk?.heldBall) {
-        ball.position.copy(fk.heldBall)
+      if (fk?.heldBat && !(actor === hitter && released)) drawBat(fk.heldBat)
+      const held = ownsBall ? fk?.hands[possession.glove ? pose.gloveArm : 1 - pose.gloveArm]
+        : !possession && fk?.heldBall
+      if (held) {
+        ball.position.copy(held)
         ball.position.x *= pose.mirror
         ball.position.z += pose.moundLift
-        ball.visible = true
+        ball.visible = ownsBall ? ballVisible : true
+        trail.visible = false
+        glint.visible = false
       }
     }
 

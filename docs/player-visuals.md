@@ -18,13 +18,17 @@
 
 Use the player’s height, build, proportions and handedness consistently in the simulation and the viewer. Model 2 supplies the skeleton. Establish its size once. Preserve its joint offsets, bone lengths and original skin weights through the play. The root can travel and the joints can turn. A change of camera or uniform must leave the same player in the same pose.
 
-For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the same fielder at quarter speed.
+For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the fielder and a bunt at quarter speed. The outside of the shoulder tapers into the upper arm without moving the shoulder joint.
 
 During a pitch, the bare model shares the turn from the upper spine to the head across the neck and skull. The collarbone and palm guide arm rotation so the shoulder stays rounded as the elbow straightens. Compare the [original pitch](media/motion/1125-pitch-before.mp4) and [revised pitch](media/motion/1125-pitch-after.mp4) at quarter speed.
 
 ## 2. Movement and equipment
 
 A target describes an attempt. Plan the turn, step or dive that would put the body in position. Let joint rotations carry the hands and feet. Keep the glove attached to the hand, the bat in the grip and a held ball in the pocket or fingers. Solve constraints together, including any foot that must stay planted. If the player falls short, the ball can get by him.
+
+For bare model 2, the swing supplies wrist targets. When both hands grip the bat, move the targets together to the closest position both arms can reach. The bottom palm carries the knob and sets the shaft direction. The top hand can slide up for a bunt. When a highlight omits pitch details, a bat held square across the plate through contact cues the split grip. After the bottom hand opens, the last two grip poses supply the bat's velocity and tumble. Gravity acts through its centre of mass. The skid on dirt is approximate.
+
+During possession, the bare player carries the ball in the mitt or throwing hand, including on a return throw. Existing recordings still specify the possession events and free ball path. The rig audit measures the distance to the recorded release and catch points, the gap between the ball and the bat surface at the recorded contact time, and the grip's distance from the shaft. A gap at a single instant does not establish whether contact occurred earlier or later. These measurements leave the recording and score unchanged.
 
 ## 3. What to check
 

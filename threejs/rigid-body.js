@@ -295,6 +295,9 @@ function sculptCanonicalBody(pos, joint) {
       const collar = gauss(y, 1.416 + 0.11 * x, 0.016) * smoothstep(x, 0.02, 0.065)
       v.z += 0.007 * collar * trunk * smoothstep(z, 0.01, 0.075)
       v.y -= 0.012 * gauss(y, 1.475, 0.042) * gauss(x, 0.102, 0.042)
+      // Taper the outside of the deltoid into the arm. The shoulder joint
+      // stays in place, as do the player's individual clavicle lengths.
+      v.x -= 0.012 * gauss(x, 0.265, 0.042) * gauss(y, 1.398, 0.068)
       // Scapular planes flank the spinal groove and narrow toward the belt.
       v.z -= back * (0.012 * gauss(x, 0.092, 0.052) * gauss(y, 1.34, 0.092)
         - 0.005 * sternum * gauss(y, 1.26, 0.16))

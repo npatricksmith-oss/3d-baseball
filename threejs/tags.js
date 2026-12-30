@@ -48,7 +48,7 @@ export function prepareTransfers(play, events, t, contact, park, mound) {
 function hold(play, events, event, t, contact, base, park) {
   const { actor, at, throwAt, tags } = event
   const pose = playerPose(play, actor, t, contact, events, base)
-  if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, ball: ballInHand(pose, event, t) }
+  if (bareHanded(event)) return t < at ? { actor, pose } : { actor, pose, inMitt: false, ball: ballInHand(pose, event, t) }
   // The normal pickup pose leaves the pocket a little above the dirt.
   // Meet the incoming ball exactly, then lift it with the moving glove.
   const catchWeight = pose.received || pose.prone ? 0 : 1 - ease(Math.abs(t - at), 0, gather)
@@ -61,13 +61,13 @@ function hold(play, events, event, t, contact, base, park) {
 
   sweep(play, event, t, pose, base, contact, events)
   const glove = pose.arms[pose.gloveArm].hand
-  if (throwAt == null) return { actor, pose, ball: glove }
+  if (throwAt == null) return { actor, pose, inMitt: true, ball: glove }
   // With his free hand on a wall he leaves the ball in the glove for now.
   const taken = keepsInGlove(wallPlan(play, actor, park, events, contact), event)
   if (canGather(taken)) {
     const ball = gatherBall(pose, taken, t)
     if (!takesItHimself(taken)) carryHigh(pose, play, event, t, base)
-    return { actor, pose, ball }
+    return { actor, pose, inMitt: t < pose.glove.exchangeAt, ball }
   }
 
   // Gather after the last tag. On a quick throw leave enough time for
@@ -92,7 +92,7 @@ function hold(play, events, event, t, contact, base, park) {
     arm.elbow = joint(arm.shoulder, arm.hand, pole, 0.343 * profile(actor).stature)
   }
   carryHigh(pose, play, event, t, base)
-  return { actor, pose, ball: t < transfer ? glove : arm.hand }
+  return { actor, pose, inMitt: t < transfer, ball: t < transfer ? glove : arm.hand }
 }
 
 // Turning at a base he brings the glove to the middle of his chest, a little to his throwing

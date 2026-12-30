@@ -7,6 +7,9 @@ import { baseBody } from './athlete.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
+import { batReleaseTime } from './bat-drop.js'
+import { bareBatting, releaseFromGrip } from './rigid-bat.js'
+import { BOTTOM_GRIP, HANDLE } from './grips.js'
 import { bodyProportions, buildIndividualBody } from './rigid-body.js'
 import { umpires } from './umpires.js'
 
@@ -165,4 +168,69 @@ test('pitch delivery keeps the neck between chest and head and avoids shoulder w
     }
   }
   assert.ok(raised > 0, 'no deliveries with the throwing hand above the shoulder')
+})
+
+test('the bare batter keeps every active hand on the same handle through swing, carry and release', () => {
+  let shared = 0, single = 0, dropped = 0
+  const v = new Vector3()
+  for (const recorded of plays) {
+    const play = stagedPlay(recorded, park)
+    const info = bareBatting(play, review(play))
+    if (!info.batting) continue
+    const actor = play.actors.find(a => a.id === play.batter)
+    const poseAt = t => momentAt(play, t, info, park, false, false, false).poseOf(actor)
+    const { mirror, gloveArm } = poseAt(0)
+    const world = new Group()
+    const move = playerRig(world, asset, actor, mirror, gloveArm)
+    const body = world.getObjectByName('base-body')
+    const skin = body.geometry.attributes.skinIndex
+    const vertices = [[], []]
+    for (let i = 0; i < skin.count; i++) {
+      const name = body.skeleton.bones[skin.getX(i)].name
+      if (/^(hand|thumb|index|middle|ring|pinky)_/.test(name)) vertices[name.endsWith('_r') ? 1 : 0].push(i)
+    }
+    const at = batReleaseTime(play, actor, info.batting)
+    const end = at ?? info.batting.finish
+    for (let frame = -10; frame / 60 <= end; frame++) {
+      const t = frame / 60
+      const pose = poseAt(t)
+      const fk = move(pose, t)
+      const active = pose.arms.map(a => !!a.grip && !a.release && !a.empty)
+      assert.equal(!!fk.heldBat, active[1])
+      if (!active[1]) continue
+      if (active[0]) shared++
+      else single++
+      const { position, rotation } = fk.heldBat
+      const axis = new Vector3(1, 0, 0).applyQuaternion(rotation)
+      world.updateMatrixWorld(true)
+      for (const i of [0, 1]) {
+        if (!active[i]) continue
+        const hand = fk.hands[i].clone()
+        hand.x *= mirror
+        hand.sub(position)
+        if (i) assert.ok(Math.abs(hand.dot(axis) - BOTTOM_GRIP) < 1e-6)
+        assert.ok(hand.clone().projectOnPlane(axis).length() < 0.001, `grip off handle at ${t}`)
+        // Check the skin too. An anchor alone could be correct with floating fingers.
+        let nearest = Infinity
+        for (const k of vertices[i]) {
+          body.getVertexPosition(k, v).applyMatrix4(body.matrixWorld).sub(position)
+          if (Math.abs(v.dot(axis) - hand.dot(axis)) > 0.08) continue
+          nearest = Math.min(nearest, v.projectOnPlane(axis).length())
+          if (nearest <= HANDLE) break
+        }
+        assert.ok(nearest <= HANDLE + 0.002, `hand ${i} is clear of the wood at ${t}`)
+      }
+    }
+    if (at != null) {
+      const loose = releaseFromGrip(asset, actor, poseAt, at)
+      const held = move(poseAt(at), at).heldBat
+      assert.ok(held && loose)
+      assert.ok(loose(0).position.distanceTo(held.position) < 1e-6)
+      assert.ok(loose(0).rotation.angleTo(held.rotation) < 1e-6)
+      assert.equal(move(poseAt(at + 0.01), at + 0.01).heldBat, null)
+      dropped++
+    }
+    move.dispose()
+  }
+  assert.ok(shared && single && dropped, 'missing two hands, one hand or release')
 })
