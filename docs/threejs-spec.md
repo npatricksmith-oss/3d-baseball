@@ -1,10 +1,10 @@
 # Three.js baseball client
 
-**Draft for the `threejs` branch · 2026-12-14 · Planning only**
+**[Physical play (D28)](../PLAN.md#0-purpose).** Rust resolves the players’ actions, contact and the resulting play. Three.js shows the same sequence in a live game and when replaying it.
 
-Build a second way to watch and manage the same baseball game in a desktop browser. The Rust simulation still decides what happens. Three.js shows the play and lets the manager control the broadcast, review a close call and eventually make decisions between pitches. Unreal remains the reference client.
+A player’s hand carries the glove. A held ball follows the grip to release. During a swing the hands carry the bat. Preserve the recorded flight and calls. If a recorded contact is impossible with the player’s body and footing, report the gap and the time it occurs. A camera change or seek must never change the play.
 
-## First demo
+## Replay example
 
 Open the browser to **Hall batting in the top of the second**. The game is tied 0–0 with one out, an 0–1 count and the bases empty. Start the pitch from center field, cut high behind home at contact, and follow the ball into right field. Hall reaches first. The score stays tied, the visitors have their first hit and the caption reads “Hall: Single to right”.
 
@@ -19,27 +19,15 @@ This play is already in the repo as a [save description](../saved-plays/seed1070
 | Pitch selection, ball flight, contact, fielding, runners and rulings | [Rust simulation](../sim/crates/) | Play the recorded tracks and calls. Never roll an outcome or run a second physics simulation. |
 | Park, players and scoreboard | Recorded game context for replays, Rust exports for live games | Build the field from its dimensions. Match batting and fielding IDs to the same player. Show only the state the viewer has reached. |
 | Statistics | Rust event log and box score | Read the supplied totals. Replaying a hit must never add a hit. |
-| Animation, camera, controls and graphics | [Unreal director](../client/Source/BaseballClient/BbDirector.cpp) and the visual specs | Rebuild the presentation for the browser. Adjust hands and feet to the play while preserving the recorded ball path and player positions. |
+| Player movement and equipment | [Player movement](player-visuals.md) and recorded motion | Reproduce each player’s reach with fixed bone lengths. Check hand, equipment and foot contacts together. |
 
-The [master plan](../PLAN.md) governs the game, especially D1–D5, D8–D9 and D12. This branch adds a presentation option alongside D6. Keep future browser files under a proposed `web/` directory, with their own build and tests. Leave the Unreal project, simulation, schemas and original saves intact for the replay milestones. Track any later shared interface change separately.
-
-## Milestones and review criteria
-
-| Step | What we will deliver | Ready to review when |
-| --- | --- | --- |
-| **1. Read one play** | Load Hall’s save, inspect the tracks and markers, and draw the ball and players on an overhead diamond. | The bases line up, the hit goes to right, and browser samples agree with Rust at release, contact and the end. A mismatched save reports an error. |
-| **2. Watch the broadcast** | Deliver the first demo above. Add a daylight field, team colours, articulated figures, bat, glove, ball shadow, two camera angles, score graphic and replay controls. | The single is easy to follow at normal speed. Pause, seek, restart and 0.25× playback reproduce the same play with no early result. Review matched stills and a short clip against Unreal. |
-| **3. Cover more plays** | Add a recording picker, overhead inspection, pitch speed and type, strike zone, base runners, outs and line score. Refine delivery, swing, catches, throws and running. | The cases below pass in succession. Opening a different recording clears the previous players, score, camera and playback state. |
-| **4. Watch a full game** | Connect the same viewer to Rust for an AI game, one pitch at a time. Add next pitch, instant replay, inning changes and a final box score. | For a fixed build, seed and settings, the play sequence and final lines match a headless game. Replay and retry never advance the game twice. |
-| **5. Manage between pitches** | Add the first supported tactical decision, then expand toward the [manager plan](../PLAN.md#10-manager-layer-primary-experience-d12). | Rust accepts or rejects a command at a decision point. The browser shows which pitch it applies to. Watching a replay cannot submit it again. |
-
-**Stop after the first demo for a visual review.** Decide whether the next priority is the look and movement of players or getting through a full game. League screens, multiplayer, mobile controls, final character art and stadium crowds are outside the first demo.
+The [Three.js viewer guide](../threejs/README.md) covers setup and controls. The [launcher](threejs-launcher.md) connects the browser to a game. Unreal development is paused.
 
 ## Playback design
 
-**Proposed stack.** TypeScript, Three.js with WebGL 2, Vite and an HTML/CSS overlay. Keep decoding and time sampling independent of the scene so they can be tested without a GPU. Start with desktop Chromium and keyboard plus pointer controls. Include visible play, pause, restart, speed and seek controls. Space toggles playback. Pause when the tab is hidden.
+**Display.** Keep decoding and time sampling independent of the scene so they can be tested without a GPU. Replay controls must support inspecting both sides of a close play.
 
-**Input.** Read the [saved-play format](data-formats.md#51-purpose-and-lifetime) and generate TypeScript readers from the existing [FlatBuffers schema](../sim/schemas/timeline.fbs). Use the TOML for the pre-pitch board, roster and park, and the paired `BBTL` bytes for motion, markers, telemetry, summary and post-play state. Check the recorded checksum, file identifier, play index, finite positions and duration in (0, 120] seconds. Explain missing, damaged or unsupported saves and allow another selection. A seed alone cannot reproduce an old recording reliably.
+**Input.** Use the [saved-play format](data-formats.md#51-purpose-and-lifetime) and the [recorded tracks](../threejs/README.md#replay-boundaries). A missing sample in an older recording is a limitation of that recording. A score or an out call cannot supply a missing contact.
 
 **Space.** Keep metres. Convert simulation coordinates to Three.js once as **(x, y, z) → (x, z, −y)**. Home stays at the origin, the rubber is about 18.44 m along negative Z, first base has positive X and height is positive Y. Apply the same basis to orientations, velocities and cameras. Check the camera framing at a common aspect ratio because Unreal and Three.js use different field-of-view conventions.
 
@@ -55,7 +43,7 @@ The [master plan](../PLAN.md) governs the game, especially D1–D5, D8–D9 and 
 
 ## How we will check it
 
-Use these recorded plays from seed 10701. Expected results come from the timeline and board. The save comments describe issues to inspect.
+These saved recordings illustrate playback checks. For automated gameplay tests, find the situation by what the players do. A new simulation may produce a different outcome.
 
 | Recording | Check |
 | --- | --- |
@@ -64,14 +52,11 @@ Use these recorded plays from seed 10701. Expected results come from the timelin
 | [27 · Runner on first](../saved-plays/seed10701-play27-20261212-163204.toml) | Start from the stretch with a 2–0 count. Seek before release and check the runner’s lead and base display. |
 | [40 · Hit by pitch](../saved-plays/seed10701-play40-20261212-163411.toml) | Show the recorded award without a batted-ball camera cut or an extra hit. |
 
-For each play, compare the browser with `bb_timeline_sample` at fixed timestamps and immediately around key markers. Proposed tolerance is **1 cm** for sampled ball and player positions, with exact agreement on player IDs, calls and score. Check the same timestamps after seeking and at different playback speeds. Capture the pitch and field views at 720p and 1080p. Target smooth 60 fps at 1080p on the agreed desktop GPU and report measured frame times and hardware with the demo. Cloud software rendering can check correctness but cannot establish that GPU target.
+Compare the browser and simulation immediately before, at and after each event. Check the actual bat surface, pocket, hand, shoe and base involved. Repeat after seeking and at different playback speeds. Check a missed catch and a swing and miss as well as successful plays. Preserve player identities, calls and score.
 
-## Decisions before live play
+## Live play
 
 **Decided 2026-12-22 for the first live game.** A small Rust process holds the game and the launcher talks to it. Each request names the pitch it was made for, so a retry returns the same play. When the answer to an order is lost, the viewer asks how the game stands before it shows or asks for another pitch. The next pitch is computed after the wait between pitches. Until it leaves the pitcher's hand on screen, the manager can still give an order: the pitch is taken back and played again with that order. The first order is a pitching change.
 
-- **Where Rust runs.** Prefer a small native Rust service for the first live game. The current [C interface](../sim/crates/bb_ffi/include/bb_ffi.h) is native. A browser needs a bridge. If offline live games are a priority, evaluate Rust compiled to WebAssembly in a worker against the same recordings, game results, startup time and memory use before choosing.
-- **When the game advances.** Keep one authoritative session and identify each pitch request so retries return the same play. Keep replay history separate from the live cursor. When manager controls arrive, wait for the decision before solving the next pitch.
-- **Which decision comes first.** Pick one command that Rust supports and can validate. The [command catalog](data-formats.md#63-command-catalog) describes planned capabilities. Leave unavailable tactics out of the UI.
-
-**Next work once implementation is requested** — establish the reference samples for play 24 and complete step 1. No package installation, scaffolding or source changes are part of this draft.
+- **When the game advances.** Keep one authoritative session and identify each pitch request so retries return the same play. Keep replay history separate from the live cursor. Wait for any pending manager decision before solving the next pitch.
+- Show available manager actions from the [command catalog](data-formats.md#63-command-catalog) only when the game supports them.

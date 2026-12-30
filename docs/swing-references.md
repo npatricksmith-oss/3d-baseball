@@ -57,3 +57,17 @@ Measured values for real people and athletes. Useful for keeping a swing physica
 | [body/0 Owner's walkthrough](research/body/0-owner-walkthrough.md) | The owner's pitcher-against-batter walkthrough: his picture of a plate appearance, not a measured source |
 
 Left out on purpose: the body notes written for the muscle-driven model (1 model precedents, 3 pitching, 10 smoothed sources, 14 joint damping). They stay in [docs/research/body/](research/body/README.md) if a pitching or modelling question needs them.
+
+## Swing study comparison from November 2026
+
+The original comparison used [Fortenbaugh](research/swing/4-miami-study.md) and [Welch](research/swing/3-welch-1995.md). Times are relative to bat–ball contact. These figures describe the studied swings. Each hitter’s own movement and grip determine the path of his bat under [D28](../PLAN.md#0-purpose).
+
+| Movement | November 2026 build (`93c6cb8`) | Measurements and observations from the studies |
+| :--- | :--- | :--- |
+| **Hip–shoulder separation** | Peaks ~45–48° | **Small: 18–22°** peaking at **−103 ms**, closing to **~2°** at contact (pelvis **77°**, torso **75°**). |
+| **Coil & early hip turn (Q42)** | Pelvis −18°, chest −32°; hips wait for `TurnDeg > 0` | Pelvis **−21°** (−250 ms) and trunk **−22°** (−186 ms) together (**~2° sep at plant**); hips open from **−170 ms** on every pitch, held up on a take. |
+| **Stride direction & width** | 44→59 cm, lands 42° open | Lands **closed (~11 cm / 12° closed)**, toe-to-toe **42% of height (~77–85 cm)**, soft toe touch earlier (**−340 ms** scaled to pitch flight); foot opens *after* contact (49→36° by +60 ms). |
+| **Pelvis translation** | −3 cm back, +12 cm forward | Drifts **back ~6 cm** in stance/load, then **forward 23 cm total** by contact (7+11+5 cm), rising ~5 cm into contact. |
+| **Knee flexion** | Approximate `PelvisZ` drop/rise | Lead knee **36–48°** stance → **~48°** at plant → extends to **15–18°** at contact (peak **11°** at +73 ms); rear knee **45–54°** at contact. |
+| **Trunk bend swap** | Fixed plate hinge + small rearward tilt | **~25° forward bend** at plant → swaps to **~20° side-bend toward rear leg + 9° extension** at contact; torso continues **75→135°** by +200 ms (**60° past pelvis** at 95°). |
+| **Elbows & extension** | Generic pole interpolation | Both elbows **still bent at contact** (rear **81°**, lead **56°**), extending straight **+50–100 ms** after contact (rear min 37° at +83 ms, lead 42° at +43 ms), then lead elbow re-flexes into wrap. |

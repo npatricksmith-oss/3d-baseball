@@ -175,7 +175,7 @@ Cross-check result: on a 100 mph / 30° / 2500 rpm fly ball, RK4 at Δt = 10 ms 
 Between steps, ball position is a **cubic Hermite interpolant** built from (r, v) at both step ends. All events are found on this interpolant, then refined by bisection to 1 µs:
 - Plate-plane crossing (strike zone, §10)
 - Ground contact (§9), wall/pole/base contact (§9)
-- Fielder-glove interception, a query made by agents (`agent-models.md`)
+- Glove contact along the actual path of the fielder’s hand. Agents predict an intercept. The world resolves contact and the rules use possession.
 - Bat contact (§7)
 
 An event discards the rest of the step. The state is rebuilt exactly at the event time by re-integrating a partial step from the step start.
@@ -225,12 +225,13 @@ Cross-check values for the default profile with ρ_w = 660 kg/m³ [D]:
 **Validation bands for any generated bat** [E; verify against published wood-bat data]: M 0.85–0.95 kg; MOI about the 6-in point 0.18–0.24 kg·m².
 
 ### 6.3 Bat pose
-The swing model (`agent-models.md`) supplies the bat's world pose `T_bat(t) = (p_knob(t), q(t))` as an **analytic, differentiable function of time**, from which the physics gets:
+While the batter holds the bat, his grip determines its world pose `T_bat(t) = (p_knob(t), q(t))`. Use the motion he actually executes. The [swing model](agent-models.md#36-swing-model) represents this pose as a differentiable function of time. The collision calculation uses the following quantities.
+
 - axis unit vector **â**(t), center of mass **c**(t) = **p**_knob + u_cm·**â**
 - linear velocity **V**(t) of the center of mass, angular velocity **Ω**(t)
 - the velocity of any bat point **p**: **V** + **Ω** × (**p** − **c**)
 
-The swing model's v2 (agent-models §3.6, 2026-11-14) moves the knob on an arc while the bat turns about it, so **V** carries the hands' velocity as well as the bat's rotation: **V** = **K̇** + **Ω** × (u_cm·**â**), with **K̇** the knob's velocity and **Ω** = θ̇·**n̂** the bat's angular velocity in the swing plane.
+For a rigid bat, **V** = **K̇** + **Ω** × (u_cm·**â**). Here **K̇** is the velocity of the knob and **Ω** is the full angular velocity of the bat in 3D. Both the moving hands and the turn of the barrel contribute to impact speed.
 
 **Free-bat approximation** [S, standard in the literature]: during the ~1 ms collision, the hands' influence is ignored. After contact, the bat's own path is cosmetic; the swing model may apply the recoil impulse or ignore it.
 
@@ -386,8 +387,7 @@ At each bounce, the surface normal is tilted by a random angle drawn from a 2D G
 | Bases | 18 in × 18 in boxes [S], 3 in high [E]; the plate and rubber are flush or near-flush | §8 | "Ball hits the bag" bounces emerge |
 | Backstop, foul-territory walls, dugouts | Vertical walls along the playing-field boundary (§9.5) | A wall below its top: carom like the outfield wall (stands-wall padding e_n 0.35 [E]). Over its top, or into a dugout: out of play | Geometry and the reference park's values in §9.5 |
 | Batter, catcher, umpire bodies | Capsule sets from the agent's current pose | Contact recorded for rules (hit by pitch, ball hits umpire); the ball is damped (e_n 0.2 [E]) | Pose supplied by agents |
-| Gloves | Defined in `agent-models.md` (capture geometry) | A failed capture deflects via §8 with glove e_n ≈ 0.15 [E] | Flies, grounders and throws use the same frictionless rim collision (agent-models §5.4). The surface model resolves subsequent bounces. |
-
+| Gloves | [Pocket and rim geometry](agent-models.md#54-capture) at the moving hand | A rim impact can deflect the ball with glove e_n ≈ 0.15 [E]. A clean miss applies no impulse. | Flies, grounders and throws |
 
 ### 9.5 The playing-field boundary (added 2026-11-14, A10)
 
