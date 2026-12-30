@@ -14,7 +14,7 @@ import { playStart } from './swing.js'
 const defender = (play, role) => play.actors.find(a => a.fielding && (a.id & 127) === role)
 const hitter = play => play.actors.find(a => a.id === play.batter)
 const attempts = []
-for (const seed of [1, 2, 3, 4, 5]) {
+for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
   const { plays, park } = wholeGame(seed)
   for (const [i, raw] of plays.entries()) {
     const { before, after, call } = raw.pitch
@@ -49,10 +49,12 @@ test('one cleat supports him and both stay apart throughout the step back after 
   assert.ok(attempts.length)
   let closest = Infinity, shoes = Infinity, highest = 0, frames = 0
   let slips = 0, longest = 0
+  const hands = new Set()
   const unsupported = []
   for (const { live, park, label } of attempts) {
     const info = review(live)
     const first = defender(live, 3)
+    hands.add(first.throwingSide)
     let previous
     // Check the follow-through, weight transfers and final plant as drawn.
     for (let frame = 0; ; frame++) {
@@ -80,6 +82,7 @@ test('one cleat supports him and both stay apart throughout the step back after 
       if (t === live.duration) break
     }
   }
+  assert.ok(hands.has(-1) && hands.has(1), 'need a safe return by each throwing hand')
   ctx.diagnostic(`${frames} frames, highest support gap ${highest.toFixed(3)} m`)
   assert.equal(unsupported.length, 0, `both cleats off the ground in ${unsupported.length} frames, first at ${unsupported[0]}`)
   assert.equal(slips, 0, 'no stationary supporting cleat between frames')

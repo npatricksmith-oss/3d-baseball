@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 as V } from 'three'
 import { setsOff } from './at-ease.js'
 import { handOver } from './defense.js'
-import { afterThrowBack, backToHold, holdsRunner } from './hold-runner.js'
+import { afterThrowBack, backToHold, holdsRunner, kickingFoot } from './hold-runner.js'
 import { angle, turn } from './motion.js'
 import { profile } from './profiles.js'
 import { nextSetup } from './return-throw.js'
@@ -131,8 +131,12 @@ export function betweenPitches(play, next, { recorded, plays, base, bodyAt }) {
     const body = handOver(pose, to, u, turn(0, to.hips - pose.hips, 1))
     if (!first || !play.toss) return body
     // Keep his planted foot and the top of the kick fixed on a seek.
-    followThrough ??= bodyAt(actor, from)
-    return afterThrowBack(followThrough, to, body, u)
+    if (!followThrough) {
+      const release = bodyAt(actor, play.toss.throwAt)
+      const kick = bodyAt(actor, from)
+      followThrough = { kick, free: kickingFoot(release, kick, actor.throwingSide) }
+    }
+    return afterThrowBack(followThrough.kick, to, body, u, followThrough.free)
   }
   return { ...play, reset }
 }
