@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-29 · #1092 · Choose both clubs in Settings and start an exhibition at the home park, with Save exhibition and Flag play following the new game.
 - 2026-12-29 · #1118 · A fielder or catcher in a deep crouch now has one continuous seat from behind, without a notch between the thighs.
 - 2026-12-29 · #1117 · Players' short sleeves end 10 cm above the elbow as on real players, and the shirt folds at the waist of a man who leans are round.
 - 2026-12-29 · #1113 · The Action camera starts closer to home plate so the batter looks bigger and sits lower in the picture.
