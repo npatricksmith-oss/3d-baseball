@@ -78,6 +78,15 @@ function shinGuard(rig, style, kit) {
   return mesh
 }
 
+function cleat(rig, kit) {
+  const shoe = part(rig, (draw) => drawCleat(draw, kit))
+  shoe.name = 'cleat'
+  return ({ ankle, toe, heel, bank }) => {
+    shoe.position.copy(ankle)
+    shoe.rotation.set(bank, -heel, -toe, 'ZYX')
+  }
+}
+
 function legModel(rig, style, kit, side, catcher, hitter, far) {
   const shield = catcher ? part(rig, (draw) => legGuard(draw, kit, far), true) : null
   if (shield) shield.name = side < 0 ? 'catcher-left' : 'catcher-right'
@@ -116,9 +125,9 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
     }
   })
   const guard = shield ?? (side === 1 && hitter ? shinGuard(rig, style, kit) : null)
-  const shoe = part(rig, (draw) => drawCleat(draw, kit))
-  shoe.name = 'cleat'
-  const move = ({ hip, knee, ankle, toe, heel, bank, side: hinge = across(toe) }, waist, batting) => {
+  const shoe = cleat(rig, kit)
+  const move = (pose, waist, batting) => {
+    const { hip, knee, ankle, toe, side: hinge = across(toe) } = pose
     align(thigh, knee, hip, hinge, 0.45, style.build * 0.96)
     align(shin, ankle, knee, hinge, 0.45, style.build * 0.96)
     // Both trouser panels pivot on the same centre. An intermediate
@@ -140,8 +149,7 @@ function legModel(rig, style, kit, side, catcher, hitter, far) {
       guard.quaternion.copy(shin.quaternion)
       guard.scale.copy(shin.scale)
     }
-    shoe.position.copy(ankle)
-    shoe.rotation.set(bank, -heel, -toe, 'ZYX')
+    shoe(pose)
   }
   move.cloth = { thigh, belt, ...leg.cloth }
   return move
@@ -287,7 +295,9 @@ function armModel(rig, style, kit, side, hitter, keypad, underGlove, shirt) {
 
 export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, uniforms) {
   const style = profile(actor)
-  style.body = fittedBody(actor)
+  const base = !!athlete.baseBody && !actor.umpire && !actor.coach && !actor.manager
+  style.baseBody = base
+  if (!base) style.body = fittedBody(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const { catcher } = style
   const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
@@ -305,7 +315,8 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   )
   const applyPose = retarget(skeleton, style, far)
   const glove = actor.fielding ? mitt(rig, actor.id & 127, style.team, far) : null
-  const wear = far && !catcher ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
+  const shoes = base ? [cleat(rig, kit), cleat(rig, kit)] : null
+  const wear = base || (far && !catcher) ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
   if (actor.bench || actor.manager) {
     // Nobody under a dugout roof casts a shadow (player-visuals.md §12).
     rig.traverse((obj) => {
@@ -340,12 +351,13 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     })
     if (glove) glove(p, p.arms[gloveArm])
     // Both levels of detail and the tucked uniform follow the same back.
-    if (catcher) p = fitKneePads(p, style.build * 0.96)
+    if (catcher && !base) p = fitKneePads(p, style.build * 0.96)
     // The base of the neck is drawn higher than the pose has it, with the collar (BACK_RISE).
     const rise = p.neck.clone().sub(p.pelvis).multiplyScalar(BACK_RISE)
     p = { ...p, neck: p.neck.clone().add(rise) }
     const hips = pelvisTurn(p)
     const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
+    if (shoes) shoes.forEach((shoe, i) => shoe(p.legs[i]))
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE), caps.map((cap, i) => cap.clone().add(settle[i].cloth)))
@@ -358,7 +370,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     rig.traverse((part) => {
       if (!part.isMesh || part.parent.name === 'mitt') return
       part.skeleton?.dispose()
-      if (!far && part.skeleton === skeleton) part.material.dispose()
+      if ((base || !far) && part.skeleton === skeleton) part.material.dispose()
       else part.geometry.dispose()
     })
   }

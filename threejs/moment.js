@@ -81,7 +81,7 @@ export function stagedPlay(recorded, park, next = null, plays = null) {
 }
 
 // `info` is review(play). `changing` is true while the teams change sides.
-export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false) {
+export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false, withMask = true) {
   const playTime = Math.min(t, play.duration)
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
@@ -135,7 +135,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const hitterTime = resets ? hitterReset(batting, playTime, play.reset ? play.duration - 0.05 : 0) : waits ? Math.min(playTime, batting.finish) : playTime
 
   // The body of one of the play's own actors.
-  const mask = maskPlan(play, events, contact)
+  const mask = withMask ? maskPlan(play, events, contact) : null
   function poseOf(actor) {
     if (actor === hitter && play.waitingHitter) return play.waitingHitter(playTime)
     const body = actor === fielding?.actor ? bodyOf(actor) : atEase(play, actor, bodyOf(actor), t, events)

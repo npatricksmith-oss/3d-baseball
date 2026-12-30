@@ -4,11 +4,19 @@ Seed 1 opens paused on **play 9, Mendoza’s groundout to third**. Press
 **Play** to see the setup, pitch, swing, first steps, pickup, throw and catch
 at first. **Broadcast** changes angles as the play unfolds.
 
-For the current rigged players, use the live viewer. The older WebP
-previews in this directory show the previous figures. The new players
-share a [CC0 MakeHuman model](./ASSETS.md) with 53 bones. The viewer
-loads the GLB with Three.js GLTFLoader and gives each player an independent
-skeleton, a face, a build and a team uniform.
+## Player model 2
+
+The game now uses the first realistic player body by default in exhibitions,
+league games and replays. The gray [MakeHuman body](./ASSETS.md) from
+`710684d9` has its original widths and face. Its 53 bones follow each
+player's movements and reach. Players keep their cleats, bats and fielding
+gloves. The catcher keeps his mitt and wears no other protective gear.
+The umpires, coaches and managers stay dressed.
+
+Use **Playback → Fielder** to follow a player. Drag to turn the camera and
+scroll to zoom. For a comparison with the dressed players described later
+in this guide, add `?uniforms=1` before any `#` in the viewer URL and reload.
+This only changes the picture. It leaves the recording and league save alone.
 
 The [Sullivan clip](./sullivan.webp) and its timing table below come from
 an earlier simulation. Leads, steals and pickoffs changed the plays in
