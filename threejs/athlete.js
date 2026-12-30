@@ -435,6 +435,9 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   }
   const skeleton = new Skeleton(bones, inverses)
   if (style.baseBody) {
+    // Apply one fixed uniform player scale once here so every bone keeps unit local scale (1,1,1)
+    // and mirroring stays isolated on rig.scale.x.
+    model.scale.setScalar(style.stature || 1)
     const clay = new MeshStandardMaterial({ color: '#afc1d2', roughness: 0.9 })
     const mesh = new SkinnedMesh(asset.baseBody(gloveArm), clay)
     mesh.name = 'base-body'

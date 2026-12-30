@@ -5,6 +5,7 @@ import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm, settleArm, shoulderSettle } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
+import { rigidRetarget } from './rigid-fk.js'
 import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
@@ -313,7 +314,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     gloveArm,
     far,
   )
-  const applyPose = retarget(skeleton, style, far)
+  const applyPose = base ? rigidRetarget(skeleton, style) : retarget(skeleton, style, far)
   const glove = actor.fielding ? mitt(rig, actor.id & 127, style.team, far) : null
   const shoes = base ? [cleat(rig, kit), cleat(rig, kit)] : null
   const wear = base || (far && !catcher) ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
@@ -356,8 +357,10 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     const rise = p.neck.clone().sub(p.pelvis).multiplyScalar(BACK_RISE)
     p = { ...p, neck: p.neck.clone().add(rise) }
     const hips = pelvisTurn(p)
-    const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
-    if (shoes) shoes.forEach((shoe, i) => shoe(p.legs[i]))
+    const posed = glove ? supportHand(p) : p
+    const result = applyPose(posed, pivot, caps, cuffs, hips)
+    const wrists = base ? result.wrists : result
+    if (shoes) shoes.forEach((shoe, i) => shoe({ ...p.legs[i], ankle: result.ankles[i] }))
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE), caps.map((cap, i) => cap.clone().add(settle[i].cloth)))

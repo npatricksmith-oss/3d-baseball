@@ -15,6 +15,7 @@ import {
   recordContact,
   recordFrame,
   restProfile,
+  rigidViolations,
   summarizeAccumulator,
 } from './rig-baseline.js'
 
@@ -108,23 +109,35 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
         const sample = measureRigFrame(body.skeleton, profile, stature)
         assert.ok(sample.finite, `non-finite bone transform for ${role} at t=${t}`)
         const ctx = `${role} t=${t.toFixed(2)}s s=${stature.toFixed(2)}`
+        const violations = rigidViolations(sample, stature, 1e-4)
+        assert.deepEqual(violations, [], `rigid violation at ${ctx}: ${violations.join(', ')}`)
         recordFrame(acc, sample, ctx)
 
-        // Cleat <-> ankle residual.
+        // Cleat <-> FK foot bone attachment (exact) and FK foot <-> pose ankle residual.
         const shoes = g.getObjectsByProperty('name', 'cleat')
         assert.equal(shoes.length, 2)
+        const rigObj = g.children[0]
+        const footNames = ['foot_l', 'foot_r']
         shoes.forEach((shoe, i) => {
-          const err = shoe.position.distanceTo(pose.legs[i].ankle)
-          recordContact(acc, 'cleat_ankle', err, ctx)
-          assert.ok(err <= 0.001, `cleat/ankle gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+          const fkFoot = new Vector3().setFromMatrixPosition(g.getObjectByName(footNames[i]).matrixWorld)
+          rigObj.worldToLocal(fkFoot)
+          const attachErr = shoe.position.distanceTo(fkFoot)
+          recordContact(acc, 'cleat_fk_foot', attachErr, ctx)
+          assert.ok(attachErr <= 0.001, `cleat/foot gap ${(attachErr * 100).toFixed(3)} cm at ${ctx}`)
+          recordContact(acc, 'fk_foot_to_pose_ankle', fkFoot.distanceTo(pose.legs[i].ankle), ctx)
         })
 
-        // Fielding mitt <-> hand residual.
+        // Fielding mitt <-> hand target and FK hand <-> pose hand residuals.
         const mitt = g.getObjectByName('mitt')
         if (mitt && actor.fielding) {
           const err = mitt.position.distanceTo(pose.arms[gloveArm].hand)
           recordContact(acc, 'mitt_hand', err, ctx)
           assert.ok(err <= 0.001, `mitt/hand gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+        }
+        for (const [i, suffix] of ['_l', '_r'].entries()) {
+          const fkHand = new Vector3().setFromMatrixPosition(g.getObjectByName('hand' + suffix).matrixWorld)
+          rigObj.worldToLocal(fkHand)
+          recordContact(acc, 'fk_hand_to_pose_wrist', fkHand.distanceTo(pose.arms[i].wrist), `${ctx} ${suffix}`)
         }
 
         // Bat grip handle-axis distance on batters with active grips.
@@ -184,7 +197,7 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
   assert.ok(seenMirrors.size >= 1)
 
   const summary = summarizeAccumulator(acc)
-  console.log(`\n[Stage 0 baseline] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
+  console.log(`\n[Stage 1 rigid FK] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
   console.log(`  maxShear=${summary.maxShear.toFixed(4)} (${summary.shearCtx})`)
   console.log(`  maxLocalOffsetDrift=${summary.maxLocalOffsetDriftCm.toFixed(3)} cm (${summary.offsetCtx})`)
   console.log(`  maxLocalScaleDev=${summary.maxLocalScaleDev.toFixed(4)} (${summary.scaleCtx})`)

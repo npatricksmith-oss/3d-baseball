@@ -64,10 +64,16 @@ test('only cleats and a fielding mitt follow the review body in both camera rang
           const pose = poseAt(t)(actor)
           move(pose, t)
           world.updateMatrixWorld()
-          shoes.forEach((shoe, i) => assert.deepEqual(shoe.position, pose.legs[i].ankle))
+          const rig = world.children[0]
+          const fkAnkles = ['foot_l', 'foot_r'].map((name) =>
+            rig.worldToLocal(new Vector3().setFromMatrixPosition(world.getObjectByName(name).matrixWorld)),
+          )
+          shoes.forEach((shoe, i) => assert.ok(shoe.position.distanceTo(fkAnkles[i]) < 1e-6))
           if (glove) assert.deepEqual(glove.position, pose.arms[gloveArm].hand)
           const head = world.getObjectByName('head').matrixWorld
-          assert.ok(Math.abs(new Vector3().setFromMatrixColumn(head, 0).length() - 1) < 1e-6)
+          const expectedScale = actor.physique?.stature ?? 1
+          for (let c = 0; c < 3; c++)
+            assert.ok(Math.abs(new Vector3().setFromMatrixColumn(head, c).length() - expectedScale) < 1e-6)
           return body.skeleton.bones.flatMap(b => b.matrixWorld.toArray())
         }
         const release = sample(0)
