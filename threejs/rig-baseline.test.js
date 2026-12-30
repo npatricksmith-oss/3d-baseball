@@ -4,6 +4,7 @@ import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { baseBody } from './athlete.js'
+import { fitMound } from './mound.js'
 import { ballAt } from './tracks.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { review } from './review.js'
@@ -91,10 +92,13 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
     }
 
     for (const t of sampleTimes) {
-      const { poseOf } = momentAt(play, t, info, park, false, false, false)
+      const { poseOf, playTime } = momentAt(play, t, info, park, false, false, false)
+      const poseByActor = new Map()
       for (const { g, move, actor, role, gloveArm, stature } of rigs) {
         const pose = poseOf(actor)
         if (!pose) continue
+        fitMound(pose, park, playTime)
+        poseByActor.set(actor.id, pose)
         move(pose, t)
         g.updateMatrixWorld(true)
         const body = g.getObjectByName('base-body')
@@ -137,28 +141,32 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
           }
         }
 
-        // Pitcher release hand ball-seat distance to recorded ball.
+        // Pitcher release hand ball-seat distance to recorded ball (world space includes moundLift).
         if (role === 'F1' && t === 0) {
           releaseSamples++
           const ball = ballAt(play.ball, t)
           if (ball) {
-            const err = pose.arms[1 - gloveArm].hand.distanceTo(ball)
+            const handWorld = pose.arms[1 - gloveArm].hand.clone()
+            handWorld.z += pose.moundLift ?? 0
+            const err = handWorld.distanceTo(ball)
             recordContact(acc, 'pitch_release_hand_ball', err, ctx)
           }
         }
       }
 
-      // Catch event mitt-to-ball distance.
+      // Catch event mitt-to-ball distance (world space includes moundLift).
       for (const event of events) {
         if (event.reachOnly || event.at !== t) continue
         const rig = rigs.find((r) => r.actor.id === event.actor.id)
         if (!rig) continue
-        const pose = poseOf(rig.actor)
+        const pose = poseByActor.get(rig.actor.id)
         if (!pose) continue
         catchSamples++
         const ball = ballAt(play.ball, t)
         if (ball) {
-          const err = pose.arms[rig.gloveArm].hand.distanceTo(ball)
+          const handWorld = pose.arms[rig.gloveArm].hand.clone()
+          handWorld.z += pose.moundLift ?? 0
+          const err = handWorld.distanceTo(ball)
           recordContact(acc, 'catch_hand_ball', err, `${rig.role} t=${t.toFixed(2)}s`)
         }
       }
