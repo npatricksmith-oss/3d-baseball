@@ -202,6 +202,123 @@ export function buildIndividualBody(sourceGeometry, bindSkeleton, clonedSkeleton
     )
   }
 
+const gauss = (x, mu, sigma) => Math.exp(-0.5 * ((x - mu) / sigma) ** 2)
+const smoothstep = (x, lo, hi) => {
+  const t = clamp((x - lo) / (hi - lo), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
+// Sculpt the base MakeHuman mesh once at bind time toward Dr. Paul Richer's athletic male
+// proportions (Pl. 108 / 74 / 75 / 76) and the target athletic base mesh:
+// - Deeper thoracic ribcage, forward sternum/pecs, and slight S-curve
+// - Fuller posterior glutes and lower gluteal shelf
+// - Squarer, fuller lateral deltoids & lifted shoulder caps (less droopy slope)
+// - Tapered waist with subtle iliac/oblique flare
+// - Higher, fuller upper gastrocnemius calf with crisp Achilles taper
+// - Slight hamstring curvature, popliteal hollow behind knee, fuller biceps/brachioradialis
+// - Subtle +4.5% head scale toward Richer's 7.5 head-height canon
+// Pure bind-time shaping: bones remain strictly rigid (1.00x, zero shear) during play.
+function sculptCanonicalBody(pos, headPivot) {
+  const v = new Vector3()
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i)
+    let x = v.x
+    let y = v.y
+    let z = v.z
+    const ax = Math.abs(x)
+
+    // 1. Head: scale +8% around neck-head junction (hits Richer 7.5H canon).
+    const headW = smoothstep(y, 1.505, 1.56)
+    if (headW > 0) {
+      const s = 1 + 0.08 * headW
+      x = headPivot.x + (x - headPivot.x) * s
+      y = headPivot.y + (y - headPivot.y) * s
+      z = headPivot.z + (z - headPivot.z) * s
+    }
+
+    // 2. Neck base & trapezius: fuller athletic neck column flowing smoothly into shoulders.
+    const neckW = gauss(y, 1.495, 0.030) * (1 - smoothstep(ax, 0.06, 0.11))
+    if (neckW > 0) {
+      x *= 1 + 0.07 * neckW
+      z += 0.004 * neckW * (z >= 0 ? 1 : -1)
+    }
+
+    // 3. Shoulders & lateral deltoids: natural rounded deltoid caps wrapping onto upper arm.
+    const deltZone = gauss(y, 1.385, 0.062) * smoothstep(ax, 0.13, 0.21) * (1 - smoothstep(ax, 0.30, 0.38))
+    const trapLift = gauss(y, 1.445, 0.045) * smoothstep(ax, 0.08, 0.15) * (1 - smoothstep(ax, 0.23, 0.32))
+    y += 0.003 * trapLift + 0.003 * deltZone
+    x += Math.sign(x) * 0.017 * deltZone
+
+    // 4. Chest / ribcage depth: broad, flat squared pectoral plane with crisp lower border.
+    const chestBand = gauss(y, 1.30, 0.095) * (1 - smoothstep(ax, 0.19, 0.27))
+    if (chestBand > 0) {
+      const front = smoothstep(z, 0.01, 0.08)
+      const back = smoothstep(-z, 0.00, 0.08)
+      const pec = gauss(y, 1.268, 0.048) * smoothstep(ax, 0.015, 0.085) * (1 - smoothstep(ax, 0.165, 0.22))
+      const flat = Math.min(1, Math.max(0, 1 - Math.abs(x) / 0.16))
+      const underCut = smoothstep(y, 1.21, 1.255)
+      z += (0.016 * front + 0.016 * pec * front * underCut * (0.7 + 0.3 * flat)) * chestBand
+      z -= 0.014 * back * chestBand
+      x *= 1 + 0.055 * chestBand
+    }
+
+    // 5. Waist V-taper: subtle straight athletic male oblique line (no hourglass pinch).
+    const waistBand = gauss(y, 1.095, 0.068) * (1 - smoothstep(ax, 0.16, 0.23))
+    if (waistBand > 0) {
+      x *= 1 - 0.035 * waistBand
+    }
+
+    // 6. Subtle iliac crest + fuller, wider athletic glutes extending into hamstrings.
+    const hipSide = gauss(y, 0.96, 0.055) * smoothstep(ax, 0.10, 0.16) * (1 - smoothstep(ax, 0.21, 0.26))
+    x += Math.sign(x) * 0.004 * hipSide
+
+    const gluteBand = gauss(y, 0.885, 0.095) * (1 - smoothstep(ax, 0.17, 0.24))
+    if (gluteBand > 0) {
+      const back = smoothstep(-z, -0.01, 0.08)
+      z -= 0.027 * back * gluteBand
+      x *= 1 + 0.082 * back * gluteBand
+      y -= 0.007 * back * gauss(y, 0.832, 0.038)
+    }
+
+    // 7. Hamstrings, subtle vastus medialis & popliteal hollow behind knee.
+    const thighBack = gauss(y, 0.67, 0.11) * (1 - smoothstep(ax, 0.20, 0.28)) * smoothstep(-z, 0.01, 0.07)
+    z -= 0.015 * thighBack
+    const quadFront = gauss(y, 0.64, 0.11) * (1 - smoothstep(ax, 0.20, 0.28)) * smoothstep(z, 0.02, 0.08)
+    z += 0.009 * quadFront
+    const kneeBack = gauss(y, 0.48, 0.042) * (1 - smoothstep(ax, 0.20, 0.28)) * smoothstep(-z, 0.01, 0.06)
+    z += 0.012 * kneeBack
+    // Subtle condyle/patellar definition at knee front.
+    const kneeFront = gauss(y, 0.48, 0.032) * (1 - smoothstep(ax, 0.20, 0.28)) * smoothstep(z, 0.02, 0.07)
+    z += 0.006 * kneeFront
+
+    // 8. Calves (higher, fuller posterior gastrocnemius bulge + crisp Achilles taper).
+    const calfHigh = gauss(y, 0.375, 0.082) * (1 - smoothstep(ax, 0.20, 0.28))
+    if (calfHigh > 0) {
+      const back = smoothstep(-z, 0.00, 0.05)
+      z -= 0.024 * back * calfHigh
+      x *= 1 + 0.055 * calfHigh
+    }
+    const ankleTaper = gauss(y, 0.155, 0.048) * (1 - smoothstep(ax, 0.20, 0.28))
+    if (ankleTaper > 0) {
+      const legCenterX = Math.sign(x) * 0.12
+      x = legCenterX + (x - legCenterX) * (1 - 0.07 * ankleTaper)
+    }
+
+    // 9. Upper arm (biceps/triceps) & upper forearm (brachioradialis) fullness in A-pose.
+    const armOut = smoothstep(ax, 0.22, 0.28)
+    if (armOut > 0) {
+      const bicep = gauss(y, 1.29, 0.068)
+      const forearm = gauss(y, 1.13, 0.058)
+      const armScale = 1 + 0.13 * bicep + 0.135 * forearm
+      z *= armScale
+    }
+
+    pos.setXYZ(i, x, y, z)
+  }
+}
+
+  pos.needsUpdate = true
+  sculptCanonicalBody(pos, origWorld[nameToIndex.get('head')] ?? new Vector3(0, 1.54, 0.04))
   pos.needsUpdate = true
   geometry.computeVertexNormals()
   // baseBody merges separate split meshes (Face, Shirt, Arm_*, Leggings); average normals
