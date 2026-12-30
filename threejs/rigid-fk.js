@@ -286,15 +286,20 @@ export function rigidRetarget(skeleton, style) {
       setBone(name, qFromM(basis(place.up, place.right.clone().negate()).multiply(trunkBind)))
     }
     const torsoTop = curve(1)
-    const torsoUp = torsoTop.right.clone()
+    const torsoUp = torsoTop.up.clone()
 
     // 3. Neck & head (natural blend between torso up and head direction, pure rotation).
+    // Give neck_01 only ~30% of the head's sideways yaw relative to the upper chest so the
+    // base of the neck does not wring against the clavicles when looking sideways.
     const neckPos = childOrigin('spine_03', 'neck_01')
     const headLookDir = pivot.clone().multiplyScalar(invStature).sub(neckPos)
     const neckTarget = headLookDir.lengthSq() > 1e-8
       ? headLookDir.normalize().lerp(torsoTop.up, 0.35).normalize()
       : torsoTop.up.clone()
-    setBone('neck_01', qFromM(basis(neckTarget, across(p.head).negate()).multiply(neckBind)))
+    const chestSide = torsoTop.right.clone().negate()
+    const headSide = across(p.head).negate()
+    const neckSide = chestSide.lerp(headSide, 0.3).normalize()
+    setBone('neck_01', qFromM(basis(neckTarget, neckSide).multiply(neckBind)))
     setBone(
       'head',
       qFromM(new M().makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX')).multiply(facing(0))),

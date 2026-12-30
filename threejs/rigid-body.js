@@ -204,5 +204,28 @@ export function buildIndividualBody(sourceGeometry, bindSkeleton, clonedSkeleton
 
   pos.needsUpdate = true
   geometry.computeVertexNormals()
+  // baseBody merges separate split meshes (Face, Shirt, Arm_*, Leggings); average normals
+  // across coincident seam vertices so neck and shoulder transitions shade smoothly.
+  const norm = geometry.attributes.normal
+  const groups = new Map()
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`
+    let list = groups.get(key)
+    if (!list) {
+      list = []
+      groups.set(key, list)
+    }
+    list.push(i)
+  }
+  const avg = new Vector3()
+  for (const list of groups.values()) {
+    if (list.length < 2) continue
+    avg.set(0, 0, 0)
+    for (const i of list) avg.set(avg.x + norm.getX(i), avg.y + norm.getY(i), avg.z + norm.getZ(i))
+    if (avg.lengthSq() < 1e-10) continue
+    avg.normalize()
+    for (const i of list) norm.setXYZ(i, avg.x, avg.y, avg.z)
+  }
+  norm.needsUpdate = true
   return { geometry, localOffsets, restWorld: newWorld }
 }
