@@ -148,9 +148,40 @@ function shoes(position, normal, panels) {
   return { position: shod, normal: smooth }
 }
 
+// The model is a slim man in the seat: 90 cm round on a man of 1.87 m, and players of that
+// height are 105 (ANSUR II). The far body gets wider hips and a seat that is deeper behind, to
+// the size of the near body's trousers. Each is [from, full from, full to, to] in height of
+// the rest pose, then how much. The thighs are wider for a player too (`fittedBody`), and that
+// makes the belt wider: `WAIST` takes the belt back in. The model's waist at the navel is 82 cm
+// round on that man, and the men of the survey are 91 (32 cm wide, 22 deep): `NAVEL` makes it
+// 88, so that the far body is not a slim man from the belt up. The knee stays as it is.
+const HIPS = [0.8, 0.91, 0.93, 0.985, 0.14]
+const SEAT = [0.76, 0.82, 0.87, 0.94, 0.5]
+const WAIST = [0.95, 0.99, 1.04, 1.09, -0.07]
+const NAVEL = [1.02, 1.09, 1.13, 1.24, 0.125]
+const SEAT_MIDDLE = 0.02
+const WAIST_MIDDLE = 0.05
+const swell = ([from, full, to, end], y) => ease(y, from, full) * (1 - ease(y, to, end))
+function fullSeat(position, panels) {
+  const shaped = position.clone()
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    if (y < SEAT[0] || y > NAVEL[3]) continue
+    // Each point of a level moves by its place alone, whatever its panel, so that points which
+    // two panels share stay together. The arms and the hands are farther out and stay.
+    const trunk = 1 - ease(Math.abs(x), 0.22, 0.27)
+    const waist = 1 + trunk * (WAIST[4] * swell(WAIST, y) + NAVEL[4] * swell(NAVEL, y))
+    shaped.setX(i, x * (1 + trunk * HIPS[4] * swell(HIPS, y)) * waist)
+    const deep = z < SEAT_MIDDLE ? SEAT_MIDDLE + (z - SEAT_MIDDLE) * (1 + trunk * SEAT[4] * swell(SEAT, y)) : z
+    shaped.setZ(i, WAIST_MIDDLE + (deep - WAIST_MIDDLE) * waist)
+  }
+  return shaped
+}
+
 // Long trousers are straight from the knee to the shoe. The model's leg is a bare calf and
 // ankle there. One shape for all men who wear them.
-let straightLegs, shod
+let straightLegs
+const shod = []
 function longTrousers(position, panels) {
   if (straightLegs) return straightLegs
   straightLegs = position.clone()
@@ -325,9 +356,11 @@ export function fieldKit(player, style, kit, hitter, gloveArm, mirror = 1) {
     geometry.setIndex(indices)
   } else geometry.setIndex(original.index)
   for (const [key, attribute] of Object.entries(attributes)) geometry.setAttribute(key, attribute)
-  shod ??= shoes(attributes.position, attributes.normal, panels)
-  geometry.setAttribute('position', long ? longTrousers(shod.position, panels) : shod.position)
-  geometry.setAttribute('normal', shod.normal)
+  // An umpire keeps the model's own seat. One shape for all players, one for all umpires.
+  const crew = style.umpire ? 1 : 0
+  shod[crew] ??= shoes(crew ? attributes.position : fullSeat(attributes.position, panels), attributes.normal, panels)
+  geometry.setAttribute('position', long ? longTrousers(shod[crew].position, panels) : shod[crew].position)
+  geometry.setAttribute('normal', shod[crew].normal)
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   geometry.setAttribute('other', new Float32BufferAttribute(others, 3))
   geometry.setAttribute('belt', new Float32BufferAttribute(belts, 3))

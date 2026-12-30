@@ -257,6 +257,9 @@ export function physique(actor) {
 // Fit the surface to the skeleton, leaving the player's frame and
 // authored physique ratios intact. The jersey needs more room across
 // the shoulders than front to back. Keep the same cut at both LODs.
+// The thigh and the hips are those of an athlete: 65 cm and 105 cm round on the skin of the
+// usual man (ANSUR II, the leaner men of 1.83 to 1.93 m and 86 to 102 kg), 67 and 111 with the
+// cloth. fit.test.js holds a tape to them.
 export function fittedBody(actor) {
   const body = physique(actor)
   if (actor.umpire) {
@@ -272,10 +275,10 @@ export function fittedBody(actor) {
     neck: 0.99 * body.neck,
     chest: 0.94 * body.chest,
     depth: 0.84 * body.depth,
-    waist: 0.93 * body.waist,
-    hips: 0.96 * body.hips,
+    waist: 0.91 * body.waist,
+    hips: 0.97 * body.hips,
     arm: 0.88 * body.arm,
-    thigh: 0.93 * body.thigh,
+    thigh: body.thigh,
     calf: 0.97 * body.calf,
   }
 }
