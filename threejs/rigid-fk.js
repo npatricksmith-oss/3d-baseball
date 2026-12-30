@@ -29,6 +29,17 @@ function aimQuat(restAxis, restPole, targetAxis, targetPole) {
   return qFromM(basis(targetAxis, targetPole).multiply(bindT))
 }
 
+// Carry the bind-plane normal through the shortest swing from the adjacent
+// bone. The elbow plane alone can roll almost half a turn near extension.
+// Keep the blend unnormalized until basis() projects it onto the bend plane.
+// The forearm guide weighs at most 1.6, so even at the shoulder its contribution
+// (0.6 * 1.6) cannot cancel or reverse the unit reference.
+function swingPole(reference, axis, pole, direction, guide) {
+  const swing = new Quaternion().setFromUnitVectors(axis.clone().applyQuaternion(reference), direction.clone().normalize())
+  const neutral = pole.clone().applyQuaternion(reference).applyQuaternion(swing)
+  return neutral.addScaledVector(guide, 0.6)
+}
+
 // Analytical rigid two-bone IK (law of cosines). Always preserves exact L1 and L2.
 // If target is out of reach, smoothly extends along the ray without stretching.
 function solveTwoBone(origin, target, poleHint, L1, L2) {
@@ -208,8 +219,6 @@ export function rigidRetarget(skeleton, style) {
     name,
     clamp(delta(rest.pelvis, rest[name]).dot(trunkAxis) / (trunkLen * trunkLen), 0, 1),
   ])
-  const neckAxis = delta(rest.neck_01, rest.head)
-  const neckBind = basis(neckAxis, new V(1, 0, 0)).transpose()
   const pelvisOffset = localRest.pelvis.clone()
 
   // Precompute per-side rest axes, bind frames, and immutable segment lengths (model space).
@@ -228,6 +237,9 @@ export function rigidRetarget(skeleton, style) {
       thighBind: basis(delta(j('thigh'), j('calf')), new V(1, 0, 0)).transpose(),
       calfBind: basis(delta(j('calf'), j('foot')), new V(1, 0, 0)).transpose(),
       clavBind: basis(delta(j('clavicle'), j('upperarm')), new V(0, 1, 0)).transpose(),
+      upperAxis: localRest['lowerarm' + s].clone().normalize(),
+      lowerAxis: localRest['hand' + s].clone().normalize(),
+      pole: armPlane.normalize(),
       upperBind: basis(delta(j('upperarm'), j('lowerarm')), armPlane).transpose(),
       lowerBind: basis(delta(j('lowerarm'), j('hand')), armPlane).transpose(),
       fingers: makeFingers(bones, rest, side, s),
@@ -270,7 +282,7 @@ export function rigidRetarget(skeleton, style) {
   const scratchDir = new V()
   const scratchPole = new V()
 
-  return (p, pivot, caps, cuffs, hips, gloveArm = -1) => {
+  return (p, _pivot, caps, cuffs, hips, gloveArm = -1) => {
     // 1. Root & pelvis (pure rotation; only Root translates so pelvis meets pose.pelvis).
     const rootQ = qFromM(facing(p.hips))
     setRoot(p.pelvis, rootQ)
@@ -288,22 +300,11 @@ export function rigidRetarget(skeleton, style) {
     const torsoTop = curve(1)
     const torsoUp = torsoTop.up.clone()
 
-    // 3. Neck & head (natural blend between torso up and head direction, pure rotation).
-    // Give neck_01 only ~30% of the head's sideways yaw relative to the upper chest so the
-    // base of the neck does not wring against the clavicles when looking sideways.
-    const neckPos = childOrigin('spine_03', 'neck_01')
-    const headLookDir = pivot.clone().multiplyScalar(invStature).sub(neckPos)
-    const neckTarget = headLookDir.lengthSq() > 1e-8
-      ? headLookDir.normalize().lerp(torsoTop.up, 0.35).normalize()
-      : torsoTop.up.clone()
-    const chestSide = torsoTop.right.clone().negate()
-    const headSide = across(p.head).negate()
-    const neckSide = chestSide.lerp(headSide, 0.3).normalize()
-    setBone('neck_01', qFromM(basis(neckTarget, neckSide).multiply(neckBind)))
-    setBone(
-      'head',
-      qFromM(new M().makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX')).multiply(facing(0))),
-    )
+    // Share the head turn with the actual upper spine. The helmet pivot is a
+    // point on the skull, so aiming the neck at it can kink the jaw in a lean.
+    const headQ = qFromM(new M().makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX')).multiply(facing(0)))
+    setBone('neck_01', wQuat.spine_03.clone().slerp(headQ, 0.3))
+    setBone('head', headQ)
 
     // 4. Both legs & both arms via strict rigid FK + Stage 2 analytical 2-bone contact IK.
     const wrists = []
@@ -367,15 +368,20 @@ export function rigidRetarget(skeleton, style) {
 
       scratchDir.copy(armIK.mid).sub(shoulderActual)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('upperarm' + s, qFromM(basis(scratchDir, scratchPole).multiply(limb.upperBind)))
+      // Orient the skin from both ends of the chain. Roll about the solved
+      // axes leaves the elbow, wrist and palm contact point unchanged.
+      const handQ = limb.fingers(arm)
+      const fore = armIK.end.clone().sub(armIK.mid)
+      const lowerPole = swingPole(handQ, limb.lowerAxis, limb.pole, fore, scratchPole)
+      const upperPole = swingPole(wQuat['clavicle' + s], limb.upperAxis, limb.pole, scratchDir, lowerPole)
+      setBone('upperarm' + s, qFromM(basis(scratchDir, upperPole).multiply(limb.upperBind)))
 
       const elbowActual = childOrigin('upperarm' + s, 'lowerarm' + s)
       scratchDir.copy(armIK.end).sub(elbowActual)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('lowerarm' + s, qFromM(basis(scratchDir, scratchPole).multiply(limb.lowerBind)))
+      setBone('lowerarm' + s, qFromM(basis(scratchDir, lowerPole).multiply(limb.lowerBind)))
 
       // Hand & fingers (pure rotations).
-      const handQ = limb.fingers(arm)
       setBone('hand' + s, handQ)
       const wristPos = toRigSpace('hand' + s)
       wrists.push(wristPos)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Box3, Group, Skeleton, Vector3 } from 'three'
+import { Box3, Group, Quaternion, Skeleton, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { baseBody } from './athlete.js'
 import { momentAt, stagedPlay } from './moment.js'
@@ -121,4 +121,48 @@ test('neutral bare build has a shallow lower chest, distinct neck and tapered le
   assert.ok(width(0.72) > width(0.51), 'thigh tapers toward knee')
   assert.ok(width(0.36) > width(0.15), 'calf tapers toward ankle')
   geometry.dispose()
+})
+
+test('pitch delivery keeps the neck between chest and head and avoids shoulder windup', () => {
+  let raised = 0
+  for (const recorded of plays) {
+    const play = stagedPlay(recorded, park)
+    const info = review(play)
+    for (const pitcher of play.actors.filter(a => a.fielding && (a.id & 127) === 1)) {
+      const poseAt = t => momentAt(play, t, info, park, false, false, false).poseOf(pitcher)
+      const { mirror, gloveArm } = poseAt(0)
+      const world = new Group()
+      const move = playerRig(world, asset, pitcher, mirror, gloveArm)
+      const side = gloveArm === 0 ? '_r' : '_l'
+      const shoulder = world.getObjectByName('upperarm' + side)
+      const elbow = world.getObjectByName('lowerarm' + side)
+      const wrist = world.getObjectByName('hand' + side)
+      const neck = world.getObjectByName('neck_01')
+      const head = world.getObjectByName('head')
+      const axis = elbow.position.clone().normalize()
+      for (let frame = -12; frame <= 14; frame++) {
+        const t = frame / 96
+        const fk = move(poseAt(t), t)
+        world.updateMatrixWorld(true)
+        const point = bone => new Vector3().setFromMatrixPosition(bone.matrixWorld)
+        const hand = point(wrist)
+        assert.ok(world.children[0].worldToLocal(hand).distanceTo(fk.wrists[1 - gloveArm]) < 1e-6)
+        // A kink turns the neck away from the head and then back again.
+        const chestQ = neck.parent.getWorldQuaternion(new Quaternion())
+        const neckQ = neck.getWorldQuaternion(new Quaternion())
+        const headQ = head.getWorldQuaternion(new Quaternion())
+        const travel = chestQ.angleTo(neckQ) + neckQ.angleTo(headQ)
+        assert.ok(travel <= chestQ.angleTo(headQ) + 1e-5, `neck reverses during delivery at ${t}`)
+        if (point(wrist).z <= point(shoulder).z) continue
+        raised++
+        // Isolate axial roll from the swing that lifts the arm.
+        const q = shoulder.quaternion
+        const along = q.x * axis.x + q.y * axis.y + q.z * axis.z
+        const twist = 2 * Math.atan2(Math.abs(along), Math.abs(q.w))
+        assert.ok(twist < Math.PI / 2, `upper arm twists ${twist * 180 / Math.PI} degrees at ${t}`)
+      }
+      move.dispose()
+    }
+  }
+  assert.ok(raised > 0, 'no deliveries with the throwing hand above the shoulder')
 })

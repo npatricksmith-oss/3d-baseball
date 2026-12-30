@@ -20,6 +20,8 @@ Use the player’s height, build, proportions and handedness consistently in the
 
 For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the same fielder at quarter speed.
 
+During a pitch, the bare model shares the turn from the upper spine to the head across the neck and skull. The collarbone and palm guide arm rotation so the shoulder stays rounded as the elbow straightens. Compare the [original pitch](media/motion/1125-pitch-before.mp4) and [revised pitch](media/motion/1125-pitch-after.mp4) at quarter speed.
+
 ## 2. Movement and equipment
 
 A target describes an attempt. Plan the turn, step or dive that would put the body in position. Let joint rotations carry the hands and feet. Keep the glove attached to the hand, the bat in the grip and a held ball in the pocket or fingers. Solve constraints together, including any foot that must stay planted. If the player falls short, the ball can get by him.
