@@ -2960,6 +2960,23 @@ body:has(#manager-panel:not([hidden])) #tracking {
   #hub .hub-table-wrap tr > :first-child { max-width: 43vw; }
 }
 
+#window-choice {
+  width: min(420px, 92vw);
+  border: 1px solid #496176;
+  border-radius: 14px;
+  background: var(--ink);
+  color: inherit;
+  padding: clamp(20px, 5vw, 30px);
+  box-shadow: 0 15px 55px #0008;
+}
+#window-choice::backdrop { background: #06111d99; }
+#window-choice h2 { margin: 0; font: 700 26px/1.12 var(--display); color: var(--gold); }
+#window-choice p { position: static; text-align: left; margin: 12px 0 24px; line-height: 1.4; }
+#window-choice div { display: flex; gap: 12px; }
+#window-choice button { min-height: 46px; flex: 1; }
+#take-over { background: var(--gold); color: var(--ink); }
+.watching :is(#league, #flag, #manager, .settings-start-row) { display: none; }
+
 #starting-game {
   width: 100vw;
   max-width: none;
@@ -2973,6 +2990,7 @@ body:has(#manager-panel:not([hidden])) #tracking {
 }
 #starting-game[open] { display: grid; place-content: center; justify-items: center; gap: 18px; }
 #starting-game h2 { margin: 0; color: var(--gold); font: 700 30px/1 var(--display); text-transform: uppercase; }
+#starting-game p { position: static; }
 #starting-game p:empty { display: none; }
 #starting-game button { min-height: 44px; min-width: 108px; }
 

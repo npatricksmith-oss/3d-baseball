@@ -2,7 +2,7 @@
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
 import { typesText } from './keys.js'
-import { NO_LAUNCHER, post } from './launcher-link.js'
+import { control, NO_LAUNCHER, post } from './launcher-link.js'
 import { browserOutbox } from './outbox.js'
 import { pitchCounts } from './scoreboard.js'
 
@@ -86,12 +86,20 @@ export function waitingWords(again, kept = true, note = '') {
 
 // Send the reports and keep each one until the launcher has it. `tell` gets one of
 //   { sent: [{ report, result }] }, { waiting: report, kept } or { refused: report, error, final }.
-export function reportSender({ outbox = browserOutbox, channel, tell, send = post, again = 10000, timer = setTimeout }) {
+export function reportSender({ outbox = browserOutbox, tell, send = post, again = 10000, timer = setTimeout }) {
   const unsaved = new Map() // Reports that the browser could not keep. They last as long as the page.
-  // Another tab can drain this tab's outbox. Share receipts only, never notes or pictures.
+  // A new controller can drain the same outbox. Check the durable queue
+  // before announcing a failed send or retrying it in the previous window.
   const writing = new Set()
-  if (channel) channel.onmessage = ({ data: { id, result } }) => {
-    if (writing.delete(id)) tell({ sent: [{ report: { id }, result }] })
+  async function remaining() {
+    const reports = await outbox.all()
+    for (const id of writing) {
+      if (!reports.some(report => report.id === id)) {
+        writing.delete(id)
+        tell({ delivered: id })
+      }
+    }
+    return reports
   }
   let retry = null
   let line = Promise.resolve()
@@ -102,7 +110,9 @@ export function reportSender({ outbox = browserOutbox, channel, tell, send = pos
       throw new Error('Open a new game in the Three.js launcher to flag plays.')
     const result = await response.json()
     if (!response.ok)
-      throw Object.assign(new Error(result.error || 'Could not keep the play report.'), { final: response.status === 400 })
+      throw Object.assign(new Error(result.error || 'Could not keep the play report.'), {
+        final: response.status === 400, lostControl: response.status === 409,
+      })
     return result
   }
 
@@ -116,7 +126,7 @@ export function reportSender({ outbox = browserOutbox, channel, tell, send = pos
   async function flush(retrying) {
     clearTimeout(retry)
     retry = null
-    const kept = await outbox.all().catch(() => [])
+    const kept = await remaining().catch(() => [])
     const waiting = [...kept, ...unsaved.values()].sort((a, b) => a.at - b.at)
     const sent = []
     for (const report of waiting) {
@@ -124,11 +134,11 @@ export function reportSender({ outbox = browserOutbox, channel, tell, send = pos
         const result = await deliver(report)
         await forget(report.id)
         sent.push({ report, result })
-        channel?.postMessage({ id: report.id, result: { issue: result.issue, problem: result.problem } })
       } catch (error) {
-        if (error.unreachable) {
+        if (!unsaved.has(report.id) && !(await remaining().catch(() => kept)).some(r => r.id === report.id)) continue
+        if (error.unreachable || error.lostControl) {
           retry = timer(() => queue(true), again)
-          if (!retrying) tell({ waiting: report, kept: !unsaved.has(report.id) })
+          if (!retrying) tell({ waiting: report, kept: !unsaved.has(report.id), lostControl: error.lostControl })
           break
         }
         // A report that is refused stays refused, so only the note goes back to its writer.
@@ -147,10 +157,11 @@ export function reportSender({ outbox = browserOutbox, channel, tell, send = pos
 
   return {
     flush: queue,
+    stored: id => writing.has(id),
     async add(report) {
-      writing.add(report.id)
       try {
         await outbox.keep(report)
+        writing.add(report.id)
       } catch {
         unsaved.set(report.id, report)
       }
@@ -172,7 +183,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
   let state = null
 
   function open() {
-    if (dialog.open) return
+    if (dialog.open || !control.owner) return
     const now = current()
     if (!now) return
     pause()
@@ -225,7 +236,12 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
   })
   const moments = new Map() // The moment of each report of this page, to write its note again.
 
-  function tell({ sent, waiting, kept, refused, error, final }) {
+  function tell({ delivered, sent, waiting, kept, lostControl, refused, error, final }) {
+    if (delivered) {
+      moments.delete(delivered)
+      notice('Report delivered.')
+      return later()
+    }
     if (sent) {
       const { report, result } = sent.at(-1)
       const late = !moments.has(report.id) || sent.length > 1
@@ -240,7 +256,8 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       return
     }
     if (waiting) {
-      notice(waitingWords(again, kept, waiting.note), push('Try now', () => {
+      const words = lostControl ? 'Your report is waiting. Take control to send it.' : waitingWords(again, kept, waiting.note)
+      notice(words, push('Try now', () => {
         notice('Sending the report to GitHub…')
         sender.flush()
       }), push('Hide', () => (toast.hidden = true)))
@@ -266,14 +283,10 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       note.focus()
     }))
   }
-  let channel
-  try {
-    channel = new BroadcastChannel('play-reports')
-  } catch {
-    // Reports can still be sent from this tab when storage is blocked.
-  }
-  const sender = reportSender({ tell, channel })
-  sender.flush() // Reports that an earlier page could not send.
+  const sender = reportSender({ tell })
+  control.pending = () => dialog.open || [...moments.keys()].some(id => !sender.stored(id))
+  control.flush = sender.flush
+  if (control.owner) sender.flush()
 
   form.onsubmit = async (event) => {
     event.preventDefault()

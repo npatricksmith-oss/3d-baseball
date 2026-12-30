@@ -28,6 +28,7 @@ class LeagueEndpoint(unittest.TestCase):
         self.execute = self.enterContext(patch.object(league, "execute", side_effect=self.simulate))
         self.session = app.Session(open_browser=False)
         self.addCleanup(self.session.stop)
+        self.session.controller = "a" * 32
 
     def simulate(self, root, env, args, jobs):
         # Use real files so the request handler has to notice stale writes.
@@ -65,6 +66,7 @@ class LeagueEndpoint(unittest.TestCase):
             self.session.serve(viewer)
         port = self.session.server.server_port
         fields = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+        fields["X-Game-Window"] = self.session.controller
         fields.update(headers)
         body = data if isinstance(data, bytes) else json.dumps(data).encode()
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -91,10 +93,12 @@ class LeagueEndpoint(unittest.TestCase):
         # Stand in for the simulator with a process that speaks the same lines.
         script = self.tmp / "sim.py"
         script.write_text("""import json, sys
-print(json.dumps({"recording": {}, "state": {"at": 1}}), flush=True)
+print(json.dumps({"recording": {"practice": True, "plays": [1]}, "before": {"at": 0}, "state": {"at": 1}}), flush=True)
 for line in sys.stdin:
     order = json.loads(line)
-    if order.get("player") == 9:
+    if order["do"] == "next" and order["at"] == 1:
+        print(json.dumps({"play": 2, "state": {"at": 2}}), flush=True)
+    elif order.get("player") == 9:
         print(json.dumps({"error": "Your pitcher must stay in."}), flush=True)
     elif order["at"] == 99:
         break
@@ -131,7 +135,22 @@ for line in sys.stdin:
             self.assertIn("must stay in", self.post({**order, "player": 9}, 409)["error"])
             for bad in ({"token": "x"}, {"token": None}, {"at": -1}, {"at": "3"}, {"player": None}):
                 self.post({**order, **bad}, 409)
-            # A new game replaces the old one, and the league stays free for other work.
+            # A handoff resumes the same process, even with a repeated next.
+            for _ in range(2):
+                self.post(dict(action="next", at=1, token=first["token"]))
+            old_key = self.session.controller
+            self.session.controller = "b" * 32
+            self.post(start, 409)
+            leave = dict(action="end", token=first["token"])
+            self.post(leave, 409, **{"X-Game-Window": old_key})
+            self.assertEqual(self.post({"action": "list"})["live"], name)
+            resumed = self.post({"action": "resume", "name": name})
+            self.assertEqual(resumed["token"], first["token"])
+            self.assertEqual(resumed["recording"]["plays"], [1, 2])
+            self.assertEqual(resumed["earlier"], [{"at": 0}])
+            self.assertIsNone(old.poll())
+            self.post(leave)
+            self.post(leave)  # The reply to Leave was lost.
             second = self.post(start)
             self.assertIsNotNone(old.returncode)
             self.post(order, 409)
@@ -739,9 +758,16 @@ else:
         host = url.removeprefix("http://").rstrip("/")
         client = http.client.HTTPConnection(host, timeout=5)
         self.addCleanup(client.close)
+        key = "a" * 32
+        info = http.client.HTTPConnection(host, timeout=5)
+        headers = {"Origin": url.rstrip("/"), "Content-Type": "application/json", "X-Game-Window": key}
+        info.request("POST", "/control", json.dumps(dict(action="check")), headers)
+        window = json.load(info.getresponse())["window"]
+        info.request("POST", "/control", json.dumps(dict(action="join", window=window)), headers)
+        self.assertTrue(json.load(info.getresponse())["owner"])
+        info.close()
         body = dict(action="day", name="Test", revision=str(self.file.stat().st_mtime_ns), day=1)
-        client.request("POST", "/league", json.dumps(body),
-                       {"Origin": url.rstrip("/"), "Content-Type": "application/json"})
+        client.request("POST", "/league", json.dumps(body), headers)
         return client
 
     def wait_for_writer(self):

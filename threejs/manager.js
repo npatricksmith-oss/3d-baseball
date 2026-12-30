@@ -119,9 +119,14 @@ export function liveGame(ask, token, before, first, earlier = []) {
       }
       states[states.length - 1] = state
     },
-    // The simulator closes it. The launcher does that on its own close anyway.
-    end() {
-      return ended ??= ask('end', { token }).catch(() => {})
+    // Dropping a view (including a failed replay check) never tells the
+    // simulator to quit. Only a confirmed exit via Back to Hub does that.
+    end(leave = false) {
+      if (!leave) return
+      return ended ??= ask('end', { token }).catch(() => ask('end', { token })).then(
+        () => true,
+        () => { ended = null; return false },
+      )
     },
   }
   return game

@@ -4,12 +4,12 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
-import { post } from './launcher-link.js'
+import { control, post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
 export async function request(action, fields = {}) {
-  const response = await post('/league', { action, ...fields })
+  const response = await post('/league', { action, ...fields }, action === 'end' ? AbortSignal.timeout(5000) : undefined)
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
   if (action === 'list' && response.status === 501) return { relaunch: true }
@@ -847,6 +847,18 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     },
   })
   if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
+  // Rejoin the existing simulator, including pitches whose reply never
+  // reached the old window. Spectators get just the plays so far.
+  control.follow = async () => {
+    const library = await discoverLeagues()
+    if (!library) return
+    if (managed || watching === 'snapshot') {
+      managed = watching = null
+      backToExhibition()
+      launch.textContent = 'League'
+    }
+    if (library.live) live('resume', { name: library.live }, 'Opening game…')
+  }
   pending = !!history.state?.league
   discoverLeagues().then((library) => {
     pending = false
@@ -858,6 +870,8 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     }
     if (!Array.isArray(library?.saves)) return // Archived or unsupported page.
     launch.hidden = false
+    if (library.live) return live('resume', { name: library.live }, 'Opening game…')
+    if (!control.owner) return
     const resume = history.state?.league
     if (resume && library.saves.includes(resume.name)) {
       pause()
@@ -873,7 +887,11 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     if (watching === 'practice' && !managed.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       // The simulator lets go of the save before the Hub reads it.
-      if (watching === 'managed') await managed.end()
+      if (managed && !await managed.end(true)) {
+        alert('Could not leave the game. Try Back to Hub again.')
+        return
+      }
+      managed = null
       watching = false
       backToExhibition()
       launch.textContent = 'League'
@@ -1097,32 +1115,24 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     content.inert = tabs.inert = true
     status.textContent = text
     try {
-      const { recording, earlier, before, state, token, changed } = await request(action, { ...saved(), ...fields })
+      if (action === 'resume') accept(await request('open', fields))
+      const { recording, earlier, before, state, token, changed, takenBack } = await request(action, { ...saved(), ...fields })
       status.textContent = ''
       if (changed) {
         view.live.changed = true
         show('Hub')
         return
       }
-      if (!dialog.open) {
-        request('end', { token }).catch(() => {})
-        return
-      }
       const { codes, names } = gameLabels(teams, recording)
-      const game = liveGame(request, token, before, state, earlier)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, game)
-      if (!started) return
-      watching = action === 'practice' ? 'practice' : 'managed'
+      const game = control.owner ? liveGame(request, token, before, state, earlier) : null
+      if (game && takenBack) game.takenBack = true
+      if (!await watch(recording, codes, uniformsFor(recording.kits), names, game)) return
+      watching = !game ? 'snapshot' : recording.practice ? 'practice' : 'managed'
       managed = game
-      // Closing the tab drops this request even if it never sends an end order.
-      // Reconnect if the browser times out an idle socket.
-      function connect() {
-        if (watching && managed === game) post('/live', { token }).catch(() => setTimeout(connect, 500))
-      }
-      connect()
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {
+      if (!dialog.open && control.owner) dialog.showModal()
       status.textContent = error.message
     } finally {
       pending = false

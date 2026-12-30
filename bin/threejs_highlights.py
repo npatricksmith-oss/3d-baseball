@@ -44,7 +44,7 @@ def clean(recording):
     if not isinstance(plays, list) or not 0 < len(plays) <= MAX_PLAYS:
         raise FlagError("The highlights have no plays.")
     for play in plays:
-        _check_play(play, allow_unnumbered_pickoff=True)
+        _check_play(play)
     if not isinstance(picks, list) or not picks:
         raise FlagError("The highlights do not say which plays to show.")
     for pick in picks:

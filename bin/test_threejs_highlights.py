@@ -48,8 +48,7 @@ class Highlights(unittest.TestCase):
 
     def test_pickoffs_can_be_highlights_or_neighbours_without_using_a_pitch_number(self):
         throw = dict(play(None), pitch={"call": "Pickoff"})
-        with self.assertRaisesRegex(FlagError, "play number"):
-            _check_play(throw)  # Standalone play report.
+        self.assertEqual(_check_play(throw), throw["duration"])
         no_index = throw.copy()
         del no_index["index"]
         for plays in ([throw, play(4)], [play(4), throw, play(5)], [play(4), play(5), throw],
@@ -147,13 +146,15 @@ class Highlights(unittest.TestCase):
             session = app.Session(open_browser=False)
             self.addCleanup(session.stop)
             session.serve(public)
+            session.controller = "a" * 32
             port = session.server.server_address[1]
 
             def post(body, **headers):
                 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
                 self.addCleanup(connection.close)
                 connection.request("POST", "/highlights", json.dumps(body),
-                                   {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}", **headers})
+                                   {"X-Game-Window": session.controller, "Content-Type": "application/json",
+                                    "Origin": f"http://127.0.0.1:{port}", **headers})
                 answer = connection.getresponse()
                 return answer.status, answer.read()
 

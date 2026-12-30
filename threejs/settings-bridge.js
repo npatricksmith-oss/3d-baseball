@@ -1,5 +1,5 @@
 // Connects the viewer controls, audio mixer, and half-inning breaks to settings.js (#284).
-import { post } from './launcher-link.js'
+import { control, post, windowRequest } from './launcher-link.js'
 import { DEFAULT_SETTINGS, SPEED_OPTIONS, settingsDialog } from './settings.js'
 
 export function isHalfInningBreak(sideChange) {
@@ -50,143 +50,129 @@ function reloadGame() {
   location.reload() // Changing only the hash would leave the old page running.
 }
 
-async function activeGame() {
-  const response = await fetch('/flag', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
-  const state = await response.json()
-  if (!response.ok || !state?.game?.id || !state.ticket || typeof state.starting !== 'boolean')
-    throw new Error('No game information from the launcher.')
-  return state
-}
-
-// Playing tabs share one lock. Queue the exclusive request first, then ask
-// the other tabs to cover and rejoin behind it. A busy tab keeps its lock.
+// Reconcile only with the launcher that supplied this recording. The page
+// never infers ownership from another tab, a timer or the game ID.
 export async function exhibitionSession(session, busy, pause) {
   const cover = document.getElementById('starting-game')
   const button = cover.querySelector('button')
   const message = cover.querySelector('p')
-  const lock = 'exhibition-' + session.window
-  let locks, channel
-  try {
-    channel = new BroadcastChannel(lock)
-    locks = navigator.locks
-  } catch {
-    // Storage may be blocked. The launcher's one-use ticket still guards Start.
+  const choice = document.getElementById('window-choice')
+  const watch = choice.querySelector('button')
+  const take = document.getElementById('take-over')
+  const later = document.getElementById('take-control')
+  let ticket, checking, cancel, replaced, ready = false
+  for (const dialog of [cover, choice]) {
+    dialog.oncancel = event => event.preventDefault()
+    dialog.onkeydown = event => event.stopPropagation()
   }
-  let release, cancel, ticket = session.ticket
-  cover.oncancel = (event) => event.preventDefault()
-  cover.onkeydown = (event) => event.stopPropagation()
+  function offer(lost, restart) {
+    if (ready) pause()
+    replaced = restart
+    cover.close()
+    choice.querySelector('h2').textContent = restart ? 'The launcher restarted'
+      : lost ? 'Another window took control' : 'Game open in another window'
+    choice.querySelector('p').textContent = restart ? 'Keep watching here or open the new game.'
+      : 'Watch here, or take over to make changes.'
+    watch.textContent = restart ? 'Keep watching' : 'Watch'
+    take.textContent = later.textContent = restart ? 'Reconnect' : lost ? 'Take back' : 'Take over'
+    if (!choice.open) choice.showModal()
+  }
+  watch.onclick = () => {
+    choice.close()
+    if (!replaced) control.follow?.()
+  }
+  take.onclick = later.onclick = async () => {
+    if (replaced) {
+      if (control.pending?.()) {
+        choice.querySelector('p').textContent = 'Finish your report before reconnecting.'
+        if (!choice.open) choice.showModal()
+        return
+      }
+      return reloadGame()
+    }
+    await check('take')
+  }
 
   function block() {
     if (!cover.open) cover.showModal()
     button.disabled = false
+    button.textContent = 'Cancel'
     button.onclick = async () => {
       button.disabled = true
-      const canceled = ticket
-      const finish = cancel
       const result = await exhibitionRequest('cancel', { ticket }).catch(() => null)
-      finish?.(result)
-      channel?.postMessage({ canceled })
+      cancel?.(result)
     }
   }
 
-  // Every entry, including a reload during export, checks the launcher's
-  // current game. Never uncover a stale page or guess after a lost reply.
-  async function join(attempt, state) {
-    if (locks && !release) {
-      try {
-        await new Promise((acquired, failed) => {
-          locks.request(lock, { mode: 'shared' }, () => new Promise(done => {
-            release = done
-            acquired()
-          })).catch(failed)
-        })
-      } catch {
-        locks = null // Some browsers expose Web Locks but deny every request.
-      }
-    }
+  async function check(action = 'check', attempt) {
+    if (action === 'check' && !attempt && (checking || cover.open || choice.open || replaced)) return
+    const request = windowRequest(action, session)
+    checking = request
     try {
-      state ??= await activeGame()
+      const state = await request
+      if (request !== checking) return
+      const lost = ready && control.owner
+      control.owner = state.owner
+      document.body.classList.toggle('watching', !state.owner)
+      later.hidden = state.owner
+      if (state.window !== session.window) return offer(lost, true)
+      if (!state.owner && (lost || action === 'join')) return offer(lost, false)
+      if (state.owner) choice.close()
       // Withdraw a lost Start before a delayed request can change the game.
-      if (attempt === state.ticket && !state.starting)
-        state = await exhibitionRequest('cancel', { ticket: attempt })
-      while (state.starting) {
-        ticket = state.ticket
+      if (attempt === state.ticket && !state.starting && state.owner) {
+        const canceled = await exhibitionRequest('cancel', { ticket: attempt })
+        if (!canceled.canceled) return check('check', attempt)
+        ticket = canceled.ticket
+      } else ticket = state.ticket
+      if (state.starting && state.owner) {
         block()
-        await new Promise(resolve => setTimeout(resolve, 250))
-        state = await activeGame()
+        setTimeout(() => check('check', ticket), 250)
+        return
       }
-      if (state.game.id !== session.game.id) return reloadGame()
-      ticket = state.ticket
+      if (action === 'take') control.flush?.()
+      if (session.game.id !== state.game.id && !control.pending?.()) {
+        block()
+        return reloadGame()
+      }
       cover.close()
-      return true
+      if (action === 'take') control.follow?.()
     } catch {
-      message.textContent = 'Could not confirm which game is open. Reconnect to the launcher and reload.'
+      if (request !== checking || (ready && !attempt && action === 'check')) return
+      if (!cover.open) cover.showModal()
+      message.textContent = 'Could not reach the launcher.'
       button.disabled = false
-      button.textContent = 'Reload'
-      button.onclick = reloadGame
+      button.textContent = 'Try again'
+      button.onclick = () => check(action, attempt)
+    } finally {
+      if (checking === request) checking = null
     }
   }
-
-  const blocked = () => busy() || document.querySelector('dialog[open]:not(#settings-dialog)')
-  if (channel) channel.onmessage = ({ data }) => {
-    if (data.canceled === ticket) cancel?.()
-    if (!data.start || !release || cover.open || blocked()) return
-    ticket = data.start
-    pause()
-    block()
-    release()
-    release = null
-    join()
-  }
-  block()
-  if (!await join()) return null
-
-  // Web Locks and broadcasts stop at the profile boundary. An open note
-  // still belongs to the old game, so let its writer finish before reloading.
-  let checking = false
-  async function check() {
-    if (checking || cover.open || document.hidden) return
-    checking = true
-    const state = await activeGame().catch(() => null)
-    checking = false
-    if (!state || cover.open || blocked()) return
-    if (state.game.id !== session.game.id || state.starting) {
-      pause()
-      block()
-      await join(null, state)
-    } else ticket = state.ticket
-  }
-  window.addEventListener('focus', check)
-  window.addEventListener('pageshow', check)
-  document.addEventListener('visibilitychange', check)
-  window.setInterval(check, 3000)
+  window.addEventListener('pagehide', () => windowRequest('leave', session).catch(() => {}))
+  await check('join')
+  ready = true
+  const refresh = () => check()
+  window.addEventListener('focus', refresh)
+  window.addEventListener('pageshow', event => event.persisted ? check('join') : refresh())
+  document.addEventListener('visibilitychange', refresh)
+  window.setInterval(refresh, 1500)
+  if (session.archived) return null
 
   return async ({ awayTeam, homeTeam }) => {
-    if (cover.open || blocked()) throw new Error('Finish your live game, report or other open dialog first.')
+    if (!control.owner) throw new Error('Take control first.')
+    if (cover.open || busy() || document.querySelector('dialog[open]:not(#settings-dialog)'))
+      throw new Error('Finish your live game, report or other open dialog first.')
+    checking = null
     block()
     message.textContent = ''
     const canceled = new Promise(resolve => { cancel = resolve })
-    let attempt
-    const start = () => {
-      attempt = ticket
-      return Promise.race([canceled, exhibitionRequest('start', { ticket, away: awayTeam, home: homeTeam })])
-    }
     try {
-      const launch = locks ? locks.request(lock, { signal: AbortSignal.timeout(5000) }, start) : start()
-      channel?.postMessage({ start: ticket })
-      release?.()
-      release = null
-      const result = await launch
-      if (result?.game?.id === ticket) return reloadGame()
-      message.textContent = ''
+      await Promise.race([canceled, exhibitionRequest('start', { ticket, away: awayTeam, home: homeTeam })])
     } catch (error) {
-      message.textContent = !attempt && error.name === 'TimeoutError'
-        ? 'Close the dialog or finish the game in the other tab first.'
-        : error.message
+      message.textContent = error.message
     } finally {
       cancel = null
     }
-    await join(attempt)
+    await check('check', ticket)
     return message.textContent || 'Start canceled.'
   }
 }

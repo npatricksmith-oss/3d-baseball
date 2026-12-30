@@ -273,11 +273,11 @@ test('only the game that wrote a league or play position resumes it', () => {
 })
 
 test('a covered viewer admits one start and reconciles broken replies before releasing controls', async t => {
-  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+  const page = launcherPage(t)
   const { session, cover, button } = page
   page.pending = true
   const reply = Promise.withResolvers()
-  globalThis.fetch = async url => url === '/flag' ? Response.json(page.active) : reply.promise
+  globalThis.fetch = async url => url === '/control' ? Response.json(page.active) : reply.promise
   const start = await page.join()
   await assert.rejects(start({}), /live game/)
   page.pending = false
@@ -303,22 +303,25 @@ test('a covered viewer admits one start and reconciles broken replies before rel
   next({})
   await new Promise(resolve => setImmediate(resolve))
   assert.ok(cover.open)
-  assert.equal(button.textContent, 'Reload')
-  button.onclick()
+  assert.equal(button.textContent, 'Try again')
+  globalThis.fetch = async () => Response.json({ ...session, game: { id: 'another' } })
+  await button.onclick()
   assert.equal(page.reloads, 2)
 })
 
-function launcherPage(t, locks) {
+function launcherPage(t) {
   const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
   cover.querySelector = sel => sel === 'button' ? button : message
-  const session = { game: { id: 'old' }, starting: false, ticket: 'next' }
-  const page = { session, active: session, cover, button, reloads: 0, note: false, pending: false }
+  const choice = makeEl('dialog'), title = makeEl('h2'), take = makeEl('button'), watch = makeEl('button')
+  choice.querySelector = sel => sel === 'h2' ? title : sel === 'button' ? watch : message
+  const session = { window: 'one', owner: true, game: { id: 'old' }, starting: false, ticket: 'next' }
+  const page = { session, active: session, cover, choice, title, take, watch, button, reloads: 0, note: false, pending: false }
   const globals = {
-    navigator: { locks },
-    BroadcastChannel: class { postMessage() {} },
     window: Object.assign(new EventTarget(), { setInterval() {} }),
     document: Object.assign(new EventTarget(), {
-      getElementById: () => cover, querySelector: () => page.note || cover.open,
+      body: { classList: { toggle() {} } },
+      getElementById: id => ({ 'window-choice': choice, 'take-over': take, 'starting-game': cover })[id] ?? makeEl("button"),
+      querySelector: () => page.note || cover.open,
     }),
     history: { replaceState: (state, title, url) => assert.equal(url, '/') },
     location: { reload: () => page.reloads++ },
@@ -336,46 +339,38 @@ function launcherPage(t, locks) {
   return page
 }
 
-for (const [name, locks] of [
-  ['missing', undefined],
-  ['denied', { request: async () => { throw new Error('The request was denied.') } }],
-  ['older browser', { request: async (_, opts, fn) => fn() }],
-]) {
-  test('Start still works with ' + name + ' lock support', async t => {
-    const page = launcherPage(t, locks)
-    const original = Promise.withResolvers
-    if (name === 'older browser') delete Promise.withResolvers
-    t.after(() => { Promise.withResolvers = original })
-    const start = await page.join()
-    assert.equal(page.cover.open, false)
-    globalThis.fetch = async (url, opts) => {
-      assert.equal(url, '/exhibition')
-      assert.equal(JSON.parse(opts.body).ticket, 'next')
-      return Response.json({ game: { id: 'next' } })
-    }
-    await start({ awayTeam: 0, homeTeam: 27 })
-    assert.equal(page.reloads, 1)
-  })
+async function focus() {
+  window.dispatchEvent(new Event('focus'))
+  await new Promise(resolve => setImmediate(resolve))
 }
 
-test('returning to a game changed in another profile waits for the open note and delivery', async t => {
-  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+test('a different launcher at the same address never resets the play on focus', async t => {
+  const page = launcherPage(t)
   await page.join()
-  page.active = { ...page.session, game: { id: 'other' } }
-  const focus = async () => {
-    window.dispatchEvent(new Event('focus'))
-    await new Promise(resolve => setImmediate(resolve))
-  }
-  page.note = true
+  page.active = { ...page.session, window: 'two', owner: false, game: { id: 'other' } }
   await focus()
   assert.equal(page.reloads, 0)
-  assert.equal(page.cover.open, false)
-  page.note = false
-  page.pending = true
+  assert.equal(page.take.textContent, 'Reconnect')
+  page.watch.onclick()
   await focus()
   assert.equal(page.reloads, 0)
-  page.pending = false
-  await focus()
+  await page.take.onclick()
   assert.equal(page.reloads, 1)
-  assert.ok(page.cover.open)
+})
+
+test('a second window watches or takes over, and losing control offers both choices again', async t => {
+  const page = launcherPage(t)
+  page.active = { ...page.session, owner: false }
+  const start = await page.join()
+  assert.ok(page.choice.open)
+  page.watch.onclick()
+  await assert.rejects(start({}), /control/)
+  page.active = page.session
+  await page.take.onclick()
+  assert.equal(page.choice.open, false)
+  page.active = { ...page.session, owner: false }
+  await focus()
+  assert.ok(page.choice.open)
+  assert.match(page.title.textContent, /took control/)
+  assert.equal(page.take.textContent, 'Take back')
 })
