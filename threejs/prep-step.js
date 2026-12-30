@@ -80,7 +80,7 @@ export function prepStep(id, role, side, t, contact, steps = true) {
   const wait = { ...WAITS[waitsLike(id, role)] }
   const stance = stanceHalf(id, role)
   // To sit down he already has his feet well apart.
-  if (sits) wait.width = 0.9 * stance
+  if (sitsDown(id, role)) wait.width = 0.9 * stance
   const bends = 0.4 * (habit(id, 2) - 0.5)
   const bent = ease(t, BENDS[0] + bends, BENDS[1] + bends)
   const lands = contact - LANDS_S - 0.04 * habit(id, 3)
@@ -96,8 +96,16 @@ export function prepStep(id, role, side, t, contact, steps = true) {
   const at = (from, to) => ease(t, from, to)
   const over = (from, to) => Math.sin(Math.PI * clamp((t - from) / (to - from), 0, 1)) ** 1.5
   const foot = (which) => {
-    if (!steps) return { back: 0, half: stance, lift: 0, heel: 0 }
     const first = which === side
+    // A man breaking early to cover a steal starts in his usual place
+    // too. Come forward one shoe at a time as he bends, before he runs.
+    if (!steps) {
+      const move = first ? ease(bent, 0, 0.5) : ease(bent, 0.5, 1)
+      return {
+        back: far * (1 - move), half: lerp(wait.width, stance, move),
+        lift: 0.05 * Math.sin(Math.PI * move), heel: 0,
+      }
+    }
     // The first foot steps, and moves out a little on the hop. The other one
     // comes up to it and out, all in one.
     const from = lands - (first ? 0.14 : SPLIT_S)
@@ -115,7 +123,7 @@ export function prepStep(id, role, side, t, contact, steps = true) {
     }
   }
   return {
-    back: steps ? far * (1 - lerp(0.42 * at(goes + 0.02, goes + STEP_S + 0.06), 1, at(goes + STEP_S - 0.06, lands + 0.03))) : 0,
+    back: steps ? far * (1 - lerp(0.42 * at(goes + 0.02, goes + STEP_S + 0.06), 1, at(goes + STEP_S - 0.06, lands + 0.03))) : far * (1 - bent),
     sit: wait.sit * (1 - bent) + 0.13 * deep,
     rise: wait.rise * (1 - bent) - DEEP_M * deep + (steps ? 0.045 * hop * (out ? 0.6 : 1) : 0),
     bow: wait.bow * (1 - bent) + 0.3 * deep,

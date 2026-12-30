@@ -1,6 +1,6 @@
 import { Matrix4, Vector3 as V } from 'three'
 import { across, angle, ease, forward, joint, lerp, point, turn } from './motion.js'
-import { legTarget, overFeet, withinReach } from './legs.js'
+import { legTarget, overFeet, solveLeg, withinReach } from './legs.js'
 import { pitchesFrom } from './delivery.js'
 import { COME_SET_S, setTime } from './swing.js'
 import { ballAt, poseAt } from './tracks.js'
@@ -268,5 +268,99 @@ export function holdRunner(pose, plan, t, style, blend, atCatch) {
     moves.map(({ done }, i) => hold.legs[i].print.clone().lerp(pose.legs[i].print, done)),
     moves.map(({ done }, i) => turn(hold.legs[i].toe, pose.legs[i].toe, done)),
     body.hips, style, moves.map(({ lift }) => HOP_M * lift))
+  return body
+}
+
+// Close the wide fielding stance first. Step toward home with the left,
+// then bring the right in, finishing with that shoe against first. Keep the
+// steps on the infield side of the runner even as he reaches the bag.
+export function backToHold(from, to, u, style, blend) {
+  const body = blend(from, to, evenly(u), turn(0, to.hips - from.hips, 1))
+  const steps = [
+    [[1, 2, 0.33], [3, 4, 0.68], [5, 6, 1]],
+    [[0, 1, 0.22], [2, 3, 0.54], [4, 5, 0.89], [6, 7, 1]],
+  ]
+  const moves = steps.map(s => stepAt(s, 7 * u))
+  const sway = moves[0].lift - moves[1].lift
+  const walking = ease(u, 0, 0.18) * (1 - ease(u, 0.84, 1))
+  const offset = across(body.hips).multiplyScalar(0.045 * sway)
+  offset.z = 0.026 * Math.abs(sway) - 0.045 * walking
+  lower(body, offset)
+  const feet = moves.map(({ done, lift }, i) => {
+    const a = from.legs[i], b = to.legs[i]
+    const print = a.print.clone().lerp(b.print, done)
+    print.z += 0.08 * lift
+    return { hip: body.legs[i].hip.clone().add(offset), print, length: a.length,
+      pitch: lerp(a.pitch, b.pitch, done) + 0.1 * lift, toe: turn(a.toe, b.toe, done),
+      opening: lerp(a.opening, b.opening, done) }
+  })
+  // Let the knees take the weight instead of dragging a planted shoe.
+  const shift = overFeet(feet.map(leg => ({ ...leg, print: leg.print.clone().setZ(0.092), pitch: 0 })))
+  lower(body, shift)
+  body.legs = feet.map(leg => {
+    leg.hip.add(shift)
+    return solveLeg({ ...leg, ankle: leg.print.clone() })
+  })
+  // A low arm swing, with the eyes returning to the pitcher ahead of the hips.
+  body.head = turn(from.head, to.head, ease(u, 0, 0.55))
+  body.arms.forEach((arm, i) => {
+    const side = i ? 1 : -1
+    const swing = forward(body.hips).multiplyScalar(0.09 * side * sway)
+    arm.hand.add(swing).addScaledVector(across(body.hips), side * 0.035 * walking)
+    arm.hand.z -= 0.07 * walking
+    arm.elbow = joint(arm.shoulder, arm.hand, arm.elbow.clone().sub(arm.shoulder.clone().lerp(arm.hand, 0.5)), 0.343 * style.stature)
+  })
+  return body
+}
+
+// The throw-side shoe normally kicks behind him. Check which ankle
+// actually rose from release to follow-through before choosing a plant.
+// For a low, nearly two-footed finish use the throwing hand.
+export function kickingFoot(release, follow, throwingSide) {
+  const side = throwingSide === -1 ? 0 : 1
+  const rise = i => follow.legs[i].ankle.z - release.legs[i].ankle.z
+  return rise(1 - side) > rise(side) + 0.02 ? 1 - side : side
+}
+
+// Start with the kicking foot. Keep the other on its print until
+// the kicking foot has landed and can take his weight.
+export function afterThrowBack(from, to, body, u, free) {
+  const right = free === 1
+  const plant = from.legs[1 - free].print
+  const lead = to.legs[free], trail = to.legs[1 - free]
+  const land = ease(u, 0, 0.21)
+  const gather = ease(u, 0.25, 0.42)
+  const step = ease(u, 0.46, 0.70)
+  const follow = ease(u, 0.75, 0.95)
+
+  // The bag is on his right either way. The right shoe can land
+  // partway there. The left must land to the left of the planted right.
+  const midway = right ? plant.clone().lerp(lead.print, 0.52)
+    : plant.clone().addScaledVector(across(from.hips), -0.72 * lead.length)
+  const under = plant.clone().lerp(trail.print, right ? 0.62 : 0.52)
+  const swing = phase => Math.sin(Math.PI * phase)
+
+  // Move over each supporting foot before the other leaves the dirt.
+  // For a lefty the long stride to his right comes on the gather,
+  // one beat earlier. Give his hips that time to get over the stride.
+  const transfer = right ? ease(u, 0.32, 0.48) : ease(u, 0.24, 0.53)
+  const center = plant.clone().lerp(midway, 0.71)
+    .lerp(under.clone().lerp(midway, 0.28), transfer)
+    .lerp(under.clone().lerp(lead.print, 0.65), ease(u, right ? 0.45 : 0.54, 0.79))
+    .lerp(to.pelvis, ease(u, 0.79, 1))
+  const shift = center.sub(body.pelvis).multiplyScalar(ease(u, 0.02, 0.28))
+  shift.z = -0.055 * ease(u, 0, 0.22) * (1 - ease(u, 0.78, 1))
+  lower(body, shift)
+  body.legs = body.legs.map((leg, i) => {
+    const a = from.legs[i], b = to.legs[i]
+    const kicks = i === free
+    const print = a.print.clone().lerp(kicks ? midway : under, kicks ? land : gather)
+      .lerp(b.print, kicks ? step : follow)
+    const done = kicks ? 0.5 * (land + step) : 0.6 * gather + 0.4 * follow
+    print.z += kicks ? 0.085 * swing(step) : 0.065 * (swing(gather) + swing(follow))
+    return solveLeg({ hip: leg.hip.clone().add(shift), print, ankle: print.clone(), length: a.length,
+      toe: turn(a.toe, b.toe, done), opening: lerp(a.opening, b.opening, done),
+      pitch: lerp(a.pitch, b.pitch, kicks ? land : gather) })
+  })
   return body
 }
