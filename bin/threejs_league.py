@@ -148,7 +148,8 @@ class Jobs:
             return snapshot
         game.name = name
         game.states = [*snapshot.get("earlier", []), snapshot["before"], snapshot["state"]]
-        snapshot.update(token=game.token, pitch=pitch(snapshot, shown=snapshot.pop("resumed", False)))
+        game.skip = None
+        snapshot.update(token=game.token, released=snapshot.pop("resumed", False))
         game.snapshot = snapshot
         return json.dumps(snapshot).encode()
 
@@ -353,21 +354,12 @@ def execute(root, env, args, jobs):
 ORDERS = {"next": (), "pitcher": ("player",), "hitter": ("player",), "runner": ("base", "player"),
           "walk": ("batter",), "sign": ("sign",), "tactic": ("about", "tell"), "throw": ("base",), "warm": ("player",),
           "sit": ("player",), "visit": (), "fielder": ("player", "position"),
-          "switch": ("player", "position"), "auto": ("until",), "look": (), "release": (), "show": (), "end": ()}
+          "switch": ("player", "position"), "auto": ("until",), "look": (), "release": (), "end": ()}
 # The orders that carry a word in place of a number.
 WORDS = {"sign": ("free", "steal", "hitrun", "hold"), "until": ("off", "inning", "end"),
          "about": ("pitching", "batting", "infield", "outfield", "running"),
          "tell": ("normal", "attack", "around", "take", "patient", "protect", "in", "corners", "lines", "shift",
                   "shallow", "deep", "careful", "bold")}
-
-
-def pitch(snapshot, shown=False):
-    """One publication boundary for every viewer. A replacement can reuse the same number."""
-    state = snapshot["state"]
-    at = state["at"]
-    withdrawn = at < len(snapshot["recording"]["plays"])
-    return dict(at=at, shown=shown, takenBack=withdrawn, canTakeBack=not (shown or withdrawn),
-                over=state.get("over", False), stamp=secrets.token_hex(8))
 
 
 def order(data, jobs):
@@ -388,16 +380,14 @@ def order(data, jobs):
         elif type(value) is not int or not 0 <= value < 2**31:
             raise LeagueError("Unknown pitch." if key == "at" else "Choose a player.")
     snapshot = game.snapshot
-    current = snapshot["pitch"]
-    if data["action"] in ("release", "show"):
-        if data.get("stamp") != current["stamp"] or current["takenBack"] or fields["at"] != current["at"]:
+    current = snapshot["state"]
+    if data["action"] == "release":
+        if fields["at"] != current["at"] or fields["at"] != len(snapshot["recording"]["plays"]):
             raise LeagueError("That pitch has changed. Reload the game.")
-        # Lock before playback. Publish the result to Watch only when it reaches the board.
-        shown = current["shown"] or data["action"] == "show"
-        snapshot["pitch"] = dict(current, shown=shown, canTakeBack=False)
-        return {"pitch": snapshot["pitch"]}
+        snapshot["released"] = True
+        return {}
     if data.get("takeBack") is True:
-        if fields["at"] < current["at"] and not current["canTakeBack"]:
+        if fields["at"] < current["at"] and snapshot["released"]:
             raise LeagueError("That pitch cannot be taken back.")
         fields["takeBack"] = True  # The pitch it was made for is computed, but nobody has seen it.
     try:
@@ -417,11 +407,12 @@ def order(data, jobs):
         states[at:] = [state]
         snapshot.update(earlier=states[:-2],
                         before=states[-2] if len(states) > 1 else state, state=state)
+        if data["action"] == "auto":
+            game.skip = current["auto"] if data.get("skip") else None
         if at != current["at"]:
-            current = pitch(snapshot)
-        elif data["action"] not in ("look", "next") and not current["takenBack"]:
-            current = dict(current, canTakeBack=False)
-        snapshot["pitch"] = answer["pitch"] = current
+            snapshot["released"] = bool(game.skip)
+        elif data["action"] not in ("look", "next"):
+            snapshot["released"] = at == len(plays)
     return answer
 
 
@@ -517,7 +508,12 @@ def request(saves, root, env, data, jobs):
     if isinstance(data, dict) and data.get("action") == "resume":
         if not jobs.practice or jobs.practice.name != data.get("name"):
             raise LeagueError("The live game has ended.")
-        return json.dumps(jobs.practice.snapshot).encode()
+        game = jobs.practice
+        state = game.snapshot["state"]
+        # Only Skip borrows control. An explicit "To the end" is permanent.
+        if game.skip and not state["over"]:
+            order(dict(action="auto", token=game.token, at=state["at"], until=game.skip), jobs)
+        return json.dumps(game.snapshot).encode()
     if type(data) is not dict or data.get("action") not in (
             "list", "create", "open", "day", "season", "club", "lineup", "pitching", "move", "automatic", "office", "manager", "answer",
             "watch", "manage", "finish", "abandon", "replay", "box", "copy", "restore", "practice", "history", "keep", "seen", *QUESTIONS,

@@ -9,7 +9,7 @@ import { control, rememberPage, post } from './launcher-link.js'
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
 export async function request(action, fields = {}, signal) {
-  if (['end', 'release', 'show'].includes(action)) signal ??= AbortSignal.timeout(10000)
+  if (['end', 'release'].includes(action)) signal ??= AbortSignal.timeout(10000)
   const response = await post('/league', { action, ...fields }, signal)
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
@@ -848,43 +848,9 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     },
   })
   if (control.archived || location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
-  const time = el('time')
-  const toggle = el('toggle')
-  // Playing waits in liveGame.settle. Seeking directly to a result needs
-  // the same permission, including a seek to a named moment.
-  async function seekAfterRelease(event) {
-    const game = managed
-    if (!game?.unsure || game.watching || game.takenBack ||
-        el('plays').selectedIndex !== game.pitch.at - 1) return
-    const target = event.target
-    const at = time.value
-    if (target === time ? Number(at) < game.release : target.tagName !== 'BUTTON') return
-    event.stopImmediatePropagation()
-    pause()
-    try {
-      await game.settle()
-      if (managed !== game || game.takenBack) return
-      if (target === time) {
-        time.value = at
-        time.oninput()
-      } else target.click()
-    } catch {
-      control.retry()
-    }
-  }
-  time.addEventListener('input', seekAfterRelease, true)
-  el('cues').addEventListener('click', seekAfterRelease, true)
-  control.live = () => managed
+  pending = !!history.state?.league
   control.loading = () => pending && !managed
-  function leaveView() {
-    managed = watching = null
-    toggle.disabled = false
-    backToExhibition()
-    launch.textContent = 'League'
-  }
-  // During takeover a failed request is a failed handoff, even on the first tab.
-  async function follow(initial = false) {
-    const library = await discoverLeagues(undefined, initial ? undefined : AbortSignal.timeout(30000))
+  control.ready = discoverLeagues(undefined, AbortSignal.timeout(30000)).then(library => {
     pending = false
     if (library?.relaunch) {
       const notice = el('league-upgrade')
@@ -895,8 +861,6 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     if (!Array.isArray(library?.saves)) throw new Error('Could not open the league.')
     launch.hidden = false
     if (library.live) return live('resume', { name: library.live }, 'Opening game…')
-    if (managed) leaveView()
-    if (!initial) return
     const resume = history.state?.league
     if (resume && library.saves.includes(resume.name)) {
       pause()
@@ -905,41 +869,21 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       // the browser was waiting for a response from the launcher.
       load('open', { name: resume.name }, 'Hub', { game: resume.game })
     }
-  }
-  control.follow = async () => {
-    if (pending) throw new Error('Still loading the league.')
-    launch.disabled = true
-    try {
-      await follow()
-    } finally {
-      launch.disabled = false
-    }
-  }
-  control.observe = async pitch => {
-    if (pending || !managed && !pitch) return
-    if (!pitch) return leaveView()
-    if (!managed) return control.follow()
-    // A whole delivery may have passed between checks. Catch up even
-    // when the following pitch is already waiting to be thrown.
-    const last = managed.pitch
-    if (last.stamp !== pitch.stamp || pitch.shown && !last.shown)
-      await live('resume', { name: view.name }, 'Opening game…')
-  }
-  if (control.owner) {
-    pending = !!history.state?.league
-    follow(true).catch(() => control.retry?.())
-  }
+  })
 
   launch.onclick = async () => {
     pause()
     if (watching === 'practice' && !managed.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       // The simulator lets go of the save before the Hub reads it.
-      if (managed && !managed.watching && !await managed.end(true)) {
+      if (managed && !await managed.end(true)) {
         alert('Could not leave the game. Try Back to Hub again.')
         return
       }
-      leaveView()
+      managed = null
+      watching = false
+      backToExhibition()
+      launch.textContent = 'League'
     }
     dialog.showModal()
     if (view) load('open', { name: view.name })
@@ -1160,8 +1104,8 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     content.inert = tabs.inert = true
     status.textContent = text
     try {
-      if (action === 'resume' && (!managed || view.name !== fields.name)) accept(await request('open', fields, AbortSignal.timeout(30000)))
-      const { recording, earlier, before, state, token, changed, pitch } = await request(action, { ...saved(), ...fields },
+      if (action === 'resume') accept(await request('open', fields, AbortSignal.timeout(30000)))
+      const { recording, earlier, before, state, token, changed, released } = await request(action, { ...saved(), ...fields },
         action === 'resume' ? AbortSignal.timeout(30000) : undefined)
       status.textContent = ''
       if (changed) {
@@ -1170,32 +1114,18 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
         return
       }
       const { codes, names } = gameLabels(teams, recording)
-      const game = liveGame(request, token, before, state, earlier, pitch, !control.owner)
-      if (managed) leaveView()
+      const game = liveGame(request, token, before, state, earlier)
+      game.takenBack = state.at < recording.plays.length
+      game.released = released
       if (!await watch(recording, codes, uniformsFor(recording.kits), names, game))
         throw new Error('Could not open the game.')
-      watching = game.watching ? 'snapshot' : recording.practice ? 'practice' : 'managed'
+      watching = recording.practice ? 'practice' : 'managed'
       managed = game
-      game.release = recording.plays.at(-1).ball[0][0]
-      if (game.watching) {
-        const waiting = !pitch.shown
-        game.follow = done => {
-          toggle.disabled = waiting || done && !pitch.over
-          if (!toggle.disabled) return
-          if (toggle.dataset.state === 'playing') pause()
-          toggle.textContent = waiting ? 'Waiting for pitch' : 'Latest pitch'
-        }
-        game.follow(false)
-      }
-      if (pitch.shown) {
-        time.value = time.max
-        time.oninput()
-      }
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {
       if (action === 'resume') throw error
-      if (!dialog.open && control.owner) dialog.showModal()
+      if (!dialog.open) dialog.showModal()
       status.textContent = error.message
     } finally {
       pending = false

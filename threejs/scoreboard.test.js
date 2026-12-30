@@ -171,27 +171,6 @@ test('the score box shows clubs, runs, half inning, count and outs, with the mat
   assert.equal(box.cells['.half-bottom'].classList.contains('active'), false)
 })
 
-test('a live board counts only a released pitch and waits for the launcher to call the game', async t => {
-  const { control } = await import('./launcher-link.js')
-  const before = { top: true, inning: 1, outs: 0, balls: 0, strikes: 0, bases: [null, null, null], score: [0, 0] }
-  const play = { ball: [[0, [0, 0, 0]]], pitch: { before, after: { ...before, strikes: 1 },
-    call: 'Strike', batter: 'Batter', pitcher: 'Pitcher' } }
-  const box = fakeBoard()
-  const show = scoreboard([play], box.board, ['A', 'B'], undefined, { live: true })
-  const pitch = { at: 0, takenBack: true, shown: false, over: false }
-  control.live = () => ({ pitch, shown() {} })
-  t.after(() => { delete control.live })
-  show(0, false, 0)
-  assert.equal(box.text('.bug-pitches'), 'P: 0')
-  Object.assign(pitch, { at: 1, takenBack: false, shown: true })
-  show(0, true)
-  assert.equal(box.text('.bug-pitches'), 'P: 1')
-  assert.equal(box.text('.inning-number'), '1')
-  pitch.over = true
-  show(0, true)
-  assert.equal(box.text('.inning-number'), 'F')
-})
-
 test("the pitch count is the pitcher's own, goes up at release and ignores pickoff throws", () => {
   const plays = wholeGame(1).plays
   const counts = pitchCounts(plays)

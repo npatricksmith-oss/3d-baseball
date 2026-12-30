@@ -1,4 +1,3 @@
-import { control } from './launcher-link.js'
 import { scoreFrame, scoreHistory } from './park-board.js'
 import { poseAt } from './tracks.js'
 
@@ -812,17 +811,8 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
   let previousKey = ''
   return (i, done, t = null, info = null, signals = null) => {
     const play = plays[i]
-    const game = live && i === plays.length - 1 ? control.live?.() : null
-    const delivery = game?.pitch
-    // The last entry can still supply the setup after an early order.
-    // A scrub to release must not count the withdrawn ball as a pitch.
-    if (delivery && (delivery.takenBack || game.unsure)) {
-      done = false
-      t = Math.min(t, play.ball[0][0] - 0.001)
-    }
     const state = scoreFrame(play, done, t, signals)
     done = state === play.pitch.after
-    if (done) game?.shown()
     if (runnerLayer) {
       renderRunnerDots(runnerLayer, dotsOffBase(runnerDots(play, t ?? 0, done, baseDist), state.bases))
     }
@@ -837,7 +827,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
     const activeClose = !done && t != null && signals?.length
       ? closeOuts(play, signals, baseDist).findLast((c) => t >= c.at - 1e-7) ?? null
       : null
-    const callKey = done && delivery?.over ? 'final' : hrCalled ? 'hr' : activeClose ? `close:${activeClose.base}` : ''
+    const callKey = hrCalled ? 'hr' : activeClose ? `close:${activeClose.base}` : ''
     if (previous?.i === i && previous.state.outs === state.outs && previous.done === done && previousKey === callKey) return previous
     previousKey = callKey
     const totals = history[i + Number(done)]
@@ -881,7 +871,7 @@ export function scoreboard(plays, board = document.getElementById('scoreboard'),
       setClubVars(find('.bug-pitcher'), fieldingColor)
     }
     // The newest pitch of a live game is its last one only when the game is over.
-    const final = codes && done && i === plays.length - 1 && (delivery ? delivery.over : !live || !!play.pitch.lineScore?.final)
+    const final = codes && done && i === plays.length - 1 && (!live || !!play.pitch.lineScore?.final)
     const { label } = baseOccupancy(bases)
     // The whole score in words, for screen readers.
     put('.bug-sr-score', `${final ? 'Final' : `${top ? '▲' : '▼'} ${inning}`}    ${away} ${state.score[0]}    ${home} ${state.score[1]}`)

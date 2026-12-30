@@ -297,6 +297,7 @@ test('a covered viewer admits one start and reconciles broken replies before rel
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(page.reloads, 1)
   assert.ok(cover.open)
+  cover.close() // A reload creates a fresh dialog.
   page.active = session
   const next = await exhibitionSession(session, () => false)
   globalThis.fetch = async () => { throw new TypeError('offline') }
@@ -312,15 +313,13 @@ test('a covered viewer admits one start and reconciles broken replies before rel
 function launcherPage(t) {
   const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
   cover.querySelector = sel => sel === 'button' ? button : message
-  const choice = makeEl('dialog'), title = makeEl('h2'), take = makeEl('button'), watch = makeEl('button')
-  choice.querySelector = sel => sel === 'h2' ? title : sel === 'button' ? watch : message
   const session = { window: 'one', owner: true, game: { id: 'old' }, starting: false, ticket: 'next' }
-  const page = { session, active: session, cover, choice, title, take, watch, button, reloads: 0, note: false, pending: false }
+  const page = { session, active: session, cover, button, reloads: 0, note: false, pending: false }
   const globals = {
     window: Object.assign(new EventTarget(), { setInterval() {} }),
     document: Object.assign(new EventTarget(), {
       body: { classList: { toggle() {} } },
-      getElementById: id => ({ 'window-choice': choice, 'take-over': take, 'starting-game': cover })[id] ?? makeEl("button"),
+      getElementById: id => ({ 'starting-game': cover })[id] ?? makeEl("button"),
       querySelector: () => page.note || cover.open,
     }),
     history: { replaceState: (state, title, url) => assert.equal(url, '/') },
@@ -339,42 +338,6 @@ function launcherPage(t) {
   return page
 }
 
-async function focus() {
-  window.dispatchEvent(new Event('focus'))
-  await new Promise(resolve => setImmediate(resolve))
-}
-
-test('a different launcher at the same address never resets the play on focus', async t => {
-  const page = launcherPage(t)
-  await page.join()
-  page.active = { ...page.session, window: 'two', owner: false, game: { id: 'other' } }
-  await focus()
-  assert.equal(page.reloads, 0)
-  assert.equal(page.take.textContent, 'Reconnect')
-  await page.watch.onclick()
-  await focus()
-  assert.equal(page.reloads, 0)
-  await page.take.onclick()
-  assert.equal(page.reloads, 1)
-})
-
-test('a second window watches or takes over, and losing control offers both choices again', async t => {
-  const page = launcherPage(t)
-  page.active = { ...page.session, owner: false }
-  const start = await page.join()
-  assert.ok(page.choice.open)
-  await page.watch.onclick()
-  await assert.rejects(start({}), /control/)
-  page.active = page.session
-  await page.take.onclick()
-  assert.equal(page.choice.open, false)
-  page.active = { ...page.session, owner: false }
-  await focus()
-  assert.ok(page.choice.open)
-  assert.match(page.title.textContent, /took control/)
-  assert.equal(page.take.textContent, 'Take back')
-})
-
 test('a lost Start uses the game returned by Cancel when it was too late', async t => {
   const page = launcherPage(t)
   const start = await page.join()
@@ -389,39 +352,4 @@ test('a lost Start uses the game returned by Cancel when it was too late', async
   await start({})
   assert.equal(page.reloads, 1)
   assert.deepEqual(calls, ['start', 'check', 'cancel'])
-})
-
-test('Watch cannot race Take back while the live game is opening', async t => {
-  const { control } = await import('./launcher-link.js')
-  const page = launcherPage(t)
-  await page.join()
-  page.active = { ...page.session, owner: false }
-  await focus()
-  const opening = Promise.withResolvers()
-  control.follow = () => opening.promise
-  t.after(() => { delete control.follow })
-  const watching = page.watch.onclick()
-  assert.ok(page.choice.open)
-  assert.ok(page.take.disabled)
-  opening.resolve()
-  await watching
-  assert.equal(page.choice.open, false)
-  assert.equal(page.take.disabled, false)
-})
-
-test('a lost league reply keeps takeover covered until Retry actually opens the game', async t => {
-  const { control } = await import('./launcher-link.js')
-  const page = launcherPage(t)
-  page.active = { ...page.session, owner: false }
-  await page.join()
-  page.active = page.session
-  let attempts = 0
-  control.follow = async () => { if (!attempts++) throw new Error('offline') }
-  t.after(() => { delete control.follow })
-  await page.take.onclick()
-  assert.ok(page.choice.open)
-  assert.equal(page.take.textContent, 'Retry')
-  await page.take.onclick()
-  assert.equal(attempts, 2)
-  assert.equal(page.choice.open, false)
 })

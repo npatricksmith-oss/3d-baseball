@@ -2,7 +2,7 @@
 export const NO_LAUNCHER = 'This page cannot reach the 3D Baseball launcher. It was probably closed.'
 
 // Only this document knows its key. A copied URL or duplicated tab gets a new one.
-export const control = { owner: true }
+export const control = {}
 
 export async function windowRequest(action, session, timeout = 5000) {
   if (!control.key || action === 'take') control.key = crypto.randomUUID()

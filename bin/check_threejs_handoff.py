@@ -53,11 +53,11 @@ class Handoff(unittest.TestCase):
     def page(self, phone=False):
         size = (390, 844) if phone else (1440, 900)
         page = self.browser.new_page(viewport=dict(zip(("width", "height"), size)))
-        page.set_default_timeout(150000)
+        page.set_default_timeout(90000)
         self.addCleanup(page.close)
         page.on("dialog", lambda dialog: dialog.accept())
         page.goto(self.launcher.url)
-        page.wait_for_selector("#plays option", state="attached")
+        page.wait_for_selector("#window-choice[open], #league:not([hidden])", state="attached")
         return page
 
     def game(self, practice=True):
@@ -67,12 +67,6 @@ class Handoff(unittest.TestCase):
         button(a, "Open league").click()
         button(a, "Manage in 3D" if practice else "Manage this game").click()
         a.wait_for_selector("#manager-open")
-
-    def watch(self):
-        b = self.page(True)
-        button(b, "Watch").click()
-        expect(b.locator("#league")).to_have_text("Back to Hub", timeout=90000)
-        return b
 
     def test_league(self):
         # Use a copy so the practice checks always open the untouched league.
@@ -101,38 +95,53 @@ class Handoff(unittest.TestCase):
         self.assertEqual(saved["state"]["tactics"]["batting"], "take")
         expect(b.locator("#manager-open")).to_be_visible()
 
-    def test_withdrawn(self):
+    def test_windup(self):
         self.game()
-        self.a.click("#manager-open")
-        self.a.locator('[aria-label^="Warm up "]').first.click()
-        expect(self.a.locator('[aria-label^="Stop the warm-up "]').first).to_be_visible()
-        b = self.watch()
-        finish(b)
-        b.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))")
-        self.assertEqual(b.locator(".bug-pitches").text_content(), "P: 0")
+        a = self.a
+        a.click("#hud-more")
+        a.select_option("#speed", ".25")
+        a.click("#toggle")
+        a.wait_for_function("document.querySelector('#time').valueAsNumber > -4.85")
+        a.click("#manager-open")
+        self.assertLess(float(a.input_value("#time")), 0)
+        a.locator('[aria-label^="Warm up "]').first.click()
+        expect(a.locator('[aria-label^="Stop the warm-up "]').first).to_be_visible()
+        self.assertEqual(self.launcher.league_jobs.practice.snapshot["state"]["at"], 0)
+        a.reload()
+        a.wait_for_selector("#manager-open")
+        finish(a)
+        expect(a.locator(".bug-pitches")).to_have_text("P: 0")
 
-    def test_watch(self):
+    def test_skip(self):
         self.game()
-        finish(self.a)
-        expect(self.a.locator(".bug-pitches")).not_to_have_text("P: 0")
-        b = self.watch()
-        finish(b)
-        expect(b.locator(".bug-pitches")).not_to_have_text("P: 0")
-        self.assertEqual(b.locator(".inning-number").text_content(), self.a.locator(".inning-number").text_content())
-        self.assertNotIn("Final", b.locator(".bug-sr-score").text_content())
-        expect(b.locator("#toggle")).to_have_text("Latest pitch")
-        self.assertTrue(b.locator("#toggle").evaluate("e => e.getBoundingClientRect().right <= innerWidth"))
+        a = self.a
+        b = self.page(True)
+        a.click("#hud-more")
+        held = []
+        a.route("**/league", lambda r: held.append(r) if r.request.post_data_json["action"] == "next" else r.continue_())
+        with a.expect_request(lambda r: r.url.endswith("/league") and r.post_data_json["action"] == "next"):
+            a.select_option("#skip", index=1)
+        button(a, "Stop here").wait_for()
+        game = self.launcher.league_jobs.practice
+        self.assertEqual(game.snapshot["state"]["auto"], "end")
+        b.click("#take-over")
+        b.wait_for_selector("#manager-open")
+        self.assertEqual(game.snapshot["state"]["auto"], "off")
+        held[0].abort()
+        button(a, "Take back").wait_for()
+        self.assertEqual(a.locator("#plays option").count(), 0)
 
     def test_retry(self):
         self.game()
-        b = self.watch()
+        b = self.page(True)
+        self.assertEqual(b.locator("#plays option").count(), 0)
+        expect(b.locator("#window-title")).to_have_text("Game is open in another window")
         b.route("**/league", lambda route: route.abort(), times=1)
-        b.locator("#take-control").evaluate("e => e.click()")
-        button(b, "Retry").click(timeout=15000)
+        b.click("#take-over")
+        button(b, "Retry").click()
+        b.wait_for_selector("#manager-open")
         b.wait_for_selector("#window-choice", state="hidden")
         expect(b.locator("#league")).to_have_text("Back to Hub")
-        expect(b.locator("#manager")).not_to_have_attribute("hidden", "")
-        self.assertIsNotNone(self.launcher.league_jobs.practice)
         b.click("#hud-more")
         b.click("#league")
         b.wait_for_selector("#hub[open]")
@@ -141,8 +150,13 @@ class Handoff(unittest.TestCase):
     def test_reports(self):
         a = self.a
         report = dict(number=12, title="Report", note="Note", moment="", pictures=[], comments=[])
-        a.route("**/reports", lambda r: r.fulfill(json={"reports": [report]} if
-                r.request.post_data_json["action"] == "list" else report))
+        def reports(route):
+            request = route.request.post_data_json
+            if request["action"] == "comment":
+                report["comments"].append(dict(body=request["text"], author="Tester"))
+                return route.abort()  # GitHub got it. The reply was lost.
+            route.fulfill(json={"reports": [report]} if request["action"] == "list" else report)
+        a.route("**/reports", reports)
         def edit():
             if not a.is_visible("#reports"):
                 a.click("#hud-more")
@@ -154,15 +168,18 @@ class Handoff(unittest.TestCase):
             a.fill("#report-" + field, "draft " + field)
         b = self.page()
         b.click("#take-over")
-        button(a, "Watch").click()
-        with a.expect_navigation():
-            self.launcher.id = secrets.token_hex(8)
-        a.wait_for_selector("#plays option", state="attached")
-        if a.locator("#window-choice").is_visible():
-            button(a, "Watch").click()
+        button(a, "Take back").click()
+        a.wait_for_selector("#league")
         edit()
         for field in fields:
             expect(a.locator("#report-" + field)).to_have_value("draft " + field)
+        button(a, "Add comment").click()
+        expect(a.locator(".report-comment")).to_have_count(1)
+        a.reload()
+        a.wait_for_selector("#league")
+        edit()
+        expect(a.locator("#report-comment")).to_have_value("")
+        expect(a.locator(".report-comment")).to_have_count(1)
 
     def test_flag(self):
         a = self.a
@@ -176,21 +193,27 @@ class Handoff(unittest.TestCase):
         expect(a.locator("#flag-note")).to_have_value("Unsent")
         self.assertEqual(a.inner_text("#flag-where"), where)
 
-    def test_reconnect(self):
+    def test_copied_note(self):
         a = self.a
-        a.evaluate("""() => { for (const key of ['sessionStorage','localStorage','indexedDB'])
-            Object.defineProperty(window, key, { get() { throw Error('blocked') } }) }""")
         a.keyboard.press("f")
-        a.fill("#flag-note", "Keep me")
-        a.locator("#flag-picture").uncheck()
-        self.launcher.window_id = self.launcher.id = secrets.token_hex(8)
-        self.launcher.controller = None
-        button(a, "Keep watching").click()
-        a.click("#flag-send")
-        expect(a.locator("#flag-toast")).to_contain_text("control")
-        a.locator("#take-control").evaluate("e => e.click()")
-        a.wait_for_function("document.querySelector('#take-control').hidden", timeout=30000)
-        self.assertTrue(any(item["note"] == "Keep me" for item in app.list_saved_plays()))
+        a.fill("#flag-note", "Old note")
+        with a.expect_popup() as popup:
+            a.evaluate("window.open(location.href); void 0")
+        b = popup.value
+        self.addCleanup(b.close)
+        a.click("#flag-cancel")
+        b.click("#take-over")
+        b.wait_for_selector("#league")
+        b.click("#hud-more")
+        b.select_option("#plays", index=3)
+        b.keyboard.press("f")
+        expect(b.locator("#flag-note")).to_have_value("")
+        b.fill("#flag-note", "New note")
+        b.locator("#flag-picture").uncheck()
+        with b.expect_response(lambda r: r.url.endswith("/flag")) as sent:
+            b.click("#flag-send")
+        self.assertTrue(sent.value.ok)
+        self.assertTrue(any(item["note"] == "New note" and item["play"] == 3 for item in app.list_saved_plays()))
 
     def test_loading(self):
         a = self.a

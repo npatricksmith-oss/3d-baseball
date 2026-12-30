@@ -2254,7 +2254,7 @@ class CustomExhibitionTests(unittest.TestCase):
         self.assertTrue(control("check", b))
         self.assertEqual(self._post(url, "/highlights", dict(action="list"))[0], 200)
         for path, action in (("exhibition", "start"), ("exhibition", "cancel"), ("league", "create"),
-                             ("league", "next"), ("league", "end"), ("highlights", "keep"),
+                             ("league", "next"), ("league", "resume"), ("league", "release"), ("league", "end"), ("highlights", "keep"),
                              ("highlights", "mark"), ("reports", "update"), ("flag", "list")):
             for key in (a, ""):
                 status, result = self._post(url, "/" + path, dict(action=action, ticket=session.ticket), key=key)
@@ -2697,6 +2697,9 @@ class CustomExhibitionTests(unittest.TestCase):
     def test_exhibition_endpoint_is_disabled_for_saved_replays(self):
         session = app.Session(open_browser=False)
         url, _saves = self._serve(session, leagues_enabled=False)
+        self.assertTrue(session.status()["archived"])
+        self.assertIsNone(session.status()["ticket"])
+        session.require_control(None)  # Standalone saves have no controlling page.
         status, _ = self._post(url, "/exhibition", {"action": "teams"})
         self.assertEqual(status, 404)
 

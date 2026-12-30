@@ -146,7 +146,14 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
     const caption = make('input', { id: 'report-caption', maxLength: 200, placeholder: 'Optional caption' })
     const comment = make('textarea', { id: 'report-comment', rows: 3, maxLength: 8000 })
     const key = field => field.id + '-' + report.number
-    for (const field of [title, note, caption, comment]) {
+    // A comment can reach GitHub even when the reply is lost. Only
+    // restore text absent from the freshly read thread, including in a copied tab.
+    const pending = draft(key(comment))
+    if (pending?.text && report.comments.slice(pending.since).some(c => c.body.trim() === pending.text.trim()))
+      draft(key(comment), null)
+    else comment.value = pending?.text ?? pending ?? ''
+    comment.oninput = () => draft(key(comment), comment.value ? { text: comment.value, since: report.comments.length } : null)
+    for (const field of [title, note, caption]) {
       const original = field.value
       field.value = draft(key(field)) ?? original
       field.oninput = () => draft(key(field), field.value === original ? null : field.value)
@@ -274,7 +281,10 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
             textContent: 'Add comment',
             onclick: async () => {
               if (!comment.value.trim()) return void (status.textContent = 'Write the comment first.')
-              await update('Adding your comment…', 'comment', { text: comment.value })
+              if (!await update('Adding your comment…', 'comment', { text: comment.value })) {
+                body.replaceChildren()
+                await showReport(report.number, 'Checking the report…')
+              }
             },
           }),
         ),

@@ -10,7 +10,7 @@ import { flagMenu, parseFlagLink, playRecording } from './flag.js'
 import { AFTER_S, BEFORE_S, CLOSE_VIEW, REPLAY_RATE, closeAngles, closePlay } from './close-play.js'
 import { closePlayShows, closeupToggles, highlightsOpen, ratingsToggles, settingsOpens, spaceToggles, statsOpens, trackingToggles, zoneToggles } from './keys.js'
 import { createSettingsStore } from './settings.js'
-import { connectViewerSettings, discoverExhibitionTeams, exhibitionSession, halfBreakAction, resumeGame } from './settings-bridge.js'
+import { connectViewerSettings, discoverExhibitionTeams, exhibitionSession, halfBreakAction, openWindow, resumeGame } from './settings-bridge.js'
 import { leagueMenu, savedUniforms } from './league.js'
 import { reportsMenu } from './reports.js'
 import { loadAthlete } from './athlete.js'
@@ -155,7 +155,7 @@ fileInput.onchange = async () => {
 async function loadReplay() {
   let response
   try {
-    response = await fetch('./replay.json')
+    response = await fetch('./replay.json', { signal: AbortSignal.timeout(60000) })
   } catch {
     const error = new Error('Could not reach the replay file.')
     error.details = ['Check that the viewer is running, retry, or choose a recording file from disk.']
@@ -934,7 +934,7 @@ async function start(initial = null) {
         // He may have given the club to the computer for the whole game already.
         await game.settle()
         const mine = game.state.auto !== 'end'
-        if (mine) await game.order('auto', { until: 'end' })
+        if (mine) await game.order('auto', { until: 'end', skip: true })
         // A pitch that was taken back has to be played again before he can stop.
         while (live === game && !game.over && (game.takenBack || !stopped && !reached(half(), to))) {
           if (!await addPitch(game)) return
@@ -966,7 +966,7 @@ async function start(initial = null) {
     cardDone = -1
     breakRealS = 0
     // A pitch that was taken back is never shown.
-    const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] : maxTime
+    const end = (live?.takenBack || live?.unsure) && list.selectedIndex === data.plays.length - 1 ? play.ball[0][0] - 0.001 : maxTime
     t = Math.max(startTime, Math.min(end, at))
     elapsed = t
     run(false)
@@ -1190,6 +1190,22 @@ async function start(initial = null) {
   }
   function frame(now) {
     pending = null
+    // A seek and a slow frame can both cross release in one step. Keep
+    // the setup on screen until the launcher has accepted that delivery.
+    if (live && !live.released && !live.takenBack && !live.unsure &&
+        list.selectedIndex === data.plays.length - 1 &&
+        (running ? elapsed + (now - last) * rate / 1000 : t) >= play.ball[0][0]) {
+      if (fetching || live.busy) return schedule()
+      return withGame(async game => {
+        try {
+          await game.release()
+          schedule()
+        } catch (error) {
+          if (live === game) seek(startTime)
+          throw error
+        }
+      })
+    }
     const dt = advance(now)
     time.value = t
     clock.textContent = t.toFixed(3) + ' s'
@@ -1326,6 +1342,7 @@ async function start(initial = null) {
     if (game) list.selectedIndex = data.plays.length - 1
     view.value = 'broadcast'
     select()
+    if (game?.released) elapsed = t = seen = play.duration
     return true
   }
   function backToExhibition() {
@@ -1542,7 +1559,7 @@ async function start(initial = null) {
 }
 
 function boot(initial = null) {
-  start(initial).catch((error) => {
+  openWindow(() => start(initial)).catch((error) => {
     showError(error.message || 'Could not load replay.', error.details ?? [], { canDismiss: false })
   })
 }

@@ -797,7 +797,7 @@ def tool_env():
 # All new actions require control unless explicitly read-only.
 READS = {"/reports": ("list", "view"), "/highlights": ("list", "open"),
          "/saved-plays": ("list", "open"),
-         "/league": ("list", "open", "resume", "box", "replay", *threejs_league.QUESTIONS, *threejs_league.FRONT)}
+         "/league": ("list", "open", "box", "replay", *threejs_league.QUESTIONS, *threejs_league.FRONT)}
 
 
 LIMITS = {"/flag": threejs_reports.MAX_REQUEST, "/reports": threejs_reports.MAX_REQUEST,
@@ -927,7 +927,6 @@ class Session:
         self.starting = False
         self.window_id = self.id
         self.controller = None
-        self.legacy = False
         self.live_lock = Lock()
         self.ticket = secrets.token_hex(16)
         self.league_requests = 0
@@ -943,7 +942,7 @@ class Session:
                 "again": PLACES.get(self.server.server_port) if self.server else None,
                 "window": self.window_id, "starting": self.starting,
                 "archived": bool(self.server and self.server.leagues is None),
-                "ticket": self.ticket if self.server and not self.legacy else None}
+                "ticket": self.ticket if self.server and self.server.leagues else None}
 
     def notify_window(self):
         if self.on_game_change:
@@ -1129,10 +1128,6 @@ class Session:
                 raise
             self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)  # Another game has it.
         self.server.leagues = self.league_jobs if self.saved_path is None else None
-        if self.saved_path:
-            # Older saves run their own scripts, on a separate port with no game controls.
-            page = Path(directory) / "index.html"
-            self.legacy = not page.is_file() or b'window-choice' not in page.read_bytes()
         self.server.session = self
         self.server.daemon_threads = True
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
@@ -1317,19 +1312,16 @@ class Session:
         if not isinstance(data, dict) or not key or not re.fullmatch(r"[a-f0-9-]{32,36}", key):
             raise ValueError()
         with self.save_lock:
-            if data.get("window") == self.window_id:
-                action = data.get("action")
+            action = data.get("action")
+            if data.get("window") == self.window_id or (action == "join" and "window" not in data):
                 if action == "take" or (action == "join" and not self.controller):
                     self.controller = key
                 elif action == "leave" and key == self.controller:
                     self.controller = None
-            game = self.league_jobs.practice
-            snapshot = getattr(game, "snapshot", None)
-            return dict(self.status(), owner=self.controller == key,
-                        pitch=snapshot and snapshot["pitch"])
+            return dict(self.status(), owner=self.controller == key)
 
     def require_control(self, key):
-        if self.legacy and key is None:
+        if self.server and self.server.leagues is None:  # Standalone viewer on its own port.
             return
         if not key or key != self.controller:
             raise threejs_league.LeagueError("Another window has control. Take over to make changes.")
