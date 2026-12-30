@@ -165,18 +165,15 @@ test('an order after a lost pitch takes that pitch back, because nobody has seen
   assert.deepEqual(sim.plays, ['Starter 0', 'Reliever 1'])
 })
 
-test('a dropped Leave can be retried and handoff never sends Leave', async () => {
+test('a dropped Leave retries once even if clicked again', async () => {
   let attempts = 0
   const game = liveGame(async action => {
     assert.equal(action, 'end')
     if (++attempts === 1) throw new Error('dropped')
   }, 'key', state(0, 'Starter'), state(1, 'Starter'))
-  assert.equal(game.end(true), game.end(true))
-  await game.end(true)
-  await game.end(true)
-  assert.equal(attempts, 2)
-  const other = liveGame(async () => { attempts++ }, 'key', state(0, 'Starter'), state(1, 'Starter'))
-  other.end()
+  assert.equal(game.end(), game.end())
+  await game.end()
+  await game.end()
   assert.equal(attempts, 2)
 })
 
@@ -184,9 +181,9 @@ test('failed Leave stays visible to the caller and a later retry can succeed', a
   let offline = true
   const game = liveGame(async () => { if (offline) throw new Error('offline') },
     'key', state(0, 'Starter'), state(1, 'Starter'))
-  assert.equal(await game.end(true), false)
+  assert.equal(await game.end(), false)
   offline = false
-  assert.equal(await game.end(true), true)
+  assert.equal(await game.end(), true)
 })
 
 test('a game that goes on after a stop knows what the manager knew before each earlier play', async () => {

@@ -2967,6 +2967,7 @@ body:has(#manager-panel:not([hidden])) #tracking {
 }
 #window-choice[open] { display: grid; place-content: center; justify-items: center; gap: 28px; }
 #window-choice h2 { margin: 0; font: 700 clamp(34px, 4vw, 52px)/1.1 var(--display); text-wrap: balance; }
+#window-warning { text-wrap: balance; font-size: 18px; line-height: 1.4; }
 #take-over { background: var(--gold); color: var(--ink); min-height: 50px; min-width: 160px; font-size: 17px; }
 #take-over:disabled { visibility: hidden; }
 

@@ -40,14 +40,16 @@ The installer also turns on a check that keeps this folder on `main` for the lau
 
 One window has the game. Open the same address in another tab, browser or phone
 and choose **Take over**. The previous window stops and offers **Take back**.
-The new window loads the current game from the launcher. If loading fails, choose **Retry**.
-A link to a play still opens at that moment. Saved games opened separately work on their own.
+Both buttons discard anything unsaved in the other window, including report text
+and lineup edits. Save or send your work first. Submitted flags stay in the outbox
+until the launcher gets them. Saved games and decisions already made stay put.
 
-Reload or reopen the address to return. After a crash you may need **Take over**.
-If the launcher restarts, choose **Take back** to open its new game.
-Reopen **Reports** and the same report in this tab to find unfinished edits, comments
-and captions. The viewer checks for comments that already reached the report.
-To finish a flag note, go back to that play and choose **Flag play**.
+The new window loads the current game from the launcher. If loading fails, choose
+**Retry**. A brief outage leaves the game alone. After three missed checks the
+game pauses. Choose **Try again** to check the connection. If the launcher
+restarted, choose **Open game**. After a crash you may need **Take over**.
+A link to a play still opens at that moment. Saved games opened separately work
+on their own.
 
 To change teams, finish your live game or report, open **Settings**, pick two clubs and
 choose **Start new game**. **Cancel** keeps the old game if the launcher hasn't switched

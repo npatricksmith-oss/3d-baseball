@@ -27,30 +27,3 @@ export async function post(path, body, signal) {
     })
   }
 }
-
-// Drafts belong to this tab, even if it changes games. If site storage is
-// blocked, keep them in this history entry across a refresh.
-const drafts = new Map(Object.entries(globalThis.history?.state?.drafts ?? {}))
-export function rememberPage(state, path, hist = history) {
-  hist.replaceState(drafts.size ? { ...state, drafts: Object.fromEntries(drafts) } : state, '', path)
-}
-
-export function draft(key, value) {
-  if (value === undefined) {
-    if (drafts.has(key)) return drafts.get(key)
-    try { return JSON.parse(sessionStorage.getItem(key)) } catch { return null }
-  }
-  try {
-    if (value === null) sessionStorage.removeItem(key)
-    else sessionStorage.setItem(key, JSON.stringify(value))
-    if (!drafts.delete(key)) return
-  } catch {
-    if (value === null) drafts.delete(key)
-    else drafts.set(key, value)
-  }
-  // A reload can capture history before pagehide runs.
-  try {
-    const { drafts: previous, ...page } = history.state ?? {}
-    rememberPage(page)
-  } catch { /* Even history can be unavailable. Keep the text in this page. */ }
-}

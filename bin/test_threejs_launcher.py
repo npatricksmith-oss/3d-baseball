@@ -2232,7 +2232,6 @@ class CustomExhibitionTests(unittest.TestCase):
         jobs = session.league_jobs
         jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
         game = app.threejs_league.Live(None, "")
-        game.protected_until = 0  # Past the old reconnect deadline.
         with patch.object(jobs, "practice", game), patch.object(jobs, "end") as end:
             self.assertEqual(self._start(session)[0], 400)
             end.assert_not_called()

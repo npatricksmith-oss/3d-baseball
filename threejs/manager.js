@@ -124,10 +124,8 @@ export function liveGame(ask, token, before, first, earlier = []) {
       }
       states[states.length - 1] = state
     },
-    // Dropping a view (including a failed replay check) never tells the
-    // simulator to quit. Only a confirmed exit via Back to Hub does that.
-    end(leave = false) {
-      if (!leave) return
+    // Only Back to Hub ends a live game.
+    end() {
       return ended ??= ask('end', { token }).catch(() => ask('end', { token })).then(
         () => true,
         () => { ended = null; return false },

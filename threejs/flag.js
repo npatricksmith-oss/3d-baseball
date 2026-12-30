@@ -2,7 +2,7 @@
 // keeps the game and files a GitHub issue labelled play-report for the agents.
 // Only pages served by the launcher can do this; a static Vite build cannot.
 import { typesText } from './keys.js'
-import { draft, NO_LAUNCHER, post } from './launcher-link.js'
+import { NO_LAUNCHER, post } from './launcher-link.js'
 import { browserOutbox } from './outbox.js'
 import { pitchCounts } from './scoreboard.js'
 
@@ -157,7 +157,6 @@ export function reportSender({ outbox = browserOutbox, tell, send = post, again 
 
   return {
     flush: queue,
-    stored: id => writing.has(id),
     async add(report) {
       try {
         await outbox.keep(report)
@@ -181,9 +180,6 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
   if (!game || location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   button.hidden = false
   let state = null
-  // A copied tab may inherit storage. A draft can supply text and the
-  // original moment, never the game or play to which a new flag is sent.
-  const key = () => 'flag-' + JSON.stringify([game.id, state.seed, state.league, state.play, state.playData?.pitch])
 
   function open() {
     if (dialog.open) return
@@ -196,9 +192,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     } catch {
       state.picture = null // A picture is a bonus; the report still goes.
     }
-    const saved = draft(key())
-    note.value = saved?.note ?? ''
-    if (saved) Object.assign(state, saved.moment, { picture: null })
+    note.value = ''
     el('flag-picture').disabled = !state.picture
     el('flag-where').textContent = where(state)
     status.textContent = ''
@@ -207,16 +201,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     note.focus()
   }
   button.onclick = open
-  note.oninput = () => {
-    const { t, camera, speed } = state
-    draft(key(), note.value ? { moment: { t, camera, speed }, note: note.value } : null)
-  }
-  function discard() {
-    note.value = ''
-    draft(key(), null)
-  }
-  dialog.oncancel = discard
-  el('flag-cancel').onclick = () => { discard(); dialog.close() }
+  el('flag-cancel').onclick = () => dialog.close()
   window.addEventListener('keydown', (event) => {
     if (event.altKey || event.metaKey || event.ctrlKey || event.repeat) return
     if (event.key !== 'f' && event.key !== 'F') return
@@ -293,7 +278,6 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
       pause()
       state = moment
       note.value = refused.note
-      note.oninput()
       status.textContent = error.message
       dialog.showModal()
       note.focus()
@@ -302,7 +286,7 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
   const sender = reportSender({ tell })
   sender.flush()
 
-  form.onsubmit = async (event) => {
+  form.onsubmit = (event) => {
     event.preventDefault()
     if (!note.value.trim()) {
       status.textContent = 'Write a note first.'
@@ -312,11 +296,10 @@ export function flagMenu(current, pause, snapshot, { game, again } = {}) {
     const picture = el('flag-picture').checked && state.picture ? state.picture : undefined
     const report = { ...flagPayload(state, words, picture), id: crypto.randomUUID(), at: Date.now() }
     moments.set(report.id, state)
-    const source = key()
+    note.value = ''
     dialog.close()
     notice('Sending the report to GitHub…')
-    await sender.add(report)
-    if ((sender.stored(report.id) || !moments.has(report.id)) && draft(source)?.note === words) draft(source, null)
+    sender.add(report)
   }
 
   // A report can still be waiting for IndexedDB, or be safe only in this tab.

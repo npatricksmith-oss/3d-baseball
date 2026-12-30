@@ -13,8 +13,9 @@
     <link rel="stylesheet" href="./mobile.css" />
   </head>
   <body>
-    <dialog id="window-choice" aria-labelledby="window-title">
+    <dialog id="window-choice" aria-labelledby="window-title" aria-describedby="window-warning">
       <h2 id="window-title"></h2>
+      <div id="window-warning" hidden>Anything unsaved in the other window will be lost.</div>
       <button type="button" id="take-over" autofocus>Take over</button>
     </dialog>
     <dialog id="starting-game" aria-labelledby="starting-title">

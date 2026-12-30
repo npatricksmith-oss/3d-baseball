@@ -1,5 +1,5 @@
 // Connects the viewer controls, audio mixer, and half-inning breaks to settings.js (#284).
-import { control, rememberPage, post, windowRequest } from './launcher-link.js'
+import { control, post, windowRequest } from './launcher-link.js'
 import { DEFAULT_SETTINGS, SPEED_OPTIONS, settingsDialog } from './settings.js'
 
 export function isHalfInningBreak(sideChange) {
@@ -41,21 +41,22 @@ export async function discoverExhibitionTeams() {
 // A bookmark can name a moment. A reload can only resume the game that wrote it.
 export function resumeGame(gameId, hist = history) {
   if (hist.state?.gameId === gameId) return
-  if (hist.state?.gameId || hist.state?.league) rememberPage({ gameId }, '/', hist)
-  else rememberPage({ gameId }, undefined, hist)
+  if (hist.state?.gameId || hist.state?.league) hist.replaceState({ gameId }, '', '/')
+  else hist.replaceState({ gameId }, '')
 }
 
 function reloadGame() {
-  rememberPage(null, '/')
+  history.replaceState(null, '', '/')
   location.reload() // Changing only the hash would leave the old page running.
 }
 
-function coverWindow(title, label, action) {
+function coverWindow(title, label, action, warn = false) {
   const dialog = document.getElementById('window-choice')
   const button = document.getElementById('take-over')
   dialog.oncancel = event => event.preventDefault()
   dialog.onkeydown = event => event.stopPropagation()
   dialog.querySelector('h2').textContent = title
+  document.getElementById('window-warning').hidden = !warn
   button.textContent = label
   button.disabled = !action
   button.onclick = action
@@ -75,11 +76,16 @@ export async function openWindow(start) {
       return start()
     }
     window.addEventListener('pagehide', () => windowRequest('leave', state).catch(() => {}))
+    if (lost && state.window !== lost) {
+      await new Promise(resolve => coverWindow('The launcher restarted', 'Open game', resolve))
+      coverWindow('Opening the game…', '', null)
+      state = await windowRequest('join', {})
+    }
     while (!state.owner) {
       await new Promise(resolve =>
-        coverWindow('Game is open in another window', lost ? 'Take back' : 'Take over', resolve))
+        coverWindow('Game is open in another window', lost ? 'Take back' : 'Take over', resolve, true))
       coverWindow('Opening the game…', '', null)
-      rememberPage(null)
+      history.replaceState(null, '')
       state = await windowRequest('take', state)
     }
     while (state.starting) {
@@ -87,24 +93,26 @@ export async function openWindow(start) {
       state = await windowRequest('check', state)
       if (!state.owner) return location.reload()
     }
-    await start()
+    const draw = await start()
     await control.ready
     const current = await windowRequest('check', state, 30000)
     if (!current.owner || current.game.id !== state.game.id) return location.reload()
     document.getElementById('window-choice').close()
+    return draw
   } catch {
     coverWindow('Could not open the game', 'Retry', () => {
-      rememberPage({ opening: true })
+      history.replaceState({ opening: true }, '')
       location.reload()
     })
   }
 }
 
-export async function exhibitionSession(session, busy, pause) {
+export async function exhibitionSession(session, busy, pause, resume) {
   const cover = document.getElementById('starting-game')
   const button = cover.querySelector('button')
   const message = cover.querySelector('p')
   let ticket = session.ticket, checking, cancel
+  let misses = 0, wasPlaying = false
   cover.oncancel = event => event.preventDefault()
   cover.onkeydown = event => event.stopPropagation()
   function block() {
@@ -126,10 +134,15 @@ export async function exhibitionSession(session, busy, pause) {
       if (request !== checking) return
       if (!state.owner || state.window !== session.window) {
         pause()
-        coverWindow('Game is open in another window', 'Take back', null)
-        rememberPage({ lost: true }, '/')
+        coverWindow('Checking the game…', '', null)
+        history.replaceState({ lost: session.window }, '', '/')
         return location.reload()
       }
+      if (misses >= 3) {
+        document.getElementById('window-choice').close()
+        if (wasPlaying && state.game.id === session.game.id && !state.starting) resume()
+      }
+      misses = 0
       // Withdraw a lost Start before a delayed request can change the game.
       if (attempt && attempt === state.ticket && !state.starting && state.game.id === session.game.id)
         state = await exhibitionRequest('cancel', { ticket: attempt })
@@ -142,7 +155,14 @@ export async function exhibitionSession(session, busy, pause) {
       if (session.game.id !== state.game.id) return reloadGame()
       cover.close()
     } catch {
-      if (request !== checking || !attempt) return
+      if (request !== checking) return
+      if (!attempt) {
+        if (++misses === 3) {
+          wasPlaying = pause()
+          coverWindow('Lost connection to the launcher', 'Try again', refresh)
+        }
+        return
+      }
       message.textContent = 'Could not reach the launcher.'
       button.disabled = false
       button.textContent = 'Try again'

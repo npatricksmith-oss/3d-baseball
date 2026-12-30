@@ -2,7 +2,7 @@
 // with an editor for the note, pictures, comments and closing. The launcher
 // does the GitHub work (POST /reports); a static Vite build has no Reports.
 import { parseFlagLink } from './flag.js'
-import { draft, post } from './launcher-link.js'
+import { post } from './launcher-link.js'
 
 // "Inning 1 · Pitch 7/307 · Logan Marshall (entry 7 in the viewer's play list)" → the list's name.
 export function playName(play) {
@@ -145,27 +145,10 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
     const note = make('textarea', { id: 'report-note', rows: 5, maxLength: 4000, value: report.note })
     const caption = make('input', { id: 'report-caption', maxLength: 200, placeholder: 'Optional caption' })
     const comment = make('textarea', { id: 'report-comment', rows: 3, maxLength: 8000 })
-    const key = field => field.id + '-' + report.number
-    // A comment can reach GitHub even when the reply is lost. Only
-    // restore text absent from the freshly read thread, including in a copied tab.
-    const pending = draft(key(comment))
-    if (pending?.text && report.comments.slice(pending.since).some(c => c.body.trim() === pending.text.trim()))
-      draft(key(comment), null)
-    else comment.value = pending?.text ?? pending ?? ''
-    comment.oninput = () => draft(key(comment), comment.value ? { text: comment.value, since: report.comments.length } : null)
-    for (const field of [title, note, caption]) {
-      const original = field.value
-      field.value = draft(key(field)) ?? original
-      field.oninput = () => draft(key(field), field.value === original ? null : field.value)
-    }
     const file = make('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true })
     const update = async (words, action, fields) => {
       const next = await work(words, action, { number: report.number, ...fields })
-      if (next) {
-        const saved = { update: [title, note], comment: [comment], picture: [caption] }
-        for (const field of saved[action] ?? []) draft(key(field), null)
-        draw(next)
-      }
+      if (next) draw(next)
       return next
     }
     const addPicture = (picture) =>
@@ -281,10 +264,7 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
             textContent: 'Add comment',
             onclick: async () => {
               if (!comment.value.trim()) return void (status.textContent = 'Write the comment first.')
-              if (!await update('Adding your comment…', 'comment', { text: comment.value })) {
-                body.replaceChildren()
-                await showReport(report.number, 'Checking the report…')
-              }
+              await update('Adding your comment…', 'comment', { text: comment.value })
             },
           }),
         ),
@@ -337,10 +317,7 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
       picture,
       caption: el('report-caption')?.value || '',
     })
-    if (next) {
-      draft('report-caption-' + next.number, null)
-      draw(next)
-    }
+    if (next) draw(next)
   })
   open.onclick = () => {
     pause()

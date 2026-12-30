@@ -138,6 +138,10 @@ class Handoff(unittest.TestCase):
         expect(b.locator("#window-title")).to_have_text("Game is open in another window")
         b.route("**/league", lambda route: route.abort(), times=1)
         b.click("#take-over")
+        button(b, "Retry").wait_for()
+        # A slow first draw must not run ahead of the launcher lookup or hide Retry.
+        b.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        expect(b.locator("#clock")).to_have_text("")
         button(b, "Retry").click()
         b.wait_for_selector("#manager-open")
         b.wait_for_selector("#window-choice", state="hidden")
@@ -152,9 +156,6 @@ class Handoff(unittest.TestCase):
         report = dict(number=12, title="Report", note="Note", moment="", pictures=[], comments=[])
         def reports(route):
             request = route.request.post_data_json
-            if request["action"] == "comment":
-                report["comments"].append(dict(body=request["text"], author="Tester"))
-                return route.abort()  # GitHub got it. The reply was lost.
             route.fulfill(json={"reports": [report]} if request["action"] == "list" else report)
         a.route("**/reports", reports)
         def edit():
@@ -171,27 +172,20 @@ class Handoff(unittest.TestCase):
         button(a, "Take back").click()
         a.wait_for_selector("#league")
         edit()
-        for field in fields:
-            expect(a.locator("#report-" + field)).to_have_value("draft " + field)
-        button(a, "Add comment").click()
-        expect(a.locator(".report-comment")).to_have_count(1)
-        a.reload()
-        a.wait_for_selector("#league")
-        edit()
-        expect(a.locator("#report-comment")).to_have_value("")
-        expect(a.locator(".report-comment")).to_have_count(1)
+        for field, saved in zip(fields, ("", "Report", "Note", "")):
+            expect(a.locator("#report-" + field)).to_have_value(saved)
 
-    def test_flag(self):
+    def test_note(self):
         a = self.a
-        a.evaluate("() => { Object.defineProperty(window, 'sessionStorage', { get() { throw Error('blocked') } }) }")
         a.keyboard.press("f")
         a.fill("#flag-note", "Unsent")
-        where = a.inner_text("#flag-where")
-        a.reload()
+        b = self.page(True)
+        b.click("#take-over")
+        b.wait_for_selector("#window-choice", state="hidden")
+        button(a, "Take back").click()
         a.wait_for_selector("#league")
         a.keyboard.press("f")
-        expect(a.locator("#flag-note")).to_have_value("Unsent")
-        self.assertEqual(a.inner_text("#flag-where"), where)
+        expect(a.locator("#flag-note")).to_have_value("")
 
     def test_copied_note(self):
         a = self.a
@@ -204,16 +198,107 @@ class Handoff(unittest.TestCase):
         a.click("#flag-cancel")
         b.click("#take-over")
         b.wait_for_selector("#league")
-        b.click("#hud-more")
-        b.select_option("#plays", index=3)
         b.keyboard.press("f")
         expect(b.locator("#flag-note")).to_have_value("")
-        b.fill("#flag-note", "New note")
-        b.locator("#flag-picture").uncheck()
-        with b.expect_response(lambda r: r.url.endswith("/flag")) as sent:
-            b.click("#flag-send")
-        self.assertTrue(sent.value.ok)
-        self.assertTrue(any(item["note"] == "New note" and item["play"] == 3 for item in app.list_saved_plays()))
+
+    def test_sent_flag(self):
+        a = self.a
+        a.keyboard.press("f")
+        a.fill("#flag-note", "Queued note")
+        a.locator("#flag-picture").uncheck()
+        attempts = []
+        def send(route):
+            attempts.append(route)
+            response = route.fetch()
+            self.assertTrue(response.ok)
+            if len(attempts) == 1:
+                # Reload while the launcher has it but the page is still waiting.
+                a.evaluate("window.flagAccepted = true")
+            else:
+                route.fulfill(response=response)
+        a.route("**/flag", send)
+        a.click("#flag-send")
+        a.wait_for_function("window.flagAccepted")
+        with a.expect_response(lambda r: r.url.endswith("/flag") and r.ok):
+            a.reload()
+        a.wait_for_selector("#league")
+        attempts[0].abort()
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(len({r.request.post_data_json["id"] for r in attempts}), 1)
+        self.assertEqual(sum(p["note"] == "Queued note" for p in app.list_saved_plays()), 1)
+        a.keyboard.press("f")
+        expect(a.locator("#flag-note")).to_have_value("")
+
+    def test_lineup(self):
+        a = self.a
+        def lineup():
+            a.click("#league")
+            button(a, "Open league").click()
+            a.locator("#hub-tabs").get_by_text("Lineups", exact=True).click()
+            button(a, "Edit lineups").click()
+            return a.locator(".lineup-order li").first
+        first = lineup()
+        original = first.text_content()
+        first.locator('[data-control$="down"]').click()
+        expect(first).not_to_have_text(original)
+        b = self.page(True)
+        warning = "Anything unsaved in the other window will be lost."
+        expect(b.locator("#window-choice")).to_contain_text(warning)
+        b.click("#take-over")
+        button(a, "Take back").wait_for()
+        expect(a.locator("#window-choice")).to_contain_text(warning)
+        button(a, "Take back").click()
+        expect(lineup()).to_have_text(original)
+
+    def test_lost_practice_reply(self):
+        a = self.a
+        def drop(route):
+            if route.request.post_data_json["action"] != "practice":
+                return route.continue_()
+            self.assertTrue(route.fetch(timeout=90000).ok)
+            route.abort()
+        a.route("**/league", drop)
+        self.game()
+        expect(a.locator("#league")).to_have_text("Back to Hub")
+        a.click("#league")
+        a.wait_for_selector("#hub[open]")
+        self.assertIsNone(self.launcher.league_jobs.practice)
+
+    def test_disconnect(self):
+        a = self.a
+        a.keyboard.press("f")
+        a.fill("#flag-note", "Still editing")
+        with a.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/control")):
+            a.route("**/control", lambda r: r.abort(), times=1)
+        with a.expect_response(lambda r: r.url.endswith("/control") and r.ok):
+            pass
+        expect(a.locator("#window-choice")).not_to_be_visible()
+        expect(a.locator("#flag-note")).to_have_value("Still editing")
+        a.click("#flag-cancel")
+        a.click("#toggle")
+        a.route("**/control", lambda r: r.abort())
+        button(a, "Try again").wait_for(timeout=12000)
+        expect(a.locator("#window-title")).to_have_text("Lost connection to the launcher")
+        expect(a.locator("#toggle")).to_have_attribute("data-state", "paused")
+        a.unroute("**/control")
+        a.wait_for_selector("#window-choice", state="hidden")
+        expect(a.locator("#toggle")).to_have_attribute("data-state", "playing")
+        a.route("**/control", lambda r: r.abort())
+        b = self.page(True)
+        b.click("#take-over")
+        button(a, "Try again").wait_for(timeout=12000)
+        a.unroute("**/control")
+        button(a, "Take back").wait_for()
+        self.assertEqual(a.locator("#plays option").count(), 0)
+
+    def test_restart(self):
+        with self.launcher.save_lock:
+            self.launcher.controller = None
+            self.launcher.window_id = secrets.token_hex(8)
+        button(self.a, "Open game").wait_for(timeout=15000)
+        expect(self.a.locator("#window-title")).to_have_text("The launcher restarted")
+        button(self.a, "Open game").click()
+        self.a.wait_for_selector("#league")
 
     def test_loading(self):
         a = self.a

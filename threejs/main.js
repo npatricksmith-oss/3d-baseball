@@ -210,7 +210,7 @@ async function start(initial = null) {
   const gameId = session?.game?.id
   if (gameId) resumeGame(gameId)
   const startGame = session?.ticket && await exhibitionSession(session, () =>
-    live || leagueBusy?.() || reportPending?.(), () => run(false))
+    live || leagueBusy?.() || reportPending?.(), hold, () => run(true))
   const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
@@ -345,7 +345,6 @@ async function start(initial = null) {
     controls = inningControls(data.plays, jump)
   }
   function loadGame(recording, codes, kits, names, warnings = [], game = null) {
-    live?.end()
     reel = visiting = null
     live = game
     seen = -Infinity
@@ -628,10 +627,12 @@ async function start(initial = null) {
     elapsed,
     last,
     running,
-    pending,
+    pending = true,
     rate = Number(speed.value)
   function schedule() {
-    if (pending == null) pending = requestAnimationFrame(frame)
+    if (pending) return
+    pending = true
+    requestAnimationFrame(frame)
   }
   const more = byId('hud-more')
   const toolList = byId('controls')
@@ -1189,7 +1190,7 @@ async function start(initial = null) {
     boardFrame = inning && board(list.selectedIndex, playShown(), boardTime, info, signals)
   }
   function frame(now) {
-    pending = null
+    pending = false
     // A seek and a slow frame can both cross release in one step. Keep
     // the setup on screen until the launcher has accepted that delivery.
     if (live && !live.released && !live.takenBack && !live.unsure &&
@@ -1331,7 +1332,6 @@ async function start(initial = null) {
     const check = await validateReplay(recording)
     if (!check.ok) {
       showError('This league recording cannot be played.', check.errors, { canDismiss: true })
-      game?.end()
       return false
     }
     hideAlert()
@@ -1555,11 +1555,16 @@ async function start(initial = null) {
     snapshot,
     pause: () => run(false),
   })
-  hideAlert()
+  // Drawing the first frame can block the launcher replies on a slow graphics card.
+  return () => {
+    hideAlert()
+    pending = false
+    schedule()
+  }
 }
 
 function boot(initial = null) {
-  openWindow(() => start(initial)).catch((error) => {
+  openWindow(() => start(initial)).then(draw => draw?.()).catch((error) => {
     showError(error.message || 'Could not load replay.', error.details ?? [], { canDismiss: false })
   })
 }

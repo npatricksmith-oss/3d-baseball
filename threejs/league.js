@@ -4,7 +4,7 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
-import { control, rememberPage, post } from './launcher-link.js'
+import { control, post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
@@ -876,7 +876,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     if (watching === 'practice' && !managed.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       // The simulator lets go of the save before the Hub reads it.
-      if (managed && !await managed.end(true)) {
+      if (managed && !await managed.end()) {
         alert('Could not leave the game. Try Back to Hub again.')
         return
       }
@@ -910,7 +910,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
   }
   dialog.onclose = () => {
     if (menu.getAttribute('aria-expanded') === 'true') menuOpen(false)
-    if (!watching) rememberPage({ gameId })
+    if (!watching) history.replaceState({ gameId }, '')
   }
 
   function saved() {
@@ -1062,7 +1062,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
           if (!view.live) done = 'Saved day ' + view.day + ' with your game.'
         }
       }
-      if (dialog.open && view) rememberPage({ gameId, league: { name: view.name } })
+      if (dialog.open && view) history.replaceState({ gameId, league: { name: view.name } }, '')
       const result = view && clubGame(view.games, view.myClub)
       if (dialog.open && action !== 'box' && game && result?.id === game) {
         status.textContent = 'Day saved. Preparing the full game in 3D…'
@@ -1073,7 +1073,7 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
           watch(recording, codes, uniformsFor(recording.kits), names)
           watching = true
           launch.textContent = 'Back to Hub'
-          rememberPage({ gameId, league: { name: view.name, game } })
+          history.replaceState({ gameId, league: { name: view.name, game } }, '')
           dialog.close()
         }
       }
@@ -1125,6 +1125,8 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       dialog.close()
     } catch (error) {
       if (action === 'resume') throw error
+      // A missing reply may hide a running game. Rediscover it without repeating the start.
+      if (!error.status) return location.reload()
       if (!dialog.open) dialog.showModal()
       status.textContent = error.message
     } finally {
