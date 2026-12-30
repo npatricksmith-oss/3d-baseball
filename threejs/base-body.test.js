@@ -59,17 +59,17 @@ test('only cleats and a fielding mitt follow the review body in both camera rang
         assert.equal(!!glove, actor.fielding)
         assert.equal(world.getObjectsByProperty('isMesh', true).length, glove ? 4 : 3)
         assert.equal(body.skeleton.bones.length, 53)
-        assert.equal(body.geometry, asset.baseBody(gloveArm))
+        assert.equal(body.geometry.index.count, asset.baseBody(gloveArm).index.count)
         function sample(t) {
           const pose = poseAt(t)(actor)
-          move(pose, t)
+          const fk = move(pose, t)
           world.updateMatrixWorld()
           const rig = world.children[0]
           const fkAnkles = ['foot_l', 'foot_r'].map((name) =>
             rig.worldToLocal(new Vector3().setFromMatrixPosition(world.getObjectByName(name).matrixWorld)),
           )
           shoes.forEach((shoe, i) => assert.ok(shoe.position.distanceTo(fkAnkles[i]) < 1e-6))
-          if (glove) assert.deepEqual(glove.position, pose.arms[gloveArm].hand)
+          if (glove) assert.ok(glove.position.distanceTo(fk.hands[gloveArm]) < 1e-6)
           const head = world.getObjectByName('head').matrixWorld
           const expectedScale = actor.physique?.stature ?? 1
           for (let c = 0; c < 3; c++)

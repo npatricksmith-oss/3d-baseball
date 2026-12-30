@@ -81,6 +81,8 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
       const role = actor.fielding ? `F${actor.id & 127}` : actor.id === play.batter ? 'BAT' : 'RUN'
       seenRoles.add(role)
       seenMirrors.add(init.mirror)
+      const bodyObj = g.getObjectByName('base-body')
+      const playerProfile = restProfile(bodyObj.skeleton)
       rigs.push({
         g,
         move,
@@ -89,24 +91,33 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
         mirror: init.mirror,
         gloveArm: init.gloveArm,
         stature: actor.physique?.stature ?? 1,
+        playerProfile,
       })
     }
+
+    const armLengths = new Set(rigs.map((r) => {
+      const l = r.playerProfile.links.find((x) => x.group === 'upperarm')
+      return (l.restLength * r.stature).toFixed(4)
+    }))
+    if (rigs.length >= 2) assert.ok(armLengths.size > 1, 'expected individualized player arm lengths')
 
     for (const t of sampleTimes) {
       const { poseOf, playTime } = momentAt(play, t, info, park, false, false, false)
       const poseByActor = new Map()
-      for (const { g, move, actor, role, gloveArm, stature } of rigs) {
+      const fkByActor = new Map()
+      for (const { g, move, actor, role, gloveArm, stature, playerProfile } of rigs) {
         const pose = poseOf(actor)
         if (!pose) continue
         fitMound(pose, park, playTime)
         poseByActor.set(actor.id, pose)
-        move(pose, t)
+        const fk = move(pose, t)
+        fkByActor.set(actor.id, fk)
         g.updateMatrixWorld(true)
         const body = g.getObjectByName('base-body')
         assert.ok(body)
         assert.equal(body.skeleton.bones.length, 53)
 
-        const sample = measureRigFrame(body.skeleton, profile, stature)
+        const sample = measureRigFrame(body.skeleton, playerProfile, stature)
         assert.ok(sample.finite, `non-finite bone transform for ${role} at t=${t}`)
         const ctx = `${role} t=${t.toFixed(2)}s s=${stature.toFixed(2)}`
         const violations = rigidViolations(sample, stature, 1e-4)
@@ -127,12 +138,12 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
           recordContact(acc, 'fk_foot_to_pose_ankle', fkFoot.distanceTo(pose.legs[i].ankle), ctx)
         })
 
-        // Fielding mitt <-> hand target and FK hand <-> pose hand residuals.
+        // Fielding mitt <-> FK hand anchor (D28: glove follows the hand) and FK wrist <-> pose wrist residual.
         const mitt = g.getObjectByName('mitt')
         if (mitt && actor.fielding) {
-          const err = mitt.position.distanceTo(pose.arms[gloveArm].hand)
-          recordContact(acc, 'mitt_hand', err, ctx)
-          assert.ok(err <= 0.001, `mitt/hand gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+          const err = mitt.position.distanceTo(fk.hands[gloveArm])
+          recordContact(acc, 'mitt_fk_hand', err, ctx)
+          assert.ok(err <= 0.001, `mitt/FK hand gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
         }
         for (const [i, suffix] of ['_l', '_r'].entries()) {
           const fkHand = new Vector3().setFromMatrixPosition(g.getObjectByName('hand' + suffix).matrixWorld)
@@ -159,28 +170,29 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
           releaseSamples++
           const ball = ballAt(play.ball, t)
           if (ball) {
-            const handWorld = pose.arms[1 - gloveArm].hand.clone()
+            const handWorld = fk.hands[1 - gloveArm].clone()
             handWorld.z += pose.moundLift ?? 0
             const err = handWorld.distanceTo(ball)
-            recordContact(acc, 'pitch_release_hand_ball', err, ctx)
+            recordContact(acc, 'pitch_release_fk_hand_ball', err, ctx)
           }
         }
       }
 
-      // Catch event mitt-to-ball distance (world space includes moundLift).
+      // Catch event FK mitt-to-ball distance (world space includes moundLift).
       for (const event of events) {
         if (event.reachOnly || event.at !== t) continue
         const rig = rigs.find((r) => r.actor.id === event.actor.id)
         if (!rig) continue
         const pose = poseByActor.get(rig.actor.id)
-        if (!pose) continue
+        const fk = fkByActor.get(rig.actor.id)
+        if (!pose || !fk) continue
         catchSamples++
         const ball = ballAt(play.ball, t)
         if (ball) {
-          const handWorld = pose.arms[rig.gloveArm].hand.clone()
+          const handWorld = fk.hands[rig.gloveArm].clone()
           handWorld.z += pose.moundLift ?? 0
           const err = handWorld.distanceTo(ball)
-          recordContact(acc, 'catch_hand_ball', err, `${rig.role} t=${t.toFixed(2)}s`)
+          recordContact(acc, 'catch_fk_hand_ball', err, `${rig.role} t=${t.toFixed(2)}s`)
         }
       }
     }
@@ -197,7 +209,7 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
   assert.ok(seenMirrors.size >= 1)
 
   const summary = summarizeAccumulator(acc)
-  console.log(`\n[Stage 1 rigid FK] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
+  console.log(`\n[Stage 2 individualized rigid IK] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
   console.log(`  maxShear=${summary.maxShear.toFixed(4)} (${summary.shearCtx})`)
   console.log(`  maxLocalOffsetDrift=${summary.maxLocalOffsetDriftCm.toFixed(3)} cm (${summary.offsetCtx})`)
   console.log(`  maxLocalScaleDev=${summary.maxLocalScaleDev.toFixed(4)} (${summary.scaleCtx})`)

@@ -1,5 +1,5 @@
-import { basis } from './axes.js'
-import { gripShapes } from './grips.js'
+import { basis, clamp } from './axes.js'
+import { ballSeat, gripShapes } from './grips.js'
 import { Euler, Matrix4 as M, Quaternion, Vector3 as V } from 'three'
 import { across, forward } from './motion.js'
 import { backCurve } from './spine.js'
@@ -7,6 +7,11 @@ import { backCurve } from './spine.js'
 const up = new V(0, 0, 1)
 const delta = (a, b) => new V().subVectors(b, a)
 const qFromM = (m) => new Quaternion().setFromRotationMatrix(m)
+
+// Maximum clavicle rotation toward a far reach target (radians, bounded protraction/elevation).
+const MAX_CLAVICLE_REACH = (18 * Math.PI) / 180
+// Minimum bend margin to avoid singular straight-bone flipping.
+const REACH_EPS = 1e-4
 
 // The model looks down +Z with +Y up. The replay faces -X with +Z up.
 function facing(heading) {
@@ -22,6 +27,53 @@ function direction(frame, column) {
 function aimQuat(restAxis, restPole, targetAxis, targetPole) {
   const bindT = basis(restAxis, restPole).transpose()
   return qFromM(basis(targetAxis, targetPole).multiply(bindT))
+}
+
+// Analytical rigid two-bone IK (law of cosines). Always preserves exact L1 and L2.
+// If target is out of reach, smoothly extends along the ray without stretching.
+function solveTwoBone(origin, target, poleHint, L1, L2) {
+  const toTarget = delta(origin, target)
+  const rawDist = toTarget.length()
+  const dir = rawDist > 1e-8 ? toTarget.divideScalar(rawDist) : new V(0, 0, -1)
+
+  const maxReach = L1 + L2 - REACH_EPS
+  const minReach = Math.abs(L1 - L2) + REACH_EPS
+  const d = clamp(rawDist, minReach, maxReach)
+
+  // Project pole hint orthogonal to dir so the bend stays in the intended plane.
+  const bendDir = poleHint.clone().addScaledVector(dir, -poleHint.dot(dir))
+  if (bendDir.lengthSq() < 1e-10) {
+    bendDir.set(0, 1, 0).addScaledVector(dir, -dir.y)
+    if (bendDir.lengthSq() < 1e-10) bendDir.set(1, 0, 0).addScaledVector(dir, -dir.x)
+  }
+  bendDir.normalize()
+
+  const cosAngle = clamp((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1)
+  const along = L1 * cosAngle
+  const out = L1 * Math.sqrt(Math.max(0, 1 - cosAngle * cosAngle))
+
+  const mid = origin.clone().addScaledVector(dir, along).addScaledVector(bendDir, out)
+  const end = origin.clone().addScaledVector(dir, d)
+  return {
+    mid,
+    end,
+    dir,
+    pole: bendDir,
+    unreachableCm: Math.max(0, rawDist - maxReach) * 100,
+  }
+}
+
+// Rotate a unit vector `from` toward `to` by at most `maxAngle` radians.
+function rotateToward(from, to, maxAngle) {
+  const a = from.clone().normalize()
+  const b = to.clone().normalize()
+  const dot = clamp(a.dot(b), -1, 1)
+  const angle = Math.acos(dot)
+  if (angle <= 1e-6 || maxAngle <= 1e-6) return a
+  const frac = Math.min(1, maxAngle / angle)
+  const q = new Quaternion().setFromUnitVectors(a, b)
+  const limited = new Quaternion().slerp(q, frac)
+  return a.applyQuaternion(limited).normalize()
 }
 
 function fingerCurl(chain, name, neutral, side, angles) {
@@ -124,13 +176,16 @@ function makeFingers(bones, rest, side, suffix) {
   }
 }
 
-// Rigid, rotation-only forward-kinematics retargeter for model 2's 53-bone skeleton.
-// - Reads immutable bind local offsets directly from the cloned GLB bones.
-// - Applies the single uniform player scale (`stature`) once on the parent `model` Group
+// Rigid, rotation-only forward-kinematics + Stage 2 analytical 2-bone contact IK retargeter
+// for individualized player model 2 skeletons (53 bones, D28).
+// - Reads each player's own immutable local rest offsets & bone lengths from the cloned skeleton.
+// - Applies the single fixed uniform player scale (`stature`) once on the parent `model` Group
 //   (keeping `rig.scale.x = mirror` separate so nothing is double-scaled).
-// - Only the Root bone translates (so pelvis meets pose.pelvis); every non-root bone
-//   keeps its immutable bind local position, unit local scale (1, 1, 1), and zero shear.
-// - Old pose coordinates guide bone orientations only — never written to non-root positions.
+// - Only `Root` translates (so `pelvis` lands on `pose.pelvis`); every non-root bone keeps its
+//   immutable bind local position, unit local scale (1, 1, 1), and zero shear.
+// - Stage 2 contact IK uses each player's exact immutable bone lengths (bounded clavicle rotation
+//   + 2-bone law-of-cosines arm/leg IK). Unreachable targets extend rigidly and are reported in cm.
+// - Returns actual FK hand/foot/palm positions so the body drives cleats, mitt, bat, and held ball.
 export function rigidRetarget(skeleton, style) {
   const bones = {}
   const rest = {}
@@ -139,24 +194,25 @@ export function rigidRetarget(skeleton, style) {
     bones[bone.name] = bone
     rest[bone.name] = new V().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
     localRest[bone.name] = bone.position.clone()
-    // Ensure Three.js composes clean TRS matrices from immutable position, quaternion, unit scale.
     bone.matrixAutoUpdate = true
     bone.scale.set(1, 1, 1)
   })
 
   const stature = style.stature || 1
+  const invStature = 1 / stature
   const trunkAxis = delta(rest.pelvis, rest.neck_01)
+  const trunkLen = trunkAxis.length()
   const trunkBind = basis(trunkAxis, new V(1, 0, 0)).transpose()
-  const spineLinks = [
-    ['spine_01', 0.16],
-    ['spine_02', 0.28],
-    ['spine_03', 0.40],
-  ]
+  // True spine u-parameters computed directly from this player's own bind skeleton.
+  const spineLinks = ['spine_01', 'spine_02', 'spine_03'].map((name) => [
+    name,
+    clamp(delta(rest.pelvis, rest[name]).dot(trunkAxis) / (trunkLen * trunkLen), 0, 1),
+  ])
   const neckAxis = delta(rest.neck_01, rest.head)
   const neckBind = basis(neckAxis, new V(1, 0, 0)).transpose()
   const pelvisOffset = localRest.pelvis.clone()
 
-  // Precompute rest axes and bind frames for both limbs.
+  // Precompute per-side rest axes, bind frames, and immutable segment lengths (model space).
   const sides = [-1, 1].map((side) => {
     const s = side === -1 ? '_l' : '_r'
     const j = (name) => rest[name + s]
@@ -164,6 +220,11 @@ export function rigidRetarget(skeleton, style) {
     return {
       s,
       side,
+      thighLen: localRest['calf' + s].length(),
+      calfLen: localRest['foot' + s].length(),
+      clavLen: localRest['upperarm' + s].length(),
+      upperLen: localRest['lowerarm' + s].length(),
+      lowerLen: localRest['hand' + s].length(),
       thighBind: basis(delta(j('thigh'), j('calf')), new V(1, 0, 0)).transpose(),
       calfBind: basis(delta(j('calf'), j('foot')), new V(1, 0, 0)).transpose(),
       clavBind: basis(delta(j('clavicle'), j('upperarm')), new V(0, 1, 0)).transpose(),
@@ -173,7 +234,7 @@ export function rigidRetarget(skeleton, style) {
     }
   })
 
-  // Track FK positions & orientations in unscaled model space (multiply by stature to get rig-local metres).
+  // Track FK positions & orientations in unscaled model space (multiply by stature for rig metres).
   const wPos = {}
   const wQuat = {}
 
@@ -181,7 +242,7 @@ export function rigidRetarget(skeleton, style) {
     const root = bones.Root
     const rotatedPelvis = pelvisOffset.clone().applyQuaternion(worldQuat)
     root.quaternion.copy(worldQuat).normalize()
-    root.position.copy(pelvisWorld).divideScalar(stature).sub(rotatedPelvis)
+    root.position.copy(pelvisWorld).multiplyScalar(invStature).sub(rotatedPelvis)
     wPos.Root = root.position.clone()
     wQuat.Root = root.quaternion.clone()
   }
@@ -192,22 +253,25 @@ export function rigidRetarget(skeleton, style) {
     const pq = wQuat[parentName]
     const q = worldQuat.clone().normalize()
     bone.quaternion.copy(pq).invert().multiply(q).normalize()
-    // Re-lock immutable bind offset and unit scale (defensive against any external mutation).
     bone.position.copy(localRest[name])
     bone.scale.set(1, 1, 1)
     wQuat[name] = pq.clone().multiply(bone.quaternion).normalize()
     wPos[name] = wPos[parentName].clone().add(localRest[name].clone().applyQuaternion(pq))
   }
 
+  function childOrigin(parentName, childName) {
+    return wPos[parentName].clone().add(localRest[childName].clone().applyQuaternion(wQuat[parentName]))
+  }
+
   function toRigSpace(name) {
     return wPos[name].clone().multiplyScalar(stature)
   }
 
-  const invStature = 1 / stature
   const scratchDir = new V()
+  const scratchPole = new V()
 
-  return (p, pivot, caps, cuffs, hips) => {
-    // 1. Root & pelvis (pure rotation, root translates so pelvis hits p.pelvis).
+  return (p, pivot, caps, cuffs, hips, gloveArm = -1) => {
+    // 1. Root & pelvis (pure rotation; only Root translates so pelvis meets pose.pelvis).
     const rootQ = qFromM(facing(p.hips))
     setRoot(p.pelvis, rootQ)
 
@@ -215,85 +279,127 @@ export function rigidRetarget(skeleton, style) {
     const pelvisQ = qFromM(new M().makeBasis(right.negate(), top, behind.negate()))
     setBone('pelvis', pelvisQ)
 
-    // 2. Spine guided by backCurve tangents (pure rotations, zero stretch).
+    // 2. Spine guided by backCurve tangents at this player's true bind u-positions (zero stretch).
     const curve = backCurve(p, p.pelvis, hips)
     for (const [name, u] of spineLinks) {
       const place = curve(u)
-      const q = qFromM(basis(place.up, place.right.clone().negate()).multiply(trunkBind))
-      setBone(name, q)
+      setBone(name, qFromM(basis(place.up, place.right.clone().negate()).multiply(trunkBind)))
     }
     const torsoTop = curve(1)
     const torsoUp = torsoTop.right.clone()
 
-    // 3. Neck & head (pure rotations from actual FK neck_01 position).
-    const neckPos = wPos.spine_03.clone().add(localRest.neck_01.clone().applyQuaternion(wQuat.spine_03))
-    scratchDir.copy(pivot).multiplyScalar(invStature).sub(neckPos)
-    if (scratchDir.lengthSq() < 1e-10) scratchDir.copy(torsoTop.up)
-    const neckQ = qFromM(basis(scratchDir, across(p.head).negate()).multiply(neckBind))
-    setBone('neck_01', neckQ)
-
-    const headQ = qFromM(
-      new M().makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX')).multiply(facing(0)),
+    // 3. Neck & head (natural blend between torso up and head direction, pure rotation).
+    const neckPos = childOrigin('spine_03', 'neck_01')
+    const headLookDir = pivot.clone().multiplyScalar(invStature).sub(neckPos)
+    const neckTarget = headLookDir.lengthSq() > 1e-8
+      ? headLookDir.normalize().lerp(torsoTop.up, 0.35).normalize()
+      : torsoTop.up.clone()
+    setBone('neck_01', qFromM(basis(neckTarget, across(p.head).negate()).multiply(neckBind)))
+    setBone(
+      'head',
+      qFromM(new M().makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX')).multiply(facing(0))),
     )
-    setBone('head', headQ)
 
-    // 4. Both legs & both arms via strict FK from actual parent joint positions.
+    // 4. Both legs & both arms via strict rigid FK + Stage 2 analytical 2-bone contact IK.
     const wrists = []
+    const ankles = []
+    const hands = []
+    const armUnreachableCm = [0, 0]
+    const legUnreachableCm = [0, 0]
+    let heldBall = null
+
     for (const [i, limb] of sides.entries()) {
-      const { s } = limb
+      const { s, side } = limb
       const leg = p.legs[i]
       const arm = p.arms[i]
       const out = (leg.side ?? across(leg.toe)).clone().negate()
 
-      // Thigh -> knee
-      const thighStart = wPos.pelvis.clone().add(localRest['thigh' + s].clone().applyQuaternion(wQuat.pelvis))
-      scratchDir.copy(leg.knee).multiplyScalar(invStature).sub(thighStart)
+      // Leg: 2-bone rigid IK from actual FK hip socket to ankle target using exact immutable lengths.
+      const hipOrigin = childOrigin('pelvis', 'thigh' + s)
+      const ankleTarget = leg.ankle.clone().multiplyScalar(invStature)
+      const kneeHint = leg.knee.clone().multiplyScalar(invStature).sub(hipOrigin)
+      const legIK = solveTwoBone(hipOrigin, ankleTarget, kneeHint, limb.thighLen, limb.calfLen)
+      legUnreachableCm[i] = legIK.unreachableCm
+
+      scratchDir.copy(legIK.mid).sub(hipOrigin)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
       setBone('thigh' + s, qFromM(basis(scratchDir, out).multiply(limb.thighBind)))
 
-      // Calf -> ankle
-      const calfStart = wPos['thigh' + s].clone().add(localRest['calf' + s].clone().applyQuaternion(wQuat['thigh' + s]))
-      scratchDir.copy(leg.ankle).multiplyScalar(invStature).sub(calfStart)
+      const kneeActual = childOrigin('thigh' + s, 'calf' + s)
+      scratchDir.copy(legIK.end).sub(kneeActual)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
       setBone('calf' + s, qFromM(basis(scratchDir, out).multiply(limb.calfBind)))
 
-      // Foot orientation
-      const footQ = qFromM(new M().makeRotationFromEuler(new Euler(leg.bank, -leg.heel, -leg.toe, 'ZYX')).multiply(facing(0)))
-      setBone('foot' + s, footQ)
+      setBone(
+        'foot' + s,
+        qFromM(new M().makeRotationFromEuler(new Euler(leg.bank, -leg.heel, -leg.toe, 'ZYX')).multiply(facing(0))),
+      )
+      ankles.push(toRigSpace('foot' + s))
 
-      // Clavicle -> shoulder cap
-      const clavStart = wPos.spine_03.clone().add(localRest['clavicle' + s].clone().applyQuaternion(wQuat.spine_03))
-      scratchDir.copy(caps[i]).multiplyScalar(invStature).sub(clavStart)
-      if (scratchDir.lengthSq() < 1e-10) scratchDir.copy(torsoUp)
-      setBone('clavicle' + s, qFromM(basis(scratchDir, torsoUp).multiply(limb.clavBind)))
+      // Clavicle: aim toward shoulder cap, then rotate boundedly toward wrist when arm nears full reach.
+      const clavOrigin = childOrigin('spine_03', 'clavicle' + s)
+      const capTarget = caps[i].clone().multiplyScalar(invStature)
+      const wristTarget = cuffs[i].clone().multiplyScalar(invStature)
+      const baseClavDir = capTarget.clone().sub(clavOrigin)
+      if (baseClavDir.lengthSq() < 1e-10) baseClavDir.copy(torsoUp)
+      else baseClavDir.normalize()
+      const estShoulder = clavOrigin.clone().addScaledVector(baseClavDir, limb.clavLen)
+      const needReach = wristTarget.distanceTo(estShoulder) - (limb.upperLen + limb.lowerLen)
+      const clavDir = needReach > -0.02
+        ? rotateToward(baseClavDir, wristTarget.clone().sub(clavOrigin), MAX_CLAVICLE_REACH * clamp((needReach + 0.02) / 0.10, 0, 1))
+        : baseClavDir
+      setBone('clavicle' + s, qFromM(basis(clavDir, torsoUp).multiply(limb.clavBind)))
 
-      // Upper arm -> elbow
-      const upperStart = wPos['clavicle' + s].clone().add(localRest['upperarm' + s].clone().applyQuaternion(wQuat['clavicle' + s]))
-      scratchDir.copy(arm.elbow).multiplyScalar(invStature).sub(upperStart)
-      const capToElbow = delta(caps[i], arm.elbow)
-      const elbowToCuff = delta(arm.elbow, cuffs[i])
-      const pole = capToElbow.cross(elbowToCuff)
-      if (pole.lengthSq() < 1e-10) pole.copy(torsoTop.right)
-      else pole.normalize()
+      // Arm: 2-bone rigid IK from actual FK shoulder socket to wrist target using exact immutable lengths.
+      const shoulderActual = childOrigin('clavicle' + s, 'upperarm' + s)
+      const elbowHint = arm.elbow.clone().multiplyScalar(invStature).sub(shoulderActual)
+      const armIK = solveTwoBone(shoulderActual, wristTarget, elbowHint, limb.upperLen, limb.lowerLen)
+      armUnreachableCm[i] = armIK.unreachableCm
+
+      scratchPole.copy(armIK.mid).sub(shoulderActual).cross(armIK.end.clone().sub(armIK.mid))
+      if (scratchPole.lengthSq() < 1e-10) scratchPole.copy(torsoTop.right)
+      else scratchPole.normalize()
+
+      scratchDir.copy(armIK.mid).sub(shoulderActual)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('upperarm' + s, qFromM(basis(scratchDir, pole).multiply(limb.upperBind)))
+      setBone('upperarm' + s, qFromM(basis(scratchDir, scratchPole).multiply(limb.upperBind)))
 
-      // Lower arm -> cuff
-      const lowerStart = wPos['upperarm' + s].clone().add(localRest['lowerarm' + s].clone().applyQuaternion(wQuat['upperarm' + s]))
-      scratchDir.copy(cuffs[i]).multiplyScalar(invStature).sub(lowerStart)
+      const elbowActual = childOrigin('upperarm' + s, 'lowerarm' + s)
+      scratchDir.copy(armIK.end).sub(elbowActual)
       if (scratchDir.lengthSq() < 1e-10) scratchDir.set(0, 0, -1)
-      setBone('lowerarm' + s, qFromM(basis(scratchDir, pole).multiply(limb.lowerBind)))
+      setBone('lowerarm' + s, qFromM(basis(scratchDir, scratchPole).multiply(limb.lowerBind)))
 
-      // Hand & fingers (pure rotations)
+      // Hand & fingers (pure rotations).
       const handQ = limb.fingers(arm)
       setBone('hand' + s, handQ)
-      wrists.push(toRigSpace('hand' + s))
+      const wristPos = toRigSpace('hand' + s)
+      wrists.push(wristPos)
+
+      // Compute the body-driven hand anchor (mitt pocket / palm centre / held-ball seat)
+      // directly from the actual FK wrist bone + palm frame so the body drives equipment (D28).
+      const offset = gloveArm === i
+        ? new V(0.068, 0, -side * 0.076)
+        : new V(
+            0.088 + ballSeat.forward * (arm.ballGrip ?? 0),
+            ballSeat.side * (arm.ballGrip ?? 0),
+            -side * (ballSeat.depth * (arm.ballGrip ?? 0) + 0.038 * (1 - (arm.open ?? 0.35)) * (1 - (arm.ballGrip ?? 0))),
+          )
+      offset.applyMatrix4(arm.palm)
+      const handAnchor = wristPos.clone().add(offset)
+      hands.push(handAnchor)
+
+      // If this hand holds the ball, the held ball rides directly with the FK hand.
+      if (p.heldBall && arm.ballGrip != null && gloveArm !== i) {
+        heldBall = handAnchor.clone()
+      }
     }
 
     return {
       wrists,
-      ankles: [toRigSpace('foot_l'), toRigSpace('foot_r')],
-      hands: [toRigSpace('hand_l'), toRigSpace('hand_r')],
+      ankles,
+      hands,
+      heldBall,
+      residuals: { armUnreachableCm, legUnreachableCm },
     }
   }
 }

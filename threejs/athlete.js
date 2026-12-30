@@ -19,6 +19,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clamp, ease, lerp } from './axes.js'
 import { fieldKit } from './distance.js'
 import { NECK_BASE } from './retarget.js'
+import { bodyProportions, buildIndividualBody } from './rigid-body.js'
 import { undershirtColor } from './uniform.js'
 
 // One download for the whole roster. The UV maps live beside the GLB so
@@ -438,8 +439,10 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     // Apply one fixed uniform player scale once here so every bone keeps unit local scale (1,1,1)
     // and mirroring stays isolated on rig.scale.x.
     model.scale.setScalar(style.stature || 1)
+    const props = style.bodyProps ?? bodyProportions(style, {})
+    const { geometry } = buildIndividualBody(asset.baseBody(gloveArm), bind, skeleton, props)
     const clay = new MeshStandardMaterial({ color: '#afc1d2', roughness: 0.9 })
-    const mesh = new SkinnedMesh(asset.baseBody(gloveArm), clay)
+    const mesh = new SkinnedMesh(geometry, clay)
     mesh.name = 'base-body'
     mesh.bind(skeleton, asset.scene.getObjectByName('Face').bindMatrix)
     mesh.frustumCulled = false

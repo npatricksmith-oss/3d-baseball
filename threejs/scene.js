@@ -392,7 +392,13 @@ function createScene(renderer, canvas, data, athlete) {
       const pixels = Math.max(mainHeight / span, detail?.pixels ?? 0)
       // A pause changes render resolution, not the camera. Keep facial
       // features and fingers at the same LOD while playing and scrubbing.
-      move(pose, t, pixels * maxRatio)
+      const fk = move(pose, t, pixels * maxRatio)
+      if (pose.heldBall && fk?.heldBall) {
+        ball.position.copy(fk.heldBall)
+        ball.position.x *= pose.mirror
+        ball.position.z += pose.moundLift
+        ball.visible = true
+      }
     }
 
     if (changing) {
