@@ -151,6 +151,40 @@ class Handoff(unittest.TestCase):
         b.wait_for_selector("#hub[open]")
         self.assertIsNone(self.launcher.league_jobs.practice)
 
+    def test_reconnect_during_retry(self):
+        a = self.a
+        a.route("**/league", lambda route: route.abort(), times=1)
+        a.reload()
+        button(a, "Retry").wait_for()
+        a.route("**/control", lambda route: route.abort(), times=3)
+        for _ in range(3):
+            a.wait_for_event("requestfailed", predicate=lambda r: r.url.endswith("/control"))
+        with a.expect_response(lambda r: r.url.endswith("/control") and r.ok):
+            pass
+        expect(button(a, "Retry")).to_be_visible()
+        button(a, "Retry").click()
+        expect(a.locator("#clock")).not_to_have_text("")
+
+    def test_lost_comment_reply(self):
+        a = self.a
+        report = dict(number=12, title="Report", note="Note", moment="", pictures=[], comments=[])
+        def reports(route):
+            request = route.request.post_data_json
+            if request["action"] == "comment":
+                report["comments"].append(dict(body=request["text"], author="Player"))
+                return route.abort()
+            route.fulfill(json={"reports": [report]} if request["action"] == "list" else report)
+        a.route("**/reports", reports)
+        if not a.is_visible("#reports"):
+            a.click("#hud-more")
+        a.click("#reports")
+        a.click(".report-row")
+        a.fill("#report-comment", "Check the throw")
+        button(a, "Add comment").click()
+        expect(a.locator(".report-comment")).to_contain_text("Check the throw")
+        expect(a.locator("#report-comment")).to_have_value("")
+        self.assertEqual(len(report["comments"]), 1)
+
     def test_reports(self):
         a = self.a
         report = dict(number=12, title="Report", note="Note", moment="", pictures=[], comments=[])

@@ -97,6 +97,7 @@ export async function openWindow(start) {
     await control.ready
     const current = await windowRequest('check', state, 30000)
     if (!current.owner || current.game.id !== state.game.id) return location.reload()
+    control.opened = true
     document.getElementById('window-choice').close()
     return draw
   } catch {
@@ -157,7 +158,8 @@ export async function exhibitionSession(session, busy, pause, resume) {
     } catch {
       if (request !== checking) return
       if (!attempt) {
-        if (++misses === 3) {
+        // Until the first draw is ready, only openWindow can dismiss Retry.
+        if (control.opened && ++misses === 3) {
           wasPlaying = pause()
           coverWindow('Lost connection to the launcher', 'Try again', refresh)
         }
