@@ -2960,6 +2960,17 @@ body:has(#manager-panel:not([hidden])) #tracking {
   #hub .hub-table-wrap tr > :first-child { max-width: 43vw; }
 }
 
+#window-choice {
+  width: 100%; max-width: none; height: 100dvh; max-height: none;
+  margin: 0; border: 0; padding: 24px; text-align: center; color: var(--paper);
+  background: radial-gradient(ellipse at center, var(--slate), var(--ink) 72%);
+}
+#window-choice[open] { display: grid; place-content: center; justify-items: center; gap: 28px; }
+#window-choice h2 { margin: 0; font: 700 clamp(34px, 4vw, 52px)/1.1 var(--display); text-wrap: balance; }
+#window-warning { text-wrap: balance; font-size: 18px; line-height: 1.4; }
+#take-over { background: var(--gold); color: var(--ink); min-height: 50px; min-width: 160px; font-size: 17px; }
+#take-over:disabled { visibility: hidden; }
+
 #starting-game {
   width: 100vw;
   max-width: none;
@@ -2973,6 +2984,7 @@ body:has(#manager-panel:not([hidden])) #tracking {
 }
 #starting-game[open] { display: grid; place-content: center; justify-items: center; gap: 18px; }
 #starting-game h2 { margin: 0; color: var(--gold); font: 700 30px/1 var(--display); text-transform: uppercase; }
+#starting-game p { position: static; }
 #starting-game p:empty { display: none; }
 #starting-game button { min-height: 44px; min-width: 108px; }
 

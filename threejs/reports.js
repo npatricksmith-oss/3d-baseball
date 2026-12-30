@@ -262,9 +262,17 @@ export function reportsMenu({ game, goTo, snapshot, pause }) {
           make('button', {
             type: 'button',
             textContent: 'Add comment',
-            onclick: async () => {
-              if (!comment.value.trim()) return void (status.textContent = 'Write the comment first.')
-              await update('Adding your comment…', 'comment', { text: comment.value })
+            onclick: async ({ currentTarget }) => {
+              const text = comment.value.trim()
+              if (!text) return void (status.textContent = 'Write the comment first.')
+              if (busy || await update('Adding your comment…', 'comment', { text })) return
+              // GitHub may have accepted the comment even if its reply was lost.
+              currentTarget.disabled = true
+              const latest = await work('Checking the report…', 'view', { number: report.number })
+              if (!latest) return void (status.textContent = 'Reopen the report to check your comment.')
+              if (latest.comments.some(c => c.body.replaceAll('\r', '').trim() === text)) return draw(latest)
+              currentTarget.disabled = false
+              status.textContent = 'Comment not found. Try again.'
             },
           }),
         ),

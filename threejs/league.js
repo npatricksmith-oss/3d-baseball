@@ -4,12 +4,13 @@ import * as stats from './league-stats.js'
 import { anyPaper, drawPage, drawShelves, isNews, makingHistory } from './chronicle.js'
 import * as scouting from './scouting.js'
 import { frontOffice } from './front-office.js'
-import { post } from './launcher-link.js'
+import { control, post } from './launcher-link.js'
 
 // Only fresh launcher pages can access league files. A replay saved with
 // a copy of the viewer and the static Vite build are still self-contained.
-export async function request(action, fields = {}) {
-  const response = await post('/league', { action, ...fields })
+export async function request(action, fields = {}, signal) {
+  if (['end', 'release'].includes(action)) signal ??= AbortSignal.timeout(10000)
+  const response = await post('/league', { action, ...fields }, signal)
   // SimpleHTTPRequestHandler sends an HTML 501 on the first in-place
   // upgrade from a launcher that has no do_POST. It cannot open saves.
   if (action === 'list' && response.status === 501) return { relaunch: true }
@@ -26,13 +27,13 @@ export async function request(action, fields = {}) {
 
 // List is read-only. A writer in another launcher can hold the directory
 // lock for minutes. Retry only that conflict, never replay a write.
-export async function discoverLeagues(wait = (ms) => new Promise((done) => setTimeout(done, ms))) {
+export async function discoverLeagues(wait = (ms) => new Promise((done) => setTimeout(done, ms)), signal) {
   let delay = 500
   for (;;) {
     try {
-      return await request('list')
+      return await request('list', {}, signal)
     } catch (error) {
-      if (error.status !== 409) return null
+      if (error.status !== 409 || signal?.aborted) return null
       await wait(delay)
       delay = Math.min(5000, delay * 2)
     }
@@ -846,9 +847,10 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       if (screen === 'Front office') again(screen, focus, keepStatus)
     },
   })
-  if (location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
+  if (control.archived || location.hostname !== '127.0.0.1' || !import.meta.env.THREEJS_LAUNCHER) return
   pending = !!history.state?.league
-  discoverLeagues().then((library) => {
+  control.loading = () => pending && !managed
+  control.ready = discoverLeagues(undefined, AbortSignal.timeout(30000)).then(library => {
     pending = false
     if (library?.relaunch) {
       const notice = el('league-upgrade')
@@ -856,8 +858,9 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
       notice.querySelector('button').onclick = () => { notice.hidden = true }
       return
     }
-    if (!Array.isArray(library?.saves)) return // Archived or unsupported page.
+    if (!Array.isArray(library?.saves)) throw new Error('Could not open the league.')
     launch.hidden = false
+    if (library.live) return live('resume', { name: library.live }, 'Opening game…')
     const resume = history.state?.league
     if (resume && library.saves.includes(resume.name)) {
       pause()
@@ -873,7 +876,11 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     if (watching === 'practice' && !managed.over && !confirm('Leave the practice game? It is not saved.')) return
     if (watching) {
       // The simulator lets go of the save before the Hub reads it.
-      if (watching === 'managed') await managed.end()
+      if (managed && !await managed.end()) {
+        alert('Could not leave the game. Try Back to Hub again.')
+        return
+      }
+      managed = null
       watching = false
       backToExhibition()
       launch.textContent = 'League'
@@ -1097,32 +1104,30 @@ export function leagueMenu(pause, watch, backToExhibition, onTeams = null, gameI
     content.inert = tabs.inert = true
     status.textContent = text
     try {
-      const { recording, earlier, before, state, token, changed } = await request(action, { ...saved(), ...fields })
+      if (action === 'resume') accept(await request('open', fields, AbortSignal.timeout(30000)))
+      const { recording, earlier, before, state, token, changed, released } = await request(action, { ...saved(), ...fields },
+        action === 'resume' ? AbortSignal.timeout(30000) : undefined)
       status.textContent = ''
       if (changed) {
         view.live.changed = true
         show('Hub')
         return
       }
-      if (!dialog.open) {
-        request('end', { token }).catch(() => {})
-        return
-      }
       const { codes, names } = gameLabels(teams, recording)
       const game = liveGame(request, token, before, state, earlier)
-      const started = await watch(recording, codes, uniformsFor(recording.kits), names, game)
-      if (!started) return
-      watching = action === 'practice' ? 'practice' : 'managed'
+      game.takenBack = state.at < recording.plays.length
+      game.released = released
+      if (!await watch(recording, codes, uniformsFor(recording.kits), names, game))
+        throw new Error('Could not open the game.')
+      watching = recording.practice ? 'practice' : 'managed'
       managed = game
-      // Closing the tab drops this request even if it never sends an end order.
-      // Reconnect if the browser times out an idle socket.
-      function connect() {
-        if (watching && managed === game) post('/live', { token }).catch(() => setTimeout(connect, 500))
-      }
-      connect()
       launch.textContent = 'Back to Hub'
       dialog.close()
     } catch (error) {
+      if (action === 'resume') throw error
+      // A missing reply may hide a running game. Rediscover it without repeating the start.
+      if (!error.status) return location.reload()
+      if (!dialog.open) dialog.showModal()
       status.textContent = error.message
     } finally {
       pending = false

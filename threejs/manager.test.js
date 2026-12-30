@@ -165,14 +165,25 @@ test('an order after a lost pitch takes that pitch back, because nobody has seen
   assert.deepEqual(sim.plays, ['Starter 0', 'Reliever 1'])
 })
 
-test('leaving ends the game once, and one can wait for it', async () => {
-  const sent = []
-  const game = liveGame(async (action) => { sent.push(action) }, 'key', state(0, 'Starter'), state(1, 'Starter'))
+test('a dropped Leave retries once even if clicked again', async () => {
+  let attempts = 0
+  const game = liveGame(async action => {
+    assert.equal(action, 'end')
+    if (++attempts === 1) throw new Error('dropped')
+  }, 'key', state(0, 'Starter'), state(1, 'Starter'))
   assert.equal(game.end(), game.end())
   await game.end()
-  assert.deepEqual(sent, ['end'])
-  const gone = liveGame(async () => { throw new Error('No launcher') }, 'key', state(0, 'Starter'), state(1, 'Starter'))
-  await gone.end()
+  await game.end()
+  assert.equal(attempts, 2)
+})
+
+test('failed Leave stays visible to the caller and a later retry can succeed', async () => {
+  let offline = true
+  const game = liveGame(async () => { if (offline) throw new Error('offline') },
+    'key', state(0, 'Starter'), state(1, 'Starter'))
+  assert.equal(await game.end(), false)
+  offline = false
+  assert.equal(await game.end(), true)
 })
 
 test('a game that goes on after a stop knows what the manager knew before each earlier play', async () => {
@@ -413,4 +424,18 @@ test('manager panel CSS pins footer via flex layout instead of sticky overlay (#
   assert.doesNotMatch(block('#manager-panel'), /overflow-y\s*:\s*auto/, 'panel container must not scroll over footer')
   assert.match(block('#manager .manager-body'), /overflow-y\s*:\s*auto/, 'manager-body owns scrolling')
   assert.match(block('#manager .manager-footer'), /flex\s*:\s*none/, 'manager-footer stays pinned')
+})
+
+test('the launcher must accept release before the result can appear', async () => {
+  const answer = Promise.withResolvers()
+  const game = liveGame(async (action, fields) => {
+    assert.equal(action, 'release')
+    assert.deepEqual(fields, { token: 'key', at: 1 })
+    await answer.promise
+  }, 'key', state(0, 'Starter'), state(1, 'Starter'))
+  const sent = game.release()
+  assert.equal(game.released, false)
+  answer.resolve()
+  await sent
+  assert.equal(game.released, true)
 })

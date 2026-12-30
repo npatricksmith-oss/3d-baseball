@@ -1584,7 +1584,8 @@ impl Live {
             return Ok(json!({"state": self.state()}));
         }
         if order["do"] == "next" && at + 1 == self.played {
-            return Ok(self.last.clone());
+            // A decision after this pitch may have changed the manager's state.
+            return Ok(json!({"play": self.last["play"], "state": self.state()}));
         }
         // An action is computed before anyone sees it. Until the pitch leaves the hand, the
         // manager may still give an order: it takes the action back. A refusal changes nothing.
@@ -1681,6 +1682,8 @@ impl Live {
         kept["at"] = json!(self.played);
         // Whether it took a pitch back does not matter once that pitch is gone.
         kept.as_object_mut().unwrap().remove("takeBack");
+        // No later decision may go behind this one, even during replay.
+        self.before = None;
         self.orders.push(kept);
         Ok(json!({"state": self.state()}))
     }
@@ -1772,6 +1775,11 @@ fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), 
             return Ok((None, json!({"changed": true})));
         }
     }
+    // The Hub already exposed the saved score. Only a fresh delivery can be undone.
+    let resumed = live.played != 0;
+    if resumed {
+        live.before = None;
+    }
     // The viewer always has a pitch to show.
     if live.played == 0 {
         step(&mut live)?;
@@ -1798,7 +1806,7 @@ fn manage(path: &Path, id: &str, writer: &str) -> Result<(Option<Live>, Value), 
             "batting": batting, "seasonStats": season_stats(&league, [away, home], None),
             "inSeason": !next.playoff, "plays": plays
         },
-        "earlier": states, "before": before, "state": live.state()
+        "resumed": resumed, "earlier": states, "before": before, "state": live.state()
     });
     Ok((Some(live), opening))
 }
@@ -4151,6 +4159,36 @@ fn sound(file: &Path) -> ([u8; 32], [u8; 32]) {
     let (save, league) = Save::open(file).unwrap();
     assert_eq!(save.verify().unwrap().faults, Vec::<String>::new());
     (save.state_digest().unwrap(), league.digest().into())
+}
+
+#[test]
+fn a_late_take_back_cannot_reorder_saved_decisions() {
+    let (dir, file, _, game, _) = before_my_game("decisions");
+    let (live, _) = manage(&file, &game, "0").unwrap();
+    let mut live = live.unwrap();
+    while live.state()["fielding"] == true {
+        live.answer(&json!({"do":"next", "at":live.played}).to_string())
+            .unwrap();
+    }
+    let at = live.played;
+    let decision = |at, about, tell, early| {
+        json!({"do":"tactic", "at":at, "about":about, "tell":tell, "takeBack":early}).to_string()
+    };
+    live.answer(&decision(at, "running", "careful", false))
+        .unwrap();
+    assert!(
+        live.answer(&decision(at - 1, "batting", "take", true))
+            .is_err()
+    );
+    live.answer(&decision(at, "batting", "take", false))
+        .unwrap();
+    let expected = live.state();
+    drop(live);
+    let (again, opening) = manage(&file, &game, "1").unwrap();
+    assert_eq!(opening["state"], expected);
+    assert!(again.is_some());
+    drop(again);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A league game that a person manages counts, and he can stop at any pitch and go on later

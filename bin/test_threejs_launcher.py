@@ -17,7 +17,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from queue import Queue
 from threading import Event, Thread
@@ -1077,6 +1077,7 @@ class Flags(unittest.TestCase):
         self.addCleanup(patcher.stop)
         self.session = app.Session(open_browser=False)
         self.addCleanup(self.session.stop)
+        self.session.controller = "a" * 32
         self.session.meta = {"seed": "42", "mode": "inning", "inning": 3, "half": "top", "whole_game": False}
         self.session.commit = "abc1234567"
         self.session.replay = make_replay(self.tmp / "session")
@@ -1218,7 +1219,7 @@ class Flags(unittest.TestCase):
 
         def send(data):
             request = urllib.request.Request(origin + "/flag", data=data,
-                                             headers={"Origin": origin, "Content-Type": "application/json"})
+                                             headers={"X-Game-Window": "a" * 32, "Origin": origin, "Content-Type": "application/json"})
             with self.assertRaises(urllib.error.HTTPError) as refused:
                 urllib.request.urlopen(request)
             with refused.exception as answer:
@@ -1271,7 +1272,7 @@ class Flags(unittest.TestCase):
 
         def post(origin, data):
             request = urllib.request.Request(self.session.url + "flag", data=json.dumps(data).encode(), method="POST",
-                                             headers={"Content-Type": "application/json", "Origin": origin})
+                                             headers={"X-Game-Window": "a" * 32, "Content-Type": "application/json", "Origin": origin})
             try:
                 with urllib.request.urlopen(request) as response:
                     return response.status, json.load(response)
@@ -2179,6 +2180,7 @@ class CustomExhibitionTests(unittest.TestCase):
         if not leagues_enabled:
             session.saved_path = root / "saved"
         session.serve(session.viewer)
+        session.controller = "a" * 32
         self.addCleanup(session.stop)
         return session.url, saves
 
@@ -2195,12 +2197,13 @@ class CustomExhibitionTests(unittest.TestCase):
         body = dict(action="start", away=away, home=home, seed=seed, ticket=session.ticket)
         return self._post(session.url, "/exhibition", {**body, **fields})
 
-    def _post(self, url, path, body, *, origin=None, content_type="application/json"):
+    def _post(self, url, path, body, *, key="a" * 32, origin=None, content_type="application/json"):
         req = urllib.request.Request(
             url.rstrip("/") + path,
             data=json.dumps(body).encode(),
             method="POST",
             headers={
+                "X-Game-Window": key,
                 "Content-Type": content_type,
                 "Origin": origin if origin is not None else url.rstrip("/"),
             },
@@ -2223,37 +2226,41 @@ class CustomExhibitionTests(unittest.TestCase):
         self.assertRegex(app.parse_seed(""), r"^\d+$")
         self.assertEqual(app.parse_seed("007"), "7")
 
-    def test_start_protects_live_practice_and_recovers_after_its_tab_disappears(self):
+    def test_disconnected_practice_never_expires_on_start(self):
         session = app.Session(open_browser=False)
-        url, _ = self._serve(session)
+        self._serve(session)
         jobs = session.league_jobs
         jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
-        with patch.object(jobs, "practice", app.threejs_league.Live(None, "")) as game, \
-                patch.object(jobs, "end") as end:
-            self.assertEqual(self._start(session)[0], 400)  # Still opening.
-            self.assertEqual(self._post(url, "/live", dict(token="old"))[0], 400)
-            owner = http.client.HTTPConnection("127.0.0.1", session.server.server_port, timeout=5)
-            with closing(owner):
-                owner.request("POST", "/live", json.dumps(dict(token=game.token)),
-                              {"Origin": url.rstrip("/"), "Content-Type": "application/json"})
-                for _ in range(100):
-                    if game.owner is not None:
-                        break
-                    time.sleep(.01)
-                self.assertIsNotNone(game.owner)
-                game.protected_until = 0  # The tab can stay idle indefinitely.
-                self.assertEqual(self._start(session)[0], 400)
-                end.assert_not_called()
-            # Closing the connection without sending an end order abandons the game.
-            for _ in range(100):
-                if game.owner is None:
-                    break
-                time.sleep(.01)
-            self.assertIsNone(game.owner)
-            self.assertEqual(self._start(session)[0], 400)  # A brief reconnect window.
-            game.protected_until = 0
-            self.assertEqual(self._start(session)[0], 200)
-            end.assert_called_once_with("practice")
+        game = app.threejs_league.Live(None, "")
+        with patch.object(jobs, "practice", game), patch.object(jobs, "end") as end:
+            self.assertEqual(self._start(session)[0], 400)
+            end.assert_not_called()
+
+    def test_handoff_fences_changes_but_not_reads_and_late_leave(self):
+        session = app.Session(open_browser=False)
+        url, _ = self._serve(session)
+        session.controller = None
+        a, b = "a" * 32, "b" * 32
+
+        def control(action, key, window=session.window_id):
+            return self._post(url, "/control", dict(action=action, window=window), key=key)[1]["owner"]
+
+        self.assertTrue(control("join", a))
+        self.assertFalse(control("join", b))
+        self.assertFalse(control("take", b, "old launcher"))
+        self.assertTrue(control("take", b))
+        self.assertFalse(control("leave", a))
+        self.assertTrue(control("check", b))
+        self.assertEqual(self._post(url, "/highlights", dict(action="list"))[0], 200)
+        for path, action in (("exhibition", "start"), ("exhibition", "cancel"), ("league", "create"),
+                             ("league", "next"), ("league", "resume"), ("league", "release"), ("league", "end"), ("highlights", "keep"),
+                             ("highlights", "mark"), ("reports", "update"), ("flag", "list")):
+            for key in (a, ""):
+                status, result = self._post(url, "/" + path, dict(action=action, ticket=session.ticket), key=key)
+                self.assertEqual(status, 409)
+                self.assertIn("control", result["error"])
+        self.assertFalse(control("leave", b))
+        self.assertTrue(control("join", a))
 
     def test_exhibition_endpoint_teams_cache_start_and_guards(self):
         session = app.Session(open_browser=False)
@@ -2516,7 +2523,7 @@ class CustomExhibitionTests(unittest.TestCase):
         game = dict(self.recording, plays=plays)
         session.league_jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(game).encode())
         self.assertEqual(self._start(session)[0], 200)
-        report = dict(note="first", time=1, play=len(plays) - 2, playData=plays[-2], nextPlay=plays[-1],
+        report = dict(note="first", label="Pitch in the original game", time=1, play=len(plays) - 2, playData=plays[-2], nextPlay=plays[-1],
                       park=self.park, matchup="BOS @ DEN")
         self.enterContext(patch.object(app.threejs_flags, "send_record"))
         first = session.flag(report)
@@ -2524,7 +2531,7 @@ class CustomExhibitionTests(unittest.TestCase):
         self.addCleanup(clip.stop)
         clip.open_saved_play({"name": Path(first["record"]).name}, folder=saves)
         for local, pitch in enumerate(json.loads(clip.replay.read_bytes())["plays"]):
-            again = clip.flag(dict(report, game=clip.status()["game"], note="again", play=local,
+            again = clip.flag(dict(report, game=clip.status()["game"], label="Saved play", note="again", play=local,
                                    playData=pitch, nextPlay=None))
             record = json.loads(Path(again["record"]).read_text())
             self.assertEqual(record["play"], report["play"] + local)
@@ -2537,8 +2544,12 @@ class CustomExhibitionTests(unittest.TestCase):
             new.assert_called_once_with("777", app.WHOLE, 1, "both", away=0, home=27)
             self.assertEqual(resim.fragment, f'#play={record["play"] + 1}&t=1.000')
             # A different launcher can also deliver a queued flag from this clip.
-            late = session.flag(dict(report, game=clip.status()["game"], play=local, playData=pitch, nextPlay=None))
+            late = session.flag(dict(report, game=clip.status()["game"], label="Saved play", play=local, playData=pitch, nextPlay=None))
             queued = json.loads(Path(late["record"]).read_text())
+            if not local:
+                for sent in (record, queued):
+                    self.assertEqual(sent["play_label"], report["label"])
+                    self.assertIn(report["label"], sent["issue_body"])
             self.assertEqual(queued["viewer_link"], record["viewer_link"])
             self.assertEqual(queued["mode"], record["mode"])
             self.assertIsNone(queued["saved_game"])
@@ -2685,6 +2696,9 @@ class CustomExhibitionTests(unittest.TestCase):
     def test_exhibition_endpoint_is_disabled_for_saved_replays(self):
         session = app.Session(open_browser=False)
         url, _saves = self._serve(session, leagues_enabled=False)
+        self.assertTrue(session.status()["archived"])
+        self.assertIsNone(session.status()["ticket"])
+        session.require_control(None)  # Standalone saves have no controlling page.
         status, _ = self._post(url, "/exhibition", {"action": "teams"})
         self.assertEqual(status, 404)
 

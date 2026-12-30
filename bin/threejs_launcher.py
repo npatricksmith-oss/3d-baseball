@@ -16,7 +16,7 @@ Without arguments it opens the GTK window. For terminals and tests:
   threejs_launcher.py --send-reports
 """
 import base64
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 import hashlib
 import http.server
 import io
@@ -27,7 +27,6 @@ from pathlib import Path
 import random
 import re
 import secrets
-import select
 import shutil
 import signal
 import stat
@@ -795,8 +794,19 @@ def tool_env():
     return env
 
 
-def respond_json(handler, answer, limit, failure="Could not keep the play report."):
-    """POST /flag, /reports, /highlights, /saved-plays and /exhibition from the viewer. JSON in, JSON out; only this page's own origin."""
+# All new actions require control unless explicitly read-only.
+READS = {"/reports": ("list", "view"), "/highlights": ("list", "open"),
+         "/saved-plays": ("list", "open"),
+         "/league": ("list", "open", "box", "replay", *threejs_league.QUESTIONS, *threejs_league.FRONT)}
+
+
+LIMITS = {"/flag": threejs_reports.MAX_REQUEST, "/reports": threejs_reports.MAX_REQUEST,
+          "/highlights": threejs_highlights.MAX_REQUEST, "/saved-plays": threejs_saved_plays.MAX_REQUEST,
+          "/control": 1024, "/league": 1024, "/exhibition": threejs_reports.MAX_REQUEST}
+
+
+def respond_json(handler, limit):
+    """Read the whole same-origin request before checking who controls the game."""
     host = "127.0.0.1:%d" % handler.server.server_port
     headers = handler.headers
     if (headers.get("Host") != host or headers.get("Origin") != "http://" + host
@@ -812,17 +822,22 @@ def respond_json(handler, answer, limit, failure="Could not keep the play report
             raise threejs_flags.FlagError("The request is too large.")
         if length <= 0:
             raise ValueError()
-        result, status = answer(json.loads(handler.rfile.read(length))), 200
+        data = json.loads(handler.rfile.read(length))
+        result = handler.server.session.request(handler.path, data, headers.get("X-Game-Window"))
+        status = 200
+    except threejs_league.LeagueError as error:
+        result, status = {"error": str(error)}, 409
     except threejs_flags.FlagError as error:
         result, status = {"error": str(error)}, 400
     except (ValueError, RecursionError):
         result, status = {"error": "The request is not in the expected form."}, 400
     except (LaunchError, OSError) as error:
-        result, status = {"error": f"{failure} {error}"}, 500
+        message = "Could not open the league." if handler.path == "/league" else str(error)
+        result, status = {"error": message}, 500
     except Exception as error:  # Without an answer the viewer would say that the launcher has stopped.
         print(f"{handler.path} failed. {type(error).__name__}: {error}", file=sys.stderr)
         result, status = {"error": f"Something unexpected went wrong in the launcher. {error}"}, 500
-    payload = json.dumps(result).encode()
+    payload = result if isinstance(result, bytes) else json.dumps(result).encode()
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json")
     handler.send_header("Content-Length", str(len(payload)))
@@ -865,46 +880,10 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        session = getattr(self.server, "session", None)
-        if self.path == "/flag" and session:
-            respond_json(self, session.flag, threejs_reports.MAX_REQUEST)
-            return
-        if self.path == "/reports" and session:
-            respond_json(self, lambda data: threejs_reports.respond(data, root=ROOT, env=tool_env()),
-                         threejs_reports.MAX_REQUEST)
-            return
-        if self.path == "/highlights" and session:
-            respond_json(self, lambda data: threejs_highlights.respond(data, folder=SAVED, commit=session.commit),
-                         threejs_highlights.MAX_REQUEST)
-            return
-        if self.path == "/saved-plays" and session:
-            respond_json(self, lambda data: threejs_saved_plays.respond(
-                data, folder=ROOT / "saved-plays", flagged=list_flagged_plays, open_flagged=open_flagged_play),
-                threejs_saved_plays.MAX_REQUEST)
-            return
-        if self.path == "/live" and session and self.server.leagues is not None:
-            respond_json(self, lambda data: session.watch_live(data, self.connection), 1024,
-                         failure="Could not connect to the live game.")
-            return
-        if self.path == "/exhibition" and session and self.server.leagues is not None:
-            respond_json(self, session.exhibition, threejs_reports.MAX_REQUEST,
-                         failure="Could not start the exhibition game.")
-            return
-        # A saved replay can include its own scripts. Never grant that
-        # archived page access to the current league files.
-        if self.path != "/league" or not self.server.leagues:
-            self.send_error(404)
-            return
-        with session.save_lock:
-            if session.starting:
-                self.send_error(409)
-                return
-            session.league_requests += 1
-        try:
-            threejs_league.respond(self, STATE / "threejs-leagues", ROOT, tool_env())
-        finally:
-            with session.save_lock:
-                session.league_requests -= 1
+        # Archived scripts must never reach league files or start a game.
+        if self.path not in LIMITS or (self.server.leagues is None and self.path in ("/league", "/exhibition")):
+            return self.send_error(404)
+        respond_json(self, LIMITS[self.path])
 
     def translate_path(self, path):
         translated = super().translate_path(path)
@@ -947,6 +926,8 @@ class Session:
         self.save_lock = Lock()
         self.starting = False
         self.window_id = self.id
+        self.controller = None
+        self.live_lock = Lock()
         self.ticket = secrets.token_hex(16)
         self.league_requests = 0
         self.on_game_change = None
@@ -960,6 +941,7 @@ class Session:
         return {"game": dict(self.meta, id=self.id, commit=self.commit) if self.meta else None,
                 "again": PLACES.get(self.server.server_port) if self.server else None,
                 "window": self.window_id, "starting": self.starting,
+                "archived": bool(self.server and self.server.leagues is None),
                 "ticket": self.ticket if self.server and self.server.leagues else None}
 
     def notify_window(self):
@@ -1210,6 +1192,7 @@ class Session:
                 self.meta[key] = self.source_play.get(key)
             self.meta["whole_game"] = self.meta["mode"] == "whole"
             self.meta["play_offset"] = self.source_play["play"]
+            self.meta["source_label"] = self.source_play["play_label"]
         self.saved_path = Path(game["path"])
         self.commit = game.get("game_commit") or ""
         self.start_work()
@@ -1300,27 +1283,68 @@ class Session:
             self.saved_path = save_game(self.meta, self.replay, self.viewer, note)
             return self.saved_path
 
-    def watch_live(self, data, connection):
-        """The owning tab holds this request open even when background timers stop."""
+    def request(self, path, data, key):
+        action = data.get("action") if isinstance(data, dict) else None
+        if path == "/control":
+            return self.control(data, key)
+        if path == "/league":
+            return self.league(data, key)
+        if path == "/exhibition":
+            return self.exhibition(data, key)
+        # Accept work once. Taking over never interrupts a save or delivery.
         with self.save_lock:
-            game = self.league_jobs.practice
-            if not game or not isinstance(data, dict) or data.get("token") != game.token:
-                raise threejs_flags.FlagError("This live game is no longer open.")
-            game.owner = connection
-        try:
-            # A tab can disappear without sending an end order. Never hold the
-            # game lock while waiting for it, or end a replacement game.
-            while self.league_jobs.practice is game and game.owner is connection:
-                if select.select([connection], [], [], 1)[0]:
-                    break
-        finally:
-            with self.save_lock:
-                if game.owner is connection:
-                    game.owner = None
-                    game.protected_until = time.monotonic() + 2  # Give a dropped connection time to retry.
-        return {}
+            if action not in READS.get(path, ()):
+                self.require_control(key)
+            commit = self.commit
+        if path == "/flag":
+            return self.flag(data)
+        if path == "/reports":
+            return threejs_reports.respond(data, root=ROOT, env=tool_env())
+        if path == "/highlights":
+            return threejs_highlights.respond(data, folder=SAVED, commit=commit)
+        if path == "/saved-plays":
+            return threejs_saved_plays.respond(data, folder=ROOT / "saved-plays",
+                                               flagged=list_flagged_plays, open_flagged=open_flagged_play)
+        raise ValueError()
 
-    def exhibition(self, data):
+    def control(self, data, key):
+        """A key belongs to one document. Never publish it in the URL or status."""
+        if not isinstance(data, dict) or not key or not re.fullmatch(r"[a-f0-9-]{32,36}", key):
+            raise ValueError()
+        with self.save_lock:
+            action = data.get("action")
+            if data.get("window") == self.window_id or (action == "join" and "window" not in data):
+                if action == "take" or (action == "join" and not self.controller):
+                    self.controller = key
+                elif action == "leave" and key == self.controller:
+                    self.controller = None
+            return dict(self.status(), owner=self.controller == key)
+
+    def require_control(self, key):
+        if self.server and self.server.leagues is None:  # Standalone viewer on its own port.
+            return
+        if not key or key != self.controller:
+            raise threejs_league.LeagueError("Another window has control. Take over to make changes.")
+
+    def league(self, data, key):
+        action = data.get("action") if isinstance(data, dict) else None
+        # A handoff that overlaps an order must see its result, even if the
+        # reply to the old page never arrives. Don't serialize unrelated reads.
+        live = action in (*threejs_league.ORDERS, "practice", "manage", "finish", "abandon", "resume", "list")
+        with self.live_lock if live else nullcontext():
+            with self.save_lock:
+                if action not in READS["/league"]:
+                    self.require_control(key)
+                if self.starting:
+                    raise threejs_league.LeagueError("A game is starting.")
+                self.league_requests += 1
+            try:
+                return self.league_jobs.request(STATE / "threejs-leagues", ROOT, tool_env(), data)
+            finally:
+                with self.save_lock:
+                    self.league_requests -= 1
+
+    def exhibition(self, data, key):
         if not isinstance(data, dict):
             raise threejs_flags.FlagError("The request is not in the expected form.")
         action = data.get("action")
@@ -1341,6 +1365,7 @@ class Session:
         if action == "cancel":
             # A cancellation can beat even the start request to the launcher.
             with self.save_lock:
+                self.require_control(key)
                 canceled = ticket == self.ticket
                 if canceled:
                     self.starting = False
@@ -1351,22 +1376,20 @@ class Session:
             return answer
         if action != "start":
             raise threejs_flags.FlagError("Unknown exhibition action.")
-        try:
-            away, home = parse_team(data.get("away")), parse_team(data.get("home"))
-            seed = parse_seed(data.get("seed"))
-            args = ["--stdout", *export_args(seed, away=away, home=home), "--whole-game"]
-        except ValueError as error:
-            raise threejs_flags.FlagError(str(error)) from None
         with self.save_lock:
+            self.require_control(key)
+            try:
+                away, home = parse_team(data.get("away")), parse_team(data.get("home"))
+                seed = parse_seed(data.get("seed"))
+                args = ["--stdout", *export_args(seed, away=away, home=home), "--whole-game"]
+            except ValueError as error:
+                raise threejs_flags.FlagError(str(error)) from None
             if self.starting:
                 raise threejs_flags.FlagError("A new game is already starting.")
             if ticket != self.ticket:
                 raise threejs_flags.FlagError("This start is no longer current.")
-            live = self.league_jobs.practice
-            if self.league_requests or (live and (live.owner or time.monotonic() < live.protected_until)):
+            if self.league_requests or self.league_jobs.practice:
                 raise threejs_flags.FlagError("Finish the league action or leave your live game first.")
-            if live:
-                self.league_jobs.end("practice")
             self.starting = True
         self.notify_window()
         try:
@@ -1438,6 +1461,8 @@ class Session:
                         raise LaunchError("Wait for the new game before flagging a play.")
                     here = game is None or isinstance(game, dict) and game.get("id") == self.id
                     meta, commit = (self.meta, self.commit) if here else threejs_flags.clean_game(game)
+                    if not report["play"] and meta.get("source_label"):
+                        report["play_label"] = meta["source_label"]
                     report["play"] += meta.get("play_offset", 0)
                     if report["play"] >= 100000:
                         raise threejs_flags.FlagError("The saved play position is invalid.")

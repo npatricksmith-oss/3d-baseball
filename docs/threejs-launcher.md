@@ -38,14 +38,22 @@ The installer also turns on a check that keeps this folder on `main` for the lau
    released. If you stopped during a save, reopen the league to check the last
    committed day. A completed day stays saved even if its replay never opened.
 
-To change teams, open **Settings** in a new game. Pick different away and home clubs and
-choose **Start new game**. Finish any live game or play report first, including in another tab.
-The game is covered while the launcher checks the new recording. Choose **Cancel** to keep
-the old game before the switch. Once the launcher switches, each tab reloads at the beginning
-of the exhibition. Other browsers and profiles check with the launcher when you return.
-If a note is open, you can finish it for the original game before the page switches.
-If the connection drops, use **Reload** to check which game is active.
-**Save exhibition** saves the launcher's current game. Earlier saves stay available.
+One window has the game. Open the same address in another tab, browser or phone
+and choose **Take over**. The previous window stops and offers **Take back**.
+Both buttons discard anything unsaved in the other window, including report text
+and lineup edits. Save or send your work first. Submitted flags stay in the outbox
+until the launcher gets them. Saved games and decisions already made stay put.
+
+The new window loads the current game from the launcher. If loading fails, choose
+**Retry**. A brief outage leaves the game alone. After three missed checks the
+game pauses. Choose **Try again** to check the connection. If the launcher
+restarted, choose **Open game**. After a crash you may need **Take over**.
+A link to a play still opens at that moment. Saved games opened separately work
+on their own.
+
+To change teams, finish your live game or report, open **Settings**, pick two clubs and
+choose **Start new game**. **Cancel** keeps the old game if the launcher hasn't switched
+yet. **Save exhibition** saves the launcher's current game. Earlier saves stay available.
 
 Each game gets a private replay and viewer. The launcher leaves `threejs/public/replay.json` alone
 and reuses a working `threejs/node_modules` if available. Otherwise it installs a separate copy
@@ -432,15 +440,18 @@ standings, the statistics, the playoffs and your pitchers' tired arms.
 - **The league waits for the game.** You cannot change your lineup or roster, trade or play another day before it is over.
 - **After an update of the simulator** the same pitches can come out in another way. A game that began
   before the update cannot go on then. The Hub says so, and you can start it again.
-- If the same game is open in two windows, only the newest one can play on.
+- Only the window in control can give orders.
 
 ### Manage a practice game
 
 Choose **My club** first. On the Hub, under **Manage a practice game**, pick an opponent and
 where to play, then press **Manage in 3D**. Both clubs use their real rosters. The game does not
-count, is not saved, and never changes the league. While the tab is connected, it blocks
-**Start new game** in other tabs. After closing the practice tab, give the launcher
-two seconds to notice. If you closed it during setup, allow up to 30 seconds after the game opens.
+count, is not saved, and never changes the league. The launcher keeps practice running if the
+connection drops or you close the tab. Reopen the address or take over to continue at the
+latest pitch. You can change a decision during the windup up to release. After release
+the pitch stands, even after reloading or taking over. If you take over during **Skip**,
+you manage again unless you had asked the computer to manage.
+To end practice, choose **Back to Hub** and confirm. Closing the launcher itself ends practice.
 
 - The game goes on by itself, one pitch at a time. The computer manages the other club, and fills
   open positions for yours after a pinch hitter or runner.

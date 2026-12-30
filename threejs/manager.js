@@ -27,7 +27,7 @@ export function managerMoment(play, seen) {
 // stop brings what he knew before its `earlier` plays.
 export function liveGame(ask, token, before, first, earlier = []) {
   // states[i] is what the manager knows before play i, so the last one is about a play to come.
-  const states = [...earlier, before, first]
+  const states = first.at ? [...earlier, before, first] : [first]
   const latest = () => states.at(-1)
   // The answer to the last call for a pitch was lost, so that pitch may be waiting there, unseen.
   let pitchLost = false
@@ -47,6 +47,11 @@ export function liveGame(ask, token, before, first, earlier = []) {
   }
   const game = {
     busy: false,
+    released: false,
+    async release() {
+      await send('release', { at: latest().at })
+      game.released = true
+    },
     timeCalled: false,
     // The menu is open before the newest pitch, which is computed but not seen yet.
     early: false,
@@ -92,7 +97,7 @@ export function liveGame(ask, token, before, first, earlier = []) {
         throw error
       })
       pitchLost = false
-      game.takenBack = false
+      game.takenBack = game.released = false
       states.push(state)
       return play
     },
@@ -119,9 +124,12 @@ export function liveGame(ask, token, before, first, earlier = []) {
       }
       states[states.length - 1] = state
     },
-    // The simulator closes it. The launcher does that on its own close anyway.
+    // Only Back to Hub ends a live game.
     end() {
-      return ended ??= ask('end', { token }).catch(() => {})
+      return ended ??= ask('end', { token }).catch(() => ask('end', { token })).then(
+        () => true,
+        () => { ended = null; return false },
+      )
     },
   }
   return game
