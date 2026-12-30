@@ -2,6 +2,10 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-30 · #1124 · Added a Stage 0 baseline test that measures how much player model 2 bones stretch, shift, and shear and how accurately hands, mitts, and cleats meet their contacts.
+- 2026-12-30 · #1121 · Games now use the original gray player body with current cleats and fielding gloves, with the umpires still in uniform.
+- 2026-12-29 · #1108 · The first baseman walks back to hold the runner between pitches.
+- 2026-12-29 · #1098 · Players have fuller thighs, a slightly fuller seat and a smaller belt, and they keep that shape when the camera is far away.
 - 2026-12-29 · #1092 · Choose both clubs in Settings and start an exhibition at the home park, with Save exhibition and Flag play following the new game.
 - 2026-12-29 · #1118 · A fielder or catcher in a deep crouch now has one continuous seat from behind, without a notch between the thighs.
 - 2026-12-29 · #1117 · Players' short sleeves end 10 cm above the elbow as on real players, and the shirt folds at the waist of a man who leans are round.

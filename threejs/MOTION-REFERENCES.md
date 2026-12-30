@@ -1161,6 +1161,29 @@ Sources do not all agree: one page puts the left foot on the bag. These are esti
 eye, with no source: how far apart his feet are, how low he sits, how far out the mitt is,
 the two hops and their times, and how much room he leaves the runner before the lead.
 
+### Returning to first between pitches (#1107)
+
+* [Oakland at Anaheim, June 26, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/26/2728096f-e8a3f14b-11793fcc-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  0:01.5–0:06.5. After the throw over, the first baseman comes up out of the
+  tag, steps clear on the infield side and takes the ball out of the mitt.
+  The runner is still flat. The umpire signals safe and steps away as the
+  runner gets to his knees. The replay around 0:09 shows how wide the
+  first baseman starts, with the runner's lane clear beside him.
+* [Cleveland at Baltimore, June 24, 2024](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/24/2baa3c3e-974ab10e-21613b54-csvm-diamondx64-asset_1280x720_59_4000K.mp4),
+  3:16–3:25. After the foul the pitcher walks upright, the catcher rises
+  and the hitter steps away. In the cut to the runner his shoulders turn
+  first and his arms swing low as he comes back. They reset at different
+  times. Neither shot follows the entire return to the hold. The number
+  and spacing of the infielder's return steps are estimates.
+
+After the throw back, the viewer checks which shoe rises from release
+through the follow-through. A right-hander lands the right foot partway
+to first and gathers the left under his hips. A left-hander keeps his
+right shoe planted, lands his left beside it and steps right toward the
+bag. Both cleats stay down briefly at each transfer of weight. A fielder
+covering a steal starts in his usual waiting stance and steps forward
+as he bends. The timing of these steps is also an estimate.
+
 ## Tags between the bases and rundowns (#244)
 
 | Source | What it says | In the viewer |
@@ -1713,7 +1736,8 @@ The owner looked at the men close up on 2026-12-28 and named three faults. His w
 - **Thighs:** "too far protruding". A man who stood had his hips so low that his knees were bent 29 degrees and his thighs
   leaned 15 degrees out in front of his belt. `STAND_HIPS` in `change-steps.js` puts the hips higher: 10 to 15 degrees at
   the knee. The thighs and the seat are slimmer again (`fittedBody`: thigh 0.93, hips 0.96), and the front of the thigh
-  stays behind the buckle. This is less than the ANSUR girth of the thigh, **by eye**.
+  stays behind the buckle. This is less than the ANSUR girth of the thigh, **by eye**. The owner said on 2026-12-29
+  that he gave this note before he knew that the fault was in the clothes: see "The build of an athlete".
 
 **Still different:** real clothes hang over the belt and fold, and ours are smooth. A man who bends very low is still a little flatter than on film. Many real pitchers step off the mound to the side after a pitch.
 
@@ -1737,13 +1761,73 @@ What follows from these changes in other files:
 
 **Still different:**
 
-- Professional players are heavier in the shoulders, the neck and the thighs than soldiers of the same height and weight. Each man keeps the build that his own height and weight give.
+- Professional players are heavier in the shoulders and the neck than soldiers of the same height and weight. Each man keeps the build that his own height and weight give. For the thighs and the seat, see "The build of an athlete".
 - The skeleton keeps its short back and its low shoulder joints. To correct them, each move must be fitted again: a trial that moved the shoulder joints up changed the dives, the tags and the throws.
 - The head is about 4 percent large.
 - A man who stands holds his arms about 20 degrees out from his sides, and real players let them hang.
 - Real cloth has folds and the shirt hangs farther over the belt. The seat has no pockets.
 - A real sleeve hangs on the arm. Ours is a stiff cone that is widest at its hem.
 - See "The side outline" for the hump behind the neck, which this check did not find, and for the slope from the neck to the shoulders.
+
+## The build of an athlete: thighs, seat and waist
+
+The owner asked for the thighs, the seat and the waist of an athlete (2026-12-29). A tape was held to the drawn man
+of the usual size (1.87 m, 94 kg) where he stands at ease, close up and far away, and to the men of the survey.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| [ANSUR II](https://www.openlab.psu.edu/ansur2/), [public file for men](https://tools.openlab.psu.edu/publicData/ANSUR_II_MALE_Public.csv). Of the 218 men from 1.83 to 1.93 m and 86 to 102 kg, the 72 with the smallest waist for their seat (1.87 m, 92.7 kg) | On the skin: thigh 65.0 cm round just under the seat, seat 105.3, waist 90.6, calf 40.5, neck 39.7. All 218: thigh 64.5, seat 105.2, waist 96.2. The lean men have the same thighs and seat and 6 cm less waist | Near body, with the cloth: thigh 63.0 → 67.3, seat 106 → 110.7, belt 92.5 → 89.6. Far body, which has no cloth: thigh 55 → 66, seat 90 → 106, belt 92 → 92 |
+| The model's own body (MakeHuman, see ASSETS.md), measured in its rest pose at 1.81 m | Thigh 60 cm, calf 39 cm. A third of all the 4,082 men of the survey have a thigh below 60 cm: this is an average fit man, not a player | The far body is this mesh. It was drawn with the thigh at 0.86 of its width and was 15 cm smaller round the seat than the near body, so a man got thinner when the camera went away |
+
+What changed:
+
+- `fittedBody` (`profiles.js`): thigh 0.93 → 1, hips 0.96 → 0.97, waist 0.93 → 0.91. The trouser legs, the seat, the
+  belt and the bottom of the shirt follow these.
+- `uniform.js`: at the top of the leg the added size of the thigh is in front, on the quadriceps (`forward`), and the
+  cloth of the seat stands 0.4 cm farther out (`glute`). A first trial made the hips 0.99 and the seat 0.8 cm
+  farther out, with the thigh larger behind too. In the slow clip of a shortstop from behind, the two legs under
+  the seat then showed as two buttocks with a line between them, which the owner did not want to see (note of
+  2026-12-28). The seat that is drawn now is 111 cm round because the thighs under it are larger.
+- Far body: the thigh is 0.93 of the model's width (`retarget.js`), and the hips and the seat of the mesh are made
+  larger one time when it loads (`fullSeat`, `HIPS`, `SEAT`, `WAIST` in `distance.js`).
+- Far body, the waist: the model's own waist at the navel is 82 cm round on this man, and the men of the survey are
+  91 (32 cm wide, 22 deep). The first form of this change made it 79, which gave the far body wide hips under the
+  waist of a much lighter man. `NAVEL` in `distance.js` now makes it 88 (32.5 wide, 22.5 deep). The loose shirt of
+  the near body is 96 there.
+- Umpires keep their size at both distances.
+- The neck did not change. A level tape round the neck of the man who stands gives 44 to 46 cm, near and far. The
+  survey gives 40 cm at the thinnest place, with the tape square to the neck, and 44 at the base (see "The side
+  outline"). It is not thin.
+- `fit.test.js` holds the tape to a man of each fielding position, near and far: the thigh from 65 to 70 cm, the seat
+  from 108 to 114, the belt below 0.84 of the seat, and the far body within 4 to 8 cm of the near body at each height.
+
+### What the body weighs
+
+The owner asked for the weight of the body as a check that does not depend on the eye (2026-12-29). The far body is
+one closed surface, so its volume is exact. The near body is clothes only and has no body to weigh.
+
+| Source | What it gives | In the viewer |
+| --- | --- | --- |
+| The simulation (`physique` in `three_replay/body.rs`) | The usual player is 1.87 m with a body-mass index of 27: 94 kg (208 lb) | The far body of that man, without the cap: 83.8 litres before this change and 92.8 now. Long trousers add 1.9 litres of cloth |
+| [Prior and others, 2001](https://journals.physiology.org/doi/full/10.1152/jappl.2001.90.4.1523): 67 male college athletes of 185 cm and 97.8 kg | 14.6% fat from body density, which is 1.065 kg for each litre by the Siri equation (495 / density − 450) | Weight = (litres − air in the lungs) × 1.065 |
+| [StatPearls, functional residual capacity](https://www.ncbi.nlm.nih.gov/books/NBK500007/) | A man at rest has about 3 litres of air in his lungs. Body density is measured without that air | 3 litres are taken off the volume |
+| de Leva, 1996 (segment weights of men, not read again for this change) | One foot is 1.37% and one hand 0.61% of the weight | The shoes (1.9 litres) are replaced by two feet, and the hand in the glove, which is not drawn, is added |
+
+The far body weighed about 87 kg (192 lb) before and weighs about 97 kg (213 lb) now. Its surface is the cloth, which
+is about 1 cm larger round than the skin at the thigh and the seat, so the body in it is nearer to 95 kg. The added
+weight is in the legs (5.7 litres), the hips and belt (2.1) and the waist (1.2). `fit.test.js` weighs the far body of
+each man with the short form (litres − 3) × 1.065 and requires 89 to 99 kg.
+
+**Still different:**
+
+- There is no published girth of the thigh of professional players. The survey is of soldiers, and players are
+  probably heavier in the thigh than this.
+- The body under the clothes did not change: near the camera it is hidden, and only the clothes have the new size.
+  The file of the model (`athlete.glb`) is as it was.
+- A deep bend at the hip still makes the trouser leg a block, because each leg has four parts only (thigh, knee, shin,
+  belt). The size does not correct that. The fold of the cloth under the seat of a leg that is in front is as sharp
+  as it was.
+- The calf is as it was (40 cm with the sock or the cloth).
 
 ## The side outline
 
@@ -2331,6 +2415,7 @@ stopped above a dark ankle; and the feet were bare, with toes.
 | Hair | from the cap to the nape | bare head | the colour of the hair on the back of the head |
 | Long trousers | straight to the shoe | tight calf, dark ankle | straight to the shoe (`longTrousers`) |
 | Feet | shoes | bare feet with toes | one round cap over the toes (`shoes`) |
+| Thighs and seat | an athlete's, with cloth: 67 and 111 cm round | the model's slim body: 55 and 90 cm | 66 and 106 cm (`fullSeat`; see "The build of an athlete") |
 
 Still different: the far body has no name, no buttons, no stripes on sleeves and trousers and no face. The lines of
 its kit are where the near body has them on the standing man (`BELT_TOP`, `SLEEVE_END`, `KNEE_HEM`, `NUMBER_TOP`).

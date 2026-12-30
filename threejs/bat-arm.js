@@ -428,13 +428,18 @@ function plan(keys, i, stature, together) {
 // impact uses 60. Evaluate the original bat at the exact display time.
 const plans = new WeakMap()
 const plansBack = new WeakMap()
+// With both feet planted after the return, a full load can pull the
+// shoulder out of reach. Keep the idle rock within this much setup (s).
+export const RESET_ROCK_S = 0.4
+
 // `back` is a hitter who brings the bat back to his stance: the same bat with
 // other steps under it, so it has a plan of its own. `until` is when he lets
 // the bat go: after a pitch he took he can stand up with it first.
 export function battingArms(track, mirror, timing, t, arms, stature, pose, batYaw = 0, back = false, until = timing.finish) {
   const angles = curve(t, armPlan(plans, track, mirror, timing, stature, (at) => pose(at, false), -2.4, until))
   if (back) {
-    const home = curve(t, armPlan(plansBack, track, mirror, timing, stature, (at) => pose(at, true), 0, timing.finish))
+    // Plan the idle rock too, so the wrists follow the bat past zero.
+    const home = curve(t, armPlan(plansBack, track, mirror, timing, stature, (at) => pose(at, true), -RESET_ROCK_S, timing.finish))
     const u = ease(timing.finish - t, 0, 0.1)
     for (const i of angles.keys()) angles[i] = lerp(angles[i], home[i], u)
   }

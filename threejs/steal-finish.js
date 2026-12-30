@@ -76,7 +76,8 @@ export function finishSteals(play, park, nextPlay) {
     slides.push({ actor: runner, out, up: end + (slide.headFirst ? HEAD_FIRST_UP_S : FEET_FIRST_UP_S) })
     return runner
   })
-  if (!slides.length) return play
+  const backAtFirst = play.pitch.call === 'Pickoff' && tags.some(tag => tag.runner === bases?.[0])
+  if (!slides.length && !backAtFirst) return play
   play = { ...play, actors: runners }
   const goesOn = halfGoesOn(play)
   const toss = goesOn ? tossPlan(play, park, nextPlay) : null

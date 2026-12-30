@@ -1,3 +1,4 @@
+import { betweenPitches } from './between-pitches.js'
 import { atEase } from './at-ease.js'
 import { leaveRoom, roomFound, useRoom } from './bag-room.js'
 import { taggedLast } from './body-tag.js'
@@ -65,18 +66,22 @@ function getReady(recorded, park, next) {
 // A man goes to a throw that is off line. A man in the way of a teammate goes
 // round him. A runner goes round a base on a curve
 // and comes to a stop on one over a few steps. `next` is the pitch after this one, if there is one.
-export function stagedPlay(recorded, park, next = null) {
+export function stagedPlay(recorded, park, next = null, plays = null) {
   const ready = getReady(recorded, park, next)
   const known = rooms.get(recorded)
   const roomy = meetOthers(known && known.next === next ? useRoom(ready, known.room) : makeRoom(ready, recorded, park), park)
   const clear = leaveLane(finishSteals(roomy, park, next), posesIn(park))
-  const staged = returnThrow(clear, next)
+  const thrown = returnThrow(clear, next)
+  const staged = betweenPitches(thrown, next, {
+    recorded, plays, base: park.base,
+    bodyAt: (actor, at) => momentAt(thrown, at, review(thrown), park).poseOf(actor),
+  })
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
 }
 
 // `info` is review(play). `changing` is true while the teams change sides.
-export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false) {
+export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false, withMask = true) {
   const playTime = Math.min(t, play.duration)
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
@@ -124,14 +129,17 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // A runner returning to a base can outlast a stationary hitter's bat track.
   // A hitter who held up his swing is still bringing the bat back.
   const waits = play.pitch && hitter.track.length === 1 && batting && !batting.checked
-  const resets = Boolean(waits && play.returnThrow && playTime > batting.finish)
-  const hitterTime = resets ? hitterReset(batting, playTime) : waits ? Math.min(playTime, batting.finish) : playTime
+  // On a loose ball stepAside owns the hitter's exit. Its first pose is
+  // the held finish, not a swing already rewound for the next pitch.
+  const resets = Boolean(waits && !play.pitch.loose && (play.returnThrow || play.reset) && playTime > batting.finish)
+  const hitterTime = resets ? hitterReset(batting, playTime, play.reset ? play.duration - 0.05 : 0) : waits ? Math.min(playTime, batting.finish) : playTime
 
   // The body of one of the play's own actors.
-  const mask = maskPlan(play, events, contact)
+  const mask = withMask ? maskPlan(play, events, contact) : null
   function poseOf(actor) {
+    if (actor === hitter && play.waitingHitter) return play.waitingHitter(playTime)
     const body = actor === fielding?.actor ? bodyOf(actor) : atEase(play, actor, bodyOf(actor), t, events)
-    return actor === mask?.catcher ? withoutMask(body) : body
+    return actor === mask?.catcher ? withoutMask(body) : play.reset?.(actor, body, playTime) ?? body
   }
   // He takes his mask off under a pop-up, and it stays where it falls.
   const withoutMask = (pose) =>

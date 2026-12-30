@@ -1053,6 +1053,13 @@ export function umpireSpot(role, play, t, events = NONE, signals = NONE, base = 
     const plan = umpirePlan(role, play, events, signals, base)
     const waits = role === 0 && plan.spots[0] === plan.start
     const legs = play && !waits ? planUmpire(play, plan, baseBags(base), base) : []
+    // When the runner dives back safely the ball goes back to the mound.
+    // Walk out of the call position while the first baseman throws it.
+    if (role === 1 && play?.reset && play.toss && legs.length) {
+      const depart = Math.max(legs.at(-1).arrive, play.toss.from + 0.45)
+      const arrive = play.duration - 0.15
+      if (arrive - depart > 1) legs.push({ depart, arrive, to: plan.start })
+    }
     route = { events, signals, base, start: plan.start, legs }
     if (byRole) byRole[role] = route
   }
@@ -1160,6 +1167,13 @@ export function umpirePose(play, actor, t, events = [], base = 27.432, timing = 
       const off = way + between(called + way, targetHeading)
       targetHeading = called + off * (1 - ease(elapsed, 0, 0.16) * release)
     }
+  }
+
+  // After the return throw he is watching his starting point again.
+  // Behind a block he can straighten earlier as the runner walks back.
+  if (play.reset) {
+    const resetTime = isPlate && !play.returnThrow ? 2.1 : 0.85
+    targetHeading = turn(targetHeading, defaultHeading, ease(t, play.duration - resetTime, play.duration - 0.06))
   }
 
   // While hustling to a call angle, hips lean toward the path of travel while head tracks the play.

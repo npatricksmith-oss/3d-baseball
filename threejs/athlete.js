@@ -1,5 +1,7 @@
 import {
   Bone,
+  BufferGeometry,
+  SkinnedMesh,
   Color,
   DataTexture,
   DoubleSide,
@@ -12,6 +14,7 @@ import {
   TextureLoader,
   Vector3,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clamp, ease, lerp } from './axes.js'
 import { fieldKit } from './distance.js'
@@ -32,7 +35,8 @@ export async function loadAthlete() {
       return [name, texture]
     }),
   ])
-  return { scene, maps: Object.fromEntries(textures) }
+  const uniforms = new URLSearchParams(location.search).get('uniforms') === '1'
+  return { scene, maps: Object.fromEntries(textures), baseBody: uniforms ? null : baseBody(scene) }
 }
 
 // Roster order matches the numbered atlases and profile(). The same
@@ -388,6 +392,26 @@ function gloveColors(color) {
   return seams.get(color)
 }
 
+// The neutral body from 710684d9 (model 2). The GLB still contains those
+// triangles and weights, split at different seams. Shirt and Leggings are
+// the torso and legs. Copy them before fitting the umpires changes the
+// shared geometry. One skin per player at every camera distance.
+export function baseBody(scene) {
+  const parts = ['Face', 'Eyes', 'Shirt', 'Leggings', 'Arm_l', 'Arm_r', 'Hand_l', 'Hand_r']
+  const pieces = parts.map(name => {
+    const source = scene.getObjectByName(name).geometry
+    const piece = new BufferGeometry()
+    for (const key of ['position', 'normal', 'skinIndex', 'skinWeight'])
+      piece.setAttribute(key, source.getAttribute(key))
+    return piece.setIndex(source.index)
+  })
+  // Hide the hand inside the mitt, as on the uniformed player.
+  const both = mergeGeometries(pieces)
+  const left = mergeGeometries(pieces.filter((_, i) => parts[i] !== 'Hand_l'))
+  const right = mergeGeometries(pieces.filter((_, i) => parts[i] !== 'Hand_r'))
+  return gloveArm => gloveArm === 0 ? left : gloveArm === 1 ? right : both
+}
+
 export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   // All primitives bind to a single named hierarchy. Clone that hierarchy
   // once per actor, then keep only the meshes for this camera distance.
@@ -400,7 +424,7 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
   root.traverse((bone) => joints.set(bone.name, bone))
   const bones = bind.bones.map((b) => joints.get(b.name))
   const inverses = [...bind.boneInverses]
-  if (!far) {
+  if (!far && !style.baseBody) {
     // The near body has a second neck bone, for the part of the neck that is in the collar.
     const neck = bind.bones.findIndex((b) => b.name === 'neck_01')
     const base = new Bone()
@@ -410,6 +434,16 @@ export function dressAthlete(parent, asset, style, kit, hitter, gloveArm, far) {
     inverses.push(bind.boneInverses[neck])
   }
   const skeleton = new Skeleton(bones, inverses)
+  if (style.baseBody) {
+    const clay = new MeshStandardMaterial({ color: '#afc1d2', roughness: 0.9 })
+    const mesh = new SkinnedMesh(asset.baseBody(gloveArm), clay)
+    mesh.name = 'base-body'
+    mesh.bind(skeleton, asset.scene.getObjectByName('Face').bindMatrix)
+    mesh.frustumCulled = false
+    mesh.castShadow = mesh.receiveShadow = true
+    model.add(mesh)
+    return { skeleton }
+  }
   const pieces = {}
   for (const original of asset.scene.children) {
     if (!original.isSkinnedMesh || (original.name === 'Field') !== !!far) continue

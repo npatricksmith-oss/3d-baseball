@@ -83,7 +83,7 @@ function handleCurl(chain, name, neutral, side, angles) {
   return absolute.map((q, i) => (i ? absolute[i - 1].clone().invert().multiply(q) : q))
 }
 
-function fingers(bones, rest, side, suffix) {
+function fingers(bones, rest, side, suffix, bare) {
   const joint = (name) => rest[name + suffix]
   const along = delta(joint('hand'), joint('middle_01'))
   const acrossPalm = delta(joint('pinky_01'), joint('index_01'))
@@ -131,7 +131,7 @@ function fingers(bones, rest, side, suffix) {
         )
       if (hold) chain.forEach((joint, j) =>
         joint.quaternion.slerp(slide ? curl[j].clone().slerp(slid[j], slide) : curl[j], hold))
-      chain[0].scale.setScalar(1 + (GLOVED[i ? 1 : 0] - 1) * hold)
+      chain[0].scale.setScalar(bare ? 1 : 1 + (GLOVED[i ? 1 : 0] - 1) * hold)
     }
     return arm.palm.clone().multiply(bind).setPosition(cuff)
   }
@@ -151,8 +151,31 @@ const FOREARM = 1.14
 // With the whole of it his shoulders and arms were balloons and his head looked small.
 const bigMan = (scale, usual) => scale <= usual ? scale : usual + 0.5 * (scale - usual)
 
-function makeSide(bones, rest, pose, style, side, far) {
-  const { build: bodyWidth, body } = style
+// The review body keeps the original mesh widths. Only segment lengths
+// follow the recorded player's joints, so hands and feet still meet the play.
+function widths(style, far) {
+  if (style.baseBody) return {
+    thigh: 1, calf: 1, shoulder: 1, upper: 1, lower: 1, seat: 1, trunk: 1,
+    waist: 1, chest: 1, depth: 1, neck: 1, head: new V(1, 1, 1),
+  }
+  const { build, body } = style
+  // The close uniform hides a thinner lining. The distant mesh is the uniform.
+  const lining = far ? (style.umpire ? 0.86 : 0.93) : 0.52
+  return {
+    thigh: build * lining * body.thigh,
+    calf: build * (far ? 0.98 * body.calf : 0.54),
+    shoulder: build * 0.77,
+    upper: bigMan(build * body.arm * UPPER_ARM, 1.08),
+    lower: bigMan(build * FOREARM * Math.sqrt(body.arm), 1.15),
+    seat: build * body.hips * (far ? 1 : 0.5),
+    trunk: build * 0.91,
+    waist: body.waist, chest: body.chest, depth: body.depth,
+    neck: bigMan(NECK * Math.sqrt(build) * body.neck, 1.12),
+    head: new V(1.04 + (style.jaw - 1) * 0.25, 1.04, 1.04),
+  }
+}
+
+function makeSide(bones, rest, pose, size, side, bare) {
   const s = side === -1 ? '_l' : '_r'
   const j = (name) => rest[name + s]
   const joint = (name, matrix) => (pose[name + s] = matrix)
@@ -164,26 +187,26 @@ function makeSide(bones, rest, pose, style, side, far) {
   const plane = delta(j('upperarm'), j('lowerarm')).cross(delta(j('lowerarm'), j('hand')))
   const upper = segment('upperarm', 'lowerarm', plane)
   const lower = segment('lowerarm', 'hand', plane)
-  const hand = fingers(bones, rest, side, s)
+  const hand = fingers(bones, rest, side, s, bare)
   return (leg, arm, torso, cap, cuff) => {
     const { hip, knee, ankle, toe, heel, bank } = leg
     const out = (leg.side ?? across(toe)).clone().negate()
-    joint('thigh', thigh(hip, knee, out, bodyWidth * (far ? 0.86 : 0.52) * body.thigh))
-    joint('calf', calf(knee, ankle, out, bodyWidth * (far ? 0.98 * body.calf : 0.54)))
+    joint('thigh', thigh(hip, knee, out, size.thigh))
+    joint('calf', calf(knee, ankle, out, size.calf))
     const shoe = new M().makeRotationFromEuler(new Euler(bank, -heel, -toe, 'ZYX'))
     joint('foot', shoe.multiply(facing(0)).setPosition(ankle))
 
     const pivot = delta(rest.neck_01, j('clavicle')).applyMatrix4(torso)
     // Keep the shirt lining inside the fitted sleeve when the arm lifts.
-    joint('clavicle', shoulder(pivot, cap, direction(torso, 1), bodyWidth * 0.77))
+    joint('clavicle', shoulder(pivot, cap, direction(torso, 1), size.shoulder))
     const matrix = hand(arm, cuff)
     // Bind the elbow to the bend plane. Rolling the whole forearm with
     // the handle would twist the shared elbow vertices inside out.
     const pole = delta(cap, arm.elbow).cross(delta(arm.elbow, cuff)).normalize()
     // Leave room for the turn of the biceps under the cuff. At
     // distance the upper arm is itself the visible sleeve.
-    joint('upperarm', upper(cap, arm.elbow, pole, bigMan(bodyWidth * body.arm * UPPER_ARM, 1.08)))
-    joint('lowerarm', lower(arm.elbow, cuff, pole, bigMan(bodyWidth * FOREARM * Math.sqrt(body.arm), 1.15)))
+    joint('upperarm', upper(cap, arm.elbow, pole, size.upper))
+    joint('lowerarm', lower(arm.elbow, cuff, pole, size.lower))
     joint('hand', matrix)
     return cuff
   }
@@ -208,13 +231,9 @@ export function retarget(skeleton, style, far) {
     // contain translation only. Capture them before the first seek.
     rest[bone.name] = new V().setFromMatrixPosition(skeleton.boneInverses[i]).negate()
   })
-  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, style, side, far))
-  const { hips, waist, chest, depth } = style.body
-  // In close views the fitted trousers cover the base mesh. Keep its
-  // lining inside the fabric even at the front of a bent hip.
-  // Halving is exact in binary. Inverting this parent frame must
-  // give identical child joint positions at both camera distances.
-  const seat = style.build * hips * (far ? 1 : 0.5)
+  const size = widths(style, far)
+  const sides = [-1, 1].map((side) => makeSide(bones, rest, pose, size, side, style.baseBody))
+  const { seat, waist, chest, depth } = size
   const trunk = delta(rest.pelvis, rest.neck_01)
   const long = trunk.length()
   const spine = [
@@ -229,7 +248,7 @@ export function retarget(skeleton, style, far) {
   })
   // The model's own line of the back leans a little; its joints do not.
   const upright = basis(trunk, new V(1, 0, 0)).transpose()
-  const width = style.build * 0.91
+  const width = size.trunk
   // The model's frame at a place on the back, without the shape of the joint.
   function frameOf({ up, right, stretch }) {
     return basis(up, right.clone().negate())
@@ -257,7 +276,7 @@ export function retarget(skeleton, style, far) {
     }
     const torso = frameOf(curve(1))
     torso.setPosition(p.neck)
-    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+    pose.neck_01 = neck(p.neck, pivot, across(p.head).negate(), size.neck)
     if (bones[NECK_BASE]) {
       // The base of the neck stays with the trunk, in the collar, and the neck bends above it.
       const place = chestTop(curve, caps)
@@ -266,12 +285,12 @@ export function retarget(skeleton, style, far) {
       // A neck turns at its top. The base turned with the head, and it is wider than it is
       // deep: when he looked to the side, as each batter and each pitcher does, it came out
       // through the back of the collar.
-      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), place.right.clone().negate(), bigMan(NECK * Math.sqrt(style.build) * style.body.neck, 1.12))
+      pose[NECK_BASE] = neck(p.neck, p.neck.clone().addScaledVector(line, p.neck.distanceTo(pivot)), place.right.clone().negate(), size.neck)
     }
     pose.head = new M()
       .makeRotationFromEuler(new Euler(p.tip ?? 0, p.look, -p.head, 'ZYX'))
       .multiply(facing(0))
-      .scale(new V(1.04 + (style.jaw - 1) * 0.25, 1.04, 1.04))
+      .scale(size.head)
       .setPosition(pivot)
     const wrists = sides.map((move, i) => move(p.legs[i], p.arms[i], torso, caps[i], cuffs[i]))
     for (const [name, frame] of Object.entries(pose)) {
