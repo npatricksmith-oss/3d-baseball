@@ -1,5 +1,17 @@
 # Agent Instructions
 
+## Change of direction — simulate the players, then score the play
+
+**Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
+
+**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
+
+Read [owner decision D28](PLAN.md#0-purpose) before changing gameplay, player movement, equipment or replays. It takes precedence over conflicting older design notes.
+
+**For every contact, ask whether this player could make it at that instant.** Trace the play from his read and decision through his movement to the position of his hand, glove, bat or foot. A free ball follows physics. If he cannot get there, the simulation must allow the miss. Keep bone lengths fixed and equipment attached.
+
+When a recording and a physically possible pose disagree, preserve the recording and report the mismatch. Fix the cause in the system that produced it. Never hide it by stretching a limb, snapping equipment into place or steering a free ball.
+
 **Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in GitHub Issues ([label `threejs`](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Athreejs)).
 
 **Tasks.** GitHub Issues is the source of truth for open tasks, organized with milestones and labels (`sim`, `threejs`, `league`, `owner-first`, `priority-A`, `priority-B`, `priority-C`, `later`, `partial`, `needs-decision`, `unreal-paused`). [docs/league-tasks.md](docs/league-tasks.md), [docs/simulation-backlog.md](docs/simulation-backlog.md), and the open items in [observations.md](observations.md) are slim indexes linking each item to its `#N` issue. Close tasks with `Fixes #<N>` in your PR (rule 6) instead of rewriting the full task text in Markdown.

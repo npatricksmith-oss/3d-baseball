@@ -222,8 +222,9 @@ The [2026 official rules, Appendix 3](https://www.baseball.ca/uploads/files/2026
 set the 18-foot circle, 10-inch rise, 5-foot by 34-inch table and six-foot
 run at one inch per foot toward home. The shoulders blend into the circular
 edge. The rubber measures 24 by 6 inches. Each cleat and its contact shadow
-follow the local grade. The throwing hand meets the recorded release and
-older ball tracks are kept above the dirt for display.
+follow the local grade. Check the throwing hand at release with the feet
+on that slope. A saved trajectory that crosses the dirt before its first
+recorded bounce is a discrepancy to report. Preserve the recorded flight.
 
 ### Live outfield board in Three.js
 

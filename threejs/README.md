@@ -6,6 +6,8 @@ at first. **Broadcast** changes angles as the play unfolds.
 
 ## Player model 2
 
+**[Physical play (D28)](../PLAN.md#0-purpose).** The body drives the hands, bat and glove. A ball travels with the player holding it until release. On a replay, report a contact the player cannot make with his actual reach.
+
 The game now uses the first realistic player body by default in exhibitions,
 league games and replays. The gray [MakeHuman body](./ASSETS.md) from
 `710684d9` has its original widths and face. Its 53 bones follow each
@@ -544,11 +546,11 @@ a steal it comes up from 0.65 to 0.25 s before the catch, so it is waiting
 behind the mitt when he lunges for the ball. On a block it covers the back of the mitt. The arm goes
 around his legs, never through them.
 
-**Mitt.** Replays omit the called location, so the viewer estimates a target
-inside the zone from where the pitch arrives. The mitt drops 5 cm (2 in) in
-the 0.13 s after release, then works up to the ball. It meets the recorded
-ball exactly. His body leans in until the ball is a bent arm's length away,
-so the elbow is never straight on a pitch he catches. The fingers point up
+**Mitt.** The catcher sets a target and reacts to the incoming pitch.
+The mitt follows his hand as he leans or drops to block. Older replays
+omit the called location. The viewer's estimate of the target is for
+display only. Check the pocket against the flight, including pitches
+the catcher misses. The fingers point up
 on high pitches and lie across his body, thumb underneath, on low ones. His
 elbow comes up and out as they do.
 
@@ -920,7 +922,9 @@ side he has his back to (`OFF_PATH` in `steal-cover.js`). With no tag he steps t
 of the base, like the man at a dive back below. A man without the ball who waits beside a base
 stands 0.95 m from a runner who stops there (`restsNear` in `footwork.js`).
 
-The recording puts the man who covers the base and the runner on the same spot.
+**Replay spacing workaround.** Some recordings put the covering fielder
+and runner on the same spot. These adjustments describe playback only.
+They cannot establish a tag, a catch or a base touch in the simulation.
 In the viewer's copy the fielder leaves the bag to a runner who dives back
 (`bag-room.js`): he steps to an open side of it, past the bag from the runner if
 he can, and faces the ball. He takes a throw there if it is in reach, and
@@ -1222,10 +1226,9 @@ throwing-side foot on it and steps at the throw with the other. His glove
 arm is straight once the throw is about 1.1 m out. For a throw above the
 shoulders he stays taller over a shorter step. When the ball comes in over
 the bag he sets the free foot back under himself instead. At first that is
-on the infield side, clear of the hitter's lane. He comes off the bag only
-when the recorded play moves him off it. The recorded play also decides
-where he stands and how fast he arrives, so a fielder who runs through a
-grounder in the replay still runs through it here.
+on the infield side, clear of the hitter's lane. A wide throw can pull him
+off the bag. In a replay, check both the catch and the foot against the
+recorded play. Report any frame that requires more reach than he has.
 
 For a ball over his head he does only what the height needs. He gets under it and
 straightens his arm (up to about 2.25 m for a man of 1.81 m), then goes up on his toes
@@ -1539,11 +1542,11 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   default to −3.2 s. The windup and waggle are
   authored poses before the recorded pitch. The waggle settles onto the
   first bat sample. The pitcher holds a ball in the animated setup.
-  At release the first recorded ball sample takes over at the fingertips.
+  At release compare the fingertips with the start of the recorded flight.
 - **Rust replay** starts at 0.000 s. The viewer uses the existing Hermite
   ball curve, linear knob and player positions, and quaternion interpolation
-  for the bat. The first duplicate ball timestamp marks contact. The grips
-  follow the handle until the batter lets go (`bat-drop.js`): 0.42 s after the
+  for the bat. The first duplicate ball timestamp marks contact. Check the grip
+  on the handle until each hand lets go (`bat-drop.js`): 0.42 s after the
   final bat sample on a swing he runs out (the top hand at the sample), or as
   he starts for first on a walk or hit-by-pitch. The fingers open during
   release, and the bat arcs down onto the dirt, bounces once and slides to
@@ -1551,7 +1554,7 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   way to first. A bat that he tried to stop, with the ball in play all the
   same, he lets go where it stopped, clear of his legs. Walks and
   hit-by-pitches toss it toward the batting team's dugout (third-base side in the top half, first-base side in the bottom).
-  Arms can stretch slightly to meet a grip.
+  Any gap that requires a change in arm length is a replay defect.
 - The exporter reads each player’s throwing hand from the roster and records
   catches, dives and base touches while holding the ball. A defender plants
   a foot at the catch if he touched the bag then. If he carries the ball to
@@ -1569,13 +1572,13 @@ tests use it, through `pool-games.js`: their seeds were picked for the rare play
   first. Broadcast cuts earlier on quick throws and leaves room for high
   catches and dives. **Throw** and **Relay** use the first ball sample at
   or after the recorded release.
-- Older reels without those records use the ball and player tracks and the
-  scored result. Ordinary catches reach 1 m horizontally and up to 2.4 m
+- **Legacy playback only.** Older reels without those records use the ball and player tracks and the
+  scored result to infer missing events. Their estimates allow 1 m horizontally and up to 2.4 m
   high. A receiver can reach 1.5 m standing or stretch up to 2.1 m from
-  the bag under [section 5.8](../docs/agent-models.md#58-first-base).
+  the bag. These estimates cannot establish possession in a new game. See [first base](../docs/agent-models.md#58-first-base).
   An inferred throwing hand applies throughout the play. Without a roster
   hand or a release to measure, the viewer assumes a right-handed throw.
-- During a carry the game can record the ball at the fielder’s center.
+- **Legacy carry approximation.** The game can record the ball at the fielder’s center.
   The viewer keeps it in his glove from the catch or pickup through a tag
   or a step on the bag. If he throws, his bare hand takes the ball and
   follows through to the recorded release point. The ball then follows
