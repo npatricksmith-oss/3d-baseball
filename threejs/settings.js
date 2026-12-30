@@ -258,7 +258,7 @@ function pctText(value) {
 
 // Build an accessible settings form bound to `store`. Uses standard DOM elements and
 // `textContent` only so it works cleanly in browsers and headless DOM tests alike.
-export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
+export function renderSettingsForm(store, { teams, onClose, teamNote, onStartGame } = {}) {
   const catalog = normalizeTeamList(teams ?? store.getTeams())
   const current = store.get()
   const form = el('form', null, 'settings-form')
@@ -273,6 +273,8 @@ export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
   teamSection.append(el('legend', 'Teams'))
   const awaySelect = el('select', null, 'settings-away')
   const homeSelect = el('select', null, 'settings-home')
+  let startBtn = null
+  let startStatus = null
   if (catalog.length) {
     for (const [select, side, labelText] of [
       [awaySelect, 'away', 'Away team'],
@@ -288,6 +290,23 @@ export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
       }
       field.append(select)
       teamSection.append(field)
+    }
+    if (onStartGame) {
+      const startRow = el('div', null, 'settings-start-row')
+      startBtn = el('button', 'Start new game', 'settings-start')
+      startBtn.type = 'button'
+      startStatus = el('div', '', 'settings-status')
+      startStatus.setAttribute?.('role', 'status')
+      startBtn.onclick = async () => {
+        const { awayTeam, homeTeam } = store.get()
+        try {
+          startStatus.textContent = await onStartGame({ awayTeam, homeTeam }) || ''
+        } catch (error) {
+          startStatus.textContent = error.message
+        }
+      }
+      startRow.append(startBtn, startStatus)
+      teamSection.append(startRow)
     }
     if (teamNote) teamSection.append(el('div', teamNote, 'settings-note'))
   } else {
@@ -409,6 +428,10 @@ export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
     if (catalog.length) {
       syncSelect(awaySelect, s.awayTeam)
       syncSelect(homeSelect, s.homeTeam)
+      if (startBtn) {
+        startBtn.disabled = s.awayTeam == null || s.homeTeam == null || s.awayTeam === s.homeTeam
+        startStatus.textContent = startBtn.disabled ? 'Pick both an away and home team to start a new exhibition game.' : ''
+      }
     }
     speedSelect.value = String(s.speed)
     for (const opt of speedSelect.children ?? []) {
@@ -430,7 +453,7 @@ export function renderSettingsForm(store, { teams, onClose, teamNote } = {}) {
   return form
 }
 
-export function settingsDialog(dialog, store, { teams, pause, resume, teamNote } = {}) {
+export function settingsDialog(dialog, store, { teams, pause, resume, teamNote, onStartGame } = {}) {
   const mount = dialog?.querySelector?.('#settings-body') ?? dialog
   const closeBtn = dialog?.querySelector?.('#settings-close') ?? null
   let open = false
@@ -439,7 +462,7 @@ export function settingsDialog(dialog, store, { teams, pause, resume, teamNote }
 
   function mountForm() {
     cleanupForm?.()
-    const form = renderSettingsForm(store, { teams, onClose: hide, teamNote })
+    const form = renderSettingsForm(store, { teams, onClose: hide, teamNote, onStartGame })
     cleanupForm = form._cleanup ?? null
     mount?.replaceChildren?.(form)
   }

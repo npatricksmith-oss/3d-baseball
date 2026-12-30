@@ -21,3 +21,11 @@ test('only reports from the game on screen offer to go to the moment', () => {
   assert.ok(!sameGame({ ...report, game: 'Practice game, BOS @ NYC' }, { seed: '14054' }))
   assert.ok(!sameGame({ ...report, link: '' }, { seed: '14054' }))
 })
+
+test('This game needs the same clubs in the same order, including a seed-only game', () => {
+  const custom = { ...report, away: 0, home: 27 }
+  assert.ok(sameGame(custom, { seed: report.seed, away: 0, home: 27 }))
+  for (const game of [{}, { away: 1, home: 3 }, { away: 27, home: 0 }])
+    assert.ok(!sameGame(custom, { seed: report.seed, ...game }))
+  assert.ok(!sameGame(report, custom))
+})

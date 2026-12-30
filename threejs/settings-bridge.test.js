@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DEFAULT_SETTINGS, STORAGE_KEY, createSettingsStore } from './settings.js'
-import { connectViewerSettings, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
+import { connectViewerSettings, exhibitionSession, resumeGame, discoverExhibitionTeams, exhibitionRequest, halfBreakAction, isHalfInningBreak } from './settings-bridge.js'
 
 function makeStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -232,4 +232,150 @@ test('connectViewerSettings syncs speed, mute, volume, and teams two-way while l
 
     bridge.destroy()
   })
+})
+
+test('discoverExhibitionTeams returns null outside the launcher and exhibitionRequest propagates errors', async (t) => {
+  assert.equal(await discoverExhibitionTeams(), null)
+  const prevFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = prevFetch })
+  globalThis.fetch = async () => ({
+    ok: false,
+    headers: { get: () => 'application/json' },
+    json: async () => ({ error: 'Bad matchup.' }),
+  })
+  await assert.rejects(() => exhibitionRequest('start', { away: 0, home: 0 }), /Bad matchup\./)
+})
+
+test('a stalled start or cancel has a deadline even if the launcher never closes the connection', async t => {
+  const controller = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', () => controller.signal)
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    assert.equal(signal, controller.signal)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  })
+  const pending = ['start', 'cancel'].map(action => exhibitionRequest(action))
+  controller.abort()
+  for (const request of pending) await assert.rejects(request, error => error.cause === controller.signal.reason)
+})
+
+test('only the game that wrote a league or play position resumes it', () => {
+  const hist = { state: { gameId: 'a', league: { name: 'Test', game: 3 } },
+    replaceState(next, title, path) { this.state = next; this.path = path } }
+  resumeGame('a', hist)
+  assert.equal(hist.state.league.game, 3)
+  resumeGame('b', hist)
+  assert.deepEqual(hist.state, { gameId: 'b' })
+  assert.equal(hist.path, '/')
+  hist.state = { gameId: 'b' }
+  hist.path = '/#play=7'
+  resumeGame('c', hist)
+  assert.equal(hist.path, '/')
+})
+
+test('a covered viewer admits one start and reconciles broken replies before releasing controls', async t => {
+  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+  const { session, cover, button } = page
+  page.pending = true
+  const reply = Promise.withResolvers()
+  globalThis.fetch = async url => url === '/flag' ? Response.json(page.active) : reply.promise
+  const start = await page.join()
+  await assert.rejects(start({}), /live game/)
+  page.pending = false
+  page.note = true
+  await assert.rejects(start({}), /dialog/)
+  page.note = false
+  const pending = start({})
+  assert.ok(cover.open)
+  await assert.rejects(start({}))
+  page.active = { ...session, ticket: 'retry' }
+  reply.resolve(new Response('{"game":', { headers: { 'content-type': 'application/json' } }))
+  await pending
+  assert.equal(cover.open, false)
+  assert.equal(page.reloads, 0)
+  page.active = { ...session, game: { id: 'retry' }, ticket: 'other' }
+  start({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(page.reloads, 1)
+  assert.ok(cover.open)
+  page.active = session
+  const next = await exhibitionSession(session, () => false)
+  globalThis.fetch = async () => { throw new TypeError('offline') }
+  next({})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(cover.open)
+  assert.equal(button.textContent, 'Reload')
+  button.onclick()
+  assert.equal(page.reloads, 2)
+})
+
+function launcherPage(t, locks) {
+  const cover = makeEl('dialog'), button = makeEl('button'), message = makeEl('p')
+  cover.querySelector = sel => sel === 'button' ? button : message
+  const session = { game: { id: 'old' }, starting: false, ticket: 'next' }
+  const page = { session, active: session, cover, button, reloads: 0, note: false, pending: false }
+  const globals = {
+    navigator: { locks },
+    BroadcastChannel: class { postMessage() {} },
+    window: Object.assign(new EventTarget(), { setInterval() {} }),
+    document: Object.assign(new EventTarget(), {
+      getElementById: () => cover, querySelector: () => page.note || cover.open,
+    }),
+    history: { replaceState: (state, title, url) => assert.equal(url, '/') },
+    location: { reload: () => page.reloads++ },
+    fetch: async () => Response.json(page.active),
+  }
+  for (const [key, value] of Object.entries(globals)) {
+    const prev = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+    t.after(() => {
+      if (prev) Object.defineProperty(globalThis, key, prev)
+      else delete globalThis[key]
+    })
+  }
+  page.join = () => exhibitionSession(session, () => page.pending, () => {})
+  return page
+}
+
+for (const [name, locks] of [
+  ['missing', undefined],
+  ['denied', { request: async () => { throw new Error('The request was denied.') } }],
+  ['older browser', { request: async (_, opts, fn) => fn() }],
+]) {
+  test('Start still works with ' + name + ' lock support', async t => {
+    const page = launcherPage(t, locks)
+    const original = Promise.withResolvers
+    if (name === 'older browser') delete Promise.withResolvers
+    t.after(() => { Promise.withResolvers = original })
+    const start = await page.join()
+    assert.equal(page.cover.open, false)
+    globalThis.fetch = async (url, opts) => {
+      assert.equal(url, '/exhibition')
+      assert.equal(JSON.parse(opts.body).ticket, 'next')
+      return Response.json({ game: { id: 'next' } })
+    }
+    await start({ awayTeam: 0, homeTeam: 27 })
+    assert.equal(page.reloads, 1)
+  })
+}
+
+test('returning to a game changed in another profile waits for the open note and delivery', async t => {
+  const page = launcherPage(t, { request: async (_, opts, fn) => fn() })
+  await page.join()
+  page.active = { ...page.session, game: { id: 'other' } }
+  const focus = async () => {
+    window.dispatchEvent(new Event('focus'))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  page.note = true
+  await focus()
+  assert.equal(page.reloads, 0)
+  assert.equal(page.cover.open, false)
+  page.note = false
+  page.pending = true
+  await focus()
+  assert.equal(page.reloads, 0)
+  page.pending = false
+  await focus()
+  assert.equal(page.reloads, 1)
+  assert.ok(page.cover.open)
 })

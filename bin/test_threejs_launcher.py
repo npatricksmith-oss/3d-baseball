@@ -2,6 +2,7 @@
 
 The determinism check also needs Rust: it is skipped without cargo, and set BB_SKIP_SLOW=1 to skip it."""
 import base64
+import http.client
 import io
 import json
 import os
@@ -16,8 +17,10 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import closing, contextmanager
 from pathlib import Path
 from queue import Queue
+from threading import Event, Thread
 from unittest.mock import MagicMock, patch
 
 import launcher as unreal
@@ -2133,6 +2136,557 @@ class StandalonePlayArchive(unittest.TestCase):
                              side_effect=lambda _s, p, r=False: opened.append((p["name"], r)) or "http://127.0.0.1:9/"):
             self.assertEqual(app.main_gui(), 0)
         self.assertEqual(opened, [(record_path.name, False)])
+
+
+class CustomExhibitionTests(unittest.TestCase):
+    def test_parse_team_and_export_args_with_teams(self):
+        self.assertEqual(app.parse_team(0), 0)
+        self.assertEqual(app.parse_team(29), 29)
+        for bad in [-1, 30, "0", True, False, 1.5, None]:
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                app.parse_team(bad)
+        self.assertEqual(app.export_args("7", away=0, home=27), ["7", "--teams", "0", "27"])
+        self.assertEqual(app.export_args("7", 2, "top", away=1, home=4), ["7", "--teams", "1", "4", "--inning", "2", "top"])
+        with self.assertRaises(ValueError):
+            app.export_args("7", away=0)
+        with self.assertRaises(ValueError):
+            app.export_args("7", home=2)
+        with self.assertRaises(ValueError):
+            app.export_args("7", away=3, home=3)
+
+    def _serve(self, session, leagues_enabled=True, *, seed="42", meta=None):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        state = root / "state"
+        saves = root / "saves"
+        env_patch = patch.multiple(app, STATE=state, SAVED=saves)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        session.port = 0
+        session.start_work()
+        with session.workspace.output("index.html") as page:
+            page.write(b"<!doctype html><title>viewer</title>")
+        initial = {"seed": seed, "plays": [{"index": 0, "duration": 2.5,
+                                            "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}],
+                                            "ball": [[0, [0, 0, 1]]]}]}
+        with session.workspace.output("replay.json") as replay:
+            replay.write(json.dumps(initial).encode())
+        session.viewer = session.work / "public"
+        session.replay = session.viewer / "replay.json"
+        session.meta = dict(meta or {"seed": seed, "mode": "whole", "inning": None, "half": None, "whole_game": True})
+        session.commit = "1111111111"
+        if not leagues_enabled:
+            session.saved_path = root / "saved"
+        session.serve(session.viewer)
+        self.addCleanup(session.stop)
+        return session.url, saves
+
+    def _get(self, url, path):
+        with urllib.request.urlopen(url.rstrip("/") + path, timeout=5) as resp:
+            return resp.status, resp.read(), dict(resp.headers)
+
+    park = {"base": 27.432, "rubber": 18.44, "fence": [[0, 0], [1, 0], [0, 1]]}
+    pitch = {"index": 0, "duration": 2.5, "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}],
+             "ball": [[0, [0, 0, 1]]]}
+    recording = {"seed": "777", "away": 0, "home": 27, "codes": ["BOS", "DEN"], "park": park, "plays": [pitch]}
+
+    def _start(self, session, away=0, home=27, seed="777", **fields):
+        body = dict(action="start", away=away, home=home, seed=seed, ticket=session.ticket)
+        return self._post(session.url, "/exhibition", {**body, **fields})
+
+    def _post(self, url, path, body, *, origin=None, content_type="application/json"):
+        req = urllib.request.Request(
+            url.rstrip("/") + path,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Content-Type": content_type,
+                "Origin": origin if origin is not None else url.rstrip("/"),
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, json.loads(resp.read())
+        except urllib.error.HTTPError as err:
+            raw = err.read()
+            try:
+                return err.code, json.loads(raw)
+            except ValueError:
+                return err.code, {"raw": raw.decode(errors="replace")}
+
+    def test_parse_seed_rejects_non_string_values(self):
+        for bad in (False, True, 0, 42, 1.5, [], {}):
+            with self.subTest(seed=bad), self.assertRaises(ValueError):
+                app.parse_seed(bad)
+        self.assertRegex(app.parse_seed(None), r"^\d+$")
+        self.assertRegex(app.parse_seed(""), r"^\d+$")
+        self.assertEqual(app.parse_seed("007"), "7")
+
+    def test_start_protects_live_practice_and_recovers_after_its_tab_disappears(self):
+        session = app.Session(open_browser=False)
+        url, _ = self._serve(session)
+        jobs = session.league_jobs
+        jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
+        with patch.object(jobs, "practice", app.threejs_league.Live(None, "")) as game, \
+                patch.object(jobs, "end") as end:
+            self.assertEqual(self._start(session)[0], 400)  # Still opening.
+            self.assertEqual(self._post(url, "/live", dict(token="old"))[0], 400)
+            owner = http.client.HTTPConnection("127.0.0.1", session.server.server_port, timeout=5)
+            with closing(owner):
+                owner.request("POST", "/live", json.dumps(dict(token=game.token)),
+                              {"Origin": url.rstrip("/"), "Content-Type": "application/json"})
+                for _ in range(100):
+                    if game.owner is not None:
+                        break
+                    time.sleep(.01)
+                self.assertIsNotNone(game.owner)
+                game.protected_until = 0  # The tab can stay idle indefinitely.
+                self.assertEqual(self._start(session)[0], 400)
+                end.assert_not_called()
+            # Closing the connection without sending an end order abandons the game.
+            for _ in range(100):
+                if game.owner is None:
+                    break
+                time.sleep(.01)
+            self.assertIsNone(game.owner)
+            self.assertEqual(self._start(session)[0], 400)  # A brief reconnect window.
+            game.protected_until = 0
+            self.assertEqual(self._start(session)[0], 200)
+            end.assert_called_once_with("practice")
+
+    def test_exhibition_endpoint_teams_cache_start_and_guards(self):
+        session = app.Session(open_browser=False)
+        sample_teams = [
+            {"id": 0, "name": "Boston Lanterns", "code": "BOS", "city": "Boston", "nickname": "Lanterns"},
+            {"id": 27, "name": "Denver Summit", "code": "DEN", "city": "Denver", "nickname": "Summit"},
+        ]
+        sample_recording = self.recording
+        calls = []
+
+        def fake_run(command, _root, _env):
+            calls.append(command)
+            if "--teams-json" in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps(sample_teams).encode())
+            return subprocess.CompletedProcess(command, 0, json.dumps(sample_recording).encode())
+
+        session.league_jobs.run = fake_run
+        url, _saves = self._serve(session, leagues_enabled=True)
+
+        # Teams catalog lookup succeeds and caches.
+        status, body = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"teams": sample_teams})
+        status, body2 = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 200)
+        self.assertEqual(body2, {"teams": sample_teams})
+        self.assertEqual(len(calls), 1)
+
+        ticket = session.ticket
+        with patch.object(session.league_jobs, "practice", app.threejs_league.Live(None, "")):
+            self.assertEqual(self._start(session)[0], 400)
+            self.assertEqual(len(calls), 1)
+        status, result = self._start(session)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["game"]["id"], ticket)
+        self.assertNotIn("recording", result)
+        self.assertEqual(calls[1][-6:], ["--stdout", "777", "--teams", "0", "27", "--whole-game"])
+        self.assertEqual(self._start(session, ticket=ticket)[0], 400)
+        status, reply = self._post(url, "/exhibition", {"action": "cancel", "ticket": ticket})
+        self.assertFalse(reply["canceled"])
+        self.assertEqual(reply["game"]["id"], session.id)
+
+        # Rejects bad origin / wrong content-type (403).
+        status, _ = self._post(url, "/exhibition", {"action": "teams"}, origin="http://evil.example")
+        self.assertEqual(status, 403)
+        status, _ = self._post(url, "/exhibition", {"action": "teams"}, content_type="text/plain")
+        self.assertEqual(status, 403)
+
+        # Rejects invalid/same team IDs, non-string seeds, and unknown action (400).
+        for payload in [
+            {"action": "start", "away": 5, "home": 5},
+            {"action": "start", "away": 30, "home": 1},
+            {"action": "start", "away": "0", "home": 1},
+            {"action": "start", "away": 0, "home": 27, "seed": False},
+            {"action": "start", "away": 0, "home": 27, "seed": 7},
+            {"action": "start", "away": 0, "home": 27, "seed": []},
+            {"action": "commit", "id": "bad"},
+            {"action": "bogus"},
+        ]:
+            status, _ = self._post(url, "/exhibition", dict(payload, ticket=session.ticket))
+            self.assertEqual(status, 400, payload)
+
+    def test_cancel_during_export_blocks_other_actions_and_prevents_late_publication(self):
+        session = app.Session(open_browser=False)
+        url, _ = self._serve(session)
+        ticket, original = session.ticket, session.id
+        entered, finish = Event(), Event()
+
+        def export(*args):
+            entered.set()
+            finish.wait(5)
+            return subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
+
+        session.league_jobs.run = export
+        result = Queue()
+        thread = Thread(target=lambda: result.put(self._start(session)))
+        thread.start()
+        self.addCleanup(finish.set)
+        self.assertTrue(entered.wait(2))
+        self.assertTrue(json.loads(self._get(url, "/flag")[1])["starting"])
+        self.assertEqual(self._start(session)[0], 400)
+        self.assertEqual(self._post(url, "/league", {"action": "practice"})[0], 409)
+        with self.assertRaises(app.LaunchError):
+            session.save("busy")
+        self.assertEqual(self._post(url, "/flag", {"note": "late", "play": 0, "time": 0})[0], 500)
+        self.assertTrue(self._post(url, "/exhibition", dict(action="cancel", ticket=ticket))[1]["canceled"])
+        self.assertEqual(self._start(session, ticket=ticket)[0], 400)
+        finish.set()
+        thread.join(3)
+        self.assertEqual(result.get_nowait()[1]["game"]["id"], original)
+        self.assertEqual(session.id, original)
+        self.assertEqual(list(session.work.glob("exhibition-*")), [])
+        self.assertEqual(json.loads((session.save("after cancel") / "game.json").read_text())["seed"], "42")
+
+    def test_exhibition_start_updates_replay_save_flag_highlights_reload_and_preserves_prior_save(self):
+        session = app.Session(open_browser=False)
+        url, saves = self._serve(session, leagues_enabled=True, seed="42")
+
+        # Save Game 1 and snapshot its archived files.
+        saved_one = session.save("initial game")
+        saved_one_files = {name: (saved_one / name).read_bytes()
+                           for name in ("game.json", "replay.json", "viewer/replay.json")}
+        original_id = session.id
+
+        play_two = self.pitch
+        park_den = dict(self.park, name="Platte Terrace Field")
+        recording_two = {"seed": "777", "away": 0, "home": 27, "codes": ["BOS", "DEN"],
+                         "names": ["Lanterns", "Summit"], "park": park_den, "plays": [play_two]}
+        park_bal = dict(self.park, name="Patapsco Yard")
+        recording_three = {"seed": "888", "away": 1, "home": 3, "codes": ["NYS", "BAL"],
+                           "names": ["Skyliners", "Stevedores"], "park": park_bal, "plays": [play_two]}
+
+        def fake_run(command, _root, _env):
+            rec = recording_two if "777" in command else recording_three
+            return subprocess.CompletedProcess(command, 0, json.dumps(rec).encode())
+
+        session.league_jobs.run = fake_run
+
+        self.assertEqual(self._start(session)[0], 200)
+        self.assertFalse((session.viewer / "replay.json").exists())
+        with self.assertRaises(app.LaunchError):
+            session.save("note from the old game", original_id)
+        self.assertIsNone(session.saved_path)
+        self.assertFalse(session.saved_by_flag)
+        self.assertNotEqual(session.id, original_id)
+        self.assertEqual(session.meta["codes"], ["BOS", "DEN"])
+        self.assertEqual((session.meta["away"], session.meta["home"]), (0, 27))
+
+        # Reloading /replay.json returns Game 2 with its session.
+        status, raw_replay, replay_headers = self._get(url, "/replay.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(replay_headers["X-Baseball-Session"])["game"]["id"], session.id)
+        self.assertEqual(json.loads(raw_replay)["seed"], "777")
+        status, raw_flag, _ = self._get(url, "/flag")
+        self.assertEqual(status, 200)
+        flag_info = json.loads(raw_flag)
+        self.assertEqual(flag_info["game"]["id"], session.id)
+        self.assertEqual(flag_info["game"]["seed"], "777")
+        self.assertEqual(flag_info["game"]["mode"], "whole")
+        self.assertEqual((flag_info["game"]["away"], flag_info["game"]["home"]), (0, 27))
+        self.assertEqual(flag_info["game"]["codes"], ["BOS", "DEN"])
+
+        # Saving Game 2 creates a new save without modifying Game 1's archive.
+        saved_two = session.save("custom matchup")
+        self.assertNotEqual(saved_two, saved_one)
+        for name, content in saved_one_files.items():
+            self.assertEqual((saved_one / name).read_bytes(), content)
+        saved_two_meta = json.loads((saved_two / "game.json").read_text())
+        self.assertEqual(saved_two_meta["seed"], "777")
+        self.assertEqual((saved_two_meta["away"], saved_two_meta["home"]), (0, 27))
+        self.assertEqual(saved_two_meta["codes"], ["BOS", "DEN"])
+        self.assertEqual(json.loads((saved_two / "replay.json").read_text())["seed"], "777")
+        self.assertEqual(json.loads((saved_two / "viewer/replay.json").read_text())["seed"], "777")
+        self.assertIn("BOS @ DEN", app.describe(saved_two_meta))
+
+        # Reopening Game 2 serves it without rebuilding, and re-simulating passes --teams.
+        listed = {g["path"]: g for g in app.list_saved(saves)}
+        self.assertIn(saved_one, listed)
+        self.assertIn(saved_two, listed)
+        reopened = app.Session(open_browser=False)
+        self.addCleanup(reopened.stop)
+        with patch.object(reopened, "build", side_effect=AssertionError("unexpected rebuild")):
+            reopened.open_saved(listed[saved_two])
+        status, reopened_replay, headers = self._get(reopened.url, "/replay.json")
+        identity = json.loads(headers["X-Baseball-Session"])
+        self.assertEqual(identity["game"]["id"], reopened.id)
+        self.assertIsNone(identity["ticket"])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(reopened_replay)["seed"], "777")
+        reopened.stop()
+
+        resim = app.Session(open_browser=False)
+        self.addCleanup(resim.stop)
+        with patch.object(resim, "prepare"), patch.object(resim, "export") as mock_export, \
+                patch.object(resim, "build"), patch.object(resim, "serve"):
+            resim.open_saved(listed[saved_two], resimulate=True)
+        mock_export.assert_called_once_with("777", None, "both", whole=True, away=0, home=27)
+
+        # Start Game 3, flag a play, and verify Game 3 (with team IDs) is saved and reproducible.
+        self.assertEqual(self._start(session, 1, 3, "888")[0], 200)
+        self.assertEqual(list(session.work.glob("exhibition-*")), [session.replay])
+        _, raw_flag3, _ = self._get(url, "/flag")
+        flag_info3 = json.loads(raw_flag3)
+        report_payload = {
+            "note": "Check custom game flag",
+            "play": 0,
+            "label": "Inning 1 · Pitch 1",
+            "time": 1.25,
+            "camera": "broadcast",
+            "speed": "1",
+            "game": flag_info3["game"],
+            "playData": play_two,
+            "park": park_bal,
+            "seed": "888",
+            "matchup": "NYS @ BAL",
+        }
+        with patch.object(app.threejs_flags, "send_record"):
+            status, flagged = self._post(url, "/flag", report_payload)
+        self.assertEqual(status, 200)
+        self.assertIsNotNone(flagged["saved"])
+        saved_three = saves / flagged["saved"]
+        self.assertNotIn(saved_three, (saved_one, saved_two))
+        record = json.loads(Path(flagged["record"]).read_text())
+        self.assertEqual(record["seed"], "888")
+        self.assertEqual(record["mode"], "whole")
+        self.assertEqual(record["matchup"], "NYS @ BAL")
+        self.assertEqual((record["away"], record["home"], record["codes"]), (1, 3, ["NYS", "BAL"]))
+        self.assertIn("--teams 1 3", record["issue_body"])
+        self.assertIn("NYS @ BAL (away 1, home 3)", record["issue_body"])
+        self.assertEqual(json.loads((saved_three / "replay.json").read_text())["seed"], "888")
+        self.assertEqual(json.loads((saved_three / "viewer/replay.json").read_text())["seed"], "888")
+        for name, content in saved_one_files.items():
+            self.assertEqual((saved_one / name).read_bytes(), content)
+        self.assertEqual(json.loads((saved_two / "replay.json").read_text())["seed"], "777")
+
+        # Re-simulating the flagged play preserves custom teams.
+        resim_play = app.Session(open_browser=False)
+        self.addCleanup(resim_play.stop)
+        saved_play_entry = {"name": Path(flagged["record"]).name}
+        with patch.object(resim_play, "new_game", return_value="http://127.0.0.1:9/") as mock_new:
+            resim_play.open_saved_play(saved_play_entry, resimulate=True, folder=saves)
+        mock_new.assert_called_once_with("888", app.WHOLE, 1, "both", away=1, home=3)
+
+        # Saved highlights keep and return Game 3.
+        highlight_rec = {
+            "seed": "888",
+            "park": park_bal,
+            "codes": ["NYS", "BAL"],
+            "names": ["Skyliners", "Stevedores"],
+            "title": "Exhibition game",
+            "plays": [play_two],
+            "highlights": [{"at": 0, "score": [1, 0]}],
+        }
+        status, kept = self._post(url, "/highlights", {"action": "keep", "recording": highlight_rec})
+        self.assertEqual(status, 200)
+        status, hlist = self._post(url, "/highlights", {"action": "list"})
+        self.assertEqual(status, 200)
+        self.assertEqual([g["name"] for g in hlist["games"]], [kept["name"]])
+        status, opened = self._post(url, "/highlights", {"action": "open", "name": kept["name"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(opened["codes"], ["NYS", "BAL"])
+
+        # Workspace manifest still matches every file on disk.
+        session.workspace.verify()
+        rows = app.read_file(session.workspace.root, files.MANIFEST).splitlines()
+        recorded = {(d, n) for d, n, _stamp in map(json.loads, rows[1:])}
+        on_disk = {
+            (".", name) for name in os.listdir(session.work) if name not in (files.MANIFEST, "public")
+        } | {("public", name) for name in os.listdir(session.viewer)}
+        self.assertEqual(on_disk, recorded)
+        session.stop()
+        with patch.object(files, "_start_time", return_value=None):
+            files.cleanup_sessions(session.work.parent)
+        self.assertFalse(session.work.exists())
+
+    def test_flagging_a_reopened_clip_keeps_the_original_game_and_position(self):
+        session = app.Session(open_browser=False)
+        _, saves = self._serve(session)
+        plays = [dict(self.pitch, index=i) for i in range(4)]
+        game = dict(self.recording, plays=plays)
+        session.league_jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(game).encode())
+        self.assertEqual(self._start(session)[0], 200)
+        report = dict(note="first", time=1, play=len(plays) - 2, playData=plays[-2], nextPlay=plays[-1],
+                      park=self.park, matchup="BOS @ DEN")
+        self.enterContext(patch.object(app.threejs_flags, "send_record"))
+        first = session.flag(report)
+        clip = app.Session(open_browser=False)
+        self.addCleanup(clip.stop)
+        clip.open_saved_play({"name": Path(first["record"]).name}, folder=saves)
+        for local, pitch in enumerate(json.loads(clip.replay.read_bytes())["plays"]):
+            again = clip.flag(dict(report, game=clip.status()["game"], note="again", play=local,
+                                   playData=pitch, nextPlay=None))
+            record = json.loads(Path(again["record"]).read_text())
+            self.assertEqual(record["play"], report["play"] + local)
+            self.assertEqual(record["saved_game"], first["saved"])
+            self.assertIn(f'--open-saved "{first["saved"]}"', record["issue_body"])
+            self.assertIn("--teams 0 27 --whole-game", record["issue_body"])
+            resim = app.Session(open_browser=False)
+            with patch.object(resim, "new_game") as new:
+                resim.open_saved_play({"name": Path(again["record"]).name}, resimulate=True, folder=saves)
+            new.assert_called_once_with("777", app.WHOLE, 1, "both", away=0, home=27)
+            self.assertEqual(resim.fragment, f'#play={record["play"] + 1}&t=1.000')
+            # A different launcher can also deliver a queued flag from this clip.
+            late = session.flag(dict(report, game=clip.status()["game"], play=local, playData=pitch, nextPlay=None))
+            queued = json.loads(Path(late["record"]).read_text())
+            self.assertEqual(queued["viewer_link"], record["viewer_link"])
+            self.assertEqual(queued["mode"], record["mode"])
+            self.assertIsNone(queued["saved_game"])
+
+    def test_replay_carries_its_own_game_and_offline_flags_keep_their_play(self):
+        session = app.Session(open_browser=False)
+        url, _ = self._serve(session)
+        _, raw, headers = self._get(url, "/replay.json")
+        game = json.loads(headers["X-Baseball-Session"])["game"]
+        self.assertEqual(game["seed"], json.loads(raw)["seed"])
+        self.assertEqual(game["id"], session.id)
+        session.league_jobs.run = lambda *_: subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
+        session.on_game_change = MagicMock(side_effect=RuntimeError("ui callback failed"))
+        with patch("sys.stderr", io.StringIO()):
+            self.assertEqual(self._start(session)[1]["game"]["id"], session.id)
+        self.assertNotEqual(json.loads(self._get(url, "/flag")[1])["game"]["id"], game["id"])
+        with patch.object(app.threejs_flags, "send_record"):
+            legacy = session.flag(dict(note="older viewer", game=game, play=0, time=1))
+            self.assertIn("Only re-simulation", json.loads(Path(legacy["record"]).read_text())["issue_body"])
+            result = session.flag(dict(note="offline", game=game, play=0, time=1,
+                                       fallback=dict(playData=self.pitch, park=self.park)))
+        self.assertIsNotNone(result["play_archive"])
+        self.assertEqual(json.loads(Path(result["record"]).read_text())["seed"], "42")
+        self.assertIsNone(session.saved_path)
+        saved = session.save("after callback failure")
+        self.assertEqual(json.loads((saved / "game.json").read_text())["seed"], "777")
+
+    def test_discard_rejects_replaced_recording_or_journal(self):
+        for change in ("symlink", "file", "journal"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                workspace = files.Workspace(Path(folder))
+                with workspace.output("replay.json") as file:
+                    file.write(b"mine")
+                path = workspace.path / "public/replay.json"
+                other = workspace.path / "unrelated"
+                other.write_bytes(b"other")
+                if change == "journal":
+                    (workspace.path / files.MANIFEST).write_bytes(b"[]")
+                elif change == "file":
+                    path.write_bytes(b"changed")
+                else:
+                    path.unlink()
+                    path.symlink_to(other)
+                with self.assertRaises((OSError, ValueError)):
+                    workspace.discard(path)
+                self.assertTrue(path.exists())
+                self.assertEqual(other.read_bytes(), b"other")
+                workspace.close()
+
+    def test_clean_play_archive_allows_unnumbered_pickoff_as_play_or_next_play(self):
+        throw = {"index": None, "duration": 2.0, "pitch": {"call": "Pickoff"},
+                 "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}], "ball": [[0, [0, 0, 1]]]}
+        throw_no_index = {k: v for k, v in throw.items() if k != "index"}
+        pitch = {"index": 212, "duration": 2.0, "pitch": {"call": "Ball"},
+                 "actors": [{"id": 1, "track": [[0, [0, 0, 0]]]}], "ball": [[0, [0, 0, 1]]]}
+        report = app.threejs_flags.clean({"note": "Pickoff check", "play": 213, "time": 0.5})
+        meta = {"seed": "777", "mode": "whole", "away": 0, "home": 27, "codes": ["BOS", "DEN"]}
+        park = {"base": 27.432}
+
+        for play_data, next_play in ((throw, pitch), (throw_no_index, pitch), (pitch, throw), (pitch, throw_no_index)):
+            with self.subTest(play_data=play_data, next_play=next_play):
+                archive = app.threejs_flags.clean_play_archive(
+                    {"playData": play_data, "nextPlay": next_play, "park": park, "seed": "777"},
+                    report, meta, commit="deadbeef00",
+                )
+                self.assertEqual(archive["meta"]["away"], 0)
+                self.assertEqual(archive["meta"]["home"], 27)
+                self.assertEqual(len(archive["replay"]["plays"]), 2)
+
+        # Non-pickoff without index and pickoff without ball are still rejected.
+        bad_pitch = dict(pitch, index=None)
+        bad_throw = dict(throw, ball=[])
+        for bad in (bad_pitch, bad_throw):
+            with self.subTest(bad=bad), self.assertRaises(app.threejs_flags.FlagError):
+                app.threejs_flags.clean_play_archive({"playData": bad, "park": park, "seed": "777"}, report, meta)
+
+    def test_cli_teams_option_forwards_custom_teams_and_requires_serve(self):
+        with patch.object(app.signal, "signal"), patch.object(app.sys, "stdin", io.StringIO("")), \
+                patch.object(app.Session, "new_game", autospec=True,
+                             side_effect=lambda s, *a, **kw: setattr(s, "url", "http://127.0.0.1:9/")) as mock_new, \
+                patch("sys.stdout", io.StringIO()):
+            self.assertEqual(app.main_cli(["--serve", "777", "--teams", "0", "27", "--whole-game", "--no-update"]), 0)
+        self.assertEqual(mock_new.call_args.args[1:], ("777", app.WHOLE, 1, "both"))
+        self.assertEqual(mock_new.call_args.kwargs, {"away": 0, "home": 27})
+
+        with patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            app.main_cli(["--list-saved", "--teams", "0", "27"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_exhibition_start_failure_preserves_old_game_and_save_state(self):
+        session = app.Session(open_browser=False)
+        url, _saves = self._serve(session, leagues_enabled=True, seed="42")
+
+        saved_one = session.save("keep me")
+        saved_one_files = {name: (saved_one / name).read_bytes()
+                           for name in ("game.json", "replay.json", "viewer/replay.json")}
+        before = (session.replay, dict(session.meta), session.saved_path, session.saved_by_flag, session.id)
+        _, initial_replay, _ = self._get(url, "/replay.json")
+
+        failures = [
+            subprocess.CompletedProcess(["cargo"], 1, b""),
+            subprocess.CompletedProcess(["cargo"], 0, b"{not json"),
+            subprocess.CompletedProcess(["cargo"], 0, json.dumps({"seed": "777", "plays": []}).encode()),
+            subprocess.CompletedProcess([], 0, json.dumps(dict(self.recording, seed="999")).encode()),
+            subprocess.CompletedProcess([], 0, json.dumps(dict(self.recording, away=1)).encode()),
+            subprocess.CompletedProcess([], 0, json.dumps(dict(self.recording, plays=[dict(self.pitch, ball=[])])).encode()),
+        ]
+        for result in failures:
+            session.league_jobs.run = lambda _cmd, _root, _env, r=result: r
+            status, _ = self._start(session)
+            self.assertEqual(status, 500)
+            self.assertEqual(
+                (session.replay, session.meta, session.saved_path, session.saved_by_flag, session.id), before
+            )
+            self.assertFalse(session.starting)
+
+        # Failure while persisting the replay also leaves the old game untouched.
+        good = subprocess.CompletedProcess([], 0, json.dumps(self.recording).encode())
+        session.league_jobs.run = lambda _cmd, _root, _env: good
+        output = session.workspace.output
+
+        @contextmanager
+        def partial(*args, **kwargs):
+            with output(*args, **kwargs) as file:
+                yield file
+                raise OSError("disk full")
+
+        with patch.object(session.workspace, "output", partial):
+            status, _ = self._start(session)
+        self.assertEqual(status, 500)
+        self.assertEqual(list(session.work.glob("exhibition-*")), [])
+        self.assertEqual((session.replay, session.meta, session.saved_path, session.saved_by_flag, session.id), before)
+        self.assertFalse(session.starting)
+        _, after_replay, _ = self._get(url, "/replay.json")
+        self.assertEqual(after_replay, initial_replay)
+        _, after_flag, _ = self._get(url, "/flag")
+        self.assertEqual(json.loads(after_flag)["game"]["id"], before[4])
+        self.assertEqual(json.loads(after_flag)["game"]["seed"], "42")
+        with self.assertRaisesRegex(app.LaunchError, "already saved"):
+            session.save("again")
+        for name, content in saved_one_files.items():
+            self.assertEqual((saved_one / name).read_bytes(), content)
+
+    def test_exhibition_endpoint_is_disabled_for_saved_replays(self):
+        session = app.Session(open_browser=False)
+        url, _saves = self._serve(session, leagues_enabled=False)
+        status, _ = self._post(url, "/exhibition", {"action": "teams"})
+        self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":

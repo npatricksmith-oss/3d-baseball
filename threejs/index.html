@@ -13,6 +13,11 @@
     <link rel="stylesheet" href="./mobile.css" />
   </head>
   <body>
+    <dialog id="starting-game" aria-labelledby="starting-title">
+      <h2 id="starting-title" tabindex="-1" autofocus>Starting new game</h2>
+      <p role="status"></p>
+      <button type="button">Cancel</button>
+    </dialog>
     <dialog id="hub" aria-labelledby="hub-title">
       <div class="hub-bar">
         <button id="hub-menu" type="button" aria-expanded="false" aria-controls="hub-tabs" hidden>Menu</button>

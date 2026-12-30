@@ -89,6 +89,16 @@ def game_of(report):
         options = ()
     else:
         raise ReplayError("The report does not say which game was on screen.")
+    if "Teams" in report["details"]:
+        teams = reports.team_ids(report["details"])
+        try:
+            away = launcher.parse_team(teams.get("away"))
+            home = launcher.parse_team(teams.get("home"))
+            if away == home:
+                raise ValueError()
+        except ValueError:
+            raise ReplayError("The report does not give usable teams.") from None
+        options = ("--teams", str(away), str(home), *options)
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         commit = ""
     return seed, options, commit

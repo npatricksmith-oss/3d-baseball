@@ -131,7 +131,8 @@ function desk({ broken = false } = {}) {
     all: async () => [...kept.values()],
   }
   const now = { launcher: async () => reply(200, { issue: 'https://github.com/o/r/issues/7' }), told: [], timers: [], arrived: [] }
-  const page = () => reportSender({
+  const page = (channel) => reportSender({
+    channel,
     outbox,
     tell: (news) => now.told.push(news),
     timer: (work) => now.timers.push(work),
@@ -177,6 +178,18 @@ test('the page of a later game sends what an earlier page had to keep', async ()
   assert.deepEqual([now.arrived, kept.size], [['a'], 0])
 })
 
+test('a submitted flag carries the original game and moment through a reload and retry', async () => {
+  const { now, page } = desk()
+  const game = { id: 'first', seed: '7', mode: 'whole', away: 0, home: 27 }
+  const payload = flagPayload({ game, play: 4, t: 1, label: 'Pitch' }, 'Check the throw')
+  now.launcher = closed
+  await page().add({ ...payload, id: 'flag', at: 1 })
+  const received = []
+  now.launcher = async report => { received.push(report); return reply(200, {}) }
+  await page().flush()
+  assert.deepEqual(received, [{ ...payload, id: 'flag', at: 1 }])
+})
+
 test('a refused report gives the note back, and only a fault of the launcher keeps it', async () => {
   for (const [status, final, left] of [[400, true, 0], [500, false, 1]]) {
     const { now, kept, page } = desk()
@@ -198,4 +211,20 @@ test('no message about a closed launcher uses the words of the browser', async (
   for (const again of ['window', 'terminal', 'saved']) assert.match(waitingWords(again), /safe.*goes out by itself/)
   assert.match(waitingWords('window', false), /Keep this page open/)
   assert.match(waitingWords(null, true, 'Bad throw'), /Copy your note.*Bad throw/)
+})
+
+test('delivery in another tab acknowledges only its report to the waiting writer', async () => {
+  const { now, page } = desk()
+  const send = now.launcher
+  now.launcher = closed
+  const channel = {}
+  const writer = page(channel)
+  await writer.add({ id: 'a', at: 1, note: 'first' })
+  now.launcher = send
+  const other = page({ postMessage: data => channel.onmessage?.({ data }) })
+  await other.flush()
+  await other.add({ id: 'b', at: 2, note: 'unrelated' })
+  await writer.flush()
+  assert.deepEqual(now.arrived, ['a', 'b'])
+  assert.deepEqual(now.told.filter(news => news.sent).map(news => news.sent[0].report.id), ['a', 'a', 'b'])
 })

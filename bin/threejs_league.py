@@ -8,6 +8,7 @@ import secrets
 import signal
 import stat
 import subprocess
+import time
 from threading import Condition, Lock
 
 from threejs_files import directory
@@ -63,6 +64,8 @@ class Live:
         self.process = process
         self.gone = gone  # What to say when it has stopped.
         self.token = secrets.token_hex(8)
+        self.owner = None
+        self.protected_until = float("inf")  # Still opening.
         self.lock = Lock()
 
     def read(self):
@@ -134,6 +137,7 @@ class Jobs:
         if not live.opening.endswith(b"\n"):
             self.end(kind)
             return None
+        live.protected_until = time.monotonic() + 30  # Allow the viewer to claim the game.
         return live
 
     def start_practice(self, command, root, env):

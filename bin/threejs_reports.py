@@ -84,6 +84,11 @@ def pictures_of(body):
             for caption, url in re.findall(r"!\[([^\]]*)\]\((https://[^)\s]+)\)", body or "")]
 
 
+def team_ids(details):
+    match = re.search(r"\baway (\d{1,2}), home (\d{1,2})\b", details.get("Teams", ""))
+    return {"away": int(match[1]), "home": int(match[2])} if match else {}
+
+
 def summary(issue):
     body = issue.get("body") or ""
     details = details_of(body)
@@ -92,7 +97,7 @@ def summary(issue):
         "state": (issue.get("state") or "OPEN").lower(), "created": issue.get("createdAt", ""),
         "updated": issue.get("updatedAt", ""), "note": note_of(body), "seed": details.get("Seed", ""),
         "game": details.get("Game", ""), "play": details.get("Play", ""), "moment": details.get("Moment", ""),
-        "link": link_of(body), "pictures": pictures_of(body),
+        **team_ids(details), "link": link_of(body), "pictures": pictures_of(body),
         "comments": len(issue["comments"]) if isinstance(issue.get("comments"), list) else 0,
     }
 

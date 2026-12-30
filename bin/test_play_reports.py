@@ -44,6 +44,19 @@ class ReadTests(unittest.TestCase):
             app.game_of(app._report(issue(meta={"seed": "--open", "mode": "whole"})))
         self.assertEqual(app.game_of(app._report(issue(commit="--upload-pack=x")))[2], "")
 
+    def test_custom_exhibition_teams_round_trip_and_invalid_teams_are_refused(self):
+        meta = {"seed": "777", "mode": "whole", "away": 0, "home": 27, "codes": ["BOS", "DEN"]}
+        report = app._report(issue(meta=meta, saved=None))
+        self.assertEqual((report["away"], report["home"]), (0, 27))
+        self.assertEqual(app.game_of(report), ("777", ("--teams", "0", "27", "--whole-game"), COMMIT))
+        self.assertEqual(app.with_todays_code(report), (None, ("--serve", "777", "--teams", "0", "27", "--whole-game", "--no-update")))
+        self.assertEqual(app.as_seen(report), (COMMIT, ("--serve", "777", "--teams", "0", "27", "--whole-game", "--no-update")))
+        self.assertIn("BOS @ DEN (away 0, home 27)", report["details"]["Teams"])
+        for bad_teams in ("away 0, home 0", "away 0, home 30", "junk"):
+            bad = dict(report, details=dict(report["details"], Teams=bad_teams))
+            with self.subTest(bad_teams=bad_teams), self.assertRaisesRegex(app.ReplayError, "teams"):
+                app.game_of(bad)
+
     def test_an_issue_without_the_label_is_refused(self):
         with patch.object(app, "api", return_value=dict(issue(), labels=[])), \
                 self.assertRaisesRegex(app.ReplayError, "not a play report"):

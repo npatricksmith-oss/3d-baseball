@@ -364,3 +364,29 @@ test('settingsDialog mounts into #settings-body, pauses/resumes, closes on backd
     assert.equal(listeners.get('click').size, 0)
   })
 })
+
+test('Start requires two clubs and keeps Settings usable after a launcher error', async () => {
+  const previous = globalThis.document
+  globalThis.document = { createElement: makeEl }
+  try {
+    const store = createSettingsStore({ storage: makeStorage(), teams: TEAMS })
+    const form = renderSettingsForm(store, {
+      onStartGame: async (matchup) => {
+        assert.deepEqual(matchup, { awayTeam: 0, homeTeam: 2 })
+        throw new Error('Simulator busy.')
+      },
+    })
+    const start = findByClass(form, 'settings-start')
+    assert.equal(start.disabled, true)
+    store.update({ awayTeam: 0 })
+    assert.equal(start.disabled, true)
+    store.update({ homeTeam: 2 })
+    assert.equal(start.disabled, false)
+    await start.onclick()
+    assert.equal(findByClass(form, 'settings-status').textContent, 'Simulator busy.')
+    assert.equal(start.disabled, false)
+    assert.equal(findByClass(renderSettingsForm(store), 'settings-start'), null)
+  } finally {
+    globalThis.document = previous
+  }
+})
