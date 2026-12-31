@@ -57,3 +57,52 @@ fn the_ball_rebounds_relative_to_the_moving_forearm() {
     assert!((before * BODY_E_N + after).abs() < 1e-8);
     assert!((hit.velocity - incoming).reject(n).norm() < 1e-8);
 }
+
+#[test]
+fn a_glance_into_an_adjacent_surface_stays_loose_and_outside_the_runner() {
+    let mut ricochets = 0;
+    for wide in [1.35, 1.40, 1.45, 1.95] {
+        for runner_lane in [0.25, 0.46] {
+            let mut trial = Trial {
+                wide,
+                runner_lane,
+                runner_distance: 9.4,
+                ..Trial::default()
+            };
+            trial.player.throws = bb_observe::Hand::Right;
+            for chase in [false, true] {
+                let mut trial = trial;
+                if chase {
+                    trial.setup = super::super::Setup::OnBag;
+                    trial.player.height = 2.2;
+                    trial.player.a_lat = 9.4;
+                    trial.player.reaction = 0.1;
+                    trial.arm_scale = 1.10;
+                    trial.read_error = -0.50;
+                    trial.runner_speed = 11.;
+                    trial.runner_distance = 12.32;
+                }
+                let play = trial.run().unwrap();
+                if play.facts.ball_part.is_none() {
+                    continue;
+                }
+                assert!(play.facts.control.is_none() && play.facts.defender_touch.is_none());
+                let mut last = play.facts.crossing;
+                for t in play.rebound_times() {
+                    ricochets += 1;
+                    assert!(t > last);
+                    let ball = play.frame(t).unwrap().ball;
+                    assert!(nearest(&play.runner, t, ball).unwrap().gap.abs() < 1e-7);
+                    last = t;
+                }
+                for i in 0..=100 {
+                    let t = play.facts.crossing + f64::from(i) * 0.001;
+                    let frame = play.frame(t).unwrap();
+                    assert!(!frame.held);
+                    assert!(nearest(&play.runner, t, frame.ball).unwrap().gap >= -1e-7);
+                }
+            }
+        }
+    }
+    assert!(ricochets > 0);
+}

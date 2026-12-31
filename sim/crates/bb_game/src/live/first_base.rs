@@ -192,6 +192,7 @@ pub struct Play {
     motion: Motion,
     glove: Glove,
     flight: Trajectory,
+    rebounds: Vec<(f64, Trajectory)>,
     loose: Option<BallPath>,
     runner: Approach,
 }
@@ -303,10 +304,11 @@ impl Trial {
         let (p, v) = flight.at(crossing);
         // Follow loose balls over the real infield through the runner's
         // touch. Keep the original release on a miss, including its spin.
+        let mut rebounds = Vec::new();
         let loose = if contact == Contact::Pocket {
             None
         } else {
-            let (mut free, start) = if let Some(b) = block {
+            let (mut free, mut start) = if let Some(b) = block {
                 (
                     BallState {
                         r: p,
@@ -327,6 +329,20 @@ impl Trial {
             } else {
                 (state, 0.0)
             };
+            if block.is_some() {
+                // Follow the next adjacent surfaces for up to 100 ms. Use
+                // a separate flight on each side of a velocity discontinuity.
+                for _ in 0..4 {
+                    let arc = fly_throw(&env, free, start, (crossing + 0.10 - start).max(0.));
+                    let Some(next) = ball_body::rebound(&runner, &arc) else {
+                        break;
+                    };
+                    start = next.at;
+                    free.r = arc.at(start).0;
+                    free.v = next.velocity;
+                    rebounds.push((start, arc));
+                }
+            }
             free.r += base_pos(1);
             Some(batted_path_dt(
                 &env,
@@ -386,6 +402,7 @@ impl Trial {
             motion,
             glove,
             flight,
+            rebounds,
             loose,
             runner,
         })
@@ -409,6 +426,11 @@ impl Play {
 
     pub fn runner_events(&self) -> impl Iterator<Item = (f64, &'static str)> + '_ {
         self.runner.milestones().filter(|(t, _)| *t <= self.end())
+    }
+
+    /// Retain the exact times of any further bounces off the runner.
+    pub fn rebound_times(&self) -> impl Iterator<Item = f64> + '_ {
+        self.rebounds.iter().map(|(at, _)| *at)
     }
 
     /// Include both arrivals, even when the ball gets past the glove.
@@ -437,6 +459,8 @@ impl Play {
         let held = self.facts.control.is_some_and(|c| t >= c);
         let ball = if t < self.facts.crossing {
             self.flight.at(t).0
+        } else if let Some((_, arc)) = self.rebounds.iter().find(|(end, _)| t < *end) {
+            arc.at(t).0
         } else if let Some(loose) = &self.loose {
             loose.at(t).0 - base_pos(1)
         } else {

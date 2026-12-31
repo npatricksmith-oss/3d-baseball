@@ -14,6 +14,7 @@ pub(super) struct Approach {
     pub scheduled: f64,
     pub strike: Option<Hit>,
     lane: f64,
+    carry: f64,
 }
 
 impl Approach {
@@ -27,6 +28,7 @@ impl Approach {
             scheduled,
             strike: None,
             lane: trial.runner_lane,
+            carry: 0.,
         })
     }
 
@@ -56,6 +58,20 @@ impl Approach {
         }
         h.runner.pause = resume - h.at + BRACE;
         self.strike = Some(h);
+        // Keep the pelvis moving under the trunk as far as contact allows.
+        // Limit that weight transfer when the legs themselves are blocked.
+        // Test the combined motion at 3 ms intervals through the plant
+        // and early support. This is independent of the export cadence.
+        for carry in [1., 0.66, 0.33] {
+            self.carry = carry;
+            if (1..=72).all(|i| {
+                let t = h.at + f64::from(i) * 0.003;
+                super::impact::separation(motion, self, t).is_some_and(|gap| gap >= 0.)
+            }) {
+                return;
+            }
+        }
+        self.carry = 0.;
     }
 
     fn free(&self, step: f64) -> [Vec3; 2] {
@@ -116,9 +132,9 @@ impl Approach {
                 }
             }
         }
-        if brace > 0. {
+        if self.strike.is_some() {
             self.body
-                .running_step(step, self.speed, soles, self.lean(t), brace)
+                .running_step(step, self.speed, soles, self.lean(t), brace, self.carry)
         } else {
             self.body
                 .running_pose(step, self.speed, soles, self.lean(t))

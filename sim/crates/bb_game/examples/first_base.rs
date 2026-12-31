@@ -204,6 +204,7 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
     moments.push((play.halfway(), "Ball halfway"));
     if f.ball_part.is_some() {
         moments.push((f.crossing, "Ball hits runner"));
+        moments.extend(play.rebound_times().map(|t| (t, "Ball deflects again")));
     }
     if let Some(at) = f.runner_contact {
         moments.push((at, "Players touch"));

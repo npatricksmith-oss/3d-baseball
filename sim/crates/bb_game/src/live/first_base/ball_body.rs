@@ -47,8 +47,19 @@ fn nearest(runner: &Approach, t: f64, ball: Vec3) -> Option<Nearest> {
 /// The caller sets the last unimpeded instant of flight. Refinement uses
 /// the flight interpolant and the runner's actual stride, including a check.
 pub(super) fn intersect(runner: &Approach, flight: &Trajectory, until: f64) -> Option<Block> {
+    sweep(runner, flight, flight.first().t, until)
+}
+
+/// A ball glanced off a shoulder can meet the adjacent chest a few
+/// milliseconds later. Continue the sweep for the same close encounter.
+/// Bound a series of diminishing rebounds near a seam [E].
+pub(super) fn rebound(runner: &Approach, flight: &Trajectory) -> Option<Block> {
+    // Leave the previous contact surface before searching again.
+    sweep(runner, flight, flight.first().t + 1e-6, flight.last().t)
+}
+
+fn sweep(runner: &Approach, flight: &Trajectory, mut t: f64, until: f64) -> Option<Block> {
     let end = until.min(flight.last().t);
-    let mut t = flight.first().t;
     let mut previous = t;
     while t <= end {
         let (p, v) = flight.at(t);

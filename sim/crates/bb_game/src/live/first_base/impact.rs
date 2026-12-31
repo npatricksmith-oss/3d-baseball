@@ -238,6 +238,9 @@ fn nearest(m: &Motion, r: &super::runner::Approach, t: f64) -> Option<Surface> {
     Some(best)
 }
 
+pub(super) fn separation(m: &Motion, r: &super::runner::Approach, t: f64) -> Option<f64> {
+    Some(nearest(m, r, t)?.gap)
+}
 impl Hit {
     // Sweep independently of the replay rate. Bodies only share the
     // approach corridor in the last few metres. Slow down the search as

@@ -75,7 +75,7 @@ impl Skeleton {
         soles: [Vec3; 2],
         lean: Vec3,
     ) -> Option<Pose> {
-        self.running_step(dt, speed, soles, lean, 0.)
+        self.running_step(dt, speed, soles, lean, 0., 0.)
     }
 
     /// During a check, gather the arms and bring the hips over the feet
@@ -87,6 +87,7 @@ impl Skeleton {
         soles: [Vec3; 2],
         lean: Vec3,
         brace: f64,
+        carry: f64,
     ) -> Option<Pose> {
         let h = self.height;
         let Gait {
@@ -122,7 +123,12 @@ impl Skeleton {
         let support = soles[0].lerp(soles[1], 0.5).dot(ALONG);
         // Momentum at the check moves the pelvis relative to a planted
         // shoe. Keep this transfer within the stance leg's reach.
-        let along = stride + (support - stride) * brace + lean.dot(ALONG) * (0.055 * h);
+        // With room, let the hips advance under the trunk as it tips
+        // back. A blocked leg instead checks the hip above it. The two
+        // lever arms are estimates in fractions of the runner's height.
+        let shift = (support - stride) * brace * (1. - 0.25 * carry);
+        let lever = 0.055 * (1. - carry) - 0.158 * carry;
+        let along = stride + shift + lean.dot(ALONG) * lever * h;
         let mut hips = lane + ALONG * along.clamp(min_x, max_x);
 
         // A small vertical cycle plus the raised plant. Round the transition
