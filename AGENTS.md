@@ -6,9 +6,16 @@
 
 Read [owner decision D28](PLAN.md#0-purpose) and the [current implementation](PLAN.md#2-architecture) before changing gameplay, movement, equipment or replays. D28 governs when an old spec, issue or test assumes a player must make a particular play.
 
-- **If the change can affect the call, trace it through Rust.** Start at the player's read and decision. Identify the body movement, equipment and contact that produce the fact the rules use. The play must work with recording disabled. A target can be missed.
-- **If the call is correct but the picture disagrees, check the recording first.** Reproduce a recorded pose with fixed bones and attached equipment. If the data cannot explain the contact, preserve the recording and report the player, time and gap. Never stretch a limb, steer a free ball or infer a missing touch from the score.
-- **When replacing an approximation**, name the old shortcut and show both a successful attempt and a physically possible failure. A viewer fix can improve playback while the simulation still needs work. See [the first-base example](PLAN.md#14-roadmap).
+Apply the [six principles for physical play](PLAN.md#six-principles-for-physical-play) when designing, implementing or reviewing a change.
+
+1. **Give each player his own body and abilities in Rust.** Use his dimensions, handedness, fixed bones and joint limits. Keep equipment attached to the body that moves it.
+2. **Run one game in one 3D world.** Use the same Rust players, ball, field and clock throughout the play. Keep gameplay identical with the viewer and recording off. A miss must allow the rest of the play to unfold.
+3. **Use the player's attributes.** Trace how his observations, reaction, judgment and skill affect his decisions and execution. Let him adjust to new information within his movement limits. Never give him the true future flight or the eventual call.
+4. **Give the rules engine timed physical facts.** Distinguish contact from control. Measure touches and tags. When replacing a shortcut, name it and show both a successful attempt and a physically possible failure. Old results may change.
+5. **Have Three.js display Rust's timeline.** Interpolate without changing the order, timing or presence of contacts. Check playback with the ruling hidden. Never stretch a limb, steer a free ball or infer a missing touch from the score. Preserve old recordings and flag missing evidence.
+6. **Share physical geometry.** Use one specification for dimensions, attachment points and contact surfaces in Rust and Three.js. Check the rendered meshes as well as joints. Test that a visible shoe touches when Rust measures a touch and stays clear when Rust measures a gap. Report discrepancies with the player, time, surfaces and both measured distances.
+
+**[Phase 5 at first base](PLAN.md#phase-5-in-live-games).** Integrate the physical body into the existing live player's decisions and movement. Use the separate comparison for diagnosis only. Do not tune demonstration plays or force agreement with earlier calls.
 
 **Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in GitHub Issues ([label `threejs`](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Athreejs)).
 

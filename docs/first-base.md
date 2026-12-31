@@ -2,7 +2,7 @@
 
 The first baseman judges whether he can safely catch the throw with a foot on first. If he cannot, he comes off the bag to save the throw. To get the batter out he needs control and either a touch of first or a tag on the runner before the runner reaches first.
 
-This [Rust experiment](../sim/crates/bb_game/src/live/first_base.rs) starts at throw release. [Phase 5](#phase-5--throws-from-exhibition-games) compares the model with actual first-base attempts from simulated games. The official game, saved plays and Three.js viewer still use the existing live decisions. It is the first test of the [physical player model](../PLAN.md#0-purpose).
+The [Rust drills](../sim/crates/bb_game/src/live/first_base.rs) start at throw release. The [exhibition comparison](#phase-5--throws-from-exhibition-games) tests those movements on throws from simulated games. Both run separately from the official play. The [Phase 5 plan](#phase-5-implementation-plan) brings the body into the live game under the [six principles for physical play](../PLAN.md#six-principles-for-physical-play).
 
 **[Open the play inspector](play-inspector.md)** to watch the footwork in slow motion, follow estimated weight transfer and judge the race with the ruling hidden. Run `python3 bin/play_inspector.py` from the repository root to build an offline page with the current Rust plays.
 
@@ -85,7 +85,41 @@ Plays 18–25 and 28 deliberately disable the safety read (`protect_lane: false`
 | 18–20 | A tall receiver chasing the throw meets a fast runner. Check which part touches first as the read and setup change. |
 | 21, 24 and 25 | Compare a ball striking the runner with a throw that gets through. In 25 a faster runner starts farther back with the same scheduled arrival. Watch the receiver secure the ball off first, make contact and return. |
 
+## Phase 5 implementation plan
+
+**The next milestone is a live play at first.** Follow the existing first baseman and batter-runner from their approach through the catch or miss and its consequences. Keep the current comparison as a diagnostic baseline. The steps below describe planned work.
+
+### 1. Start before the throw
+
+- Define one versioned description of player dimensions, joint limits, equipment attachments and the surfaces of the soles, glove, ball and bag. Use it in Rust and Three.js. Include the bag's edges and the shape of the cleat that can touch them. Record which geometry the play used.
+- Take height, mass, handedness and movement abilities from the active players, including substitutions. Document estimates for missing dimensions. Carry position, velocity, facing, planted feet and balance forward as the receiver turns and brakes. Advance the actual runner's stride from his start. The drill's ready stance and scheduled final step are useful only in isolation.
+- Reuse the live receiver's reaction delay, noisy reads and judgment about typical throws. Update the estimate from his current position as the ball travels. Respect the time needed to change a committed step or turn the glove. Apply handling skill and execution error once to the movement. The earlier game's saved estimates, exact-look trial and eventual catch are for analysis only.
+
+### 2. Let the attempt change the game
+
+Begin with the first baseman covering a direct throw after a fair ball has grounded, bases empty at the pitch. Select supported cases from the situation and available capabilities before the outcome is known. Count and name remaining approximations. Once a physical attempt begins, never fall back to the old catch or out because he missed.
+
+1. Test the moving ball against the attached glove and bodies between samples. When the ball enters the pocket, measure whether and when the glove secures it. A rim strike can deflect it. A clean miss leaves the free flight intact. Remove the old reach and glove-error decision for this attempt.
+2. Measure actual contact with first for both players, including a lift or return during glove closure. Replace the holder's 60 cm proximity test and the runner's progress-based arrival for this race. Pass control, releases, touches and held tags in order to the existing rules engine. Preserve the runner's priority on an exact tie.
+3. Continue from the resulting positions, velocities and possession. A missed throw can lead to a backup, pickup, advance or another throw. Let the next pitch start from the resulting bases, outs and score. A miss alone settles none of those.
+
+### 3. Verify the live play and its recording
+
+| Check | Evidence to collect |
+| --- | --- |
+| Perception and attributes | With the same starting state, observations and execution inputs, a change in the unseen future flight cannot alter earlier decisions. Vary one attribute at a time and measure the effect on reaction, movement or reach. |
+| Live outcomes | Inspect catches on and off the bag, a held tag, clean misses and deflections. Follow the ball and runners through the next live action. Explain each ruling from timed contacts with the score hidden. |
+| Playback | Retain the poses, equipment transforms, ball state on both sides of impacts and exact contact, control and release times. Check [the visible surfaces](play-inspector.md#checking-physical-contact-in-phase-5) against Rust before, at and after those instants. |
+| Repeatability and cost | Compare the same build, seed, rosters and orders with recording on and off. Require identical logs and digests. Measure simulation time without recording and bytes per recorded play. Preserve older saves and label absent physical evidence. |
+| Coverage and game effects | Repeat the exhibition sample. Report all attempts, newly supported cases and remaining exclusions separately. Compare both [300-game sets](rust-testing.md#when-gameplay-can-change) when gameplay changes. Investigate differences without treating the earlier calls as targets. |
+
+### 4. Expand coverage
+
+Extend the same checks to backhands, short hops, other covering players, relays and traffic on the bases. The [whole-game inspector](play-inspector.md#path-to-a-whole-game) should load each recorded play directly.
+
 ## Phase 5 · Throws from exhibition games
+
+**Available now as a baseline.** This tool gives the separate model the game's actual throw. The two columns can disagree. Neither the extra attempt nor its exact-look variant can change the game.
 
 Run this from the repository root. Choose a new recording filename each time. The [comparison](../sim/crates/bb_game/examples/first_base_compare.rs) uses generated clubs and their players, including substitutions, in the ordinary pitch-by-pitch game. It writes one JSON line per live throw directed to first, plus a smaller collection of inspectable plays. The totals and the time spent evaluating the attempts go to stderr.
 
@@ -121,7 +155,7 @@ The game credited an out on all 16 comparable throws. The model made one out and
 
 Try throw 3 (seed 8, play 61). The game credited control and a force together at 1.050 s. The physical attempt missed by a 54.1 cm centre-to-centre offset, then the players collided. With an exact first observation the receiver made the out. Compare throw 11 (seed 18, play 13). Both credited the out, with the model securing it 73 ms later. The sample numbers refer to this build and can change as the simulation evolves.
 
-The next comparisons should start from the receiver's actual approach velocity and orientation, model braking and the plant, and update the player's estimate while the ball is in flight. Check the same population again, including newly supported attempts and loose balls. Keep the game as a reference until the physical receiver can continue play after a miss.
+The game and the separate model differ in tracking, stance and execution. This comparison cannot tell us how many misses continuous tracking alone would prevent. The [live integration](#phase-5-implementation-plan) will let the player act on his own updated reads.
 
 ## Estimates and limits
 
@@ -133,5 +167,3 @@ The starting proportions scale [de Leva's male segment lengths](research/body/4-
 - The response is a planned balance correction. The runner can brake abruptly or rock back on a blocked leg and takes about 145 ms to brace. The estimated impact affects motion but does not enforce whole-body momentum conservation. Load, braking and recovery are estimates. The drill handles the first player collision on approach. After a ball strike on the runner, it follows up to four further impacts on his body in the next 100 ms, so a shoulder deflection can bounce off the chest. It cannot guarantee separation through a second collision or model a fall, continuous muscle forces, friction or loss of possession.
 - The glove starts tipped down 25°. The requested turn takes at least 120 ms and peaks at 540°/s. The face is limited to 105° from the forearm. The model uses a circular opening without fingers or back leather. Pocket contact leads to control after 25 ms. The rim uses the live glove’s 15% normal restitution in the moving glove’s frame. Glove closure, grip loss and ball spin on impact still need measurements.
 - This test covers straight and glove-side throws in the air and a force or swipe at first. The charge and swipe cover one direction of approach. Backhands, short-hop picks, a second pickup, interference and other fielders are outside it. The JSON is a diagnostic export. The game's replay format is unchanged.
-
-Before using the model in games, compare the [current checks and physical contacts](../PLAN.md#14-roadmap) on actual fielding attempts, including failures. Verify that the saved motion alone explains each touch and that the same simulation runs with recording off.

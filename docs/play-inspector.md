@@ -21,7 +21,7 @@ python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.
 
 ## Compare a game throw
 
-Build the [Phase 5 recording](first-base.md#phase-5--throws-from-exhibition-games) to inspect throws from exhibition games. The selector names the seed, inning, pitch and thrower. Find the same entry using `inspectorPlay` in the per-throw report. The moving skeletons and all jump buttons show the physical attempt. There is no measured live-game skeleton to overlay.
+Build the [Phase 5 baseline recording](first-base.md#phase-5--throws-from-exhibition-games) to inspect throws from exhibition games. The selector names the seed, inning, pitch and thrower. Find the same entry using `inspectorPlay` in the per-throw report. The moving skeletons and all jump buttons show the separate physical attempt. The **Game** column gives the official timing and ruling. There is no measured live-game skeleton to overlay.
 
 1. Stop at **Ball passes glove** or **Glove plane**. Check the ball's offset from the centre of the moving pocket. On a catch, step ahead to check control and the nearest shoe.
 2. Press **Show call**. The table compares the game's evidence with the physical attempt, both timed from release. A dash means the event was absent. A live out can end the race before the runner gets a touch. A loose ball means no out on this attempt. A later pickup lies outside the comparison.
@@ -67,6 +67,15 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 - Each frame contains the ball, pocket, the fielder's soles and 14 joints, and the runner's lead shoe. The joint order is throwing ankle, knee, hip, receiving ankle, knee, hip, throwing shoulder, elbow, wrist, receiving shoulder, elbow, wrist, neck and head. `phase`, `rearPlanted`, `leadPlanted`, `leadLoad` and `com` record movement, support and estimated mass centre.
 - Two-player recordings add `runnerJoints` in the same order with right side first, `runnerOther` for the right shoe, `runnerCom`, `runnerPhase`, `runnerLeftPlanted` and `runnerRightPlanted`. The original `runner` frame field holds the left sole. `runnerLean` and `fielderLean` are extra deflections in degrees. `runnerRecovery` and `fielderRecovery` are play times. The inspector keeps the single shoe in older recordings.
 - Rust exports 120 samples per second plus exact event samples. Times increase within each play. Jump controls seek to a recorded sample. Reading a file, rewinding and showing the call never run the simulation again.
+
+## Checking physical contact in Phase 5
+
+**Planned for [live integration](first-base.md#phase-5-implementation-plan).** The inspector and Three.js should read the same Rust timeline. The two views to compare will be the simulated surfaces and the visible meshes of the same players at the same time. Neither view should use the ruling to position anything.
+
+1. Show the rendered player, the physical surfaces, or both overlaid. Align their units, axes, attachments and geometry version. A correct ankle position alone cannot tell us whether the cleat fits.
+2. For a close play, measure the nearest points on shoe and bag, ball and glove, or glove and runner. Show the two distances and the time. Flag both false touches and missing touches. For example, if Rust has 5 mm of clearance and the visible sole intersects the bag, report the discrepancy and preserve the recorded pose.
+3. Check the instant before, at and after contact, including a break in ball velocity. Interpolate only within continuous motion. Seek backward, change speed and camera distance, and hide the ruling. A different frame rate or level of visual detail must preserve the same contact and separation.
+4. Repeat these checks automatically when changing a model or its attachments. Include the toe, heel and rounded bag edges. For older recordings, distinguish a reconstructed pose from measured evidence and retain the original call.
 
 ## Path to a whole game
 

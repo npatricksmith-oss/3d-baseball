@@ -2,7 +2,7 @@
 
 **Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
 
-[Owner direction](#0-purpose) · [What runs today](#2-architecture) · [First-base test](#14-roadmap) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues)
+[Owner direction](#0-purpose) · [Six principles](#six-principles-for-physical-play) · [What runs today](#2-architecture) · [Phase 5](#phase-5-in-live-games) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues)
 
 **Status · 2026-12-31.** Rust plays full games. Three.js supports exhibitions, live management, league play and replays. The simulation still approximates the body in several places. The articulated Rust player described below is the goal. Unreal development is paused.
 
@@ -16,12 +16,14 @@ This is the single living plan. It merges Passes 1 and 2 and the owner's answers
 
 **Owner decision D28 · 2026-12-30, clarified 2026-12-31.** What happens on the field determines the outcome. Never pick a result and work backward to make the players act it out.
 
-**Rust owns the player's physical skeleton.** Each player has individual proportions, fixed bone lengths and joints with limits. His perception, judgment, skill and physical abilities shape what he attempts and what he can do. Rust must represent every joint and point of contact that can change a play. Three.js can add detail for skin, clothing and expression. Changing the visual model must leave the player's reach and the result intact.
+### Six principles for physical play
 
-1. **Move the body.** A player plants, turns, bends, reaches or changes his footing. His joints determine where his hands and feet can go. A target tells him where he wants to reach.
-2. **Carry the equipment.** His hands move the bat, his glove follows his hand and a ball he holds travels with him. His actual grip and motion at release determine where the ball starts, when it leaves and how it flies.
-3. **Let the ball go.** Once free, the ball follows physics. The moving bat, gloves, players, ground, walls and other field geometry can change its path through contact. A fielder must move his body to intercept it and secure it for a catch.
-4. **Apply the rules to what happened.** A miss, deflection, catch or throw changes what the next player can do. Possession and the order of touches decide a close play. Record those events and show them in the viewer.
+1. **Every player has his own body and abilities in Rust.** Use his proportions, fixed bone lengths, joint limits, handedness and equipment. Model every joint and surface that can affect play. The hands carry the bat, glove and held ball. Grip and motion determine release.
+2. **Rust simulates the whole game in one 3D world.** All players, the ball and the field share a clock and coordinates. A free ball follows physics until contact changes its path. After a miss, the ball keeps moving and the other players can react. Watched and background games use the same simulation.
+3. **Attributes shape decisions and movement.** Each player acts on what he can perceive. Reaction time and judgment affect when and where he moves. His build, skill, speed and footing limit what he can achieve. He can revise a reach as he learns more and still miss.
+4. **The rules engine judges what happened.** Rust measures contact, deflection, possession, releases, base touches and tags in time order. To retire the batter-runner on a grounder, the receiver must have control while touching first or tagging the runner before he reaches the bag.
+5. **Rust produces the timeline that Three.js displays.** Record the motion and exact events needed to explain the play from any camera. Three.js may interpolate between samples. It must preserve contacts, gaps and their timing without using the ruling to pose a player or steer the ball.
+6. **Rust and Three.js share one physical geometry specification.** Use the same dimensions, attachment points and contact surfaces for bodies, equipment, the ball, bases and field. Visual detail is welcome wherever it preserves those surfaces. A sculpted cleat must show a gap whenever the simulated cleat clears the bag.
 
 **The same test applies with the screen off.** The simulation must be able to explain how the player got there and what he touched, even in a background game. Computing a play ahead of playback (D8) is fine. Choosing an out first and then stretching an arm, moving a glove independently or redirecting the ball to make it fit violates D28.
 
@@ -62,7 +64,7 @@ The human is the **manager**. They pick lineups, tactics, pitching changes, and 
 | D25 | **A fielder's jump at contact leans on the evidence only (owner Q84, 2026-12-01).** He leans by how far his reads (pitch location, the bat, the swing's timing) move the expected direction from the batter's average, not by where that average lies against his own line; with no useful read he stays set. Before, middle infielders leaned toward second on nearly every ball in play (play 86) | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §5.10). Q85 (owner, 2026-12-01): kept as built: every fielder leans the way his reads move the expected direction, so on a "pulled" read the corner outfielders lean toward the line | observations play 86 |
 | D26 | **A tag at home takes 0.3 s longer (owner Q86, 2026-12-01).** A tag on a runner going home takes the catcher 0.55 s from securing the ball (0.25 s at the other bases): a long throw taken often off line, and a tag swept on a sliding runner. Runners and fielders know it. Unsourced; a measurement replaces it | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §6.4, `HOME_TAG_EXTRA_S`) | [extra-base race note](docs/calibration/2026-12-01-extra-base-race.md) |
 | D27 | **League layer (owner, 2026-12-12): decisions L1–L28 in [docs/league-spec.md](docs/league-spec.md) §1.1.** 30 teams in two leagues of 15 (3 divisions of 5), MLB-style interleague; 162 games with MLB's series mix; 8-team playoffs; the human is manager and GM with per-job auto switches, no firing; an equal $100M hard cap, no revenue; cut players keep half of what is owed on the cap and enter free agency; rookie deals 3 years at the $0.5M minimum from big-league debut, clock forced at the 4th organization season; potential fixed at creation, development once a season, no rolls (D1); scouting fog with exact measurables; players-only trades first; one 20-man farm club per team with 60 real games (D3); no age-forced retirement; each CPU club's GM has his own personality (L28, owner, 2026-12-14); league state saved in one SQLite file per league with day-barrier commits and resume at the last pitch | **Decided** (owner, 2026-12-12) | docs/league-spec.md |
-| D28 | **[Players create the play](#0-purpose).** Rust moves the player's body and equipment. Actual contacts and possession determine the facts the rules receive. Three.js shows the recorded play. | **Decided** (owner, 2026-12-30, clarified 2026-12-31) | Clarifies D1–D4 and D8. [Remaining approximations](#2-architecture) and [first test](#14-roadmap). |
+| D28 | **[Players create the play](#six-principles-for-physical-play).** Rust moves individual players in one world. The rules judge physical facts. Three.js shows the recorded play using the same contact surfaces. | **Decided** (owner, 2026-12-30, clarified 2026-12-31) | Clarifies D1–D4 and D8. [Remaining approximations](#2-architecture) and [Phase 5](#phase-5-in-live-games). |
 
 ---
 
@@ -79,6 +81,7 @@ Rust can play an entire game without a renderer. It already checks whether the m
 | Fielding | [Live play](sim/crates/bb_game/src/live.rs) uses player position, time, estimated reach and placement error to attempt a catch. | Move the glove with the hand. Separate a clean miss, a deflection and secure possession. |
 | Race to first | In `holder_act`, a ball holder within `BAG_TOUCH_M` (0.60 m) of the bag's centre can trigger a touch. [Rules](sim/crates/bb_rules/src/engine.rs) judge it against the runner's progress. | Measure when the receiver and runner each touch the bag. Establish whether the receiver has control at the same time. |
 | Playback | [Rust](sim/crates/bb_game/src/timeline/running.rs) records a player's overall path. [Three.js](threejs/README.md#replay-boundaries) builds detailed poses from tracks and events. | Record enough of the actual movement to show why a contact happened or failed. Keep old recordings playable. |
+| Contact surfaces | The [experimental Rust bag](sim/crates/bb_game/src/body/running.rs) is 76.2 mm high. [Three.js](threejs/field.js) draws a 90 mm bag with rounded edges. | Define the shape once. Check the visible cleat against the visible bag at the same instant as the Rust contact test. |
 
 ### How a play should work
 
@@ -91,10 +94,15 @@ flowchart LR
         C -->|"timed facts"| R["Apply baseball rules"]
     end
     M["Manager orders"] --> A
+    P["Player attributes"] --> A
+    P --> B
+    G["Shared physical geometry"] --> B
+    G --> C
     R --> E["Event log → statistics"]
     C --> T["Optional recording"]
     R --> T
     T --> V["Three.js playback"]
+    G --> V
 ```
 
 **Live management.** The [launcher](docs/threejs-launcher.md) connects the browser to Rust. The manager gives [orders between plays](docs/data-formats.md#61-decision-points-and-timing). Rust can compute the next play before the viewer shows it. That preserves cause and effect as long as the players' actions produce the call.
@@ -382,6 +390,7 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 
 - **Replay.** Interpolate recorded motion at the display rate. Preserve the order and timing of release, contact, possession and base touches. A replay can explain a call. It cannot change the call.
 - **Player bodies.** Each player keeps his proportions through the play and across camera distances. Equipment follows the body. A held ball follows the grip until release.
+- **Contact surfaces.** Version the shared geometry with the recording so a new sculpt cannot change the appearance of an old touch. Compare the posed meshes with Rust in the [same coordinate frame](#5-coordinates-and-units). Test both contact and clearance at asset import and in playback. Checking joint positions alone would miss an oversized shoe.
 - **Movement.** Use joint rotations and footwork to reproduce the player’s action. Keep contacts consistent with joint limits and simultaneous constraints. If a recording asks for an impossible pose, report the discrepancy with the player, time and measured gap.
 - **Cameras:** broadcast center-field and behind-plate views, a tracking camera on balls in play, a replay director.
 - **Overlays:** Statcast panel, pitch tunnels, spin axes, swing path, fielder routes, explanation cards (§10.3).
@@ -421,7 +430,7 @@ The original goal was 200 ms per headless game on one core. The [December 14 mea
 
 **Now running separately in Rust.** [Run the first-base experiment](docs/first-base.md) to compare how far the first baseman can stretch, where the ball crosses his glove and when his shoe touches first. The experiment uses the game's throw physics and rules. Live games still use the distance checks in [§2](#2-architecture). The steps below cover the transition to live games and recorded playback.
 
-**Phase 2 · first baseman movement.** The experiment now uses individual movement limits, planted feet and estimated weight transfer. A receiver who secures the ball mid-step must finish planting and braking before returning. The [play inspector](docs/play-inspector.md) opens collections of Rust attempts. Whole-game inspection depends on recording the actual joints and contacts in live play.
+**Phases 1–4 · completed in isolation.** The [first-base drills](docs/first-base.md) cover reach, footwork, glove contact, two moving players, collisions, balance, recovery and the decision to leave first or try a swipe tag. The [play inspector](docs/play-inspector.md) shows their recorded movement. Those drills remain useful for testing individual mechanisms.
 
 **Existing baseline.** The `take_wide_throw_at_first` helper in [live.rs](sim/crates/bb_game/src/live.rs) measures distance from first. It stops at the catch, fails on a miss and does not advance the runner. The experiment reuses both throw distances and speeds, follows a loose ball and continues through the race.
 
@@ -433,9 +442,20 @@ cargo test --locked -p bb_game --lib -- \
   first_baseman_leaves_for_a_throw_beyond_his_stretch
 ```
 
-1. **Establish reach in Rust.** Use the player's fixed dimensions, joint limits, starting pose and elapsed time. Let him plant, lean, reach or take a step. Keep the glove attached to his hand. First measure the gaps between glove and ball, and between cleat and bag, alongside the current estimates.
-2. **Let the movement decide.** Test the moving ball against the glove and the players against the bag between samples. Track control separately from contact. Send the timed facts to [the rules](docs/rules-spec.md#55-tags-and-touching-bases). Once Rust measures the contact, remove the distance shortcut for that play.
-3. **Show the same play.** Preserve the dimensions, timed poses and equipment positions needed to reconstruct contact in the [recording](docs/data-formats.md#53-tracks). Read them in Three.js. Preserve old saves and label missing evidence when reviewing an older recording.
+### Phase 5 in live games
+
+**Goal.** Give the existing first baseman and batter-runner physical bodies inside the live Rust game. The game advances from one sequence of physical events and rulings. The physical result can change the inning and everything that follows.
+
+**Baseline collected.** The [exhibition comparison](docs/first-base.md#phase-5--throws-from-exhibition-games) captured 393 throws in 24 games. The separate model could attempt 16, with one catch and 15 misses. It used one observation, a fixed stance and an estimated sprint. The live receiver kept watching. He was still approaching or braking on 202 of 242 otherwise eligible throws. Use these differences to find missing capabilities. Judge progress by the range of live plays explained by physical evidence.
+
+The [implementation plan](docs/first-base.md#phase-5-implementation-plan) breaks the work into four steps.
+
+1. **Start with the live players.** Define shared geometry for the two players, cleats, glove, ball and bag. Carry each player's attributes, approach, facing and balance into the attempt before release. Use the receiver's ongoing observations to adjust his steps and reach within his physical limits.
+2. **Let contact decide the live play.** Start with direct throws to first on fair grounded balls with the bases empty. Replace estimated catch reach and proximity to the base with measured glove contact, control, touches and tags for supported attempts. Feed the facts to [the existing rules](docs/rules-spec.md#55-tags-and-touching-bases). Continue loose balls, pickups, advances and subsequent throws in the same game.
+3. **Record and verify that play.** Preserve exact event times, movement and the geometry used in the [recording](docs/data-formats.md#53-tracks). Reproduce the attempt in Three.js and the inspector with the ruling hidden. Check both a real touch and a near miss against the visible surfaces. Preserve old saves and identify unavailable evidence.
+4. **Expand coverage.** Count every throw to first and document which cases still use an approximation. Extend to other approaches, backhands, short hops, covering fielders, relays and additional runners. Index the recorded plays by game, inning and pitch so an entire game can be inspected as coverage grows.
+
+**Acceptance checks for each live case**
 
 | Vary the throw while holding the starting situation fixed | What the test must be able to show |
 | --- | --- |
@@ -443,7 +463,7 @@ cargo test --locked -p bb_game --lib -- \
 | Reachable only by stepping off | The catch alone cannot retire the runner. The first baseman can still reach the bag again or tag the runner in time. |
 | Beyond his reach | A clean miss leaves the ball in flight. A glancing contact may deflect it without giving him possession. |
 
-**Check both sides of the play.** Vary reach, throwing side and arrival time. Include a foot that lifts just before control, and a foot that lands just after control. Compare the event log with recording on and off. Play the new recording with the score and ruling withheld from the movement code, then seek through the play. The glove, ball and both players' touches must still explain the decision.
+**Check both sides of the play.** Vary reach, throwing side and arrival time. Include a foot that lifts just before control and a foot that lands just after control. Verify identical game logs with recording on and off for the same build and inputs. Compare gameplay changes across builds using [both calibration sets](docs/rust-testing.md#when-gameplay-can-change). Explain changed outcomes from the physical evidence.
 
 **Implementation choices remain open.** The [body research](docs/research/body/README.md) covers joint ranges, segment dimensions and strength. D28 specifies what determines contact. It leaves the method for solving joint motion and the number of simulation bones open.
 
