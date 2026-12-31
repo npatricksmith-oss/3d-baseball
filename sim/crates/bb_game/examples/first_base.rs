@@ -1,18 +1,19 @@
 //! Run from sim/ with cargo run --locked -p bb_game --example first_base.
 //! Use -- --recording for the play inspector, or -- --json for the original array.
-use bb_game::live::first_base::{POCKET_RADIUS, Play, RIM_RADIUS, Trial};
+use bb_game::live::first_base::{POCKET_RADIUS, Play, RIM_RADIUS, Setup, Trial};
 use bb_math::Vec3;
 use bb_observe::Hand;
 use serde_json::{Value, json};
 
-fn trials() -> [(&'static str, Trial); 10] {
+fn trials() -> [(&'static str, Trial); 14] {
     let stretch = Trial {
         runner_distance: 9.4,
         ..Trial::default()
     };
     let step = Trial {
         wide: 2.25,
-        runner_distance: 12.0,
+        speed: 29.0,
+        runner_distance: 15.5,
         ..stretch
     };
     let mut quick = step;
@@ -25,6 +26,10 @@ fn trials() -> [(&'static str, Trial); 10] {
     };
     let mut mirrored = stretch;
     mirrored.player.throws = Hand::Right;
+    let routine = Trial {
+        wide: 1.4,
+        ..mirrored
+    };
     [
         ("Stretch · 1.95 m wide", stretch),
         (
@@ -39,14 +44,14 @@ fn trials() -> [(&'static str, Trial); 10] {
         (
             "Quicker feet · runner farther away",
             Trial {
-                runner_distance: 16.0,
+                runner_distance: 17.5,
                 ..quick
             },
         ),
         (
             "Same width · slower throw",
             Trial {
-                speed: 30.0,
+                speed: 25.0,
                 ..step
             },
         ),
@@ -66,10 +71,26 @@ fn trials() -> [(&'static str, Trial); 10] {
             },
         ),
         (
+            "Right-handed · straight throw",
+            Trial {
+                wide: 0.0,
+                ..mirrored
+            },
+        ),
+        ("Right-handed · glove side", mirrored),
+        (
             "Mirrored · 9 cm read error",
             Trial {
                 read_error: 0.09,
                 ..mirrored
+            },
+        ),
+        ("Straddle · 1.4 m wide", routine),
+        (
+            "Same throw · start on first",
+            Trial {
+                setup: Setup::OnBag,
+                ..routine
             },
         ),
     ]
@@ -82,8 +103,11 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
         .take_while(|&t| t < play.end())
         .collect();
     times.extend([f.crossing, f.runner_touch, play.end()]);
-    let events: Vec<_> = play
-        .footwork_events()
+    let mut moments: Vec<_> = play.footwork_events().collect();
+    moments.push((play.halfway(), "Ball halfway"));
+    moments.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let events: Vec<_> = moments
+        .into_iter()
         .map(|(t, label)| {
             times.push(t);
             json!({"t":t, "label":label})

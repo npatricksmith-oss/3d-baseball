@@ -21,6 +21,12 @@ python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.
 
 ## Follow one play
 
+To see the change in footwork, choose **Right-handed · straight throw**, then **Right-handed · glove side**. Use the overhead view and jump to **Pivot taps first**, **Lead foot lifts** and **Lead foot plants**. Compare the tap location and the direction of the step. Jump to **Glove plane** to see how much of the reach was complete when the ball arrived.
+
+Compare **Straddle · 1.4 m wide** and **Same throw · start on first**. Jump to **Ball halfway**, then **Lead foot lifts**. The ball slows down in flight, so it passes the halfway point before half the flight time has elapsed. Only the straddling fielder needs a tap.
+
+To see how the same throw can lead to different calls, try the following sequence.
+
 1. Compare **Step across** with **Same throw · quicker feet**. Both receivers make the same read. The second player has a higher lateral acceleration limit. Choose **Play through** to watch the attempts in order.
 2. Leave the call hidden. Jump to the glove plane and check the offset. When the ball enters the pocket, step forward to control. A glancing blow can change the flight without giving the player possession.
 3. Turn on **Show center of mass**. Watch the feet from overhead, then drag to a low angle to see a shoe lift. The load display shows the model's estimate of which leg is supporting the body. A planted shoe can carry zero weight and still touch the bag.

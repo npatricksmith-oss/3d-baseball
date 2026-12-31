@@ -30,10 +30,19 @@ const RECEIVE_X: f64 = -0.40;
 /// Estimated time between entering the pocket and control.
 const CLOSE_S: f64 = 0.025;
 
+/// Both ready positions precede the read. A receiver who sets a foot
+/// early can stride directly, but has already chosen his pivot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setup {
+    Straddle,
+    OnBag,
+}
+
 /// Sweep a narrow slice of the game: one fair grounder, overhand throw
 /// from across the diamond, no tag, no other runners or fielders.
 #[derive(Clone, Copy, Debug)]
 pub struct Trial {
+    pub setup: Setup,
     pub player: FielderAttrs,
     pub arm_scale: f64,
     /// Distance to the glove side of first at the plane of the bag, m.
@@ -49,6 +58,7 @@ pub struct Trial {
 impl Default for Trial {
     fn default() -> Self {
         Self {
+            setup: Setup::Straddle,
             player: FielderAttrs {
                 throws: bb_observe::Hand::Left,
                 ..FielderAttrs::average(2)
@@ -202,7 +212,13 @@ impl Trial {
         let arrival = first_true(read, predicted.last().t, |t| {
             predicted.at(t).0.x >= RECEIVE_X
         });
-        let mut motion = Motion::new(body, predicted.at(arrival).0, &self.player)?;
+        let mut motion = Motion::new(
+            body,
+            predicted.at(arrival).0,
+            arrival,
+            &self.player,
+            self.setup,
+        )?;
 
         // The receiving face is perpendicular to X for this cross-diamond
         // drill. The ball crosses it once. Score the transverse offset in
@@ -226,7 +242,7 @@ impl Trial {
             Contact::Miss
         };
         let control = (contact == Contact::Pocket).then_some(crossing + CLOSE_S);
-        motion.finish(crossing, control);
+        motion.finish(crossing, control, &self.player)?;
         // Follow loose balls over the real infield through the runner's
         // touch. Keep the original release on a miss, including its spin.
         let loose = if contact == Contact::Pocket {
@@ -276,7 +292,7 @@ impl Trial {
         if bag_gap(runner.shoe(runner_touch), RUNNER_SHOE, true) > 0.0 {
             return None;
         }
-        let (leave, back) = motion.bag_contacts();
+        let (tap, leave, back) = motion.bag_contacts();
         let foot_gap = match control {
             Some(t) => Some(motion.gap(&motion.pose(t)?)),
             None => None,
@@ -285,7 +301,7 @@ impl Trial {
             if foot_gap == Some(0.0) {
                 Some(t)
             } else {
-                back.filter(|at| *at >= t)
+                tap.into_iter().chain(back).find(|at| *at >= t)
             }
         });
         let out = ruling::force_out(runner_touch, defender_touch);
@@ -314,6 +330,14 @@ impl Trial {
 }
 
 impl Play {
+    /// Diagnostic only. Half the horizontal distance from release to
+    /// the receiving plane, including the actual deceleration of the ball.
+    pub fn halfway(&self) -> f64 {
+        first_true(0.0, self.facts.crossing, |t| {
+            self.flight.at(t).0.x >= (RECEIVE_X - THROW_DISTANCE) * 0.5
+        })
+    }
+
     /// Physical milestones for inspection. Omit steps beyond the recording.
     pub fn footwork_events(&self) -> impl Iterator<Item = (f64, &'static str)> + '_ {
         self.motion.events().filter(|(t, _)| *t <= self.end())

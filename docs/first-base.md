@@ -8,7 +8,7 @@ This [Rust experiment](../sim/crates/bb_game/src/live/first_base.rs) starts at r
 
 ## Run the comparison
 
-From `sim/`, run the [example](../sim/crates/bb_game/examples/first_base.rs) to print ten races. The second command writes a diagnostic trace for inspection. The third checks the movement, contacts and calls alongside the two existing first-base tests.
+From `sim/`, run the [example](../sim/crates/bb_game/examples/first_base.rs) to print fourteen races. The second command writes a diagnostic trace for inspection. The third checks the movement, contacts and calls alongside the two existing first-base tests.
 
 ```sh
 cargo run --locked -p bb_game --example first_base
@@ -32,12 +32,25 @@ cargo test --locked -p bb_game --lib -- body:: first_base:: \
 
 ## Phase 2 · Footwork and recovery
 
-How quickly can a fielder move his weight without sliding a planted foot? The [footwork model](../sim/crates/bb_game/src/live/first_base/footwork.rs) starts with both feet down. The player tries a reach, considers a shuffle if he expects to fall short and opens his stance again if needed. The read determines the plan. The actual throw and the runner’s arrival remain unknown to the planner.
+The straddle and tap come from ZONED Sports Academy’s [How to teach first base footwork](https://www.youtube.com/watch?v=J_pHQeIWgsM). Compare these moments with the right-handed throws in the inspector.
 
+| Video | What to watch | Rust drill |
+| --- | --- | --- |
+| [0:30–0:39](https://www.youtube.com/watch?v=J_pHQeIWgsM&t=30s) | Both heels set near corners, ready to move either way. | Both soles start on the dirt along the infield edges. The receiver picks his setup before reading the throw. |
+| [0:45–0:49](https://www.youtube.com/watch?v=J_pHQeIWgsM&t=45s) | The right foot taps toward the middle, then the left strides forward. | A straight throw keeps the pivot near the middle of the infield side. |
+| [0:51–0:54](https://www.youtube.com/watch?v=J_pHQeIWgsM&t=51s) and [1:15–1:16](https://www.youtube.com/watch?v=J_pHQeIWgsM&t=75s) | The right foot replaces toward the left heel as the left foot strides out to the glove side. | A wider read moves the tap toward the lead heel. The pivot takes the load before the lead foot swings. A left-handed thrower mirrors the exchange. |
+| [1:00–1:08](https://www.youtube.com/watch?v=J_pHQeIWgsM&t=60s) | The small tap leaves room for the runner. | The pivot holds the infield side. The runner aims for the outside half of first. |
+
+The first coach demonstrates the sequence without a ball. In the Athletics’ [Skills Lesson: First Base Footwork](https://www.youtube.com/watch?v=fAiEyJOaRbg), Bobby Crosby shows two valid starts ([0:10–0:23](https://www.youtube.com/watch?v=fAiEyJOaRbg&t=10s)). The drill supports both. With `Setup::OnBag`, the throwing-side foot starts on first and the glove-side foot can stride directly. With `Setup::Straddle`, the receiver can choose his pivot after reading the throw.
+
+[Crosby recommends waiting until about halfway](https://www.youtube.com/watch?v=fAiEyJOaRbg&t=53s) before striding to a routine throw. In the [glove-side example at 1:04](https://www.youtube.com/watch?v=fAiEyJOaRbg&t=64s), the ball enters the pocket as the lead foot settles. This is a coaching cue. The example uses a short toss and cannot establish exact times for a throw across the diamond. In the inspector, **Ball halfway** marks half the horizontal distance from release to the receiving plane. It is a diagnostic. A badly wide throw can require an earlier step to chase it down.
+
+- **Timing.** The [footwork model](../sim/crates/bb_game/src/live/first_base/footwork.rs) uses the predicted flight to plan for the ball to arrive 94% of the way through the last stride, while the hand is still moving. When time allows, the receiver lowers his hips and presents his glove with both feet down before stepping. A rushed read still costs the full movement time. The planner never sees the true crossing or the runner’s arrival.
+- **Reach.** A tap and a stride share a single weight transfer. If the predicted ball is beyond a planted reach, the receiver takes a shorter first step, shuffles off first and opens his stance again if needed. Rust tests the instantaneous shoe and pocket positions even when the ball gets there mid-step.
 - **Support.** The [centre of mass estimate](../sim/crates/bb_game/src/body/balance.rs) weights the moving body segments using de Leva's mass fractions. At rest the projection along the line between the feet gives a weight split. Each step allows time to unload the moving foot, gives it zero load in the air and transfers weight back after landing. The support bar shows this planned split. The bag check uses the sole geometry independently.
 - **Travel.** The pelvis moves even while both shoes are down. The knees flex through the stride and the pelvis compensates for the moving limbs. A smooth lateral transfer of distance `d` over time `T` has planned peak speed `1.5 d/T` and peak acceleration `6 d/T²`. Each player's speed and lateral acceleration constrain this time. Lateral acceleration represents available force per unit of body mass.
-- **Rate limits.** The duration also allows time for the shoe to swing and for both elbows and knees to bend. Rust samples the joint angles over 256 intervals along the intended movement. It budgets 5% more than the minimum time needed to keep the sampled angular rates within their limits. These are sampled estimates. They do not establish a continuous speed bound.
-- **Recovery.** When the glove closes, the fielder finishes the stride already under way, plants and brakes. A stride begun during closure counts as committed. After both control and completion of that stride he takes 60 ms to prepare to push back. A miss also completes the committed stride. A subsequent pickup is outside the drill.
+- **Rate limits.** The duration also allows time for the shoe to swing and for both elbows and knees to bend. Rust samples joint angles over 256 intervals along the intended movement and subdivides changing intervals near full extension into 64 parts. It budgets 5% more than the minimum time needed to keep the sampled angular rates within their limits. These are sampled estimates. They do not establish a continuous speed bound.
+- **Recovery.** When the glove closes, the fielder finishes the stride already under way, plants and brakes. A stride begun during closure counts as committed. After both control and completion of that stride he takes 60 ms to prepare to push back. He regains a balanced stance while keeping the pivot on first. A miss also completes the committed stride. A subsequent pickup is outside the drill.
 
 ## Estimates and limits
 
@@ -46,6 +59,6 @@ The starting proportions scale [de Leva's male segment lengths](research/body/4-
 - Elbows flex 4–145°, knees 5–135° and the trunk leans up to 30°. Hip and shoulder spacing, footwork and the 10.5 cm wrist-to-pocket offset are provisional. Provisional limits are 720°/s for knees, 1,000°/s for elbows and 5.5 m/s for sideways shoe travel.
 - Load transfer, stride depth and recovery delay are estimates. The model does not yet solve muscle torques, friction, falls or whole-body collisions. The receiver has one return route. The runner has a single shoe on a timed approach. The bag measures 18 inches square and 3 inches high.
 - The glove face points toward the thrower throughout the exercise. Pocket contact leads to control after 25 ms. The live glove model uses 15% restitution normal to the rim in the moving glove’s frame. Glove closure, grip loss and ball spin on impact still need measurements.
-- This test covers glove-side throws in the air and the force at first. Tags, scoops, a second pickup, interference and other fielders are outside it. The JSON is a diagnostic export. The game's replay format is unchanged.
+- This test covers straight and glove-side throws in the air and the force at first. Backhands, wrist rotation, tags, short-hop picks, a second pickup, interference and other fielders are outside it. The JSON is a diagnostic export. The game's replay format is unchanged.
 
 Before using the model in games, compare the [current checks and physical contacts](../PLAN.md#14-roadmap) on actual fielding attempts, including failures. Verify that the saved motion alone explains each touch and that the same simulation runs with recording off.

@@ -863,7 +863,7 @@ function explain() {
     const amount = (gap < 1 ? 'less than 1' : gap.toFixed(0)) + ' ms';
     if (gap === 0) $('desc').textContent = 'Both reach first at the same time.';
     else if (play.force > play.catch) {
-      $('desc').textContent = 'The fielder caught the ball off first and got back ' +
+      $('desc').textContent = 'The fielder caught the ball off the bag and touched first ' +
         amount + (delta > 0 ? ' before the runner.' : ' after the runner.');
     } else {
       $('desc').textContent = 'The fielder secured the ball on first ' +
