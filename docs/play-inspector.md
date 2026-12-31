@@ -19,6 +19,16 @@ To inspect an existing recording, open [the empty inspector](../analysis/play-in
 python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.html
 ```
 
+## Compare a game throw
+
+Build the [Phase 5 recording](first-base.md#phase-5--throws-from-exhibition-games) to inspect throws from exhibition games. The selector names the seed, inning, pitch and thrower. Find the same entry using `inspectorPlay` in the per-throw report. The moving skeletons and all jump buttons show the physical attempt. There is no measured live-game skeleton to overlay.
+
+1. Stop at **Ball passes glove** or **Glove plane**. Check the ball's offset from the centre of the moving pocket. On a catch, step ahead to check control and the nearest shoe.
+2. Press **Show call**. The table compares the game's evidence with the physical attempt, both timed from release. A dash means the event was absent. A live out can end the race before the runner gets a touch. A loose ball means no out on this attempt. A later pickup lies outside the comparison.
+3. Check how far the initial observation was off, how the game's estimate changed and whether correcting the first observation alone changes the physical result. The exact-look result is a second calculation. Revealing it leaves the motion on screen unchanged. Changing throws hides the call again.
+
+The optional `comparison` object on each play contains the row from the [throw report](first-base.md#what-the-comparison-measures) before its file-specific index is assigned. It adds no joint samples, and game times can fall beyond the recorded motion. Unsupported attempts are listed in the report only.
+
 ## Follow one play
 
 Choose **Right-handed · straight throw** (play 10). The side view shows the forward stride. At **Glove plane**, compare the glove with the lead toe and check that the pivot still touches first. Compare **Right-handed · glove side** from overhead. If you set the camera yourself, the inspector keeps your angle across plays.
@@ -49,7 +59,7 @@ The [first-base guide](first-base.md) explains the body model, equipment and tim
 
 ## What a recording contains
 
-The [exporter](../sim/crates/bb_game/examples/first_base.rs) writes a versioned JSON object with `format` set to `3d-baseball/play-inspector`, `version` set to `1`, a `title` and an ordered `plays` array. The original `--json` array also opens. Older traces without balance information keep their original poses and omit the load display.
+The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) writes a versioned JSON object with `format` set to `3d-baseball/play-inspector`, `version` set to `1`, a `title` and an ordered `plays` array. The original `--json` array also opens. Older traces without balance information keep their original poses and omit the load display.
 
 - Each `first-base` play carries its own settings, event times and frames. Coordinates are metres relative to the middle of first, with +Z up. The clock starts at release. The fields `closest`, `catch` and `force` refer to the glove plane crossing, secure control and the first overlap of possession and bag contact. A missing event has a null time. If the throw strikes the runner, `ballContact` and `closest` give the impact time, `ballPart` names the part struck and `minGap` measures the pocket distance then. On a clean miss without a nearby face crossing, `closest` is the pass at glove depth. The separate `out` field is used only to reveal the call.
 - `read` records the judgment before the play unfolds. `SafeReach`, `RunnerInWay`, `BeyondReach` and `LatePlant` describe the predicted stretch. `Drill` marks a comparison with the safety read disabled. `intercept` and `breakTime` identify a charge down the line. `swipe` starts the attempt. `tag` and `tagPoint` record actual contact in time and space. Older recordings can omit these fields.
@@ -60,7 +70,7 @@ The [exporter](../sim/crates/bb_game/examples/first_base.rs) writes a versioned 
 
 ## Path to a whole game
 
-Today's league saves and Three.js recordings lack this joint and support evidence. They cannot be opened as first-base traces. The inspector already navigates an ordered collection of plays. For a played game, the live simulator will need to emit the same evidence for each active player, identify the inning, at-bat and play, and preserve field coordinates and game time. A game index can then load the selected play on demand. Older recordings should identify unavailable evidence explicitly.
+Today's league saves and Three.js recordings lack this joint and support evidence. They cannot be opened as first-base traces. The inspector can navigate supported first-base comparisons from multiple games. For a played game, the live simulator will need to emit the same evidence for each active player, identify the inning, at-bat and play, and preserve field coordinates and game time. A game index can then load the selected play on demand. Older recordings should identify unavailable evidence explicitly.
 
 ## Check the tool
 

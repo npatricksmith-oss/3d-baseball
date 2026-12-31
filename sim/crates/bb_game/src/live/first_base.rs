@@ -18,7 +18,9 @@ use super::{POCKET, RIM, THROW_CATCH_Z, THROW_RELEASE_Z, stretch_at_height, stre
 use crate::body::{Pose, Skeleton};
 use crate::play::{FielderAttrs, base_pos};
 use bb_math::{Vec3, m};
-use bb_physics::ground::{BallPath, Field, batted_path_dt};
+use bb_physics::ground::{
+    BallPath, Field, WallContact, batted_path_dt, over_the_wall, wall_contact,
+};
 use bb_physics::throw::{THROW_DT, fly_throw, solve_throw, throw_frame, throw_state};
 use bb_physics::{BallState, FlightEnv, Trajectory};
 
@@ -243,19 +245,32 @@ fn first_true(mut lo: f64, mut hi: f64, test: impl Fn(f64) -> bool) -> f64 {
 }
 
 impl Trial {
+    fn receiver(&self) -> Result<Skeleton, &'static str> {
+        if !(0.1..=0.65).contains(&self.player.reaction) {
+            return Err("read time outside drill");
+        }
+        if !(50.0..=150.0).contains(&self.runner_mass)
+            || !(50.0..=150.0).contains(&self.fielder_mass)
+        {
+            return Err("mass outside drill");
+        }
+        if !(0.0..=0.55).contains(&self.runner_lane)
+            || !(4.0..=11.0).contains(&self.runner_speed)
+            || !(0.5..=4.0).contains(&(self.runner_distance / self.runner_speed))
+        {
+            return Err("runner approach outside drill");
+        }
+        Skeleton::new(self.player.height, self.arm_scale, self.player.throws)
+            .ok_or("receiver dimensions outside drill")
+    }
+
     /// The lab models chest-high throws reaching the plane of first on
     /// the fly. Reject inputs outside the supported exercise.
     pub fn run(self) -> Option<Play> {
-        let body = Skeleton::new(self.player.height, self.arm_scale, self.player.throws)?;
+        let body = self.receiver().ok()?;
         if !(0.0..=5.0).contains(&self.wide)
             || !(20.0..=42.0).contains(&self.speed)
             || !(-0.5..=0.5).contains(&self.read_error)
-            || !(0.1..=0.65).contains(&self.player.reaction)
-            || !(50.0..=150.0).contains(&self.runner_mass)
-            || !(50.0..=150.0).contains(&self.fielder_mass)
-            || !(0.0..=0.55).contains(&self.runner_lane)
-            || !(4.0..=11.0).contains(&self.runner_speed)
-            || !(0.5..=4.0).contains(&(self.runner_distance / self.runner_speed))
         {
             return None;
         }
@@ -282,6 +297,81 @@ impl Trial {
             w: state.w,
         };
         let predicted = fly_throw(&env, seen, read, 5.0);
+        self.resolve(&env, &Field::default(), body, flight, predicted)
+    }
+
+    /// Compare a set receiver's attempt against an actual throw. Both the
+    /// released flight and his observation use sim axes relative to first.
+    /// Times start at release and `player.reaction` is the time of `seen`.
+    /// The lab's aim, speed and read error play no part in this attempt.
+    ///
+    /// The supplied flight must cover the uninterrupted throw to its first
+    /// ground or wall contact (the stop codes of `fly_throw_in`). Unsupported
+    /// plays are exclusions from the comparison, never recorded as misses.
+    pub fn run_with_flight(
+        self,
+        env: &FlightEnv,
+        field: &Field,
+        flight: Trajectory,
+        seen: BallState,
+    ) -> Result<Play, &'static str> {
+        let body = self.receiver()?;
+        let read = self.player.reaction;
+        let finite = |s: BallState| [s.r, s.v, s.w].iter().all(|v| v.norm_sq().is_finite());
+        if flight.knots.len() < 2
+            || flight.first().t != 0.
+            || flight
+                .knots
+                .iter()
+                .any(|k| !k.t.is_finite() || !finite(k.s))
+            || flight.knots.windows(2).any(|pair| pair[1].t <= pair[0].t)
+        {
+            return Err("invalid flight");
+        }
+        // The stance faces -X. Oblique throws work provided the ball
+        // advances through the receiving plane before it hits the ground.
+        if flight.knots.iter().any(|k| k.s.v.x <= 0.) {
+            return Err("unsupported throw direction");
+        }
+        if flight.last().s.r.x < 0. {
+            return Err(match flight.stop {
+                Some(0) => "short hop",
+                _ => "flight ends before first",
+            });
+        }
+        if read >= flight.last().t || flight.at(read).0.x >= RECEIVE_X {
+            return Err("late look");
+        }
+        if !finite(seen) || seen.v.x <= 0. || seen.r.x >= RECEIVE_X || seen.r.z <= env.ball.radius {
+            return Err("unsupported observation");
+        }
+        let predicted = fly_throw(env, seen, read, 5.0);
+        if predicted.last().s.r.x < 0. {
+            return Err("read falls short");
+        }
+        // A small cross-body adjustment is possible on a straight throw.
+        // Beyond half a bag on his throwing side he needs a backhand [E].
+        // Only his read determines the attempted route. A ball that actually
+        // passes farther to that side can still get by him.
+        let at = first_true(read, predicted.last().t, |t| {
+            predicted.at(t).0.x >= RECEIVE_X
+        });
+        if predicted.at(at).0.dot(body.lateral()) < -HALF_BAG {
+            return Err("backhand read");
+        }
+        self.resolve(env, field, body, flight, predicted)
+            .ok_or("unsupported motion")
+    }
+
+    fn resolve(
+        self,
+        env: &FlightEnv,
+        field: &Field,
+        body: Skeleton,
+        flight: Trajectory,
+        predicted: Trajectory,
+    ) -> Option<Play> {
+        let read = self.player.reaction;
         let arrival = footwork::arrival(&body, &predicted, read, self.setup)?;
         let mut runner = Approach::new(&self)?;
         let (mut motion, arrival) = Motion::choose(body, &self, &predicted, arrival, &runner)?;
@@ -319,56 +409,40 @@ impl Trial {
             block,
         } = reception;
         let (p, v) = flight.at(crossing);
-        // Follow loose balls over the real infield through the runner's
-        // touch. Keep the original release on a miss, including its spin.
+        // A clean miss leaves the entire supplied flight intact. Start the
+        // loose path at its end, or at the first real change of velocity.
         let mut rebounds = Vec::new();
         let loose = if contact == Contact::Pocket {
             None
+        } else if contact == Contact::Miss && block.is_none() {
+            let end = flight.last();
+            Some(loose_path(env, field, end.s, end.t, flight.stop == Some(1)))
         } else {
-            let (mut free, mut start) = if let Some(b) = block {
-                (
-                    BallState {
-                        r: p,
-                        v: b.velocity,
-                        w: state.w,
-                    },
-                    crossing,
-                )
-            } else if contact == Contact::Rim {
-                (
-                    BallState {
-                        r: p,
-                        v: glove.deflect(&motion, crossing, p, v)?,
-                        w: state.w,
-                    },
-                    crossing,
-                )
-            } else {
-                (state, 0.0)
+            let mut start = crossing;
+            let mut free = BallState {
+                r: p,
+                v: match block {
+                    Some(b) => b.velocity,
+                    None => glove.deflect(&motion, crossing, p, v)?,
+                },
+                w: spin_at(env, &flight, crossing),
             };
             if block.is_some() {
                 // Follow the next adjacent surfaces for up to 100 ms. Use
                 // a separate flight on each side of a velocity discontinuity.
                 for _ in 0..4 {
-                    let arc = fly_throw(&env, free, start, (crossing + 0.10 - start).max(0.));
+                    let arc = fly_throw(env, free, start, (crossing + 0.10 - start).max(0.));
                     let Some(next) = ball_body::rebound(&runner, &arc) else {
                         break;
                     };
                     start = next.at;
                     free.r = arc.at(start).0;
                     free.v = next.velocity;
+                    free.w = spin_at(env, &arc, start);
                     rebounds.push((start, arc));
                 }
             }
-            free.r += base_pos(1);
-            Some(batted_path_dt(
-                &env,
-                &Field::default(),
-                free,
-                start,
-                THROW_DT,
-                |_, _| (0.0, 0.0),
-            ))
+            Some(loose_path(env, field, free, start, false))
         };
         let runner_touch = runner.touch();
         if bag_gap(
@@ -433,13 +507,33 @@ impl Trial {
     }
 }
 
+/// The flight interpolant returns position and velocity. Take spin from
+/// the latest knot with the same fractional step as a flight event.
+fn spin_at(env: &FlightEnv, flight: &Trajectory, t: f64) -> Vec3 {
+    let i = flight.knots.partition_point(|k| k.t <= t);
+    let k = flight.knots[i - 1];
+    env.step(&k.s, t - k.t).w
+}
+
+fn loose_path(env: &FlightEnv, field: &Field, mut free: BallState, t: f64, wall: bool) -> BallPath {
+    free.r += base_pos(1);
+    if wall {
+        match wall_contact(field, free, &env.ball).0 {
+            WallContact::Carom(after) => free = after,
+            WallContact::Out => return over_the_wall(env, field, free, t),
+        }
+    }
+    batted_path_dt(env, field, free, t, THROW_DT, |_, _| (0.0, 0.0))
+}
+
 impl Play {
     /// Diagnostic only. Half the horizontal distance from release to
     /// the receiving plane, including the actual deceleration of the ball.
     pub fn halfway(&self) -> f64 {
-        let halfway_x = (self.flight.at(self.facts.crossing).0.x - THROW_DISTANCE) * 0.5;
+        let release = self.flight.first().s.r;
+        let to_glove = (self.flight.at(self.facts.crossing).0 - release).reject(Vec3::Z);
         first_true(0.0, self.facts.crossing, |t| {
-            self.flight.at(t).0.x >= halfway_x
+            (self.flight.at(t).0 - release).dot(to_glove) >= to_glove.norm_sq() * 0.5
         })
     }
 
@@ -481,7 +575,8 @@ impl Play {
         let pose = self.motion.pose(t)?;
         let on_bag = self.motion.on_bag(&pose);
         let held = self.facts.control.is_some_and(|c| t >= c);
-        let ball = if t < self.facts.crossing {
+        let untouched = self.facts.contact == Contact::Miss && self.facts.ball_part.is_none();
+        let ball = if t <= self.facts.crossing || (untouched && t <= self.flight.last().t) {
             self.flight.at(t).0
         } else if let Some((_, arc)) = self.rebounds.iter().find(|(end, _)| t < *end) {
             arc.at(t).0

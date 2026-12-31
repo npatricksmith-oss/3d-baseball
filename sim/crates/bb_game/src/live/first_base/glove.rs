@@ -90,6 +90,15 @@ impl Glove {
         flight: &Trajectory,
     ) -> Option<(f64, f64, Contact)> {
         let offset = |t: f64| Some(flight.at(t).0 - motion.pose(t)?.pocket);
+        // A clamped sample at takeoff or landing is not a crossing. The
+        // drill follows the ball from in front of the mitt through its X.
+        if self.reaction < flight.first().t
+            || self.reaction >= flight.last().t
+            || offset(self.reaction)?.x > -RIM
+            || offset(flight.last().t)?.x < 0.
+        {
+            return None;
+        }
         let at_x = |x| {
             first_true(self.reaction, flight.last().t, |t| {
                 offset(t).is_some_and(|d| d.x >= x)

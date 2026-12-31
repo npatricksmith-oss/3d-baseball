@@ -2,11 +2,11 @@
 
 The first baseman judges whether he can safely catch the throw with a foot on first. If he cannot, he comes off the bag to save the throw. To get the batter out he needs control and either a touch of first or a tag on the runner before the runner reaches first.
 
-This [Rust experiment](../sim/crates/bb_game/src/live/first_base.rs) starts at release on a fair grounder. It runs separately from league games, saved plays and the Three.js viewer. It is the first test of the [physical player model](../PLAN.md#0-purpose).
+This [Rust experiment](../sim/crates/bb_game/src/live/first_base.rs) starts at throw release. [Phase 5](#phase-5--throws-from-exhibition-games) compares the model with actual first-base attempts from simulated games. The official game, saved plays and Three.js viewer still use the existing live decisions. It is the first test of the [physical player model](../PLAN.md#0-purpose).
 
 **[Open the play inspector](play-inspector.md)** to watch the footwork in slow motion, follow estimated weight transfer and judge the race with the ruling hidden. Run `python3 bin/play_inspector.py` from the repository root to build an offline page with the current Rust plays.
 
-## Run the comparison
+## Run the original drills
 
 From `sim/`, run the [example](../sim/crates/bb_game/examples/first_base.rs) to print 28 races. The second command writes a diagnostic trace for inspection. The third checks the movement, contacts and calls alongside the two existing first-base tests.
 
@@ -84,6 +84,44 @@ Plays 18–25 and 28 deliberately disable the safety read (`protect_lane: false`
 | 22 and 23 | Increasing the runner's mass from 85 to 104 kg leaves the approach and contact instant unchanged. Compare the two trunk deflections and the recovery times. |
 | 18–20 | A tall receiver chasing the throw meets a fast runner. Check which part touches first as the read and setup change. |
 | 21, 24 and 25 | Compare a ball striking the runner with a throw that gets through. In 25 a faster runner starts farther back with the same scheduled arrival. Watch the receiver secure the ball off first, make contact and return. |
+
+## Phase 5 · Throws from exhibition games
+
+Run this from the repository root. Choose a new recording filename each time. The [comparison](../sim/crates/bb_game/examples/first_base_compare.rs) uses generated clubs and their players, including substitutions, in the ordinary pitch-by-pitch game. It writes one JSON line per live throw directed to first, plus a smaller collection of inspectable plays. The totals and the time spent evaluating the attempts go to stderr.
+
+```sh
+(cd sim && cargo run --locked --release -p bb_game --example first_base_compare -- \
+  --seed 0 --games 24 --verify --recording /tmp/first-games.json) > /tmp/throws.jsonl
+python3 bin/play_inspector.py --input /tmp/first-games.json --output /tmp/first-games.html
+```
+
+Open the page, pick a throw, then press **Show call**. The moving players belong to the physical model. The **Game** column comes from the actual game. Use the [inspector guide](play-inspector.md#compare-a-game-throw) for the timing and the missing events.
+
+- Seeds are consecutive, starting at the literal seed supplied. The default is one game on seed 0. Use `--average-players` for the seed-only game and the drill's default masses and runner height.
+- Omit `--recording` for analysis alone. With a recording, `--differences-only` and `--limit 10` filter clips only. The report still includes every release. If nothing matches, the command reports that and creates no recording. A missing pose gets a `recordingError` and no clip.
+- `--verify` also plays each game with capture off and with both capture and regular recording on. It compares the complete logs and digests in all three modes, and the per-throw reports in both capture modes. This triples the game count.
+- Identify an attempt by `seed`, zero-based pitch `play` and one-based `throw` within that play, counting throws to all bases. `inspectorPlay` is the one-based entry in this recording. World positions are in metres, velocities in m/s and spin in rad/s. `release` is on the play clock. All other event times are in seconds from that release.
+
+### What the comparison measures
+
+1. **Capture the attempt.** An opt-in [trace](../sim/crates/bb_game/src/live/first_base_trace.rs) copies the executed throw, park, weather, receiving player and runner state. It takes the first noisy ball observation after the receiver's reaction delay. The game's subsequent estimates of where the ball will pass first are evidence for the report. The model never sees the later estimates or the official call. The alternate play used to diagnose sun glare is excluded.
+2. **Check the starting situation.** The [comparison](../sim/crates/bb_game/src/live/first_base_trace/compare.rs) takes a direct first throw after a fair ball has grounded, with the bases empty at the pitch, the batter still forced and the first baseman covering. He must already meet the live stretch test at release, within 60 cm of first and moving at most 1 m/s. A set receiver starts in the drill's straddle facing −X. Live play has no measured shoe positions. Short hops, reads needing a backhand in that stance and other unsupported motions get an explicit exclusion reason. The first failed check determines the category. No outcome is used to select attempts.
+3. **Replay the flight.** Translate the game's unimpeded trajectory to first and start its clock at release. Keep its direction, velocity and spin. Plan the reach from the first raw observation and estimated spin. The game instead weighs observations against typical throws and repeatedly updates its estimate. The physical trial measures glove contact directly and omits the game's random glove error. Roughness after a loose ball lands is omitted.
+4. **Estimate the sprint.** The release comes before the current tick's runner movement. Advance that elapsed tick using his speed and acceleration, then use a straight sprint at the constant speed that gives the same estimated time remaining. His lane and dimensions feed the stride and collision model. His eventual arrival in the game plays no part. A small timing difference can reflect the tick, stance or stride approximation.
+5. **Compare the evidence.** From this release until the next throw, match possession, a held touch or tag, and the batter's touch to the correct players. An out needs a matching first-base call at the deciding fact's time. An earlier runner touch settles the race in his favour. Missing evidence stays unresolved. The live game can award control and a force together using its reach and proximity tests. The model needs a pocket catch, closure, and a held sole touch or tag in time.
+6. **Check sensitivity.** Repeat the same physical attempt with the actual position and velocity at the first observation, keeping its time, estimated spin, runner, flight and movement limits fixed. The `exact` result helps identify sensitivity to that look. It can be a miss or a different exclusion (`exactSkipped`). It does not simulate the live player's repeated reads.
+
+`status` is `agree`, `game_only_out`, `model_only_out`, `unresolved` or `unsupported`. Agreement concerns an out on this attempt. A loose ball leaves the rest of the play open. Look at `physical.reason`, the ball-to-pocket offset, the sole gap at control, and the separate times for the force, swipe, tag and runner. In `gameEstimates`, each `side` is the live estimate of horizontal displacement from first across the throw. The separate `gloveSideM` measures signed lateral offset where the actual ball crosses the plane X = 0 relative to first. The two measurements have different axes on oblique throws.
+
+### First sample after #1132
+
+In 24 exhibition games on seeds 0–23, 393 throws went to first. Of those, 25 were subsequent throws, 114 had other runners and 12 went to another covering player. Of 242 remaining releases, 202 had a receiver still approaching or braking. Of the 40 set starts, 19 required a backhand from the fixed stance, 3 came from an unsupported direction, 1 hopped short and 1 had no supported motion.
+
+The game credited an out on all 16 comparable throws. The model made one out and missed the glove 15 times. With an exact first look, six of those misses became outs, three stayed misses and six required a backhand. The one original catch became a rim deflection. The game made 16–54 estimates per throw. In five model attempts the players collided after the ball passed the glove. These are observations from a small, selected sample. They cannot estimate a league catch rate or tell us how many official calls are wrong.
+
+Try throw 3 (seed 8, play 61). The game credited control and a force together at 1.050 s. The physical attempt missed by a 54.1 cm centre-to-centre offset, then the players collided. With an exact first observation the receiver made the out. Compare throw 11 (seed 18, play 13). Both credited the out, with the model securing it 73 ms later. The sample numbers refer to this build and can change as the simulation evolves.
+
+The next comparisons should start from the receiver's actual approach velocity and orientation, model braking and the plant, and update the player's estimate while the ball is in flight. Check the same population again, including newly supported attempts and loose balls. Keep the game as a reference until the physical receiver can continue play after a miss.
 
 ## Estimates and limits
 

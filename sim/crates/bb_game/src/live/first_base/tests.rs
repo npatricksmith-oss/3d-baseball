@@ -1,5 +1,173 @@
 use super::*;
 use bb_observe::Hand;
+use bb_physics::throw::fly_throw_in;
+
+// Release away from the drill line, in the actual park. Only positions
+// change origin. Keep the world velocity, spin, air and bag orientation.
+fn oblique_throw(env: &FlightEnv, field: &Field, height: f64) -> Trajectory {
+    let from = Vec3::new(-30.5, 6., 1.71);
+    let line = Vec3::new(30.5, -5.6, 0.);
+    let speed = 31.;
+    let launch = solve_throw(&throw_frame(env, line), from.z, height, line.norm(), speed).unwrap();
+    let state = throw_state(from + base_pos(1), line, speed, launch.elev);
+    let mut flight = fly_throw_in(env, field, state, 0., 5.);
+    for knot in &mut flight.knots {
+        knot.s.r -= base_pos(1);
+    }
+    flight
+}
+
+#[test]
+fn same_look_plans_the_same_reach_on_different_actual_flights() {
+    let env = FlightEnv {
+        wind: Vec3::new(3., -1., 0.),
+        ..FlightEnv::default_env()
+    };
+    let field = Field::default();
+    let trial = Trial {
+        runner_distance: 22.,
+        // These generator inputs must be irrelevant to a supplied throw.
+        speed: 15.,
+        wide: -2.,
+        read_error: 0.7,
+        ..Trial::default()
+    };
+    let read = trial.player.reaction;
+    let low = oblique_throw(&env, &field, 1.12);
+    let high = oblique_throw(&env, &field, 1.78);
+    let (r, v) = low.at(read);
+    let seen = BallState {
+        r,
+        v,
+        w: spin_at(&env, &low, read),
+    };
+    let got = trial
+        .run_with_flight(&env, &field, low.clone(), seen)
+        .unwrap();
+    let missed = trial
+        .run_with_flight(&env, &field, high.clone(), seen)
+        .unwrap();
+    assert_eq!(got.facts.contact, Contact::Pocket);
+    assert!(got.facts.control.is_some() && got.facts.defender_touch.is_some());
+    assert_eq!(missed.facts.contact, Contact::Miss);
+    assert!(missed.facts.control.is_none() && missed.facts.ball_part.is_none());
+    let before = got.facts.crossing.min(missed.facts.crossing) - 0.001;
+    assert_eq!(
+        got.frame(before).unwrap().pose,
+        missed.frame(before).unwrap().pose
+    );
+    assert_eq!(got.frame(before).unwrap().ball, low.at(before).0);
+    for knot in &high.knots {
+        assert_eq!(missed.frame(knot.t).unwrap().ball, knot.s.r);
+    }
+    let release = low.first().s.r;
+    let line = (low.at(got.facts.crossing).0 - release).reject(Vec3::Z);
+    let mid = got.frame(got.halfway()).unwrap().ball - release;
+    assert!((mid.dot(line) / line.norm_sq() - 0.5).abs() < 1e-8);
+}
+
+#[test]
+fn a_rim_deflection_carries_the_spinning_ball_into_the_same_park() {
+    let env = FlightEnv::default_env();
+    let field = Field {
+        wet: true,
+        ..Field::default()
+    };
+    let trial = Trial {
+        runner_distance: 22.,
+        ..Trial::default()
+    };
+    let flight = oblique_throw(&env, &field, 1.25);
+    let read = trial.player.reaction;
+    let (r, v) = flight.at(read);
+    let mut rims = 0;
+    for error in 0..=16 {
+        let seen = BallState {
+            r: r + Vec3::Y * (f64::from(error) * 0.01),
+            v,
+            w: spin_at(&env, &flight, read),
+        };
+        let play = trial
+            .run_with_flight(&env, &field, flight.clone(), seen)
+            .unwrap();
+        if play.facts.contact != Contact::Rim {
+            continue;
+        }
+        rims += 1;
+        let t = play.facts.crossing;
+        let loose = play.loose.as_ref().unwrap();
+        let bb_physics::ground::Segment::Flight { tr, .. } = &loose.segments[0] else {
+            panic!("the throw deflects before landing")
+        };
+        let start = tr.first();
+        assert_eq!(start.t, t);
+        assert_eq!(start.s.r, flight.at(t).0 + base_pos(1));
+        assert_ne!(start.s.w, flight.first().s.w);
+        assert_eq!(start.s.w, spin_at(&env, &flight, t));
+        let expected = batted_path_dt(&env, &field, start.s, t, THROW_DT, |_, _| (0., 0.));
+        assert_eq!(loose.at(play.end()), expected.at(play.end()));
+    }
+    assert!(rims > 0);
+}
+
+#[test]
+fn short_or_unsupported_flights_do_not_count_as_misses_or_clamped_catches() {
+    let env = FlightEnv::default_env();
+    let field = Field::default();
+    let trial = Trial::default();
+    let flight = oblique_throw(&env, &field, 1.2);
+    let (r, v) = flight.at(trial.player.reaction);
+    let seen = BallState {
+        r,
+        v,
+        w: flight.first().s.w,
+    };
+    let error = |tr, look| trial.run_with_flight(&env, &field, tr, look).err().unwrap();
+    assert_eq!(error(Trajectory::default(), seen), "invalid flight");
+    let mut away = flight.first().s;
+    away.v.x *= -1.;
+    assert_eq!(
+        error(fly_throw(&env, away, 0., 5.), seen),
+        "unsupported throw direction"
+    );
+    let mut late = flight.first().s;
+    late.r.x = -2.;
+    assert_eq!(error(fly_throw(&env, late, 0., 5.), seen), "late look");
+    let mut short = flight.first().s;
+    short.v.z = -4.;
+    assert_eq!(error(fly_throw(&env, short, 0., 5.), seen), "short hop");
+    let mut truncated = flight.clone();
+    truncated.stop = None;
+    truncated.knots.retain(|k| k.s.r.x < -0.5);
+    assert_eq!(error(truncated, seen), "flight ends before first");
+    let mut backhand = seen;
+    backhand.r.y -= 2.;
+    assert_eq!(error(flight.clone(), backhand), "backhand read");
+    let mut low = seen;
+    low.v.z = -8.;
+    assert_eq!(error(flight, low), "read falls short");
+}
+
+#[test]
+fn a_deflection_before_the_first_move_leaves_the_ready_stance_inspectable() {
+    let trial = Trial::default();
+    let body = trial.receiver().unwrap();
+    let mut motion = Motion::new(
+        body,
+        Vec3::new(RECEIVE_X, 0., THROW_CATCH_Z),
+        1.2,
+        &trial.player,
+        trial.setup,
+    )
+    .unwrap();
+    let ready = motion.pose(0.).unwrap();
+    motion
+        .finish(trial.player.reaction * 0.5, None, &trial.player)
+        .unwrap();
+    assert_eq!(motion.pose(motion.end()).unwrap(), ready);
+    assert!(motion.events().next().is_none());
+    assert_eq!(motion.bag_contacts(), (None, None, None));
+}
 
 fn throws() -> impl Iterator<Item = Trial> {
     [20.0, 36.0, 42.0].into_iter().flat_map(|speed| {

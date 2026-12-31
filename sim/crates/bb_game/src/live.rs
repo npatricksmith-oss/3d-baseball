@@ -36,6 +36,7 @@ mod dive_reach;
 mod easy_fly;
 mod expected_throw;
 pub mod first_base;
+pub mod first_base_trace;
 mod fly_cutoff;
 mod fly_dive;
 mod give_way;
@@ -1483,6 +1484,11 @@ fn stretch_at_height(extent: f64, z: f64) -> f64 {
 /// Set on the bag: within `BAG_TOUCH_M` of it and moving no faster than this, m/s [E]. A man
 /// running across the bag as he takes the throw cannot stretch.
 const BAG_SET_MPS: f64 = 1.0;
+
+fn set_on_bag(pos: Vec3, vel: Vec3, bag: Vec3) -> bool {
+    m::hypot(pos.x - bag.x, pos.y - bag.y) < BAG_TOUCH_M && m::hypot(vel.x, vel.y) <= BAG_SET_MPS
+}
+
 /// A fielder's first read of the ball's velocity is off by this fraction of its speed per
 /// axis [E]. The error is stretched in depth and shrinks with viewing time like the
 /// position error (agent-models §5.1).
@@ -11491,6 +11497,9 @@ impl<'a> Sim<'a> {
     ) -> (Vec3, Vec3, f64) {
         let (p, _) = self.ball_at(self.t);
         let ((pe, ve), (sp, sv)) = self.throw_look(i, err, t_release);
+        if matches!(self.ball, Ball::Thrown { to_base: 1, .. }) {
+            first_base_trace::observed(self, i, t_release, pe, ve);
+        }
         // Flown until a second past the spot he was thrown to (he cares about nothing later).
         let vh = m::hypot(ve.x, ve.y).max(5.0);
         let horizon = m::hypot(aim.x - pe.x, aim.y - pe.y) / vh + 1.0;
@@ -11544,6 +11553,7 @@ impl<'a> Sim<'a> {
         // it all the way.
         if let Some(at) = self
             .first_base_read()
+            .inspect(|read| first_base_trace::estimated(self, read))
             .and_then(|read| self.bag_spot(bag, &read))
         {
             self.f[*receiver].target = at;
@@ -12269,7 +12279,7 @@ impl<'a> Sim<'a> {
             Some((receiver, to_base)) => {
                 let bag = base_pos(to_base);
                 let fd = &self.f[receiver];
-                let set = m::hypot(fd.pos.x - bag.x, fd.pos.y - bag.y) < BAG_TOUCH_M && m::hypot(fd.vel.x, fd.vel.y) <= BAG_SET_MPS;
+                let set = set_on_bag(fd.pos, fd.vel, bag);
                 (set && self.wants_bag_stretch(to_base)).then_some((receiver, bag))
             }
             _ => None,
@@ -15749,6 +15759,9 @@ impl<'a> Sim<'a> {
         }
         self.launch_throw(s0, tgt, b, receiver, relay);
         self.out.released.push((self.t, fd.id));
+        if b == 1 {
+            first_base_trace::released(self, fd.id);
+        }
         if by >= 6 && cut_trace::enabled() {
             self.trace_cut(by, b, relay);
         }
@@ -16940,6 +16953,7 @@ mod tests {
     mod easy_fly_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_base_trace_tests;
     mod first_coach_tests;
     mod first_look_tests;
     mod first_then_second_tests;

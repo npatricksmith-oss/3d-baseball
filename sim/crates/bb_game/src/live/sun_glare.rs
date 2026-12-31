@@ -152,5 +152,6 @@ pub fn lost_in_sun(
         record: false,
         ..inp.clone()
     };
-    caught(&simulate_live(&shaded, &mut before.clone())).then_some(who)
+    first_base_trace::without_capture(|| caught(&simulate_live(&shaded, &mut before.clone())))
+        .then_some(who)
 }

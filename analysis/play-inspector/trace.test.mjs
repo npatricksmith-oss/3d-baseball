@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const reader = html.match(/<script id="trace">([\s\S]*?)<\/script>/)[1];
-const { readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact } = runInNewContext(
-  reader + '\n({readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact})');
+const { readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact, compareCalls, throwDetails } =
+  runInNewContext(reader + '\n({readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact, compareCalls, throwDetails})');
 const read = data => readRecording(JSON.stringify(data));
 
 function play() {
@@ -75,6 +75,96 @@ test('withholding the ruling leaves samples and events unchanged', () => {
   const unknown = read(recording(sample)).plays[0];
   assert.deepEqual(unknown.frames, original.frames);
   assert.deepEqual(moments(unknown), moments(original));
+});
+
+function gameThrow() {
+  return {
+    seed: 0, play: 8, inning: 1, half: 'Bottom', thrower: 'Shortstop', release: 2.871,
+    gameOut: false, gameControl: .155, gameForce: .324, gameTag: null, gameRunner: .22,
+    explanation: 'The game receiver touched first later.', accurateLook: 'An exact read changes his reach.',
+  };
+}
+
+test('game timing stays separate from the model, including events outside the motion window', () => {
+  const p = play();
+  const original = read(recording(p)).plays[0];
+  const [compared] = read(recording({ ...p, comparison: gameThrow() })).plays;
+  assert.equal(compareCalls(original, false), null);
+  assert.equal(compareCalls(compared, true), null);
+  assert.equal(compareCalls({ ...compared, out: undefined }, false), null);
+  const visible = compareCalls(compared, false);
+  assert.equal(visible.title, 'Different calls');
+  assert.equal(visible.explanation, gameThrow().explanation + ' ' + gameThrow().accurateLook);
+  assert.deepEqual(Array.from(visible.rows, r => [...r]), [
+    ['Result', 'Safe', 'Out'],
+    ['Ball secured', '0.155 s', '0.125 s'],
+    ['On first with ball', '0.324 s', '0.125 s'],
+    ['Tag', '—', '—'],
+    ['Runner on first', '0.220 s', '0.250 s'],
+  ]);
+  assert.equal(compareCalls(compared, true), null);
+  assert.deepEqual(compared.frames, original.frames);
+  assert.deepEqual(moments(compared), moments(original));
+});
+
+test('missing game times and a loose ball cannot manufacture a final call', () => {
+  const comparison = { ...gameThrow(), gameOut: null, gameForce: null, gameRunner: null, accurateLook: null };
+  const p = { ...play(), comparison, contact: 'Rim', catch: null, force: null, out: false };
+  for (const f of p.frames) f.held = false;
+  const shown = compareCalls(read(recording(p)).plays[0], false);
+  assert.deepEqual([...shown.rows[0]], ['Result', 'Unresolved', 'No out on this attempt']);
+  assert.deepEqual([...shown.rows[1]], ['Ball secured', '0.155 s', '—']);
+  assert.deepEqual([...shown.rows.at(-1)], ['Runner on first', '—', '0.250 s']);
+  assert.equal(shown.explanation, comparison.explanation);
+});
+
+test('the first look reports both observed errors, independently of any exact-read trial', () => {
+  const firstLook = { time: .081, positionErrorM: .04321, velocityErrorMps: .382 };
+  const comparison = { ...gameThrow(), seed: '18446744073709551615', firstLook, accurateLook: null };
+  const [p] = read(recording({ ...play(), comparison })).plays;
+  assert.equal(p.comparison.seed, comparison.seed);
+  assert.equal(compareCalls(p, true), null);
+  assert.match(compareCalls(p, false).explanation, /0\.081 s.*4\.3 cm.*0\.38 m\/s/);
+  assert.deepEqual(moments(p), moments(play()));
+});
+
+test('later game estimates explain the decision without adding motion samples', () => {
+  const gameEstimates = [
+    {time: .1, side: [.2, 0, 0], heightM: 1.4},
+    {time: .2, side: [.5, 0, 0], heightM: 1.0},
+  ];
+  const comparison = { ...gameThrow(), gameEstimates };
+  const [p] = read(recording({ ...play(), comparison })).plays;
+  assert.equal(compareCalls(p, true), null);
+  assert.match(compareCalls(p, false).explanation, /2 estimates through 0.200 s.*50.0 cm/);
+  assert.deepEqual(moments(p), moments(play()));
+  assert.throws(() => read(recording({ ...play(), comparison: {
+    ...comparison, gameEstimates: [...gameEstimates].reverse()
+  }})), /game comparison/);
+});
+
+test('an oblique throw keeps its signed offset, measured speed and unrotated field coordinates', () => {
+  const p = { ...play(), comparison: gameThrow(), speed: 31.45742, wide: -.2786 };
+  p.frames[0].ball = [-27, 9, 1.57];
+  const measured = read(recording(p)).plays[0];
+  assert.deepEqual([...throwDetails(measured)], ['31.46 m/s', '0.28 m throwing side']);
+  assert.deepEqual([...measured.frames[0].ball], p.frames[0].ball);
+  assert.equal(measured.wide, p.wide);
+  assert.equal(measured.speed, p.speed);
+  assert.equal(throwDetails({...measured, wide: .001})[1], '<1 cm glove side');
+  assert.equal(throwDetails({...measured, wide: 0})[1], 'Straight throw');
+  assert.deepEqual([...throwDetails(play())], ['30 m/s', '1 m wide']);
+});
+
+test('invalid game metadata is caught before changing plays', () => {
+  for (const bad of [
+    {seed: -1}, {half: 'end'}, {inning: 1.5}, {thrower: ''}, {release: 'now'}, {play: null},
+    {gameControl: '0.1'}, {gameForce: []}, {gameTag: false}, {gameRunner: undefined},
+    {gameOut: 'false'}, {explanation: {}}, {accurateLook: 1}, {firstLook: {time: 0}}, {gameEstimates: [null]},
+  ]) {
+    const p = { ...play(), comparison: {...gameThrow(), ...bad} };
+    assert.throws(() => read(recording(play(), p)), /Play 2.*game comparison/);
+  }
 });
 
 test('invalid recordings fail with an explanation before replacing playback', () => {

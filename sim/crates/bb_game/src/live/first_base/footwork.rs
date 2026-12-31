@@ -649,7 +649,22 @@ impl Motion {
     ) -> Option<()> {
         // Let a committed stride finish even on a miss. Do not begin a
         // fresh step toward an intercept that has already passed.
-        self.steps.retain(|s| s.start < control.unwrap_or(crossing));
+        let until = control.unwrap_or(crossing);
+        if self.steps[0].start >= until {
+            // An early deflection or a bad read can end the attempt
+            // before the first move. Keep the ready pose for inspection.
+            let ready = self.steps[0].from;
+            self.steps = vec![Stride::new(
+                &self.body,
+                player,
+                player.reaction,
+                ready,
+                ready,
+                false,
+            )?];
+            return Some(());
+        }
+        self.steps.retain(|s| s.start < until);
         let Some(control) = control else {
             return Some(());
         };

@@ -108,6 +108,13 @@ h3 { font-size: .7rem; font-weight: 750; letter-spacing: .1em; color: var(--mute
 #ruling[data-hidden=true] { font-size: .9rem; color: var(--mute); font-weight: 620 }
 #desc { font-size: .8rem; line-height: 1.4; color: var(--mute); margin-top: 4px }
 #collisionNote { margin-top: 7px; color: #853216; font-size: .8rem; line-height: 1.4 }
+#origin, #difference { overflow-wrap: anywhere; color: var(--ink) }
+#origin + .call { margin-top: 8px; padding-top: 8px }
+#comparison table { width: 100%; margin: 8px 0 4px; font-size: .8rem; border-collapse: collapse; font-variant-numeric: tabular-nums }
+#comparison th, #comparison td { padding: 4px 3px; text-align: right; border-bottom: 1px solid var(--line) }
+#comparison tbody tr:not(:first-child) td { white-space: nowrap }
+#comparison th:first-child { width: 39%; text-align: left; font-weight: 550 }
+#comparison thead, #comparison tbody tr:first-child { color: var(--ink); background: #edf5f0; font-weight: 700 }
 footer {
   display: flex; justify-content: space-between; align-items: baseline; gap: 18px;
   font-size: .79rem; color: var(--mute); line-height: 1.45; padding: 15px 1px;
@@ -373,7 +380,11 @@ kbd { font-size: .8em; border: 1px solid #bccbc2; background: white; border-radi
       </div>
     </section>
     <aside>
-      <div><h2>Contact check</h2><p id="summary" class="details"></p></div>
+      <div>
+        <h2 id="checkTitle">Contact check</h2>
+        <p id="origin" class="details" hidden></p>
+        <p id="summary" class="details"></p>
+      </div>
       <div class="lens">
         <canvas id="pocket" class="inset" aria-label="Close-up of ball and glove"></canvas>
         <div class="row"><span class="figure"><i class="dot glove"></i>Glove</span><span id="held" class="status"></span></div>
@@ -383,8 +394,16 @@ kbd { font-size: .8em; border: 1px solid #bccbc2; background: white; border-radi
         <div class="row"><span class="figure"><i class="dot foot"></i>Fielder’s foot</span><span class="status" id="foot"></span></div>
       </div>
       <div class="jumpgroup"><h3>Jump to a moment</h3><div id="jump"></div></div>
-      <div class="call">
+      <div id="race" class="call">
         <div class="switch"><strong id="ruling"></strong><button id="reveal">Show call</button></div>
+        <div id="comparison" hidden>
+          <table aria-label="Game and physical model, seconds after throw release">
+            <thead><tr><th scope="col">From release</th><th scope="col">Game</th><th scope="col">Model</th></tr></thead>
+            <tbody id="comparisonRows"></tbody>
+          </table>
+          <p class="sub">A dash means no time was recorded. The game can end the race before the runner reaches first.</p>
+          <p id="difference" class="details"></p>
+        </div>
         <p id="desc"></p>
         <p id="collisionNote" hidden>This race compares times only. There is no interference or obstruction ruling.</p>
       </div>
@@ -428,6 +447,50 @@ function faceDepth(f) {
 function firstImpact({runnerContact, ballContact}) {
   if (runnerContact == null || ballContact == null) return runnerContact ?? ballContact;
   return Math.min(runnerContact, ballContact);
+}
+
+// Game events are a separate record. They can fall between the model's
+// samples or outside its entire time range. Never add them to the jumps.
+function compareCalls(play, hidden) {
+  const game = play.comparison;
+  if (!game || hidden || play.out == null) return null;
+  const result = out => out == null ? 'Unresolved' : out ? 'Out' : 'Safe';
+  const time = t => t == null ? '—' : t.toFixed(3) + ' s';
+  const look = game.firstLook;
+  const read = look && 'At ' + time(look.time) + ' the first read was off by ' +
+    (look.positionErrorM * 100).toFixed(1) + ' cm in position and ' +
+    look.velocityErrorMps.toFixed(2) + ' m/s in velocity.';
+  const estimates = game.gameEstimates;
+  let tracking;
+  if (estimates?.length > 1) {
+    const first = estimates[0], last = estimates.at(-1);
+    const shift = Math.hypot(last.side[0] - first.side[0], last.side[1] - first.side[1],
+      last.heightM - first.heightM);
+    tracking = 'The model used one look. The game made ' + estimates.length +
+      ' estimates through ' + time(last.time) + '. Its predicted crossing point at first moved ' +
+      (shift * 100).toFixed(1) + ' cm from first to last.';
+  }
+  const loose = play.catch == null;
+  return {
+    title: game.gameOut == null || loose ? 'First attempt' :
+      game.gameOut === play.out ? 'Same call' : 'Different calls',
+    rows: [
+      ['Result', result(game.gameOut), loose ? 'No out on this attempt' : result(play.out)],
+      ['Ball secured', time(game.gameControl), time(play.catch)],
+      ['On first with ball', time(game.gameForce), time(play.force)],
+      ['Tag', time(game.gameTag), time(play.tag)],
+      ['Runner on first', time(game.gameRunner), time(play.runner)],
+    ],
+    explanation: [game.explanation, read, tracking, game.accurateLook].filter(Boolean).join(' '),
+  };
+}
+
+function throwDetails(play) {
+  if (!play.comparison) return [play.speed + ' m/s', play.wide + ' m wide'];
+  const offset = Math.abs(play.wide);
+  const distance = offset < .01 ? '<1 cm' : Number(offset.toFixed(2)) + ' m';
+  return [Number(play.speed.toFixed(2)) + ' m/s',
+    offset === 0 ? 'Straight throw' : distance + (play.wide > 0 ? ' glove side' : ' throwing side')];
 }
 
 function moments(play) {
@@ -483,6 +546,24 @@ function validatePlay(play, legacy) {
   const nonnegative = value => finite(value) && value >= 0;
   if (!play || !named(play.label) || (play.kind != null && play.kind !== 'first-base')) {
     throw Error('Expected a labeled first-base play.');
+  }
+  const game = play.comparison;
+  if (game != null) {
+    const id = n => Number.isInteger(n) && n >= 0;
+    const look = game.firstLook;
+    if (!(id(game.seed) || (typeof game.seed === 'string' && /^\d+$/.test(game.seed))) ||
+        !id(game.play) || !id(game.inning) || !['Top', 'Bottom'].includes(game.half) ||
+        !named(game.thrower) || !nonnegative(game.release) || (game.gameOut !== null && !flag(game.gameOut)) ||
+        (look != null && ![look.time, look.positionErrorM, look.velocityErrorMps].every(nonnegative)) ||
+        (game.gameEstimates != null && (!Array.isArray(game.gameEstimates) ||
+          game.gameEstimates.some((e, i, a) => !e || !nonnegative(e.time) || !finite(e.heightM) ||
+            !Array.isArray(e.side) || e.side.length !== 3 || !e.side.every(finite) ||
+            (i > 0 && e.time <= a[i-1].time)))) ||
+        (game.accurateLook != null && !named(game.accurateLook)) ||
+        !named(game.explanation) || [game.gameControl, game.gameForce, game.gameTag, game.gameRunner]
+          .some(t => t !== null && !finite(t))) {
+      throw Error('Check the game comparison, including the call and event times.');
+    }
   }
   if (!['Left', 'Right'].includes(play.hand) || !finite(play.height) || play.height <= 0 ||
       !finite(play.speed) || !finite(play.wide) || !finite(play.pocket) || !finite(play.rim) ||
@@ -1207,14 +1288,31 @@ function update() {
 function explain() {
   const missing = play.out == null;
   const collision = firstImpact(play) != null;
+  const comparison = compareCalls(play, hidden);
+  $('comparison').hidden = !comparison;
+  $('comparisonRows').replaceChildren();
+  $('difference').textContent = comparison?.explanation ?? '';
+  if (comparison) {
+    for (const [label, game, model] of comparison.rows) {
+      const row = $('comparisonRows').insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = label;
+      row.append(heading);
+      row.insertCell().textContent = game;
+      row.insertCell().textContent = model;
+    }
+  }
   $('collisionNote').hidden = !collision;
   $('reveal').hidden = missing;
-  $('reveal').textContent = (hidden ? 'Show ' : 'Hide ') + (collision ? 'result' : 'call');
+  const title = collision && !play.comparison ? 'Result' : 'Call';
+  $('reveal').textContent = (hidden ? 'Show ' : 'Hide ') + title.toLowerCase();
   $('ruling').dataset.hidden = hidden || missing;
-  const title = collision ? 'Result' : 'Call';
   const byTag = play.tag != null && (play.force == null || play.tag < play.force);
   $('ruling').textContent = missing ? title + ' unavailable' : hidden ? title + ' hidden' :
-    (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : byTag && play.out ? ' by tag' : ' at first');
+    comparison?.title ?? (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : byTag && play.out ? ' by tag' : ' at first');
+  $('desc').hidden = !!comparison;
+  if (comparison) return;
   if (hidden || missing) {
     $('desc').textContent = play.intercept || play.swipe != null ?
       'Can the fielder secure the ball and tag the runner or beat him back to first?' :
@@ -1358,12 +1456,25 @@ function angle(type) {
 function choose(i, through = false) {
   i = (i + plays.length) % plays.length;
   $('case').selectedIndex = i;
-  $('counter').textContent = 'Play ' + (i + 1) + ' of ' + plays.length;
   play = plays[i];
+  const game = play.comparison;
+  if (game) hidden = true;
+  $('counter').textContent = (game ? 'Throw ' : 'Play ') + (i + 1) + ' of ' + plays.length;
+  $('checkTitle').textContent = game ? 'Game throw · Estimated motion' : 'Contact check';
+  $('origin').hidden = !game;
+  $('origin').textContent = game ?
+    'Seed ' + game.seed + ' · Play ' + game.play + ' · ' + game.half + ' ' + game.inning +
+    ' · ' + game.thrower + ' release at ' + seconds(game.release) +
+    '. The model assumes a set fielder and estimates the runner’s sprint.' : '';
+  // Keep the two records together, with Show call visible above the jump list.
+  (game ? $('origin') : $('jump').parentElement).after($('race'));
   frames = play.frames;
   $('frame').max = frames.length - 1;
   preview = !through;
-  index = through ? 0 : nearest(frames, firstImpact(play) ?? play.catch ?? play.closest);
+  // Game comparisons start at the receiving attempt even if the two
+  // players collide later while a missed throw is already loose.
+  const opening = game ? play.closest : firstImpact(play) ?? play.catch ?? play.closest;
+  index = through ? 0 : nearest(frames, opening);
   const hasBalance = !!frames[0].com, hasRunner = !!frames[0].runnerJoints;
   $('focus').hidden = $('runnerBalance').hidden = $('fielderName').hidden = $('twoNote').hidden = !hasRunner;
   $('rotate').hidden = hasRunner;
@@ -1379,12 +1490,12 @@ function choose(i, through = false) {
   if (play.swipe != null) $('ballNote').textContent += ' A gold ring marks contact between the glove and runner.';
   $('balance').hidden = $('weightNote').hidden = !hasBalance;
   $('length').textContent = '/ ' + seconds(frames.at(-1).t);
+  const measured = (value, places) => game ? Number(value.toFixed(places)) : value;
   const details = [
     (hasRunner ? 'Fielder ' : '') + play.height.toFixed(2) + ' m' +
-      (play.fielderMass ? ', ' + play.fielderMass + ' kg' : ''),
+      (play.fielderMass ? ', ' + measured(play.fielderMass, 1) + ' kg' : ''),
     'Throws ' + play.hand.toLowerCase(),
-    play.speed + ' m/s',
-    play.wide + ' m wide'
+    ...throwDetails(play)
   ];
   const assessment = {
     SafeReach: 'Can reach safely on first',
@@ -1400,12 +1511,12 @@ function choose(i, through = false) {
     details.push('Arms ' + Number((100 * Math.abs(play.armScale - 1)).toFixed(1)) + '% ' +
       (play.armScale > 1 ? 'longer' : 'shorter'));
   }
-  if (play.error) details.push(Math.round(Math.abs(play.error) * 100) + ' cm read error');
+  if (play.error && !game?.firstLook) details.push(Math.round(Math.abs(play.error) * 100) + ' cm read error');
   if (play.gloveAngle) details.push(Number(play.gloveAngle.toFixed(1)) + '° glove error');
   if (play.aLat != null) details.push('Lateral acceleration ' + Number(play.aLat.toFixed(2)) + ' m/s²');
   if (play.runnerHeight) details.push('Runner ' + play.runnerHeight.toFixed(2) + ' m' +
-    (play.runnerMass ? ', ' + play.runnerMass + ' kg' : ''));
-  if (play.runnerSpeed != null) details.push(play.runnerSpeed + ' m/s run');
+    (play.runnerMass ? ', ' + measured(play.runnerMass, 1) + ' kg' : ''));
+  if (play.runnerSpeed != null) details.push(measured(play.runnerSpeed, 2) + ' m/s run');
   if (play.runnerLane != null) details.push(Math.round(play.runnerLane*100) + ' cm toward foul ground');
   if (play.impulse != null) {
     const part = play.contactKind ? ' (' + play.contactKind.toLowerCase() + ')' : '';
