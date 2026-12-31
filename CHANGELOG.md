@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-31 · #1130 · The first-base experiment now times the stride to the throw, and a reusable play inspector shows the footwork, catch and race to the bag.
 - 2026-12-31 · #1129 · A new Rust test follows the first baseman’s glove and foot to show what happens on a wide throw.
 - 2026-12-31 · #1128 · The project guide now explains which player movements Rust must simulate and how to check a close play at first base.
 - 2026-12-30 · #1126 · The project now puts its goal first — players with different bodies and skills play baseball on a 3D field, and what they physically do determines the result.
