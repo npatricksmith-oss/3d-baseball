@@ -1,6 +1,6 @@
 # Body research 2: hitting, joint torques, powers and ground forces (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) item 2 (the drive). Reading status on every source: **FT** = full text read, **FIG** = a number read off a figure in a PDF I rendered (accuracy about ±10 % of the axis, said where used), **AB** = abstract only (PubMed or publisher), **2nd** = a later paper's description.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) item 2 (the drive). Reading status on every source: **FT** = full text read, **FIG** = a number read off a figure in a PDF I rendered (accuracy about ±10 % of the axis, said where used), **AB** = abstract only (PubMed or publisher), **2nd** = a later paper's description.
 
 **The headline:** the open literature on the swing gives **almost no peak joint torques in N·m as numbers in a table or abstract**. The Tsukuba group (Koike, Ae and co-workers) and the Japan Institute of Sports Sciences (Horiuchi, Nakashima, Morishita, Yanaka) computed them by inverse dynamics, but their papers state torques as figures, as r-values, or as percentage contributions, and I could open the full text of only the conference versions. What numbers could be read are in §2, marked.
 

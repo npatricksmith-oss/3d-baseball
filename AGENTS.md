@@ -1,16 +1,14 @@
 # Agent Instructions
 
-## Change of direction — simulate the players, then score the play
+## Simulate the players, then score the play
 
-**Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
+**Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.** Never pick a result and work backward to make the players act it out.
 
-**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
+Read [owner decision D28](PLAN.md#0-purpose) and the [current implementation](PLAN.md#2-architecture) before changing gameplay, movement, equipment or replays. D28 governs when an old spec, issue or test assumes a player must make a particular play.
 
-Read [owner decision D28](PLAN.md#0-purpose) before changing gameplay, player movement, equipment or replays. It takes precedence over conflicting older design notes.
-
-**For every contact, ask whether this player could make it at that instant.** Trace the play from his read and decision through his movement to the position of his hand, glove, bat or foot. A free ball follows physics. If he cannot get there, the simulation must allow the miss. Keep bone lengths fixed and equipment attached.
-
-When a recording and a physically possible pose disagree, preserve the recording and report the mismatch. Fix the cause in the system that produced it. Never hide it by stretching a limb, snapping equipment into place or steering a free ball.
+- **If the change can affect the call, trace it through Rust.** Start at the player's read and decision. Identify the body movement, equipment and contact that produce the fact the rules use. The play must work with recording disabled. A target can be missed.
+- **If the call is correct but the picture disagrees, check the recording first.** Reproduce a recorded pose with fixed bones and attached equipment. If the data cannot explain the contact, preserve the recording and report the player, time and gap. Never stretch a limb, steer a free ball or infer a missing touch from the score.
+- **When replacing an approximation**, name the old shortcut and show both a successful attempt and a physically possible failure. A viewer fix can improve playback while the simulation still needs work. See [the first-base example](PLAN.md#14-roadmap).
 
 **Current client (owner, 2026-12-18).** Unreal (`client/`) is paused. Three.js, sim and league jobs must leave `client/` untouched and change `sim/crates/bb_ffi` only as needed to compile. Three.js tasks live in GitHub Issues ([label `threejs`](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Athreejs)).
 

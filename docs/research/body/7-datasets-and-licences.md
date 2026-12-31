@@ -1,6 +1,6 @@
 # Body research 7: datasets and licences (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) and PLAN D21 (the OpenBiomechanics licence rule): which open data on hitting and pitching the game could ship numbers derived from, and which are cross-check only. **I am not a lawyer; each licence line below is what the data holder's own page said, read by me on 2026-11-25, and a commercial release needs the owner's own check.** Reading status: **FT** = the licence text or metadata record read; **2nd** = a search summary.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) and PLAN D21 (the OpenBiomechanics licence rule): which open data on hitting and pitching the game could ship numbers derived from, and which are cross-check only. **I am not a lawyer; each licence line below is what the data holder's own page said, read by me on 2026-11-25, and a commercial release needs the owner's own check.** Reading status: **FT** = the licence text or metadata record read; **2nd** = a search summary.
 
 ## 1. Datasets, with licence
 

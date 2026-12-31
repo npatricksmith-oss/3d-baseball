@@ -1,6 +1,6 @@
 # The owner's reference walkthrough: pitcher against batter
 
-**Owner's reference (2026-11-24), copied verbatim.** The owner gave this coach's walkthrough with his ruling "In this game, the motion of the players determines the outcome. Not the other way around." (PLAN D31). It is his picture of what the sim should compute; it is not a measured source, and its numbers are not used as measurements (the body-motion spec, [body-motion.md](../../body-motion.md), takes its numbers from the sourced notes in this folder and in [docs/research/swing/](../swing/)). The text below is as he gave it, unedited.
+**Owner's reference (2026-11-24), copied verbatim.** The owner gave this coach's walkthrough with his ruling "In this game, the motion of the players determines the outcome. Not the other way around." (archived PLAN D31, see [current D28](../../../PLAN.md#0-purpose)). It is his picture of what the sim should compute; it is not a measured source, and its numbers are not used as measurements (the body-motion spec, [archived body-motion.md](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/docs/body-motion.md), takes its numbers from the sourced notes in this folder and in [docs/research/swing/](../swing/)). The text below is as he gave it, unedited.
 
 ---
 

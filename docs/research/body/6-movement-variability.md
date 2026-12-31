@@ -1,6 +1,6 @@
 # Body research 6: movement variability, how big an error in a muscle group's onset or strength can be (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) item 4 (errors: which link each error enters, which rating sets its size). Reading status: **FT** full text, **TAB** a table in an open full text, **AB** abstract only, **2nd** from another paper. SI units.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) item 4 (errors: which link each error enters, which rating sets its size). Reading status: **FT** full text, **TAB** a table in an open full text, **AB** abstract only, **2nd** from another paper. SI units.
 
 **The headline.** Published numbers are for the **outcomes** of skilled movements (release windows, release points, contact-depth spread) and for **windows of tolerance** the movement can bear, but **no study I found reports the trial-to-trial standard deviation of a muscle group's onset time or of its peak torque in hitting or pitching**. The nearest are timing windows from simulations of throwing and the timing precision of the release itself. An error model for onset or strength therefore has to be **sized by working back from the outcome spreads**, with the sensitivities of note 1's models.
 

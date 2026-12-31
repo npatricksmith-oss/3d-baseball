@@ -1,8 +1,8 @@
 # Three.js baseball client
 
-**[Physical play (D28)](../PLAN.md#0-purpose).** Rust resolves the players’ actions, contact and the resulting play. Three.js shows the same sequence in a live game and when replaying it.
+**[Physical play (D28)](../PLAN.md#0-purpose).** Rust must be able to explain a play without the viewer. Three.js shows the recorded motion, presents the calls and sends the manager's orders.
 
-A player’s hand carries the glove. A held ball follows the grip to release. During a swing the hands carry the bat. Preserve the recorded flight and calls. If a recorded contact is impossible with the player’s body and footing, report the gap and the time it occurs. A camera change or seek must never change the play.
+**Current limitation.** A [player track](data-formats.md#53-tracks) describes where the player moved across the field. Today Three.js still supplies much of the movement of his limbs. The poses help us see a play but cannot prove that his glove reached the ball or his shoe touched the base. See [the first-base example](../PLAN.md#14-roadmap).
 
 ## Replay example
 
@@ -19,7 +19,7 @@ This play is already in the repo as a [save description](../saved-plays/seed1070
 | Pitch selection, ball flight, contact, fielding, runners and rulings | [Rust simulation](../sim/crates/) | Play the recorded tracks and calls. Never roll an outcome or run a second physics simulation. |
 | Park, players and scoreboard | Recorded game context for replays, Rust exports for live games | Build the field from its dimensions. Match batting and fielding IDs to the same player. Show only the state the viewer has reached. |
 | Statistics | Rust event log and box score | Read the supplied totals. Replaying a hit must never add a hit. |
-| Player movement and equipment | [Player movement](player-visuals.md) and recorded motion | Reproduce each player’s reach with fixed bone lengths. Check hand, equipment and foot contacts together. |
+| Player movement and equipment | [Rust movement and contacts](../PLAN.md#2-architecture) | Map recorded poses to the [visual skeleton](player-visuals.md). Keep bones fixed and equipment attached. Report impossible contacts with player, time and gap. |
 
 The [Three.js viewer guide](../threejs/README.md) covers setup and controls. The [launcher](threejs-launcher.md) connects the browser to a game. Unreal development is paused.
 
@@ -27,7 +27,7 @@ The [Three.js viewer guide](../threejs/README.md) covers setup and controls. The
 
 **Display.** Keep decoding and time sampling independent of the scene so they can be tested without a GPU. Replay controls must support inspecting both sides of a close play.
 
-**Input.** Use the [saved-play format](data-formats.md#51-purpose-and-lifetime) and the [recorded tracks](../threejs/README.md#replay-boundaries). A missing sample in an older recording is a limitation of that recording. A score or an out call cannot supply a missing contact.
+**Input.** Use the [saved-play format](data-formats.md#51-purpose-and-lifetime) and [recorded tracks](../threejs/README.md#replay-boundaries). Older recordings omit some contacts. The current [runner adjustment](../threejs/tracks.js) can use the credited advance to draw a route to the bag. Keep this limitation explicit. When Rust records the touch, use the recorded motion and bypass any adjustment based on the result.
 
 **Space.** Keep metres. Convert simulation coordinates to Three.js once as **(x, y, z) → (x, z, −y)**. Home stays at the origin, the rubber is about 18.44 m along negative Z, first base has positive X and height is positive Y. Apply the same basis to orientations, velocities and cameras. Check the camera framing at a common aspect ratio because Unreal and Three.js use different field-of-view conventions.
 
