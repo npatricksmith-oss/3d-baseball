@@ -7,7 +7,8 @@ import { runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const reader = html.match(/<script id="trace">([\s\S]*?)<\/script>/)[1];
-const { readRecording, moments, nearest } = runInNewContext(reader + '\n({readRecording, moments, nearest})');
+const { readRecording, moments, nearest, gloveAxes, faceDepth } = runInNewContext(
+  reader + '\n({readRecording, moments, nearest, gloveAxes, faceDepth})');
 const read = data => readRecording(JSON.stringify(data));
 
 function play() {
@@ -113,4 +114,55 @@ test('returning to the bag and planting a few nanoseconds apart share a jump', (
     assert.ok(trace.frames[jump.idx].onBag && trace.frames[jump.idx].rearPlanted);
     assert.equal(trace.force, back);
   }
+});
+
+test('the inset preserves distances on horizontal, vertical and tilted glove faces', () => {
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+  for (const normal of [[-1,0,0], [0,0,-1], [0,0,1], [-.48,.64,.6]]) {
+    const f = { gloveNormal: normal, glove: [.5, -.3, 1.7] };
+    const {u, v, n} = gloveAxes(f);
+    assert.deepEqual(n, normal);
+    const offset = normal.map((_, i) => .03 * u[i] + .04 * v[i]);
+    f.ball = offset.map((d, i) => f.glove[i] + d);
+    assert.ok(Math.abs(faceDepth(f)) < 1e-10);
+    assert.ok(Math.abs(Math.hypot(...offset) - .05) < 1e-10);
+    assert.ok(Math.abs(dot(offset, u) - .03) < 1e-10);
+    assert.ok(Math.abs(dot(offset, v) - .04) < 1e-10);
+    f.ball = f.ball.map((value, i) => value + .09 * n[i]);
+    assert.ok(Math.abs(faceDepth(f) - .09) < 1e-10);
+  }
+});
+
+test('a miss off the face plane is labeled as a pass and keeps the recorded location', () => {
+  const sample = play();
+  sample.contact = 'Miss';
+  sample.catch = sample.force = null;
+  for (const f of sample.frames) {
+    f.gloveNormal = [0, 1, 0];
+    f.ball = [0, .02, 0];
+    f.held = false;
+  }
+  const p = read(recording(sample)).plays[0];
+  const pass = moments(p).find(e => e.t === p.closest);
+  assert.ok(pass.labels.has('Ball passes glove'));
+  assert.equal(faceDepth(p.frames[pass.idx]), .02);
+  for (const bad of [undefined, null, [0,0,0], [.45,.45,0], [1,0]]) {
+    sample.frames.at(-1).gloveNormal = bad;
+    assert.throws(() => read(recording(sample)), /glove direction/);
+  }
+});
+
+test('shoe collision is one exact jump and does not replace the actual runner touch', () => {
+  const p = play();
+  p.runnerContact = .101;
+  p.runnerContactPoint = [-.4, -.5, .09];
+  p.nominalRunner = .2;
+  p.events.push({t: p.runnerContact, label: 'Shoes touch'});
+  const jumps = moments(read(recording(p)).plays[0]);
+  assert.deepEqual(Array.from(jumps, j => j.t), [.1, .101, .125, .25]);
+  assert.equal(jumps.filter(e => e.labels.has('Shoes touch')).length, 1);
+  assert.ok(jumps.find(e => e.t === p.runner).labels.has('Runner touches first'));
+  assert.throws(() => read(recording({...p, runnerContact: .19})), /Missing sample/);
+  assert.throws(() => read(recording({...p, runnerContactPoint: [1,2]})), /contact/);
+  assert.throws(() => read(recording({...p, runnerContact: null})), /contact/);
 });

@@ -11,6 +11,18 @@ fn throws() -> impl Iterator<Item = Trial> {
     })
 }
 
+fn reach_edges() -> impl Iterator<Item = Trial> {
+    // Sample more finely than the 6 cm pocket radius. A coarser sweep
+    // can step from a clean catch to a miss without testing the rim.
+    [20.0, 29.0, 36.0, 42.0].into_iter().flat_map(|speed| {
+        (30..=68).map(move |i| Trial {
+            speed,
+            wide: f64::from(i) / 20.0,
+            ..Trial::default()
+        })
+    })
+}
+
 #[test]
 fn a_sole_has_to_overlap_the_rotated_bag_and_be_low_enough() {
     let top = Vec3::Z * BAG_TOP;
@@ -128,7 +140,7 @@ fn crossing_control_and_return_are_distinct_events() {
 #[test]
 fn loose_balls_keep_flying_and_only_rim_contact_changes_velocity() {
     let (mut rims, mut misses) = (0, 0);
-    for trial in throws() {
+    for trial in reach_edges() {
         let play = Trial {
             runner_distance: 28.0,
             ..trial
@@ -167,7 +179,7 @@ fn loose_balls_keep_flying_and_only_rim_contact_changes_velocity() {
 #[test]
 fn the_read_and_arm_length_can_each_change_a_reach() {
     let (mut read, mut arm) = (false, false);
-    for trial in throws() {
+    for trial in reach_edges() {
         let normal = trial.run().unwrap();
         let mistaken = Trial {
             read_error: 0.2,
@@ -208,6 +220,7 @@ fn sampling_and_seeking_do_not_change_the_play_or_require_the_call() {
         for frame in samples.iter().rev() {
             let again = play.frame(frame.t).unwrap();
             assert_eq!(again.pose, frame.pose);
+            assert_eq!(again.glove_normal, frame.glove_normal);
             assert_eq!(again.ball, frame.ball);
             assert_eq!(again.runner, frame.runner);
             assert_eq!(again.support, frame.support);
@@ -267,7 +280,8 @@ fn both_setups_can_wait_for_the_throw_before_striding() {
                     assert_eq!(ready.on_bag, setup == Setup::OnBag);
                     let halfway = play.halfway();
                     let mid = play.frame(halfway).unwrap();
-                    assert!((mid.ball.x - (ready.ball.x + RECEIVE_X) * 0.5).abs() < 1e-6);
+                    let at = play.frame(play.facts.crossing).unwrap();
+                    assert!((mid.ball.x - (ready.ball.x + at.ball.x) * 0.5).abs() < 1e-6);
                     let mut events = play.footwork_events();
                     let lift = events.find(|e| e.1 == "Lead foot lifts").unwrap().0;
                     let plant = events.find(|e| e.1 == "Lead foot plants").unwrap().0;
@@ -282,6 +296,69 @@ fn both_setups_can_wait_for_the_throw_before_striding() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_straight_throw_draws_the_mitt_past_the_lead_foot() {
+    // The old fixed plane drew the hand back toward the body on line.
+    // Check the actual glove and soles for a range of routine throws.
+    for hand in [Hand::Right, Hand::Left] {
+        for setup in [Setup::Straddle, Setup::OnBag] {
+            for height in [1.5, 1.75, 1.91, 2.2] {
+                for wide in [0.0, 0.25] {
+                    let mut trial = Trial {
+                        wide,
+                        setup,
+                        ..Trial::default()
+                    };
+                    trial.player.throws = hand;
+                    trial.player.height = height;
+                    let play = trial.run().unwrap();
+                    let ready = play.frame(0.).unwrap().pose;
+                    let reach = play.frame(play.facts.crossing).unwrap();
+                    let p = reach.pose;
+                    let arm = p.receiving;
+                    let extension = (p.pocket - arm.shoulder).norm();
+                    assert!(reach.on_bag);
+                    assert!(arm.sole.x < ready.receiving.sole.x - 0.35 * height);
+                    assert!(arm.shoulder.x < arm.hip.x);
+                    assert!(p.pocket.x < arm.sole.x);
+                    assert!(p.pocket.x < ready.pocket.x - 0.30 * height);
+                    assert!(extension > 0.85 * play.motion.body.pocket_reach());
+                    assert!(extension <= play.motion.body.pocket_reach() + 1e-9);
+                    assert!(reach.ball.x < RECEIVE_X);
+                    assert!(play.flight.at(play.facts.crossing).0.x < RECEIVE_X);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn higher_flights_leave_room_to_stand_up_instead_of_lunging() {
+    for setup in [Setup::OnBag, Setup::Straddle] {
+        for wide in [0.0, 0.3, 0.5, 0.6, 0.7, 0.8] {
+            let mut trial = Trial {
+                wide,
+                setup,
+                arm_scale: 0.9,
+                ..Trial::default()
+            };
+            trial.player.height = 1.5;
+            let routine = trial.run().unwrap();
+            let high = Trial {
+                speed: 20.0,
+                ..trial
+            }
+            .run()
+            .unwrap();
+            let low = routine.frame(routine.facts.crossing).unwrap();
+            let up = high.frame(high.facts.crossing).unwrap();
+            assert!(up.ball.z > low.ball.z);
+            assert!(up.pose.receiving.sole.x > low.pose.receiving.sole.x);
+            assert!(up.pose.receiving.shoulder.z > low.pose.receiving.shoulder.z);
         }
     }
 }

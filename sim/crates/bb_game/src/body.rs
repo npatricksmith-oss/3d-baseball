@@ -129,9 +129,24 @@ impl Skeleton {
     /// extended leg. Reject impossible footwork instead of moving a plant.
     /// The glove sits beyond a neutral wrist on the forearm axis.
     pub fn receive(&self, rear: Vec3, lead: Vec3, lean: f64, target: Vec3) -> Option<Pose> {
+        self.reach(rear, lead, lean, 0.0, target)
+    }
+
+    pub(crate) fn pocket_reach(&self) -> f64 {
+        self.gloved_arm.max
+    }
+
+    pub(crate) fn reach(
+        &self,
+        rear: Vec3,
+        lead: Vec3,
+        lean: f64,
+        forward: f64,
+        target: Vec3,
+    ) -> Option<Pose> {
         let mut pelvis = rear.lerp(lead, 0.53);
         pelvis.z = 0.49 * self.height;
-        self.receive_at(rear, lead, lean, target, pelvis)
+        self.receive_at(rear, lead, lean, forward, target, pelvis)
     }
 
     /// Use a moving pelvis during a stride. Both legs still have to
@@ -141,14 +156,19 @@ impl Skeleton {
         rear: Vec3,
         lead: Vec3,
         lean: f64,
+        forward: f64,
         target: Vec3,
         mut pelvis: Vec3,
     ) -> Option<Pose> {
         let h = self.height;
         let y = self.lateral();
         let tilt = lean.clamp(0.0, 30.0 * DEG);
-        let up = Vec3::Z * m::cos(tilt) + y * m::sin(tilt);
-        let across = y * m::cos(tilt) - Vec3::Z * m::sin(tilt);
+        // Pitch the trunk toward the thrower before leaning sideways.
+        // Rotate both axes together so shoulder spacing stays constant.
+        let pitch = forward.clamp(0.0, 25.0 * DEG);
+        let trunk = Vec3::Z * m::cos(pitch) - Vec3::X * m::sin(pitch);
+        let up = trunk * m::cos(tilt) + y * m::sin(tilt);
+        let across = y * m::cos(tilt) - trunk * m::sin(tilt);
         let ankle = |p: Vec3| p + Vec3::Z * (0.047 * h);
         let half_hips = y * (0.054 * h);
         for (sole, offset) in [(rear, -half_hips), (lead, half_hips)] {

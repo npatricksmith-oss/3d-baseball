@@ -2,15 +2,16 @@
 //! validated. The field is in sim axes translated so first is at the origin.
 //! Times are seconds after the throw leaves the hand.
 mod footwork;
+mod glove;
 mod ruling;
+mod runner;
 
 use footwork::Motion;
 pub use footwork::Support;
+use glove::Glove;
+use runner::Approach;
 
-use super::{
-    POCKET, RIM, THROW_CATCH_Z, THROW_RELEASE_Z, glove_deflection, stretch_at_height,
-    stretch_extent,
-};
+use super::{POCKET, RIM, THROW_CATCH_Z, THROW_RELEASE_Z, stretch_at_height, stretch_extent};
 use crate::body::{Pose, Skeleton};
 use crate::play::{FielderAttrs, base_pos};
 use bb_math::{Vec3, m};
@@ -25,7 +26,7 @@ const HALF_BAG: f64 = 0.4572 / 2.0;
 const SHOE_WIDTH: f64 = 0.105;
 const RUNNER_SHOE: f64 = 0.28;
 const THROW_DISTANCE: f64 = 36.0;
-/// Pocket faces the thrower. Aim to receive just in front of the bag.
+/// Reference plane for judging how wide a throw is, before stepping.
 const RECEIVE_X: f64 = -0.40;
 /// Estimated time between entering the pocket and control.
 const CLOSE_S: f64 = 0.025;
@@ -50,6 +51,9 @@ pub struct Trial {
     pub speed: f64,
     /// How far the read underestimates the throw on the glove side, m.
     pub read_error: f64,
+    /// Presentation error in radians toward the glove side. The hand still
+    /// has to turn the opening and stay within the wrist's range.
+    pub glove_angle: f64,
     /// Remaining distance of the batter-runner's last approach at release.
     pub runner_distance: f64,
     pub runner_speed: f64,
@@ -67,6 +71,7 @@ impl Default for Trial {
             wide: 1.95,
             speed: 36.0,
             read_error: 0.0,
+            glove_angle: 0.0,
             runner_distance: 9.25,
             runner_speed: 8.2,
         }
@@ -84,6 +89,7 @@ pub enum Contact {
 pub struct Frame {
     pub t: f64,
     pub pose: Pose,
+    pub glove_normal: Vec3,
     pub support: Support,
     pub ball: Vec3,
     pub runner: Vec3,
@@ -101,6 +107,10 @@ pub struct Facts {
     pub leave: Option<f64>,
     pub back: Option<f64>,
     pub defender_touch: Option<f64>,
+    /// First shoe contact on the way to first. The point is midway
+    /// across the touching surfaces, in the same frame as the joints.
+    pub runner_contact: Option<f64>,
+    pub runner_contact_point: Option<Vec3>,
     pub runner_touch: f64,
     pub out: bool,
     /// Shortest distance from either sole to the bag when the glove closes.
@@ -112,6 +122,7 @@ pub struct Facts {
 pub struct Play {
     pub facts: Facts,
     motion: Motion,
+    glove: Glove,
     flight: Trajectory,
     loose: Option<BallPath>,
     runner: Approach,
@@ -137,25 +148,6 @@ fn bag_gap(p: Vec3, length: f64, along_home: bool) -> f64 {
         (p.z - BAG_TOP).max(0.0),
     )
     .norm()
-}
-
-struct Approach {
-    distance: f64,
-    speed: f64,
-}
-
-impl Approach {
-    /// A single reaching stride, not a second full skeleton. The shoe
-    /// descends onto the outside half of the bag, plants, then lifts.
-    fn shoe(&self, t: f64) -> Vec3 {
-        let dt = t - self.distance / self.speed;
-        let axis = (Vec3::X + Vec3::Y).normalized();
-        let across = (Vec3::X - Vec3::Y).normalized();
-        let moving = if dt < 0.0 { dt } else { (dt - 0.085).max(0.0) };
-        let along = self.speed * moving * ease(moving.abs() / 0.09);
-        let lift = 0.14 * ease(moving.abs() / 0.085);
-        axis * along + across * 0.13 + Vec3::Z * (BAG_TOP + lift)
-    }
 }
 
 /// Refine a bracketed crossing without rounding the race to a frame or
@@ -209,38 +201,13 @@ impl Trial {
             w: state.w,
         };
         let predicted = fly_throw(&env, seen, read, 5.0);
-        let arrival = first_true(read, predicted.last().t, |t| {
-            predicted.at(t).0.x >= RECEIVE_X
-        });
-        let mut motion = Motion::new(
-            body,
-            predicted.at(arrival).0,
-            arrival,
-            &self.player,
-            self.setup,
-        )?;
+        let arrival = footwork::arrival(&body, &predicted, read, self.setup)?;
+        let (target, incoming) = predicted.at(arrival);
+        let glove = Glove::new(body, read, incoming, self.glove_angle)?;
+        let mut motion = Motion::new(body, target, arrival, &self.player, self.setup)?;
 
-        // The receiving face is perpendicular to X for this cross-diamond
-        // drill. The ball crosses it once. Score the transverse offset in
-        // that plane, including motion of the pocket between flight knots.
-        let crossing = first_true(read, flight.last().t, |t| {
-            motion
-                .pose(t)
-                .is_some_and(|p| flight.at(t).0.x >= p.pocket.x)
-        });
-        let pose = motion.pose(crossing)?;
+        let (crossing, pocket_error, contact) = glove.crossing(&motion, &flight)?;
         let (p, v) = flight.at(crossing);
-        if (p.x - pose.pocket.x).abs() > 1e-6 {
-            return None;
-        }
-        let pocket_error = (p - pose.pocket).norm();
-        let contact = if pocket_error <= POCKET {
-            Contact::Pocket
-        } else if pocket_error <= RIM {
-            Contact::Rim
-        } else {
-            Contact::Miss
-        };
         let control = (contact == Contact::Pocket).then_some(crossing + CLOSE_S);
         motion.finish(crossing, control, &self.player)?;
         // Follow loose balls over the real infield through the runner's
@@ -249,23 +216,10 @@ impl Trial {
             None
         } else {
             let (mut free, start) = if contact == Contact::Rim {
-                // Resolve the live game's rim collision in the moving glove's
-                // frame. Its error axes are transverse to the incoming ball.
-                let glove_v = (pose.pocket - motion.pose(crossing - 1e-5)?.pocket) / 1e-5;
-                let relative = v - glove_v;
-                let along = relative.normalized();
-                let level = Vec3::Z.cross(along).normalized();
-                let error = pose.pocket - p;
-                let deflected = glove_deflection(
-                    relative,
-                    error.dot(level),
-                    error.dot(along.cross(level)),
-                    pocket_error,
-                );
                 (
                     BallState {
                         r: p,
-                        v: glove_v + deflected,
+                        v: glove.deflect(&motion, crossing, p, v)?,
                         w: state.w,
                     },
                     crossing,
@@ -283,13 +237,9 @@ impl Trial {
                 |_, _| (0.0, 0.0),
             ))
         };
-        let runner = Approach {
-            distance: self.runner_distance,
-            speed: self.runner_speed,
-        };
-        // The sole is strictly above the top until the start of the plant.
-        let runner_touch = runner.distance / runner.speed;
-        if bag_gap(runner.shoe(runner_touch), RUNNER_SHOE, true) > 0.0 {
+        let runner = Approach::new(self.runner_distance, self.runner_speed, &motion)?;
+        let runner_touch = runner.touch();
+        if bag_gap(runner.shoe(runner_touch, &motion), RUNNER_SHOE, true) > 0.0 {
             return None;
         }
         let (tap, leave, back) = motion.bag_contacts();
@@ -313,6 +263,8 @@ impl Trial {
             leave,
             back,
             defender_touch,
+            runner_contact: runner.contact(),
+            runner_contact_point: runner.contact_point(),
             runner_touch,
             out,
             within_stretch: m::hypot(p.x, p.y)
@@ -322,6 +274,7 @@ impl Trial {
         Some(Play {
             facts,
             motion,
+            glove,
             flight,
             loose,
             runner,
@@ -333,14 +286,20 @@ impl Play {
     /// Diagnostic only. Half the horizontal distance from release to
     /// the receiving plane, including the actual deceleration of the ball.
     pub fn halfway(&self) -> f64 {
+        let halfway_x = (self.flight.at(self.facts.crossing).0.x - THROW_DISTANCE) * 0.5;
         first_true(0.0, self.facts.crossing, |t| {
-            self.flight.at(t).0.x >= (RECEIVE_X - THROW_DISTANCE) * 0.5
+            self.flight.at(t).0.x >= halfway_x
         })
     }
 
     /// Physical milestones for inspection. Omit steps beyond the recording.
     pub fn footwork_events(&self) -> impl Iterator<Item = (f64, &'static str)> + '_ {
         self.motion.events().filter(|(t, _)| *t <= self.end())
+    }
+
+    /// Sample the corner between lifting off a cleat and moving over it.
+    pub fn runner_clearance(&self) -> Option<f64> {
+        self.runner.clearance()
     }
 
     /// Include both arrivals, even when the ball gets past the glove.
@@ -375,9 +334,10 @@ impl Play {
         Some(Frame {
             t,
             pose,
+            glove_normal: self.glove.normal(&pose, t),
             support: self.motion.support(t),
             ball,
-            runner: self.runner.shoe(t),
+            runner: self.runner.shoe(t, &self.motion),
             on_bag,
             held,
         })
