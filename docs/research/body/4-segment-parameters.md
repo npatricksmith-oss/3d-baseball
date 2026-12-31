@@ -1,6 +1,6 @@
 # Body research 4: body segment masses and inertias (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) item 1: segment masses and inertias from `Height` and `Mass`. Reading status: **FT** = full text or the full table read; **2nd** = a transcription of a table in a notebook (checked against the primary where I could).
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) item 1: segment masses and inertias from `Height` and `Mass`. Reading status: **FT** = full text or the full table read; **2nd** = a transcription of a table in a notebook (checked against the primary where I could).
 
 ## 1. The recommended table: de Leva 1996, male, Table 4
 
@@ -32,7 +32,7 @@ Male values. Mass is a fraction of body mass `M`. The centre-of-mass position is
 | Trunk (cervicale → mid hip) | 0.4346 | 603.3 | 0.5138 | 0.328 | 0.306 | 0.169 |
 | Upper trunk (cervicale → xiphion) | 0.1596 | 242.1 | 0.5066 | 0.505 | 0.320 | 0.465 |
 
-The probes (`analysis/research/body/common.py`) use the vertex → cervicale head and the cervicale → xiphion upper trunk, so head, upper, middle and lower trunk join without a gap at the neck. The two upper-trunk rows are the same mass with different endpoints; with their own lengths, the radii give the same inertias to three figures (for example sagittal 0.716 × 170.7 = 122 mm against 0.505 × 242.1 = 122 mm).
+The probes ([archived `common.py`](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/analysis/research/body/common.py)) use the vertex → cervicale head and the cervicale → xiphion upper trunk, so head, upper, middle and lower trunk join without a gap at the neck. The two upper-trunk rows are the same mass with different endpoints; with their own lengths, the radii give the same inertias to three figures (for example sagittal 0.716 × 170.7 = 122 mm against 0.505 × 242.1 = 122 mm).
 
 **How to use it.** `m = fraction × M`; `L = L_table × (Height / 1.741 m)` (the paper gives no scaling rule: scaling length by stature is the assumption, and the paper's own caveat is that mean values "generalised to an individual" carry errors); `I_axis = m (r·L)²` about the centre of mass (de Leva's own formula, `I = (M·m)(l·r)²`). Example, 1.88 m and 95 kg: thigh `m` = 13.45 kg, `L` = 0.456 m, `I` about the left-right axis = 0.303 kg·m², about its long axis 0.062 kg·m²; upper arm 2.57 kg, 0.304 m, 0.0193 and 0.0059 kg·m².
 

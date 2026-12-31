@@ -1,6 +1,6 @@
 # Body research 1: forward-dynamics models of striking and throwing driven by joint torque generators (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md): the precedents for a body whose joints are driven by a few torque generators, with the bat's path or the ball's release as a result. Reading status is stated on every source: **FT** = full text read (PDF or full-text extract), **AB** = abstract or catalogue record only, **2nd** = a later paper's or a search summary's description.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55): the precedents for a body whose joints are driven by a few torque generators, with the bat's path or the ball's release as a result. Reading status is stated on every source: **FT** = full text read (PDF or full-text extract), **AB** = abstract or catalogue record only, **2nd** = a later paper's or a search summary's description.
 
 ## 1. The models, one by one
 

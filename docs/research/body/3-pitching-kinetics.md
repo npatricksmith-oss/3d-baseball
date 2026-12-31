@@ -1,6 +1,6 @@
 # Body research 3: pitching, joint torques, powers and ground forces (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) items 2 and 5 (the drive for a delivery). Reading status: **FT** full text read, **AB** abstract only (PubMed), **2nd** a later paper's or a search summary's description, **TAB** a table read from an open-access full text. Units: SI with the original in brackets where they differ.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) items 2 and 5 (the drive for a delivery). Reading status: **FT** full text read, **AB** abstract only (PubMed), **2nd** a later paper's or a search summary's description, **TAB** a table read from an open-access full text. Units: SI with the original in brackets where they differ.
 
 ## 1. Shoulder and elbow torques (inverse dynamics)
 
