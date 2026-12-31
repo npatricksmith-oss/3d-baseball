@@ -12,7 +12,7 @@ A throw pulls the first baseman toward right field. Can he secure the ball while
 
 **The goal** is for Rust to move that player's skeleton, with fixed bone lengths and limited joints. To get the out at the bag he must control the ball and touch first before the runner arrives. If he misses the throw, the ball stays live. The call should make sense even with the screen off.
 
-[What Rust simulates today](PLAN.md#2-architecture) · [Run the Rust skeleton test at first base](docs/first-base.md) · [Owner decisions](PLAN.md#1-decision-log)
+[What Rust simulates today](PLAN.md#2-architecture) · [Watch the footwork in the play inspector](docs/play-inspector.md) · [Run the Rust skeleton test](docs/first-base.md) · [Owner decisions](PLAN.md#1-decision-log)
 
 ## Start here
 

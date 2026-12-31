@@ -1,0 +1,50 @@
+# Play inspector
+
+The [play inspector](../analysis/play-inspector/index.html) shows the motion Rust recorded. You can stop at the instant a shoe lands, rotate the field, inspect the ball and glove, and make your own call. The first supported recording is a collection of first-base receiving attempts.
+
+## Open it
+
+Run this once from the repository root.
+
+```sh
+python3 bin/play_inspector.py
+```
+
+Open the printed HTML path in a browser. The [builder](../bin/play_inspector.py) runs the Rust example and embeds its recording in a copy of the inspector. The result works offline. Rebuild after changing the simulation. Generated pages and traces can be large, so keep them outside source control.
+
+To inspect an existing recording, open [the empty inspector](../analysis/play-inspector/index.html) in a browser and choose **Open recording** or drop a JSON file onto the page. To make a portable copy with that recording, use the second command below. Both commands run from the repository root.
+
+```sh
+(cd sim && cargo run --locked -p bb_game --example first_base -- --recording) > /tmp/attempts.json
+python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.html
+```
+
+## Follow one play
+
+1. Compare **Step across** with **Same throw · quicker feet**. Both receivers make the same read. The second player has a higher lateral acceleration limit. Choose **Play through** to watch the attempts in order.
+2. Leave the call hidden. Jump to the glove plane and check the offset. When the ball enters the pocket, step forward to control. A glancing blow can change the flight without giving the player possession.
+3. Turn on **Show center of mass**. Watch the feet from overhead, then drag to a low angle to see a shoe lift. The load display shows the model's estimate of which leg is supporting the body. A planted shoe can carry zero weight and still touch the bag.
+4. Follow the return. Check the first instant when the fielder has both control and contact with first. Compare it with the runner's touch, then choose **Show call**. The timeline and arrow buttons let you move back through the same samples.
+
+The [first-base guide](first-base.md) explains the body model, equipment and timing assumptions. The red shoe represents the runner's final stride. Only the first baseman has a recorded skeleton here.
+
+## What a recording contains
+
+The [exporter](../sim/crates/bb_game/examples/first_base.rs) writes a versioned JSON object with `format` set to `3d-baseball/play-inspector`, `version` set to `1`, a `title` and an ordered `plays` array. The original `--json` array also opens. Older traces without balance information keep their original poses and omit the load display.
+
+- Each `first-base` play carries its own settings, event times and frames. Coordinates are metres relative to the middle of first, with +Z up. The clock starts at release. The fields `closest`, `catch` and `force` refer to the glove plane crossing, secure control and the first overlap of possession and bag contact. A missing event has a null time. The separate `out` field is used only to reveal the call.
+- Each frame contains the ball, pocket, two soles, runner's shoe and 14 joint positions. The joint order is throwing ankle, knee, hip, receiving ankle, knee, hip, throwing shoulder, elbow, wrist, receiving shoulder, elbow, wrist, neck and head. `phase`, `rearPlanted`, `leadPlanted`, `leadLoad` and `com` record movement, support and estimated mass centre.
+- Rust exports 120 samples per second plus exact event samples. Times increase within each play. Jump controls seek to a recorded sample. Reading a file, rewinding and showing the call never run the simulation again.
+
+## Path to a whole game
+
+Today's league saves and Three.js recordings lack this joint and support evidence. They cannot be opened as first-base traces. The inspector already navigates an ordered collection of plays. For a played game, the live simulator will need to emit the same evidence for each active player, identify the inning, at-bat and play, and preserve field coordinates and game time. A game index can then load the selected play on demand. Older recordings should identify unavailable evidence explicitly.
+
+## Check the tool
+
+```sh
+python3 bin/test_play_inspector.py
+node --test analysis/play-inspector/trace.test.mjs
+```
+
+These tests exercise the builder, file reader and navigation. For a visual check, build the current example, try both a fresh recording and an older array, and step through a catch off the bag in slow motion.

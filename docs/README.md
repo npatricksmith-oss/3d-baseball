@@ -8,7 +8,7 @@ Start with the [owner's decision on physical play](../PLAN.md#0-purpose). The [a
 | --- | --- |
 | What does the player see, decide and try? | [Decisions and skills](agent-models.md) |
 | How should his body move the bat, glove or ball? | [Rust player model](../PLAN.md#0-purpose) · [Throwing mechanics](baseball-throw.md) |
-| How does a wide throw pull a foot off first? | [Run the Rust first-base experiment](first-base.md) |
+| How does a wide throw pull a foot off first? | [Rust first-base experiment](first-base.md) · [Play inspector](play-inspector.md) |
 | What do we know about reach, joint limits and strength? | [Body research and source limitations](research/body/README.md) |
 | How does the ball travel, collide or bounce? | [World physics](physics-spec.md) |
 | When does control of the ball or a base touch count? | [Rules](rules-spec.md#55-tags-and-touching-bases) |

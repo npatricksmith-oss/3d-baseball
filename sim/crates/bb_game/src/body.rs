@@ -3,6 +3,8 @@
 //! A target is a request. Only the returned joints and the attached pocket
 //! describe what the player can touch. Coordinates are metres, +Z up.
 //! This first stance faces -X. Mirroring the throwing side mirrors Y.
+mod balance;
+
 use bb_math::{Vec3, m, units::DEG};
 use bb_observe::Hand;
 
@@ -127,14 +129,27 @@ impl Skeleton {
     /// extended leg. Reject impossible footwork instead of moving a plant.
     /// The glove sits beyond a neutral wrist on the forearm axis.
     pub fn receive(&self, rear: Vec3, lead: Vec3, lean: f64, target: Vec3) -> Option<Pose> {
+        let mut pelvis = rear.lerp(lead, 0.53);
+        pelvis.z = 0.49 * self.height;
+        self.receive_at(rear, lead, lean, target, pelvis)
+    }
+
+    /// Use a moving pelvis during a stride. Both legs still have to
+    /// connect to their soles, even when one is in the air.
+    pub(crate) fn receive_at(
+        &self,
+        rear: Vec3,
+        lead: Vec3,
+        lean: f64,
+        target: Vec3,
+        mut pelvis: Vec3,
+    ) -> Option<Pose> {
         let h = self.height;
         let y = self.lateral();
         let tilt = lean.clamp(0.0, 30.0 * DEG);
         let up = Vec3::Z * m::cos(tilt) + y * m::sin(tilt);
         let across = y * m::cos(tilt) - Vec3::Z * m::sin(tilt);
         let ankle = |p: Vec3| p + Vec3::Z * (0.047 * h);
-        let mut pelvis = rear.lerp(lead, 0.53);
-        pelvis.z = 0.49 * h;
         let half_hips = y * (0.054 * h);
         for (sole, offset) in [(rear, -half_hips), (lead, half_hips)] {
             let reach = (pelvis + offset - ankle(sole)).reject(Vec3::Z);

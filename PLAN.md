@@ -421,6 +421,8 @@ The original goal was 200 ms per headless game on one core. The [December 14 mea
 
 **Now running separately in Rust.** [Run the first-base experiment](docs/first-base.md) to compare how far the first baseman can stretch, where the ball crosses his glove and when his shoe touches first. The experiment uses the game's throw physics and rules. Live games still use the distance checks in [§2](#2-architecture). The steps below cover the transition to live games and recorded playback.
 
+**Phase 2 · first baseman movement.** The experiment now uses individual movement limits, planted feet and estimated weight transfer. A receiver who secures the ball mid-step must finish planting and braking before returning. The [play inspector](docs/play-inspector.md) opens collections of Rust attempts. Whole-game inspection depends on recording the actual joints and contacts in live play.
+
 **Existing baseline.** The `take_wide_throw_at_first` helper in [live.rs](sim/crates/bb_game/src/live.rs) measures distance from first. It stops at the catch, fails on a miss and does not advance the runner. The experiment reuses both throw distances and speeds, follows a loose ball and continues through the race.
 
 Run the two current checks from `sim/` to see what the distance model covers.
