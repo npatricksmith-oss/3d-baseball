@@ -1,11 +1,7 @@
 # Physics Specification
 
-> **Change of direction · [Owner decision D28](../PLAN.md#0-purpose)**
->
-> Players move their bodies and the equipment they hold. The ball leaves the actual hand at release. From then on, physics determines its path. Test contact against the bat or glove where the player can put it at that instant. A predicted interception point guides the fielder’s attempt and guarantees nothing.
+**Updated 2026-12-31.** [D28](../PLAN.md#0-purpose) sets the goal for contact. A player's motion carries the bat, glove and held ball. After release, use the ball's free flight until an actual collision. See the [implementation map](../PLAN.md#2-architecture) for the current release, swing and reach models.
 
-**Last updated:** 2026-10-30
-**Status:** Draft v1. Gates milestones M1 (pitch flight) and M2 (bat and contact).
 **Parent:** [PLAN.md](../PLAN.md) §6 and §13
 
 This document defines the **world physics**: the parts of the simulation that decide what physically happens. Agent perception and decision models are in [agent-models.md](agent-models.md). Rules judgments that use this geometry (fair/foul, strike/ball) are in the rules spec.
@@ -175,7 +171,7 @@ Cross-check result: on a 100 mph / 30° / 2500 rpm fly ball, RK4 at Δt = 10 ms 
 Between steps, ball position is a **cubic Hermite interpolant** built from (r, v) at both step ends. All events are found on this interpolant, then refined by bisection to 1 µs:
 - Plate-plane crossing (strike zone, §10)
 - Ground contact (§9), wall/pole/base contact (§9)
-- Glove contact along the actual path of the fielder’s hand. Agents predict an intercept. The world resolves contact and the rules use possession.
+- Glove contact along the hand's path (D28 goal). [Current fielding](agent-models.md#54-capture) uses reach and placement estimates. An interception prediction alone cannot establish possession.
 - Bat contact (§7)
 
 An event discards the rest of the step. The state is rebuilt exactly at the event time by re-integrating a partial step from the step start.
@@ -225,7 +221,7 @@ Cross-check values for the default profile with ρ_w = 660 kg/m³ [D]:
 **Validation bands for any generated bat** [E; verify against published wood-bat data]: M 0.85–0.95 kg; MOI about the 6-in point 0.18–0.24 kg·m².
 
 ### 6.3 Bat pose
-While the batter holds the bat, his grip determines its world pose `T_bat(t) = (p_knob(t), q(t))`. Use the motion he actually executes. The [swing model](agent-models.md#36-swing-model) represents this pose as a differentiable function of time. The collision calculation uses the following quantities.
+The [current swing model](agent-models.md#36-swing-model) supplies the bat's world pose `T_bat(t) = (p_knob(t), q(t))` as a function of time. Under D28, derive this pose from the actual grip and motion the batter can sustain. The collision calculation needs the same quantities either way.
 
 - axis unit vector **â**(t), center of mass **c**(t) = **p**_knob + u_cm·**â**
 - linear velocity **V**(t) of the center of mass, angular velocity **Ω**(t)
@@ -233,7 +229,7 @@ While the batter holds the bat, his grip determines its world pose `T_bat(t) = (
 
 For a rigid bat, **V** = **K̇** + **Ω** × (u_cm·**â**). Here **K̇** is the velocity of the knob and **Ω** is the full angular velocity of the bat in 3D. Both the moving hands and the turn of the barrel contribute to impact speed.
 
-**Free-bat approximation** [S, standard in the literature]: during the ~1 ms collision, the hands' influence is ignored. After contact, the bat's own path is cosmetic; the swing model may apply the recoil impulse or ignore it.
+**Free-bat approximation** [S]. Ignore the hands' influence on the impulse during the roughly 1 ms collision. This approximation ends with the impact. The grip must still carry the bat into the follow-through until the batter lets go.
 
 ---
 
@@ -380,13 +376,15 @@ At each bounce, the surface normal is tilted by a random angle drawn from a 2D G
 
 ### 9.4 Field objects
 
+The body and glove rows describe the target geometry. The [single torso capsule](agent-models.md#37-body-and-hit-by-pitch-evasion) and [first-base reach model](agent-models.md#58-first-base) illustrate the current differences.
+
 | Object | Geometry | Contact | Notes |
 | :--- | :--- | :--- | :--- |
 | Outfield wall segments | Vertical rectangles along a polyline with per-segment height; **top edge as a horizontal cylinder** (radius 5 cm [E]) | §8 against immovable; padding e_n 0.35 [E], μ 0.5 [E] (built 2026-12-08, `ground::wall_contact`; no public measure of MLB wall padding was found, so both stay unsourced; the top-edge cylinder is not built: the fence is its curve in plan, §9.5) | The top-edge cylinder produces "off the top of the wall" bounces. A segment's material (padding, brick, ivy, chain-link) sets its parameters per park, giving emergent park character |
 | Foul poles | Vertical cylinders on the foul lines | Rules: contact = home run | Radius per park config |
 | Bases | 18 in × 18 in boxes [S], 3 in high [E]; the plate and rubber are flush or near-flush | §8 | "Ball hits the bag" bounces emerge |
 | Backstop, foul-territory walls, dugouts | Vertical walls along the playing-field boundary (§9.5) | A wall below its top: carom like the outfield wall (stands-wall padding e_n 0.35 [E]). Over its top, or into a dugout: out of play | Geometry and the reference park's values in §9.5 |
-| Batter, catcher, umpire bodies | Capsule sets from the agent's current pose | Contact recorded for rules (hit by pitch, ball hits umpire); the ball is damped (e_n 0.2 [E]) | Pose supplied by agents |
+| Batter, catcher, umpire bodies | Capsules attached to the joints in the executed Rust pose | Report actual contact to the rules. Ball damping e_n 0.2 [E]. | Player intent can guide motion but cannot supply a contact. |
 | Gloves | [Pocket and rim geometry](agent-models.md#54-capture) at the moving hand | A rim impact can deflect the ball with glove e_n ≈ 0.15 [E]. A clean miss applies no impulse. | Flies, grounders and throws |
 
 ### 9.5 The playing-field boundary (added 2026-11-14, A10)

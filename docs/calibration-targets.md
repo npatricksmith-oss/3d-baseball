@@ -1,8 +1,8 @@
 # Calibration Targets Specification
 
-**Last updated:** 2026-10-31
-**Status:** Draft v1. Gates milestones M3 (plate-appearance bands), M4 (game-level accounting and first envelope check), and M5 (fielding and baserunning bands).
-**Parent:** [PLAN.md](../PLAN.md) §13 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), [data-formats.md](data-formats.md), `rules-spec.md` (P4)
+**Updated 2026-12-31.** These are targets for checking the simulation. Keep the [measured behavior](metrics-ledger.md) separate from proposed thresholds. A missed target is a prompt to investigate the mechanism. It cannot decide an individual play.
+
+**Parent:** [PLAN.md](../PLAN.md) §13 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), [data-formats.md](data-formats.md), [rules](rules-spec.md)
 
 This document defines **what "correct" means** for every number the simulation produces, and **what may be changed** to get there. It collects the Tier A physics checks from the physics spec, defines the Tier B playability envelope with numeric bands, owns the player-population distributions that agent-models §10 defers here, and sets the calibration procedure, sample sizes, and report format.
 
@@ -202,7 +202,7 @@ How hard a fly or liner to the outfield is comes from how often MLB's outfielder
 
 ## 5. Tier B: Plate-Appearance Rates (M3)
 
-Measured in `sim-cli cage` with league-average and population-sampled matchups, **all counts reached naturally**, bases empty (B1). Rates use FanGraphs definitions; zone uses the sim's own ABS zone (D11).
+Use `sim-cli pa` for the average matchup with counts reached through play and bases empty (B1). A population study needs additional matchups. Rates use FanGraphs definitions and the simulation's own ABS zone (D11). The cage isolates contact and skips the batter's pitch recognition.
 
 | ID | Metric | Target [R] | Envelope |
 | :--- | :--- | :--- | :--- |
@@ -366,13 +366,15 @@ PLAN §14 M6: "A/B sims show each tactic changes outcomes in the expected direct
 
 ### 9.1 Run types
 
-| Run | Command | Population | Use |
-| :--- | :--- | :--- | :--- |
-| Mechanism lab | `sim-cli cage --mode <pitch|swing|contact|run|throw>` | Single agent at grades 20/50/80 | Tier M |
-| Cage | `sim-cli cage --pitches N` | Population-sampled batter × pitcher pairs, bases empty, fresh pitchers | B1 |
-| Sensitivity | `sim-cli sensitivity --attr X` | Grade sweep, paired seeds | Tier S |
-| League | `sim-cli season --teams 12 --games 162` | Generated league, reference park | B2, B3, W, B4 |
-| CI smoke | `sim-cli season --teams 4 --games 20` | Small league | Regression only (§12.2) |
+Use the [CLI build instructions](../PLAN.md#133-cli-lab). In the examples below, `sim-cli` is the resulting binary. The sample sizes here illustrate the commands. Choose the actual run size using §9.2.
+
+| Question | Example command | Scope |
+| --- | --- | --- |
+| How do timing and placement affect contact? | `sim-cli cage --n 200` | Perfect pitch knowledge with execution errors. See also [controlled sweeps](../sim/crates/bb_game/tests/cage_m2.rs). |
+| How do hitters read pitches and decide? | `sim-cli pa --n 2000` | Average matchup, including perception and decisions |
+| How does one skill affect a statistic? | `sim-cli sensitivity` | Vary attributes with paired seeds |
+| What happens over full games? | `sim-cli games --n 16` | Game totals and rules warnings |
+| How does a generated league behave? | `sim-cli league season --teams 4 --games 20` | Small test league |
 
 ### 9.2 Sample sizes
 

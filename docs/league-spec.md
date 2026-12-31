@@ -1,7 +1,7 @@
 # League Specification (`bb_league`)
 
-**Last updated:** 2026-12-15
-**Status:** PR #26 brought B0 through B8 into main. B9 adds a read-only Unreal front office. See section 12.1 for coverage and limits.
+**Updated 2026-12-31.** The active front office is the [Three.js League Hub](threejs-launcher.md#try-a-scheduled-game). Rust handles league rules, games and persistence. Unreal work is paused. See [build state](#121-build-state) for coverage and limits.
+
 **Parent:** [PLAN.md](../PLAN.md) §1, §3.1, §4, §11, §14 (M7), §15 · **Siblings:** [data-formats.md](data-formats.md), [agent-models.md](agent-models.md), [calibration-targets.md](calibration-targets.md)
 
 This is the single source for the league layer, the crate `bb_league`. It replaces the two earlier league designs. Readers are the AI agents who build it and Nathan, who decides. Where this file and PLAN.md disagree, PLAN.md wins. Tags follow the repo: **[E]** estimate (a named, configurable parameter), **[C]** choice the owner may revisit. Every number is a starting value to tune unless tied to a decision L1 to L28.
@@ -43,7 +43,7 @@ This is the single source for the league layer, the crate `bb_league`. It replac
 
 ### 1.2 Version 1 and later
 
-Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. Later: Unreal screens (L18), Training Focus and staff departments (L19), salary retention, injuries (D18), an All-Star game. Draft-pick trades (L11) are built (#325).
+Version 1 is everything in sections 2 to 9, awards, and text/CLI screens. L18 records the original client choice. Later work includes Training Focus and staff departments (L19), salary retention, injuries (D18) and an All-Star game. Draft-pick trades (L11) are built (#325).
 
 **PLAN update.** Decisions L1 to L28 are recorded in PLAN §1 as D27, which points here, and PLAN §11 and M7 point at this document. (`StanceStyle` is D23, Swing v3; that reference stays.)
 
@@ -579,9 +579,9 @@ League state is a function of the seed and the owner's actions, with no wall-clo
 
 ## 11. Front-office UI (L18)
 
-Text and CLI first. Every rule is proven from the command line. Unreal screens follow one milestone behind the rules they show.
+Prove league rules in Rust. The active front office and in-game management screens run in Three.js. The Unreal screens from the first pass of L18 are historical.
 
-**CLI:** `sim-cli league` with subcommands such as `new`, `open`, `next`, `sim --to`, `roster`, `trade`, `shop`, `draft`, `fa`, `save`, `verify`, `export`.
+Run `sim-cli league --help` for the current [league commands](../sim/crates/bb_cli/src/league_lab.rs). The launcher uses the [Three.js league bridge](../sim/crates/bb_league/examples/three_league.rs).
 
 **Screens, in the order they are needed:** Hub (date, record, cap room, today's opponent and starters, Play and Sim buttons, alerts); roster and lineup; standings; [stats](media/league-screens/README.md#what-the-stats-screens-show) (batting, pitching, fielding, advanced batting and pitching, clubs) and leaderboards, including physical ones; player card (ratings, contract, traits, seasons, career totals and splits); schedule; farm; contracts and cap; trade (verdict, What would it take, Shop Player); draft board; re-sign and free agency; news filtered to your club, division, league; history and Hall of Fame; settings (auto switches, fog, save, save as).
 
@@ -602,7 +602,7 @@ Build steps are named B0 to B9 so they do not collide with decisions L1 to L28. 
 7. **B6: Trades.** CPU trade logic, the three aids, rejection reasons, CPU-to-CPU deals. *Test:* the greedy-trader bot gains nothing.
 8. **B7: Scouting fog,** after trades so trade logic is proven on true values first. *Test:* truth always inside the range; reload changes nothing; the bot re-passes with fog on.
 9. **B8: Finish.** Awards, history, Hall of Fame, news. *Exit condition for adding draft-pick trades (L11):* the greedy-trader test passes with picks enabled. Later items of L19 as Nathan decides.
-10. **B9: Unreal screens** (L18), after the rules pass.
+10. **B9. Front-office screens.** L18 started with Unreal. The [League Hub](threejs-launcher.md#try-a-scheduled-game) is the current interface.
 
 ### 12.1 Build state
 

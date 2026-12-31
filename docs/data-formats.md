@@ -1,10 +1,10 @@
 # Data Formats Specification
 
-**Last updated:** 2026-12-17
-**Status:** Spectator formats are implemented in `sim/schemas/` and the C ABI in §6.4. This spec also defines the planned manager and save formats.
-**Parent:** [PLAN.md](../PLAN.md) §2, §3.1, §4, §10 · **Siblings:** [physics-spec.md](physics-spec.md), [agent-models.md](agent-models.md), `rules-spec.md` (to be written)
+**Updated 2026-12-31.** Check the [schemas](../sim/schemas/) for available fields and the [timeline writer](../sim/crates/bb_game/src/timeline.rs) for what a game records. The Three.js viewer consumes [replay JSON](../threejs/README.md#replay-boundaries). Live games take [JSON orders](#61-decision-points-and-timing). The full command envelope remains a design.
 
-This document defines every data format that crosses a boundary: the **event log** (source of truth for stats), the **`PlayTimeline`** (what the client plays back, including agent belief snapshots), **manager commands**, and **game-state snapshots**. It also fixes identifiers, the RNG key layout, the FlatBuffers conventions, versioning rules, and the mapping from the sim's spin vector to Baseball Savant's spin-axis and tilt conventions.
+**Parent** · [Architecture](../PLAN.md#2-architecture) · **Related** · [Physics](physics-spec.md), [agent models](agent-models.md), [rules](rules-spec.md)
+
+This guide covers the event log, play recordings, manager orders and snapshots. Keep simulation facts separate from player beliefs and from the movement the viewer fills in for older recordings.
 
 Status tags follow the physics spec: **[S]** sourced, **[D]** derived, **[E]** estimate, plus **[C] Choice**: a design decision made here that the owner may revisit without touching any other decision.
 
@@ -14,7 +14,7 @@ Status tags follow the physics spec: **[S]** sourced, **[D]** derived, **[E]** e
 
 1. **Two outputs, two jobs.** The event log is small, complete, and permanent. Stats come from it (PLAN §4.3). The timeline is large, visual, and optional. Playback, replays, and explanations come from it (D8, D9). No stat may read a timeline.
 2. **Same build + seed + command log ⇒ same game.** Every manager command, human or AI, is recorded in the event log at the play where it took effect. Together with the game seed and the build, that log is enough to re-run a game bit for bit (PLAN §4.2). Replays still use stored timelines, because a new build will drift.
-3. **SI units, sim frame, everywhere in stored data.** Field names carry units as suffixes (`_m`, `_mps`, `_s`, `_rad`, `_radps`, `_kg`). Imperial units and Savant conventions appear only in exporters (§9) and UI. The Unreal frame conversion lives only in the client plugin (PLAN §5).
+3. **SI units, sim frame, everywhere in stored data.** Field names carry units as suffixes (`_m`, `_mps`, `_s`, `_rad`, `_radps`, `_kg`). Imperial units and Savant conventions appear only in exporters (§9) and UI. Each client converts coordinates at the [display boundary](../PLAN.md#5-coordinates-and-units).
 4. **Facts, not prose.** Explanations are stored as typed facts with numbers. The client turns them into sentences. This keeps the sim language-agnostic and lets explanation wording change without a schema change.
 5. **The world/agent split shows in the data.** Fields that describe what an agent *believed* are grouped under `belief` or `intent` tables and never mixed into physical-fact tables. A reader can always tell a measurement from an opinion.
 
@@ -467,25 +467,13 @@ table BatTrack { agent: ushort (id: 0); model_id: ushort (id: 1); samples: [BatS
 
 Bat geometry (`model_id`) comes from the config's bat table, so the client draws the same profile the physics used.
 
-**Actor tracks:** root motion for every agent that moved during the play.
+**Actor tracks.** The [schema](../sim/schemas/timeline.fbs) has fields for the player ID, root, glove and body capsules. The current [actor track writer](../sim/crates/bb_game/src/timeline/running.rs) sets only the ID and root. Each root sample contains time, position, velocity and a heading estimated from travel. The heading is zero at speeds up to 0.5 m/s. The optional body field stores lists of capsules and contains no joint rotations.
 
-```fbs
-struct RootKnot { t: float; p: bb.Vec3f; v: bb.Vec3f; yaw: float; }  // Hermite in p
-struct GloveKnot { t: float; p: bb.Vec3f; normal: bb.Vec3f; }
-table ActorTrack {
-  agent: ushort (id: 0);
-  root: [RootKnot] (id: 1);     // 30 Hz [E], thinned like the ball (5 cm tolerance [E])
-  glove: [GloveKnot] (id: 2);   // 100 Hz [E], only around reach/capture windows
-  body_pose: BodyPose (id: 3);  // capsule set for HBP/blocking (batter, catcher); optional
-}
-```
-
-- Root velocity is stored, not differentiated by the client. That is what Motion Matching consumes (PLAN §12).
-- Agents that did not move are absent. The client keeps them at their `ViewState` positions.
+**Needed for physical replay.** For each action migrated to the [Rust player model](../PLAN.md#14-roadmap), preserve the player's dimensions and enough timed motion to recover the joints, equipment and contact points that decided the play. Check both the Rust recording and its browser export. A view with the score hidden should show the same reach and the same miss. Version any additions and keep older recordings readable without rerunning the game.
 
 ### 5.4 Markers
 
-Discrete moments that animation is **time-warped** to (PLAN §12) and that cameras and audio cue off.
+Markers give the time of an event for playback, cameras and audio. Use them to find the moment to inspect. A catch marker cannot tell us how far a hand reached or where a cleat was.
 
 `DeliveryStart, Release, PlateCross, SwingStart, CheckSwingBrake, Contact, Bounce, WallHit, FirstStep, Dive, Catch, Transfer, ThrowRelease, BaseTouch, SlideStart, Tag, RunScores, BallDead, UmpireCall, DiveUp`
 
