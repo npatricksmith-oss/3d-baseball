@@ -130,6 +130,29 @@ The old catch check could end flight well before the pocket. Across the 242 race
 
 **Read the export.** Each release reports `supported` or a reason for exclusion. `race` holds pitch-clock seconds for impact, control, the first held bag touch, the runner’s first touch, tag, miss and recovery when present. A clean miss is reported when the original throw ends. `official` times are relative to release. `continuation` lists later actions on the pitch clock, the batter’s actual final base, award, out or run. A blank call on the original throw can be followed by a dead-ball award or another play. Look at the whole pitch. `--verify` checks recording parity, including the physical evidence, logs and game digests.
 
+#### Step 2 results on exhibition seeds 0–23
+
+With recording on and off, all 24 games matched in event logs, digests and physical evidence. Two runs produced identical rows for all 404 throws to first. Both bodies ran in 2,164 plays with 721,667 solved ticks and no missing poses. There were no rules warnings in the throw report. Different outcomes change later situations, so the Step 1 count of 242 eligible races is historical.
+
+Of 404 throws, 208 qualified. The first baseman was still moving at release on 171 of them. The other 196 involved other runners (150), a subsequent throw (33) or a different defender covering (13), counted by the first exclusion at release.
+
+| First interaction | Attempts | Batter out at first | Batter safe |
+| --- | ---: | ---: | ---: |
+| Pocket, control on the bag | 73 | 73 | 0 |
+| Pocket, held touch later | 45 | 44 | 1 |
+| Pocket, held tag | 16 | 16 | 0 |
+| Pocket, no held touch or tag | 4 | 0 | 4 |
+| Rim | 14 | 1 | 13 |
+| First baseman’s body | 29 | 3 | 26 |
+| Passed untouched | 27 | 4 | 23 |
+| **Total** | **208** | **141** | **67** |
+
+**Follow the runner.** Of 70 throws without direct control, 63 were recovered and seven went out of play for awards. The first baseman recovered 59 and another defender recovered four. Three plays included a later throw. Of all 67 safe runners, 40 finished on first, 25 on second including the seven awards, and two on third.
+
+**What to investigate.** For every untouched pass, the pocket was over 10 cm from the player's aim on the incoming sample nearest his mitt. The median gap to his aim was 27.5 cm and the median ball height at that sample was 13.3 cm. On the 29 body strikes, interpolating the collision segments at impact identified 14 forearms, 11 thighs, three lower legs and one torso. The pocket was within 10 cm of the aim on 25 of those 29 strikes at the last incoming sample. Check low-ball receiving, the position of the free arm and whether a leg blocks the intended path. The hand can reach its target while another part of the body meets the throw first. These measurements suggest where to look. They do not establish how many throws should have been caught.
+
+**Check playback.** Export all eligible clips with `--limit 500` in the command above. The [mesh check](play-inspector.md#checking-physical-contact-in-phase-5) agreed on 12,590 touching and 293,746 clear shoe samples across 76,584 frames. One held touch fell entirely between frames. On seed 16, play 98 of `ea48ff74`, the nearest shoe cleared the bag by 7.93 mm and 0.66 mm at the adjacent samples. Rust measured contact 0.88508 s after release, after control at 0.85644 s. A viewer needs the intermediate event to show why the runner was out.
+
 ### 3. Verify the live play and its recording
 
 | Check | Evidence to collect |

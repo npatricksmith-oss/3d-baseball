@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2026-12-31, the live race at first (PR #1133, `ea48ff74`).** Runs per team-game 4.38 → 5.12 [4.38 → 5.05], reached on balls in play (%) 32.4 → 37.7 [32.0 → 37.1], ground-ball hits 0.247 → 0.264 [0.240 → 0.259], throws out of play per game 0.040 → 0.360 [0.033 → 0.350]. One outfield play timed out in the second set. See the [physical attempts](first-base.md#2-let-the-attempt-change-the-game) and the full row below.
+
 **2026-12-28, flies are caught over the cap (PR #1067, `5534d00`, #1049).** [Note](calibration/2026-12-28-fly-above-the-eyes.md). Runs per team-game 4.38 → 4.38 [4.39 → 4.38], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1% → 32.0%], GB hit .247 [.240] (MLB .242), LD hit .651 [.668], FB hit .104 [.102] (MLB .129), PU hit .002 [.001], PA/team-game 39.0 [38.7], pitches/game 280 [278]. Nothing moves beyond chance. No rules warnings. See §3.
 
 **2026-12-28, league only.** In a new league some clubs develop young players better than others (PR #1042, #966), so clubs are farther apart. No single game changes. A season on `e8a8117c`, before this change, had 4.16 runs a team-game, a strikeout rate of 23.8%, a walk rate of 7.2% and a spread of .049 in winning percentage. No season has been played with it.
@@ -419,6 +421,30 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2026-12-31 (the physical race at first, PR #1133)
+
+Measured `3bdbf7d2` → `ea48ff74` with 300 games per set at each revision. Step 1 (`c4a04aa9`) kept the old decisions. In Step 2, on eligible throws the ball must enter the mitt and remain there through closure. The fielder must touch first or tag the runner while in control. Misses stay live.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | ---: | ---: |
+| Runs per team-game | 4.38 → 5.12 | 4.38 → 5.05 |
+| K% | 19.8 → 19.7 | 19.4 → 19.8 |
+| BB% | 9.9 → 9.9 | 9.8 → 9.7 |
+| HR/PA (%) | 2.57 → 2.50 | 2.54 → 2.61 |
+| Reached on BIP (%) | 32.4 → 37.7 | 32.0 → 37.1 |
+| GB hit | 0.247 → 0.264 | 0.240 → 0.259 |
+| LD hit | 0.651 → 0.663 | 0.668 → 0.660 |
+| FB hit | 0.104 → 0.104 | 0.102 → 0.100 |
+| PU hit | 0.002 → 0.003 | 0.001 → 0.001 |
+| PA per team-game | 39.0 → 40.5 | 38.7 → 40.3 |
+| Pitches per game | 280 → 291 | 278 → 289 |
+| Throws out of play per game | 0.040 → 0.360 | 0.033 → 0.350 |
+| Rules warnings | 0 → 0 | 0 → 1 timeout |
+
+The separate [24-game exhibition sample](first-base.md#2-let-the-attempt-change-the-game) found 70 misses in 208 physical attempts. After 63 pickups and seven awards the defense salvaged eight outs on those misses. Five of the 138 direct catches still left the runner safe. Those lost outs can prolong innings. The size of each contribution to scoring, including later changes in who bats and pitches, is still unexplained. Check low throws, body strikes and the direction of deflections before broader use.
+
+**One timeout.** The second set had one rules warning. Replaying the affected game (seed 1,000,003,162, play 187 in `ea48ff74`) showed runners starting on second and third. After two late wall contacts the ball settled in the outfield at 6.87 s. All three runners scored by 15.71 s and nobody recovered the ball before the 40 s limit. There was no throw to first, no first-base race and no possession on the play. Earlier outcomes can change which situations occur. The cause of the stalled wall pickup is open.
 
 ### 2026-12-28 (some clubs develop young players better than others, PR #1042)
 
@@ -2386,7 +2412,7 @@ Runs per game were not printed until late in the day; the early rows have PA per
 
 | Date | Task | Commit | Check |
 |---|---|---|---|
-| 12-31 | [Live bodies at first and the earlier comparison](first-base.md#1-start-before-the-throw) (PR #1133) | main `3bdbf7d2` → this commit | All 8 event-log digests matched (`digest_sets 4`, first four in each standard set). The same 24 exhibition games on seeds 0–23 had identical logs and digests with recording on and off. Both ran the bodies. All 393 throws matched the [comparison](first-base.md#phase-5--throws-from-exhibition-games) by game, pitch, throw number, release time, receiver and estimate count. Catch and base decisions remain unchanged. |
+| 12-31 | [Step 1 bodies at first and the earlier comparison](first-base.md#1-start-before-the-throw) (PR #1133) | main `3bdbf7d2` → `c4a04aa9` | All 8 event-log digests matched (`digest_sets 4`, first four in each standard set). The same 24 exhibition games on seeds 0–23 had identical logs and digests with recording on and off. Both ran the bodies. All 393 throws matched the [comparison](first-base.md#phase-5--throws-from-exhibition-games) by game, pitch, throw number, release time, receiver and estimate count. Step 1 kept the original catch and base decisions. Step 2 changes them. |
 | 12-27 | Denver: [outfielders stand deeper](calibration/2026-12-26-outfield-depth-by-park.md) (PR #978) and [damp baseballs](calibration/2026-12-26-damp-baseballs-in-denver.md) (PR #985) | main `23b4d7fb` → both commits | Event-log digests identical for all 600 games of the two standard seed sets (`digest_sets`, SHA-256 of the output `2d5e7834e26c28d6`): Cedar Hollow does not change. In Denver, 471 league games against the other 29 parks on main `2d34892a`: runs 1.40 → 1.33 → 1.23 ± 0.04 times normal (Coors Field 1.25), home runs 1.29 → 1.32 → 1.08 ± 0.05 (1.05). The first change also moves outfielders back by 1.2 ft at most in the other parks above 500 ft; that was not measured. |
 | 12-25 | [Fielders lose a fly ball in the sun](calibration/2026-12-25-lost-in-the-sun.md) (#148, PR #868), in league games only: the standard run has no start time and so no sun | main `5995affd` → this commit | Event-log digests identical for all 600 games of the two standard seed sets (`digest_sets`, SHA-256 of the output `67fd82c2bdb0298c`). In 386 league games with a sun, played with it and without: 6,233 and 6,246 balls caught in the air, 3,798 and 3,810 runs, 7 plays lost in the sun. |
 | 12-20 | Fielder's choices and force-outs named by the scorer (#64; scoring and captions only) | main `527f1481` → `04d89bfe` | 599 of the 600 event-log digests of the two standard seed sets (`digest_sets`) identical; SHA-256 of the output `59062cea98691679` → `3f13857186b8100c`. The other game (seed 268) has the same physical facts, rules events and pitch records on every one of its 248 plays; its log holds one more scorer carry fact, for a second runner the same fielder carried the ball toward. The CLI's runs, K%, BB%, HR/PA, PA and pitches are unchanged in both sets; its hit and choice split now comes from the scorer (GB hit .244 → .238 [.233 → .225], GB choice .046 → .052 [.047 → .054], reached on BIP 28.8% → 28.2% [28.4% → 27.8%]). |
@@ -2426,6 +2452,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2026-12-31, first-base coverage (#1133).** The earlier reach and bag checks could end a play before the moving glove got to the ball. The change in throws going out of play is much larger than the change in ground-ball hit rate suggests. In the exhibition sample, five of seven two-base awards after a failed attempt followed a strike on the first baseman's body. Check the incoming line and the movement of the surface struck, then follow the loose ball to the wall.
 
 **2026-12-21, coming into second and third (#119).** The stop on the bag from a full run was holding up the extra-base rates. A runner could arrive at full speed, decide on the bag, and still stop on it. With a real stop he had to commit about 0.4 s earlier, and first to third on a single fell from 31.7% to 22.3% [28.6% to 19.1%]. The turn past second and third (2026-12-22) gives most of it back: 28.4% [26.1%], runs 3.52 [3.46] against that main's 3.55 [3.49]. Any later fit of the go thresholds must be made with this arrival model.
 
