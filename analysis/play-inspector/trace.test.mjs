@@ -7,8 +7,8 @@ import { runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
 const reader = html.match(/<script id="trace">([\s\S]*?)<\/script>/)[1];
-const { readRecording, moments, nearest, gloveAxes, faceDepth } = runInNewContext(
-  reader + '\n({readRecording, moments, nearest, gloveAxes, faceDepth})');
+const { readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact } = runInNewContext(
+  reader + '\n({readRecording, moments, nearest, gloveAxes, faceDepth, firstImpact})');
 const read = data => readRecording(JSON.stringify(data));
 
 function play() {
@@ -165,4 +165,134 @@ test('shoe collision is one exact jump and does not replace the actual runner to
   assert.throws(() => read(recording({...p, runnerContact: .19})), /Missing sample/);
   assert.throws(() => read(recording({...p, runnerContactPoint: [1,2]})), /contact/);
   assert.throws(() => read(recording({...p, runnerContact: null})), /contact/);
+});
+
+function bothPlayers() {
+  const p = play();
+  Object.assign(p, {
+    runnerHeight: 1.92, runnerMass: 88, runnerSpeed: 8.2, runnerLane: .18, fielderMass: 95,
+    contactKind: 'Hip', impulse: 41.5, contactNormal: [.6, -.8, 0],
+    runnerContact: .1, runnerContactPoint: [.15, .37, .91], runnerRecovery: .25, fielderRecovery: .3,
+  });
+  p.events.push({t: .1, label: 'Players touch'}, {t: .25, label: 'Runner recovers'});
+  for (const f of p.frames) Object.assign(f, {
+    runnerJoints: Array(14).fill([.34, .41, 1.15]), runnerOther: [.2, .4, .1],
+    runnerCom: [.3, .4, .9], runnerPhase: 'Left support', runnerLeftPlanted: true,
+    runnerRightPlanted: false, runnerLean: 2.3, fielderLean: 3.4,
+  });
+  return p;
+}
+
+test('the runner, both recoveries and the exact contact survive alongside older recordings', () => {
+  const sample = bothPlayers();
+  const [old, current] = read(recording(play(), sample)).plays;
+  assert.ok(old.frames.every(f => f.runnerJoints === undefined));
+  assert.equal(JSON.stringify(current), JSON.stringify(sample));
+  const labels = t => [...moments(current).find(e => e.t === t).labels];
+  assert.deepEqual(labels(.1), ['Glove plane', 'Players touch', 'Stretch']);
+  assert.deepEqual(labels(.25), ['Runner touches first', 'Runner recovers']);
+  assert.deepEqual(labels(.3), ['Fielder recovers']);
+  for (const name of ['runnerRecovery', 'fielderRecovery']) {
+    assert.throws(() => read(recording({...sample, [name]: .12})), /Missing sample/);
+  }
+});
+
+test('incomplete runner poses and inconsistent impact evidence fail before playback', () => {
+  const missingCom = bothPlayers();
+  for (const f of missingCom.frames) delete f.com;
+  assert.throws(() => read([missingCom]), /weight transfer/);
+  assert.throws(() => read([{...bothPlayers(), runnerHeight: undefined}]), /runner or balance/);
+  for (const broken of [
+    { runnerJoints: [[0, 1, 2]] }, { runnerOther: undefined }, { runnerCom: null }, { runnerPhase: '' },
+    { runnerLeftPlanted: 1 }, { runnerRightPlanted: null }, { runnerLean: -1 }, { fielderLean: null },
+  ]) {
+    const p = bothPlayers();
+    Object.assign(p.frames.at(-1), broken);
+    assert.throws(() => read(recording(p)), /runner or balance/);
+  }
+  for (const broken of [
+    { runnerHeight: -1 }, { runnerMass: '90' }, { fielderMass: 0 }, { impulse: -3 },
+    { contactKind: '' }, { fielderRecovery: .09 }, { runnerContact: null }, { contactNormal: [0, 1, 1] },
+    { runnerLane: -1 }, { runnerSpeed: 0 }, { runnerContactPoint: null },
+  ]) {
+    assert.throws(() => read(recording({...bothPlayers(), ...broken})), /measurements|contact/);
+  }
+});
+
+test('a throw deflected by the runner replaces the glove event and keeps separate player contact', () => {
+  const p = {
+    ...bothPlayers(), contact: 'Miss', catch: null, force: null, out: false,
+    closest: .125, ballContact: .125, ballPart: 'Shoulder',
+  };
+  p.events.push({t: .125, label: 'Ball hits runner'});
+  for (const f of p.frames) {
+    f.held = false;
+    f.gloveNormal = [-1, 0, 0];
+    f.ball = [1, 0, 1.4];
+  }
+  const trace = read(recording(p)).plays[0];
+  const jumps = moments(trace);
+  assert.equal(firstImpact(trace), .1);
+  assert.equal(firstImpact({...trace, runnerContact: .25}), .125);
+  assert.deepEqual([...jumps.find(e => e.t === .125).labels], ['Ball hits runner']);
+  assert.ok(jumps.find(e => e.t === .1).labels.has('Players touch'));
+  assert.ok(jumps.every(e => !e.labels.has('Glove plane') && !e.labels.has('Ball passes glove')));
+  const ballOnly = {
+    ...play(), frames: p.frames, contact: 'Miss', closest: .125, ballContact: .125,
+    runnerHeight: p.runnerHeight, catch: null, force: null, out: false,
+  };
+  assert.equal(firstImpact(ballOnly), .125);
+  assert.ok(moments(read(recording(ballOnly)).plays[0]).find(e => e.t === .125).labels.has('Ball hits runner'));
+  for (const broken of [
+    {ballContact: .101}, {ballPart: ''}, {ballPart: 1}, {ballContact: null},
+    {catch: .125}, {force: .25}, {contact: 'Rim'},
+  ]) {
+    assert.throws(() => read(recording({...p, ...broken})), /contact/);
+  }
+  assert.throws(() => read(recording({...p, ballContact: .12, closest: .12})), /Missing sample/);
+});
+
+function swipePlay() {
+  const p = { ...bothPlayers(), intercept: true, breakTime: 0, force: null,
+    swipe: .15, tag: .181, tagPoint: [.25, .1, .97] };
+  for (const [t, label] of [[p.breakTime, 'Break down the line'], [p.swipe, 'Swipe starts'],
+                            [p.tag, 'Glove touches runner']]) {
+    p.events.push({ t, label });
+    if (t > 0) p.frames.push({ ...p.frames.at(-1), t });
+  }
+  for (const f of p.frames) f.onBag = false;
+  p.frames.sort((a, b) => a.t - b.t);
+  return p;
+}
+
+test('a swipe and a tag have independent evidence even without a ruling or force', () => {
+  const p = swipePlay();
+  const tagged = read(recording({ ...p, out: undefined })).plays[0];
+  assert.deepEqual([...tagged.tagPoint], p.tagPoint);
+  assert.equal(tagged.force, null);
+  const jumps = moments(tagged);
+  for (const { t, label } of p.events) {
+    const event = jumps.find(e => e.t === t);
+    assert.ok(event.labels.has(label));
+    assert.equal(tagged.frames[event.idx].t, t);
+  }
+  const missed = { ...p, tag: null, tagPoint: null, out: false, events: [] };
+  const noCatch = { ...missed, catch: null, swipe: null, contact: 'Miss',
+    frames: p.frames.map(f => ({...f, held: false})) };
+  const labels = sample => moments(read(recording(sample)).plays[0]).flatMap(e => [...e.labels]);
+  assert.ok(labels(missed).includes('Swipe starts'));
+  assert.ok(!labels(missed).includes('Glove touches runner'));
+  assert.ok(labels(noCatch).includes('Break down the line'));
+  assert.ok(!labels(noCatch).includes('Swipe starts'));
+});
+
+test('a tag requires an exact held-ball sample before first and a recorded point', () => {
+  const p = swipePlay();
+  for (const broken of [
+    {intercept: 'true'}, {breakTime: -1}, {swipe: null}, {swipe: .1}, {swipe: .25},
+    {tag: p.runner}, {tag: null}, {tagPoint: null}, {tagPoint: [1, 2]}, {catch: null},
+  ]) assert.throws(() => read(recording({...p, ...broken})), /tag evidence/);
+  assert.throws(() => read(recording({...p, tag: .1801})), /Missing sample/);
+  p.frames.find(f => f.t === p.tag).held = false;
+  assert.throws(() => read(recording(p)), /requires control/);
 });

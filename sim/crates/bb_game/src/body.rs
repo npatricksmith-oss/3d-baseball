@@ -4,6 +4,8 @@
 //! describe what the player can touch. Coordinates are metres, +Z up.
 //! This first stance faces -X. Mirroring the throwing side mirrors Y.
 mod balance;
+mod running;
+pub use running::BAG_TOP;
 
 use bb_math::{Vec3, m, units::DEG};
 use bb_observe::Hand;
@@ -130,6 +132,17 @@ impl Skeleton {
     /// The glove sits beyond a neutral wrist on the forearm axis.
     pub fn receive(&self, rear: Vec3, lead: Vec3, lean: f64, target: Vec3) -> Option<Pose> {
         self.reach(rear, lead, lean, 0.0, target)
+    }
+
+    /// Let the mitt yield against an obstacle while keeping both arm
+    /// segments and the wrist-to-pocket offset fixed.
+    pub(crate) fn yield_glove(&self, pose: &mut Pose, target: Vec3) {
+        let arm = &mut pose.receiving;
+        let pole = -Vec3::Z + self.lateral() * 0.3;
+        let (elbow, pocket) = self.gloved_arm.bend(arm.shoulder, target, pole);
+        arm.elbow = elbow;
+        arm.wrist = elbow + (pocket - elbow).normalized() * self.arm.lower;
+        pose.pocket = pocket;
     }
 
     pub(crate) fn pocket_reach(&self) -> f64 {

@@ -26,14 +26,15 @@ fn reach_edges() -> impl Iterator<Item = Trial> {
 #[test]
 fn a_sole_has_to_overlap_the_rotated_bag_and_be_low_enough() {
     let top = Vec3::Z * BAG_TOP;
+    let length = 0.28;
     let along = (Vec3::X + Vec3::Y).normalized();
     let across = (Vec3::Y - Vec3::X).normalized();
-    for (dir, size) in [(along, RUNNER_SHOE), (across, SHOE_WIDTH)] {
+    for (dir, size) in [(along, length), (across, SHOE_WIDTH)] {
         let edge = top + dir * (HALF_BAG + 0.5 * size);
-        assert_eq!(bag_gap(edge - dir * 0.001, RUNNER_SHOE, true), 0.0);
-        assert!((bag_gap(edge + dir * 0.001, RUNNER_SHOE, true) - 0.001).abs() < 1e-10);
+        assert_eq!(bag_gap(edge - dir * 0.001, length, true), 0.0);
+        assert!((bag_gap(edge + dir * 0.001, length, true) - 0.001).abs() < 1e-10);
     }
-    assert!(bag_gap(top + Vec3::Z * 0.0001, RUNNER_SHOE, true) > 0.0);
+    assert!(bag_gap(top + Vec3::Z * 0.0001, length, true) > 0.0);
 }
 
 #[test]
@@ -45,8 +46,17 @@ fn planted_shoes_share_first_without_overlapping() {
             let play = trial.run().unwrap();
             let t = play.facts.runner_touch;
             let frame = play.frame(t).unwrap();
-            assert_eq!(bag_gap(frame.runner, RUNNER_SHOE, true), 0.0);
-            assert!(bag_gap(play.frame(t - 1e-4).unwrap().runner, RUNNER_SHOE, true) > 0.0);
+            assert_eq!(
+                bag_gap(frame.runner, play.runner.body.sole_length(), true),
+                0.0
+            );
+            assert!(
+                bag_gap(
+                    play.frame(t - 1e-4).unwrap().runner,
+                    play.runner.body.sole_length(),
+                    true
+                ) > 0.0
+            );
             if !frame.on_bag {
                 continue;
             }
@@ -86,7 +96,10 @@ fn crossing_control_and_return_are_distinct_events() {
         })
     });
     let (mut planted, mut tapped, mut returned) = (0, 0, 0);
-    for trial in throws().chain(late) {
+    for mut trial in throws().chain(late) {
+        // Hold the route fixed to isolate sub-tick bag timing. An automatic
+        // read may choose a different route when the runner moves.
+        trial.protect_lane = false;
         let play = trial.run().unwrap();
         let f = play.facts;
         let Some(control) = f.control else { continue };
@@ -272,6 +285,8 @@ fn both_setups_can_wait_for_the_throw_before_striding() {
                         setup,
                         wide,
                         speed,
+                        // Observe an uninterrupted stride, away from runner traffic.
+                        runner_distance: 24.,
                         ..Trial::default()
                     };
                     trial.player.throws = hand;
