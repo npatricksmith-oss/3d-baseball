@@ -21,7 +21,9 @@ python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.
 
 ## Follow one play
 
-To see the change in footwork, choose **Right-handed · straight throw**, then **Right-handed · glove side**. Use the overhead view and jump to **Pivot taps first**, **Lead foot lifts** and **Lead foot plants**. Compare the tap location and the direction of the step. Jump to **Glove plane** to see how much of the reach was complete when the ball arrived.
+Choose **Right-handed · straight throw** (play 10). The side view shows the forward stride. At **Glove plane**, compare the glove with the lead toe and check that the pivot still touches first. Compare **Right-handed · glove side** from overhead. If you set the camera yourself, the inspector keeps your angle across plays.
+
+Use the overhead view and jump to **Pivot taps first**, **Lead foot lifts** and **Lead foot plants**. Compare the tap location and the direction of the step. Jump to **Glove plane** to see how much of the reach was complete when the ball arrived.
 
 Compare **Straddle · 1.4 m wide** and **Same throw · start on first**. Jump to **Ball halfway**, then **Lead foot lifts**. The ball slows down in flight, so it passes the halfway point before half the flight time has elapsed. Only the straddling fielder needs a tap.
 
@@ -32,13 +34,20 @@ To see how the same throw can lead to different calls, try the following sequenc
 3. Turn on **Show center of mass**. Watch the feet from overhead, then drag to a low angle to see a shoe lift. The load display shows the model's estimate of which leg is supporting the body. A planted shoe can carry zero weight and still touch the bag.
 4. Follow the return. Check the first instant when the fielder has both control and contact with first. Compare it with the runner's touch, then choose **Show call**. The timeline and arrow buttons let you move back through the same samples.
 
+## Check glove and shoe contact
+
+- **Plays 15–17** keep the flight and the read the same. Jump to **Glove plane** and compare the square glove with the 60° and 70° turns. The arrow points out of the opening. The close-up looks straight at the face. Watch the ball enter the pocket, clip the rim or pass outside. **Ball passes glove** marks a miss that never crosses the face nearby.
+- **Plays 18–20** compare a clear lane with two bad reads. Collision plays open at **Shoes touch**. Check the marker and height, then step forward to see the red shoe lift clear. Compare the recorded runner delay with the clear approach.
+- **Play 21** shows a collision during the return. Compare **Foot back on first** with **Runner touches first**. **Show result** reveals the winner on timing alone. The drill has no obstruction or interference ruling.
+
 The [first-base guide](first-base.md) explains the body model, equipment and timing assumptions. The red shoe represents the runner's final stride. Only the first baseman has a recorded skeleton here.
 
 ## What a recording contains
 
 The [exporter](../sim/crates/bb_game/examples/first_base.rs) writes a versioned JSON object with `format` set to `3d-baseball/play-inspector`, `version` set to `1`, a `title` and an ordered `plays` array. The original `--json` array also opens. Older traces without balance information keep their original poses and omit the load display.
 
-- Each `first-base` play carries its own settings, event times and frames. Coordinates are metres relative to the middle of first, with +Z up. The clock starts at release. The fields `closest`, `catch` and `force` refer to the glove plane crossing, secure control and the first overlap of possession and bag contact. A missing event has a null time. The separate `out` field is used only to reveal the call.
+- Each `first-base` play carries its own settings, event times and frames. Coordinates are metres relative to the middle of first, with +Z up. The clock starts at release. The fields `closest`, `catch` and `force` refer to the glove plane crossing, secure control and the first overlap of possession and bag contact. A missing event has a null time. On a miss without a nearby face crossing, `closest` is the pass at glove depth. The separate `out` field is used only to reveal the call.
+- `gloveAngle` is the requested error in degrees. The unit vector `gloveNormal` in each frame records the actual opening direction. `runnerContact` and `runnerContactPoint` give the time and 3D position of the first shoe contact when present. `nominalRunner` is the unobstructed arrival and `runner` is the actual bag touch. These fields are optional in older recordings.
 - Each frame contains the ball, pocket, two soles, runner's shoe and 14 joint positions. The joint order is throwing ankle, knee, hip, receiving ankle, knee, hip, throwing shoulder, elbow, wrist, receiving shoulder, elbow, wrist, neck and head. `phase`, `rearPlanted`, `leadPlanted`, `leadLoad` and `com` record movement, support and estimated mass centre.
 - Rust exports 120 samples per second plus exact event samples. Times increase within each play. Jump controls seek to a recorded sample. Reading a file, rewinding and showing the call never run the simulation again.
 

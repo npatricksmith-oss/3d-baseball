@@ -5,7 +5,7 @@ use bb_math::Vec3;
 use bb_observe::Hand;
 use serde_json::{Value, json};
 
-fn trials() -> [(&'static str, Trial); 14] {
+fn trials() -> [(&'static str, Trial); 21] {
     let stretch = Trial {
         runner_distance: 9.4,
         ..Trial::default()
@@ -30,6 +30,33 @@ fn trials() -> [(&'static str, Trial); 14] {
         wide: 1.4,
         ..mirrored
     };
+    // Keep the flight and read fixed while changing only the presentation.
+    let glove = Trial {
+        read_error: 0.03,
+        ..stretch
+    };
+    // Reproduce the runner overlap that exposed the missing contact in
+    // the first drill. The read is half a metre too far to the glove side.
+    let mut chase = Trial {
+        arm_scale: 1.10,
+        runner_speed: 11.0,
+        runner_distance: 12.32,
+        setup: Setup::OnBag,
+        read_error: -0.50,
+        ..mirrored
+    };
+    chase.player.height = 2.20;
+    chase.player.a_lat = 9.4;
+    chase.player.reaction = 0.10;
+    let mut returning = Trial {
+        speed: 28.0,
+        wide: 2.25,
+        runner_speed: 4.0,
+        runner_distance: 7.98,
+        ..mirrored
+    };
+    returning.player.a_lat = 9.4;
+    returning.player.reaction = 0.10;
     [
         ("Stretch · 1.95 m wide", stretch),
         (
@@ -93,6 +120,37 @@ fn trials() -> [(&'static str, Trial); 14] {
                 ..routine
             },
         ),
+        ("Glove · square to the throw", glove),
+        (
+            "Same throw · glove turned 60°",
+            Trial {
+                glove_angle: 60.0_f64.to_radians(),
+                ..glove
+            },
+        ),
+        (
+            "Same throw · glove turned 70°",
+            Trial {
+                glove_angle: 70.0_f64.to_radians(),
+                ..glove
+            },
+        ),
+        (
+            "Runner · accurate read",
+            Trial {
+                read_error: 0.0,
+                ..chase
+            },
+        ),
+        ("Runner · read 50 cm too wide", chase),
+        (
+            "Same misread · straddle",
+            Trial {
+                setup: Setup::Straddle,
+                ..chase
+            },
+        ),
+        ("Runner · contact on the return", returning),
     ]
 }
 
@@ -103,8 +161,12 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
         .take_while(|&t| t < play.end())
         .collect();
     times.extend([f.crossing, f.runner_touch, play.end()]);
+    times.extend(play.runner_clearance());
     let mut moments: Vec<_> = play.footwork_events().collect();
     moments.push((play.halfway(), "Ball halfway"));
+    if let Some(at) = f.runner_contact {
+        moments.push((at, "Shoes touch"));
+    }
     moments.sort_by(|a, b| a.0.total_cmp(&b.0));
     let events: Vec<_> = moments
         .into_iter()
@@ -134,7 +196,7 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
             json!({
                 "t": t, "ball": frame.ball.to_array(), "runner": frame.runner.to_array(),
                 "bagFoot": a.sole.to_array(), "leadFoot": b.sole.to_array(),
-                "glove": p.pocket.to_array(), "joints": joints,
+                "glove": p.pocket.to_array(), "gloveNormal": frame.glove_normal.to_array(), "joints": joints,
                 "onBag": frame.on_bag, "held": frame.held,
                 "phase": frame.support.phase, "com": p.center_of_mass().to_array(),
                 "rearPlanted":frame.support.rear_planted,"leadPlanted":frame.support.lead_planted,
@@ -146,8 +208,11 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
         "kind":"first-base", "aLat":trial.player.a_lat,"events":events,
         "label": label, "height": trial.player.height,
         "hand": format!("{:?}",trial.player.throws), "armScale": trial.arm_scale,
-        "wide": trial.wide, "speed": trial.speed, "error": trial.read_error,
+        "gloveAngle":trial.glove_angle.to_degrees(), "wide": trial.wide, "speed": trial.speed, "error": trial.read_error,
         "closest": f.crossing, "catch": f.control, "leave": f.leave, "back": f.back,
+        "runnerContact": f.runner_contact,
+        "runnerContactPoint": f.runner_contact_point.map(|p| p.to_array()),
+        "nominalRunner": trial.runner_distance / trial.runner_speed,
         "runner": f.runner_touch, "force": f.defender_touch, "out": f.out,
         "minGap": f.pocket_error, "pocket": POCKET_RADIUS, "rim": RIM_RADIUS,
         "footGap": f.foot_gap, "contact": format!("{:?}",f.contact), "frames": frames,
@@ -185,7 +250,12 @@ fn main() {
                 gap,
                 time(f.defender_touch),
                 f.runner_touch,
-                if f.out { "out" } else { "safe" }
+                match (f.out, f.runner_contact.is_some()) {
+                    (true, true) => "out on timing",
+                    (false, true) => "safe on timing",
+                    (true, false) => "out",
+                    (false, false) => "safe",
+                }
             );
         }
     }
@@ -194,7 +264,7 @@ fn main() {
             "{}",
             json!({
                 "format":"3d-baseball/play-inspector","version":1,
-                "title":"First base · Footwork and recovery", "plays":traces,
+                "title":"First base · Reach, glove and runner", "plays":traces,
             })
         );
     } else if export {

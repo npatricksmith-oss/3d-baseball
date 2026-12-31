@@ -94,3 +94,24 @@ fn impossible_stance_is_rejected_instead_of_sliding_a_foot() {
     let lead = body.lateral() * 3.0;
     assert!(body.receive(Vec3::ZERO, lead, 0.0, Vec3::Z).is_none());
 }
+
+#[test]
+fn forward_and_side_lean_rotate_a_rigid_trunk() {
+    for hand in [Hand::Left, Hand::Right] {
+        let body = Skeleton::new(1.85, 1.0, hand).unwrap();
+        let lead = -Vec3::X + body.lateral() * 0.4;
+        for forward in [0., 12., 25., 40.] {
+            let p = body
+                .reach(Vec3::ZERO, lead, 17. * DEG, forward * DEG, lead + Vec3::Z)
+                .unwrap();
+            let mid = p.throwing.hip.lerp(p.receiving.hip, 0.5);
+            let up = p.neck - mid;
+            let span = p.receiving.shoulder - p.throwing.shoulder;
+            assert!((up.norm() - body.spine).abs() < EPS);
+            assert!(span.dot(up).abs() < EPS);
+            assert!((span.norm() - 0.21 * body.height()).abs() < EPS);
+            let pitch = m::atan2(-up.x, up.z);
+            assert!((pitch - forward.min(25.) * DEG).abs() < EPS);
+        }
+    }
+}
