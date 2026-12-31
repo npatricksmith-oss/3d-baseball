@@ -2,6 +2,8 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2026-12-31 · #1128 · The project guide now explains which player movements Rust must simulate and how to check a close play at first base.
+- 2026-12-30 · #1126 · The project now puts its goal first — players with different bodies and skills play baseball on a 3D field, and what they physically do determines the result.
 - 2026-12-30 · #1120 · You can move the game to another window without losing the current pitch or your decisions.
 - 2026-12-30 · #1124 · Added a Stage 0 baseline test that measures how much player model 2 bones stretch, shift, and shear and how accurately hands, mitts, and cleats meet their contacts.
 - 2026-12-30 · #1121 · Games now use the original gray player body with current cleats and fielding gloves, with the umpires still in uniform.
