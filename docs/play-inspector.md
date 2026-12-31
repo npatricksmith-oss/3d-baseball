@@ -70,12 +70,14 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 
 ## Checking physical contact in Phase 5
 
-**Planned for [live integration](first-base.md#phase-5-implementation-plan).** The inspector and Three.js should read the same Rust timeline. The two views to compare will be the simulated surfaces and the visible meshes of the same players at the same time. Neither view should use the ruling to position anything.
+**Available in [Step 1](first-base.md#1-start-before-the-throw).** The Rust motion export and [Three.js mesh test](../threejs/physical-geometry.test.js) share geometry v1. In the first three exported exhibition races the test checked 3,352 shoe positions against the visible bag, including 295 touches and 3,057 clearances. All distances agreed within 0.0001 mm. The test measures geometry at recorded ticks. It cannot time a touch between ticks. Use the live check for these JSON lines. The current inspector still opens drill and comparison recordings.
+
+**Planned for live playback.** The inspector and Three.js should read the same Rust timeline. The two views to compare will be the simulated surfaces and the visible meshes of the same players at the same time. Neither view should use the ruling to position anything.
 
 1. Show the rendered player, the physical surfaces, or both overlaid. Align their units, axes, attachments and geometry version. A correct ankle position alone cannot tell us whether the cleat fits.
 2. For a close play, measure the nearest points on shoe and bag, ball and glove, or glove and runner. Show the two distances and the time. Flag both false touches and missing touches. For example, if Rust has 5 mm of clearance and the visible sole intersects the bag, report the discrepancy and preserve the recorded pose.
 3. Check the instant before, at and after contact, including a break in ball velocity. Interpolate only within continuous motion. Seek backward, change speed and camera distance, and hide the ruling. A different frame rate or level of visual detail must preserve the same contact and separation.
-4. Repeat these checks automatically when changing a model or its attachments. Include the toe, heel and rounded bag edges. For older recordings, distinguish a reconstructed pose from measured evidence and retain the original call.
+4. Repeat these checks automatically when changing a model or its attachments. Include the toe, heel and the bag edges defined by that recording’s version. For older recordings, distinguish a reconstructed pose from measured evidence and retain the original call.
 
 ## Path to a whole game
 

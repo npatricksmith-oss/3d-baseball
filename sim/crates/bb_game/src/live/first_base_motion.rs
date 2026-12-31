@@ -1,0 +1,267 @@
+//! The first baseman and batter-runner in the live tick. Positions are in
+//! field axes, metres relative to first. Times are seconds on the pitch clock.
+//! Only the history is optional. Neither player sees the recorded ball.
+use super::{
+    Fielder, Role, Sim, Take,
+    bag_throw::{self, BagRead},
+    base_pos, glove_placement, glove_sigma_mult,
+};
+pub use crate::body::receiver::Aim;
+use crate::body::{
+    Pose, Skeleton, geometry,
+    locomotion::{Locomotion, Stance},
+    receiver::Reach,
+};
+use bb_math::Vec3;
+use bb_observe::Hand;
+use bb_rules::AgentId;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Profile {
+    pub id: AgentId,
+    pub player_id: Option<u32>,
+    pub height: f64,
+    pub mass: f64,
+    pub arm_scale: f64,
+    pub throws: Hand,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    /// One-based among all releases this play.
+    pub ordinal: usize,
+    /// The player's weighted estimate at the bag, before motor error.
+    pub estimate: Vec3,
+    pub aim: Aim,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub t: f64,
+    pub receiver_root: Vec3,
+    pub receiver_velocity: Vec3,
+    pub runner_root: Vec3,
+    pub runner_velocity: Vec3,
+    pub receiver: Stance,
+    pub runner: Stance,
+    /// A failed solve supplies no evidence of glove contact.
+    pub receiver_pose: Option<Pose>,
+    pub glove_normal: Option<Vec3>,
+    pub runner_pose: Pose,
+    /// A new observation at t, available for the next interval.
+    pub look: Option<Look>,
+    /// The observation driving the movement ending at t.
+    pub steering: Option<Look>,
+    pub ball: Vec3,
+    /// The current game places a held ball at the holder’s chest or near the ground after a dive.
+    pub held: bool,
+    /// Which release the free ball belongs to while a throw is in flight.
+    pub airborne_throw: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub geometry_version: u16,
+    pub ball_radius: f64,
+    pub origin: Vec3,
+    pub receiver: Profile,
+    pub runner: Profile,
+    pub ticks: usize,
+    pub reads: usize,
+    pub missing_poses: usize,
+    pub last: Option<Frame>,
+    /// Empty with recording off.
+    pub frames: Vec<Frame>,
+}
+
+#[derive(Clone)]
+pub(super) struct Pair {
+    pub(super) track: Box<Track>,
+    fielder: Locomotion,
+    runner: Locomotion,
+    body: Skeleton,
+    reach: Reach,
+    seed: u64,
+    play: u32,
+    placement: Option<(usize, (f64, f64))>,
+    pending: Option<Look>,
+    steering: Option<Look>,
+}
+
+impl Pair {
+    pub(super) fn start(sim: &Sim<'_>) -> Option<Box<Self>> {
+        let batter = sim.r.iter().find(|r| r.start == 0)?;
+        let fd = &sim.f[2];
+        let players = sim.inp.bodies;
+        let receiver = Profile {
+            arm_scale: 1.,
+            id: fd.id,
+            player_id: players.fielder_player,
+            height: fd.a.height,
+            mass: players.fielder_mass,
+            throws: fd.a.throws,
+        };
+        let runner = Profile {
+            arm_scale: 1.,
+            id: batter.id,
+            player_id: players.runner_player,
+            height: players.runner_height,
+            mass: players.runner_mass,
+            throws: players.runner_throws,
+        };
+        // No separate wingspan measurement in the roster yet.
+        let body = Skeleton::new(receiver.height, receiver.arm_scale, receiver.throws)?;
+        let running = Skeleton::new(runner.height, runner.arm_scale, runner.throws)?;
+        let origin = base_pos(1);
+        let track = Box::new(Track {
+            geometry_version: geometry::VERSION,
+            ball_radius: sim.inp.env.ball.radius,
+            origin,
+            receiver,
+            runner,
+            ticks: 0,
+            reads: 0,
+            missing_poses: 0,
+            last: None,
+            frames: Vec::new(),
+        });
+        Some(Box::new(Self {
+            track,
+            body,
+            fielder: Locomotion::new(body, fd.pos - origin, -fd.pos),
+            runner: Locomotion::new(running, sim.runner_pos(batter) - origin, geometry::BAG_AXIS),
+            reach: Reach::default(),
+            seed: sim.inp.seed,
+            play: sim.inp.play,
+            placement: None,
+            pending: None,
+            steering: None,
+        }))
+    }
+
+    /// Called at the live decision point after reaction. This is the same
+    /// observation that guides his feet. No path, result or trace is available.
+    pub(super) fn observe(&mut self, ordinal: usize, fd: &Fielder, read: BagRead) {
+        let estimate = read.side + Vec3::Z * read.z;
+        let face = -read.velocity.normalized();
+        let across = face.reject(Vec3::Z).normalized();
+        // Reach in front of the chest along the estimated incoming line [E].
+        // The arm solver may fall short. Never move the ball to this point.
+        let offset = (fd.pos - self.track.origin - estimate).dot(across);
+        let ahead = (offset + 0.35 * fd.a.height).max(0.);
+        let intercept = estimate + face * (ahead / face.dot(across).max(0.5));
+        // One keyed placement per throw, held across all revisions of the
+        // estimate. A new look never rolls a new pair of motor errors.
+        let (ex, ez) = match self.placement {
+            Some((key, error)) if key == ordinal => error,
+            _ => {
+                let error = glove_placement(self.seed, self.play, fd);
+                self.placement = Some((ordinal, error));
+                error
+            }
+        };
+        let sigma = fd.a.hands
+            * bag_throw::mitt(fd.id)
+            * glove_sigma_mult(f64::INFINITY, read.side.norm(), Take::Standing);
+        let target = intercept + (across.cross(Vec3::Z) * ex + Vec3::Z * ez) * sigma;
+        self.pending = Some(Look {
+            ordinal,
+            estimate,
+            aim: Aim { target, face },
+        });
+        self.track.reads += 1;
+    }
+}
+
+impl Sim<'_> {
+    /// Once per tick after the live footpaths advance, including an early
+    /// end to a play. The first frame is at contact before a stride has elapsed.
+    pub(super) fn advance_bodies(&mut self) {
+        let Some(pair) = self.bodies.as_deref() else {
+            return;
+        };
+        let Some(r) = self.r.iter().find(|r| r.start == 0) else {
+            return;
+        };
+        let t = self.t;
+        let origin = pair.track.origin;
+        let runner_root = self.runner_pos(r) - origin;
+        let (dt, runner_velocity) = match &pair.track.last {
+            Some(last) if t <= last.t => return,
+            Some(last) => (t - last.t, (runner_root - last.runner_root) / (t - last.t)),
+            None => (0., Vec3::ZERO),
+        };
+        let ball = self.ball_at(t).0 - origin;
+        let pair = self.bodies.as_deref_mut().unwrap();
+        let fd = &self.f[2];
+        let receiver_root = fd.pos - origin;
+        let look = pair.pending.take();
+        // Finish the elapsed reach before reacting to this tick's look.
+        // A force can expire while the throw is still on its way. Keep
+        // reaching for the last estimate until the end of that flight.
+        let steering = pair.steering.take();
+        if matches!(
+            self.ball,
+            super::Ball::Thrown {
+                receiver: 2,
+                to_base: 1,
+                relay: false,
+                ..
+            }
+        ) {
+            pair.steering = look
+                .or(steering)
+                .filter(|l| l.ordinal == self.out.released.len());
+        }
+        // Turn back toward the infield while covering. His own estimate
+        // supplies a more specific direction only once he has reacted.
+        let facing = match steering {
+            Some(l) => l.aim.face,
+            None if fd.role == Role::Cover(1) => -Vec3::X,
+            None => pair.fielder.stance().forward,
+        };
+        // A covering player tries to plant. Reaching the bag still requires
+        // a step within his leg length. The runner aims for the foul half.
+        let covering = fd.role == Role::Cover(1) || steering.is_some();
+        pair.fielder
+            .set_plant_target(covering.then_some(Vec3::ZERO));
+        pair.fielder
+            .set_reach_target(steering.map(|l| l.aim.target));
+        pair.runner.set_stride_target(
+            (r.s < super::BASE_L && !r.out).then_some(geometry::BAG_AXIS.cross(Vec3::Z) * 0.11),
+        );
+        let receiver = pair.fielder.advance(dt, receiver_root, fd.vel, facing);
+        let runner = pair
+            .runner
+            .advance(dt, runner_root, runner_velocity, runner_velocity);
+        let (receiver_pose, glove_normal) = pair
+            .reach
+            .advance(&pair.body, receiver, steering.map(|l| l.aim), dt)
+            .unzip();
+        let frame = Frame {
+            t,
+            receiver_root,
+            receiver_velocity: fd.vel,
+            runner_root,
+            runner_velocity,
+            receiver,
+            runner,
+            receiver_pose,
+            glove_normal,
+            runner_pose: pair.runner.runner_pose(),
+            look,
+            steering,
+            ball,
+            held: matches!(self.ball, super::Ball::Held { .. }),
+            airborne_throw: matches!(self.ball, super::Ball::Thrown { .. })
+                .then_some(self.out.released.len()),
+        };
+        let track = &mut pair.track;
+        track.ticks += 1;
+        track.missing_poses += usize::from(receiver_pose.is_none());
+        track.last = Some(frame);
+        if self.inp.record {
+            track.frames.push(frame);
+        }
+    }
+}

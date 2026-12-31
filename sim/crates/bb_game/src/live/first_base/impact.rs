@@ -8,7 +8,7 @@ use std::f64::consts::FRAC_1_SQRT_2 as K;
 
 pub(super) const ALONG: Vec3 = Vec3::new(K, K, 0.);
 pub(super) const ACROSS: Vec3 = Vec3::new(K, -K, 0.);
-pub(super) const HEIGHT: f64 = 0.094;
+pub(super) const HEIGHT: f64 = crate::body::geometry::SHOE_HEIGHT;
 const EPS: f64 = 1e-8;
 
 #[derive(Clone, Copy, Debug)]

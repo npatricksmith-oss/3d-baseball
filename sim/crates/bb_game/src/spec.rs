@@ -23,6 +23,10 @@ use bb_physics::ground::Field;
 use crate::weather::Conditions;
 use bb_rules::{Input, RulesState, step};
 
+/// Seed-only rosters have no individual masses. Use the league-wide mean
+/// (calibration-targets §11.1, `bb_league::attr::scale`) without an extra draw.
+pub(crate) const AVERAGE_MASS_KG: f64 = 96.0;
+
 /// One player as a game takes him: who he is and everything he can do, in the game's
 /// parameters. Every part is his own; the game reads the parts his job in this game needs.
 #[derive(Clone, Debug)]
@@ -30,6 +34,8 @@ pub struct PlayerSpec {
     /// Identity, hands, the position he plays (1–9, or 10 for the designated hitter) and his
     /// place in the batting order (1–9, or 0 for a pitcher who does not bat).
     pub who: Player,
+    /// Body mass in kilograms, the same in every role.
+    pub mass_kg: f64,
     /// His swing (`bats` is set by the game: the side he takes against the opposing pitcher).
     pub batter: BatterAttrs,
     /// His eyes and his judgment at the plate.
@@ -114,6 +120,8 @@ pub enum SpecError {
     IllegalLineup { side: u8 },
     /// A player appears twice in the game.
     DuplicatePlayer { player_id: u32 },
+    /// Body mass must be positive and finite.
+    InvalidBodyMass { player_id: u32 },
     /// Speed and acceleration time must be positive, delivery and read times nonnegative. All must be finite.
     InvalidRunningMotion { player_id: u32 },
 }
@@ -132,6 +140,11 @@ impl GameSpec {
     pub fn check(&self) -> Result<(), SpecError> {
         for team in &self.teams {
             for p in team.all().chain(&team.bench).chain(team.bullpen.iter().map(|(p, _)| p)) {
+                if !p.mass_kg.is_finite() || p.mass_kg <= 0.0 {
+                    return Err(SpecError::InvalidBodyMass {
+                        player_id: p.who.player_id,
+                    });
+                }
                 if !p.run_speed.is_finite() || p.run_speed <= 0.0 || !p.run_tau.is_finite() || p.run_tau <= 0.0
                     || !p.delivery_s.is_finite() || p.delivery_s < 0.0
                     || !p.jump_read_s.is_finite() || p.jump_read_s < 0.0
@@ -298,6 +311,7 @@ pub fn average_spec(seed: u64) -> GameSpec {
             fielders: core::array::from_fn(|i| {
                 let who = t.players[i].clone();
                 PlayerSpec {
+                    mass_kg: AVERAGE_MASS_KG,
                     batter: BatterAttrs::average_rhb(),
                     perception: Perception::default(),
                     discipline: Discipline::default(),
@@ -379,6 +393,77 @@ mod tests {
             // The starter first, then any relievers, each with his name.
             assert!(b.pitching[side][0].starter);
             assert!(b.pitching[side].iter().all(|l| !l.name.is_empty() && l.player_id != 0));
+        }
+    }
+
+    #[test]
+    fn first_base_bodies_follow_substitutes_in_live_play() {
+        use bb_observe::{Bats, Hand};
+        use bb_rules::subs::Sub;
+
+        let mut seen = 0;
+        for seed in 0..8 {
+            let mut spec = average_spec(seed);
+            let pinch = spec.teams[0].bench.first_mut().unwrap();
+            pinch.who.bats = Bats::Right;
+            pinch.who.throws = Hand::Left;
+            pinch.batter.height = 1.78;
+            pinch.mass_kg = 81.0;
+            let hitter = Sub::PinchHitter {
+                player: pinch.who.player_id,
+            };
+            let replacement = spec.teams[1].bench.first_mut().unwrap();
+            replacement.who.throws = Hand::Right;
+            replacement.fielder.height = 1.94;
+            replacement.mass_kg = 104.0;
+            let first = Sub::Defensive {
+                player: replacement.who.player_id,
+                position: 3,
+                slot: Some(spec.teams[1].fielders[2].who.batting_order - 1),
+            };
+            let mut game = Game::from_spec(seed, false, &spec)
+                .unwrap()
+                .without_manager();
+            game.substitute(0, &[hitter]).unwrap();
+            game.substitute(1, &[first]).unwrap();
+            let batter = game.st.batter;
+            let defense = &game.rosters.teams[1];
+            let first_base = defense.field_agent(&defense.players[2]);
+            while game.st.batter == batter {
+                let pitch = game.step_pitch().unwrap();
+                if pitch.batted.is_some() {
+                    let track = pitch.first_base_motion.expect("bodies at contact");
+                    assert_eq!(track.runner.id, batter);
+                    assert_eq!(
+                        track.runner.player_id,
+                        Some(spec.teams[0].bench[0].who.player_id)
+                    );
+                    assert_eq!(
+                        track.receiver.player_id,
+                        Some(spec.teams[1].bench[0].who.player_id)
+                    );
+                    assert_eq!(track.runner.throws, Hand::Left);
+                    assert_eq!(track.runner.height, 1.78);
+                    assert_eq!(track.runner.mass, 81.0);
+                    assert_eq!(track.receiver.id, first_base);
+                    assert_eq!(track.receiver.throws, Hand::Right);
+                    assert_eq!(track.receiver.height, 1.94);
+                    assert_eq!(track.receiver.mass, 104.0);
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 0, "no live contact by a pinch hitter");
+    }
+
+    #[test]
+    fn invalid_body_mass_is_rejected_even_for_substitutes() {
+        let mut spec = average_spec(0);
+        for mass in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let sub = spec.teams[1].bench.first_mut().unwrap();
+            sub.mass_kg = mass;
+            let player_id = sub.who.player_id;
+            assert_eq!(spec.check(), Err(SpecError::InvalidBodyMass { player_id }));
         }
     }
 

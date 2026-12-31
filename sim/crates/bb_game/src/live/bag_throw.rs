@@ -42,6 +42,8 @@ pub(super) struct BagRead {
     pub side: Vec3,
     /// Its height there.
     pub z: f64,
+    /// Predicted velocity at first, from his noisy observation and expected spin.
+    pub velocity: Vec3,
 }
 
 /// The first baseman's mitt is longer than an infielder's glove: 12.5 to 13 in. against 11.25 to
@@ -131,13 +133,11 @@ impl Sim<'_> {
             self.t,
             along / vh + 0.5,
         );
-        let z = pred
-            .knots
-            .iter()
-            .find(|k| (k.s.r - r).dot(u) >= along)
-            .map_or(0.0, |k| k.s.r.z);
+        let at = pred.knots.iter().find(|k| (k.s.r - r).dot(u) >= along);
+        let z = at.map_or(0.0, |k| k.s.r.z);
         BagRead {
             side,
+            velocity: at.map_or(v, |k| k.s.v),
             z: FIRST_AIM_Z + (z - FIRST_AIM_Z) * weight(HEIGHT_MISS_FRAC, 0.5 * sd),
         }
     }

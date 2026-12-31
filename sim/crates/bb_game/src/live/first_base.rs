@@ -27,8 +27,7 @@ use bb_physics::{BallState, FlightEnv, Trajectory};
 pub const POCKET_RADIUS: f64 = POCKET;
 pub const RIM_RADIUS: f64 = RIM;
 pub use crate::body::BAG_TOP;
-const HALF_BAG: f64 = 0.4572 / 2.0;
-const SHOE_WIDTH: f64 = 0.105;
+use crate::body::geometry::{HALF_BAG, SHOE_WIDTH};
 
 const THROW_DISTANCE: f64 = 36.0;
 /// Reference plane for judging how wide a throw is, before stepping.

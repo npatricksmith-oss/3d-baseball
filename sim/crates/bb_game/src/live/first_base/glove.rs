@@ -6,7 +6,7 @@ use bb_math::{Vec3, m, units::DEG};
 
 // Drill estimates [E]. The hand can turn the open face a little past
 // perpendicular to the forearm on a long reach.
-const MAX_BEND: f64 = 105.0 * DEG;
+const MAX_BEND: f64 = crate::body::geometry::WRIST_DEG * DEG;
 const TURN_RATE: f64 = 540.0 * DEG;
 const VELOCITY_DT: f64 = 1e-5;
 

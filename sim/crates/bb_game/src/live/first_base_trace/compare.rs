@@ -38,7 +38,7 @@ pub struct Evaluation {
 
 impl Attempt {
     /// Classify by the starting situation, never by who later made the play.
-    pub fn evaluate(&self, dims: Dimensions) -> Result<Evaluation, &'static str> {
+    pub fn initial_race(&self) -> Result<&super::RunnerSnapshot, &'static str> {
         if self.relay {
             return Err("relay");
         }
@@ -58,6 +58,12 @@ impl Attempt {
         if !r.forced || r.touched_first || r.scored || r.out || r.s >= BASE_L {
             return Err("no initial race to first");
         }
+        Ok(r)
+    }
+
+    /// The drill additionally requires a set receiver and straight sprint.
+    pub fn evaluate(&self, dims: Dimensions) -> Result<Evaluation, &'static str> {
+        let r = self.initial_race()?;
         if !self.set_at_release() {
             return Err("receiver still approaching");
         }

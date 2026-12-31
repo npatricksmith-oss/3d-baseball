@@ -1,0 +1,207 @@
+use super::*;
+use crate::body::{Pose, geometry, locomotion::Stance};
+use crate::game::Game;
+use first_base_motion::{Frame, Pair};
+use first_base_trace::capture;
+
+fn check_body(pose: Pose, stance: Stance, height: f64, throws: bb_observe::Hand) {
+    let scale = height / geometry::STATURE_MM;
+    let close = |x: f64, expected: f64| assert!((x - expected).abs() < 1e-8, "{x} vs {expected}");
+    let (throwing, receiving) = if throws == bb_observe::Hand::Right {
+        (stance.right, stance.left)
+    } else {
+        (stance.left, stance.right)
+    };
+    for (s, foot) in [(pose.throwing, throwing), (pose.receiving, receiving)] {
+        close((s.sole - foot.sole).norm(), 0.);
+        close((s.ankle - s.sole).norm(), height * geometry::ANKLE_HEIGHT);
+        close((s.knee - s.ankle).norm(), scale * geometry::SHIN_MM);
+        close((s.knee - s.hip).norm(), scale * geometry::THIGH_MM);
+        close(
+            (s.elbow - s.shoulder).norm(),
+            scale * geometry::UPPER_ARM_MM,
+        );
+        close((s.wrist - s.elbow).norm(), scale * geometry::FOREARM_MM);
+        let floor = geometry::support_height(foot.sole, foot.forward, scale * geometry::SOLE_MM);
+        assert!(foot.sole.z >= floor);
+        if foot.planted {
+            close(foot.sole.z, floor);
+        }
+    }
+    close(
+        (stance.pelvis - pose.neck).norm(),
+        scale * geometry::SPINE_MM,
+    );
+}
+
+#[test]
+fn both_bodies_run_before_release_and_keep_every_live_estimate() {
+    let mut moving_receivers = 0;
+    let mut revisions = 0;
+    let mut strides = 0;
+    for seed in 0..5 {
+        let mut game = Game::new(seed, true);
+        loop {
+            let (pitch, throws) = capture(|| game.step_pitch());
+            let Some(pitch) = pitch else { break };
+            for a in throws.into_iter().filter(|a| a.initial_race().is_ok()) {
+                let track = pitch.first_base_motion.as_ref().unwrap();
+                assert_eq!(track.geometry_version, geometry::VERSION);
+                assert_eq!(track.receiver.id, a.receiver);
+                assert_eq!(track.runner.id, a.batter);
+                assert_eq!(track.receiver.height, a.player.height);
+                assert_eq!(track.receiver.throws, a.player.throws);
+                assert_eq!(track.missing_poses, 0);
+                let frames = &track.frames;
+                assert_eq!(frames.len(), track.ticks);
+                assert_eq!(frames.last(), track.last.as_ref());
+                assert!(frames[0].t < a.t);
+                assert!(frames[0].runner_root.norm() > BASE_L - 2.);
+                moving_receivers += usize::from(!a.set_at_release());
+                let mut observations = a.estimates.iter();
+                for f in frames {
+                    for (s, root) in [(f.receiver, f.receiver_root), (f.runner, f.runner_root)] {
+                        assert!((s.pelvis - root).reject(Vec3::Z).norm() < 1e-8);
+                    }
+                    let pose = f.receiver_pose.unwrap();
+                    check_body(
+                        pose,
+                        f.receiver,
+                        track.receiver.height,
+                        track.receiver.throws,
+                    );
+                    check_body(
+                        f.runner_pose,
+                        f.runner,
+                        track.runner.height,
+                        track.runner.throws,
+                    );
+                    assert!(
+                        ((pose.pocket - pose.receiving.wrist).norm() - geometry::WRIST_TO_POCKET)
+                            .abs()
+                            < 1e-8
+                    );
+                    assert!((f.glove_normal.unwrap().norm() - 1.).abs() < 1e-8);
+                    if let Some(look) = f.look.filter(|l| l.ordinal == a.ordinal) {
+                        let obs = observations.next().expect("extra look");
+                        assert!(f.t >= a.t + a.player.reaction);
+                        assert_eq!(f.t, obs.t);
+                        assert_eq!(look.estimate, obs.side + Vec3::Z * obs.height);
+                    }
+                }
+                assert!(observations.next().is_none());
+                for w in frames.windows(2) {
+                    let (p, q) = (&w[0], &w[1]);
+                    assert!((q.t - p.t - DT).abs() < 1e-9);
+                    for (s, t) in [(p.receiver, q.receiver), (p.runner, q.runner)] {
+                        for (foot, next) in [(s.left, t.left), (s.right, t.right)] {
+                            if foot.planted && next.planted {
+                                assert_eq!((foot.sole, foot.forward), (next.sole, next.forward));
+                            }
+                        }
+                    }
+                    strides +=
+                        usize::from(q.t < a.t && !p.runner.left.planted && q.runner.left.planted);
+                    if let (Some(prev), Some(next)) = (p.look, q.look) {
+                        revisions += usize::from(
+                            prev.aim.target != next.aim.target
+                                && p.receiver_pose.unwrap().pocket
+                                    != q.receiver_pose.unwrap().pocket,
+                        );
+                    }
+                }
+            }
+        }
+        if moving_receivers > 0 && revisions > 0 && strides > 0 {
+            break;
+        }
+    }
+    assert!(moving_receivers > 0 && revisions > 0 && strides > 0);
+}
+
+// The receiver is looking at the same throw until the future knots diverge.
+// Reuse the live read path and trace every tick, even with recording off.
+fn approach(record: bool, change_future: bool, hands: f64, reaction: f64) -> Vec<Frame> {
+    let fx = fixture(&[]);
+    let mut inp = input(&fx, vec![d24_batter(&fx)]);
+    inp.record = record;
+    inp.fattrs[2].hands = hands;
+    inp.fattrs[2].reaction = reaction;
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let bag = base_pos(1);
+    sim.t = 2.5;
+    held_at(&mut sim, 5, bag - Vec3::X * 30.);
+    sim.f[2].pos = bag;
+    sim.r[0].s = BASE_L - 12.;
+    sim.bodies = Pair::start(&sim);
+    sim.throw_to(5, bag, 1, 2, false, 1.);
+    if change_future && let Ball::Thrown { path, .. } = &mut sim.ball {
+        let mut changed = false;
+        for knot in &mut path.knots {
+            if knot.t > sim.t + 0.7 {
+                knot.s.r.y += 4.;
+                changed = true;
+            }
+        }
+        assert!(changed);
+    }
+    let mut frames = vec![];
+    for tick in 0..30 {
+        // The force expires before the late throw gets there.
+        if tick == 24 {
+            sim.r[0].s = BASE_L;
+        }
+        sim.receiver_reads();
+        sim.advance_bodies();
+        let track = &sim.bodies.as_ref().unwrap().track;
+        frames.push(track.last.unwrap());
+        if record {
+            assert_eq!(track.frames, frames);
+        } else {
+            assert!(track.frames.is_empty());
+        }
+        sim.t += DT;
+    }
+    frames
+}
+
+#[test]
+fn hidden_future_and_recording_cannot_steer_the_glove() {
+    let base = approach(true, false, 0.04, 0.15);
+    let last = base.iter().rev().find_map(|f| f.look).unwrap();
+    let late = base.last().unwrap();
+    assert!(late.look.is_none());
+    assert_eq!(late.steering, Some(last));
+    assert_eq!(late.airborne_throw, Some(last.ordinal));
+    assert_eq!(base, approach(false, false, 0.04, 0.15));
+    assert_eq!(base, approach(false, true, 0.04, 0.15));
+}
+
+#[test]
+fn reaction_gates_the_reach_and_handling_scales_one_placement_error() {
+    let accurate = approach(false, false, 0., 0.15);
+    let noisy = approach(false, false, 0.04, 0.15);
+    let doubled = approach(false, false, 0.08, 0.15);
+    let delayed = approach(false, false, 0.04, 0.30);
+    let first = |frames: &[Frame]| frames.iter().position(|f| f.look.is_some()).unwrap();
+    assert!(first(&delayed) > first(&noisy));
+    assert_eq!(noisy[..first(&noisy)], delayed[..first(&noisy)]);
+    let i = first(&noisy);
+    assert!(noisy[i].steering.is_none());
+    assert_eq!(noisy[i].receiver_pose, delayed[i].receiver_pose);
+    assert_eq!(noisy[i + 1].steering, noisy[i].look);
+    assert_ne!(noisy[i + 1].receiver_pose, delayed[i + 1].receiver_pose);
+    let mut moved = false;
+    for ((a, b), c) in accurate.iter().zip(&noisy).zip(&doubled) {
+        if let (Some(x), Some(y), Some(z)) = (a.look, b.look, c.look) {
+            assert_eq!(x.estimate, y.estimate);
+            assert_eq!(y.estimate, z.estimate);
+            let e = y.aim.target - x.aim.target;
+            assert!(e.norm() > 0.);
+            assert!((z.aim.target - y.aim.target - e).norm() < 1e-10);
+            moved |= a.receiver_pose.unwrap().pocket != b.receiver_pose.unwrap().pocket;
+        }
+    }
+    assert!(moved);
+}

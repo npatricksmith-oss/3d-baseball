@@ -36,6 +36,7 @@ mod dive_reach;
 mod easy_fly;
 mod expected_throw;
 pub mod first_base;
+pub mod first_base_motion;
 pub mod first_base_trace;
 mod fly_cutoff;
 mod fly_dive;
@@ -196,8 +197,8 @@ pub(crate) const CATCH_MAX_Z: f64 = 2.4;
 const WALL_CATCH_MAX_Z: f64 = 3.0;
 /// Distance inside the wall where a fielder can use the leaping ceiling, m [E].
 const WALL_CATCH_ZONE_M: f64 = 3.0;
-const POCKET: f64 = 0.06;
-const RIM: f64 = 0.12;
+const POCKET: f64 = crate::body::geometry::POCKET;
+const RIM: f64 = crate::body::geometry::RIM;
 /// How much of a ball's final path a fielder must see for a good catch: the midpoint and
 /// spread of the cumulative Gaussian López-Moliner, Brenner, Louw & Smeets (2010, Exp Brain
 /// Res 206:409, fit of their Eq. 1 to four catchers: μ_c = −186 ms, σ_c = 111 ms) fitted to
@@ -3307,6 +3308,36 @@ enum OverrunPhase {
     Back,
 }
 
+/// Physical inputs for the batter-runner and the player at first base.
+/// The first baseman's height and throwing hand already travel in `fattrs[2]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveBodies {
+    /// Roster identities behind the batting slot and field position.
+    pub runner_player: Option<u32>,
+    pub fielder_player: Option<u32>,
+    /// Standing height in metres.
+    pub runner_height: f64,
+    /// Body masses in kilograms.
+    pub runner_mass: f64,
+    pub fielder_mass: f64,
+    /// Throwing hand, independent of which side of the plate he bats from.
+    pub runner_throws: bb_observe::Hand,
+}
+
+impl Default for LiveBodies {
+    /// Lab inputs without rosters use the average right-handed player.
+    fn default() -> Self {
+        Self {
+            runner_player: None,
+            fielder_player: None,
+            runner_height: bb_agents::swing::BatterAttrs::average_rhb().height,
+            runner_mass: crate::spec::AVERAGE_MASS_KG,
+            fielder_mass: crate::spec::AVERAGE_MASS_KG,
+            runner_throws: bb_observe::Hand::Right,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct LiveInput<'a> {
     pub env: &'a FlightEnv,
@@ -3316,6 +3347,7 @@ pub struct LiveInput<'a> {
     pub runners: Vec<RunnerIn>,
     pub fielders: [AgentId; 9],
     pub fattrs: [FielderAttrs; 9],
+    pub bodies: LiveBodies,
     /// Where the batter stands in his box (ground point). He runs out of it: see `Sim::runner_pos`.
     pub batter_box: Vec3,
     /// The batter's side of the plate (public).
@@ -3377,6 +3409,8 @@ pub struct ScorerCarryFact { pub fielder: AgentId, pub t: f64, pub base: u8, pub
 
 #[derive(Clone)]
 pub struct LiveOutput {
+    /// Live player motion. Only the history depends on recording.
+    pub first_base_motion: Option<Box<first_base_motion::Track>>,
     /// Players losing purchase on a hard cut, counted once per player per play.
     pub fielder_slips: u32,
     pub runner_slips: u32,
@@ -5327,6 +5361,13 @@ fn glove_sigma_mult(view: f64, horiz: f64, take: Take) -> f64 {
     1.0 + K_VIEW * phi((VIEW_NEED_S - view) / VIEW_SPREAD_S) + 0.3 * (horiz / (REACH + DIVE)).min(1.0) + balance
 }
 
+/// The same two motor errors throughout a reach and at the legacy catch check.
+/// Re-reading the throw never gives the player a fresh draw.
+fn glove_placement(seed: u64, play: u32, fd: &Fielder) -> (f64, f64) {
+    let mut r = rng(seed, play, fd.id, Purpose::GlovePlacement, fd.attempts);
+    (r.truncated_normal(4.0), r.truncated_normal(4.0))
+}
+
 /// How far a man on his feet can get his glove to a ball at height `z`, m (his stretch included):
 /// from [`FLOOR_REACH`] on the ground to [`REACH`] + [`STRETCH`] at his shoulder.
 fn feet_reach(z: f64) -> f64 {
@@ -5930,6 +5971,7 @@ type FeedSolutions = std::collections::BTreeMap<[u64; 5], Option<bb_physics::thr
 
 struct Sim<'a> {
     inp: &'a LiveInput<'a>,
+    bodies: Option<Box<first_base_motion::Pair>>,
     /// Latest fact time emitted (facts never go backward, rules-spec §1.2).
     last_fact_t: f64,
     /// When the ball was last caught (a visible event).
@@ -10947,14 +10989,7 @@ impl<'a> Sim<'a> {
                             None => Take::Standing,
                         },
                     ));
-            let mut r = rng(
-                self.inp.seed,
-                self.inp.play,
-                fd.id,
-                Purpose::GlovePlacement,
-                fd.attempts,
-            );
-            let (ex, ez) = (r.truncated_normal(4.0), r.truncated_normal(4.0));
+            let (ex, ez) = glove_placement(self.inp.seed, self.inp.play, fd);
             let (gx, gz, d) = if off == [0.0; 2] {
                 (ex, ez, sg * m::hypot(ex, ez))
             } else {
@@ -11551,13 +11586,17 @@ impl<'a> Sim<'a> {
         let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
         // Holding the bag for a force at first, he goes by where it passes the bag, and watches
         // it all the way.
-        if let Some(at) = self
-            .first_base_read()
-            .inspect(|read| first_base_trace::estimated(self, read))
-            .and_then(|read| self.bag_spot(bag, &read))
-        {
-            self.f[*receiver].target = at;
-            return;
+        if let Some(read) = self.first_base_read() {
+            first_base_trace::estimated(self, &read);
+            if *receiver == 2
+                && let Some(pair) = &mut self.bodies
+            {
+                pair.observe(self.out.released.len(), &self.f[2], read);
+            }
+            if let Some(at) = self.bag_spot(bag, &read) {
+                self.f[*receiver].target = at;
+                return;
+            }
         }
         // With a runner to tag he waits at the bag for a throw he can reach from it.
         if self.waits_to_tag() {
@@ -16376,7 +16415,9 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         call_eta_cache: Default::default(),
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
+        bodies: None,
         out: LiveOutput {
+            first_base_motion: None,
             fielder_slips: 0,
             runner_slips: 0,
             first_base_call: None,
@@ -16461,6 +16502,7 @@ impl<'a> Sim<'a> {
     fn fork<'b>(&'b self, st: &'b mut RulesState) -> Sim<'b> {
         Sim {
             inp: self.inp,
+            bodies: self.bodies.clone(),
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
             taken: self.taken,
@@ -16492,6 +16534,7 @@ impl<'a> Sim<'a> {
             out: {
                 let o = &self.out;
                 LiveOutput {
+                    first_base_motion: None,
                     fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
@@ -16589,6 +16632,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             sim.out.actors[run.index].1 = track;
         }
     }
+    // Carry both players from contact, including any pre-contact charge.
+    sim.bodies = first_base_motion::Pair::start(&sim);
+    sim.advance_bodies();
     // Runners are off their bases with their leads as the ball is hit: the rules hear of it.
     for k in 0..sim.r.len() {
         if sim.r[k].start > 0 {
@@ -16760,6 +16806,7 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             sim.move_runners();
             sim.first_coach_look();
         }
+        sim.advance_bodies();
         if sim.done {
             break;
         }
@@ -16910,6 +16957,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
     if cover_trace {
         eprintln!("E,{},{},{:.6}", inp.seed, inp.play, sim.t);
     }
+    // A deciding catch can end a tick before the movement step.
+    sim.advance_bodies();
+    sim.out.first_base_motion = sim.bodies.take().map(|pair| pair.track);
     if inp.record {
         // The tick that ended the play (the catch, the force, the ball leaving the park).
         sim.record(true);
@@ -16953,6 +17003,7 @@ mod tests {
     mod easy_fly_tests;
     mod expected_throw_tests;
     mod fielding_tests;
+    mod first_base_motion_tests;
     mod first_base_trace_tests;
     mod first_coach_tests;
     mod first_look_tests;
@@ -17146,6 +17197,7 @@ mod tests {
             runners,
             fielders: core::array::from_fn(|i| 0x0180 | (i as u16 + 1)),
             fattrs,
+            bodies: Default::default(),
             batter_box: Vec3::new(-0.95, 0.30, 0.0),
             bats: bb_observe::Hand::Right,
             pitch_x: None,

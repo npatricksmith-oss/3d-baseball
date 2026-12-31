@@ -2,6 +2,8 @@
 
 The first baseman judges whether he can safely catch the throw with a foot on first. If he cannot, he comes off the bag to save the throw. To get the batter out he needs control and either a touch of first or a tag on the runner before the runner reaches first.
 
+During a live batted ball, Rust now moves the first baseman and batter-runner from contact. [Inspect the live movement](#1-start-before-the-throw) to see how the receiver responds to each new observation. The existing catch and base checks still decide the play.
+
 The [Rust drills](../sim/crates/bb_game/src/live/first_base.rs) start at throw release. The [exhibition comparison](#phase-5--throws-from-exhibition-games) tests those movements on throws from simulated games. Both run separately from the official play. The [Phase 5 plan](#phase-5-implementation-plan) brings the body into the live game under the [six principles for physical play](../PLAN.md#six-principles-for-physical-play).
 
 **[Open the play inspector](play-inspector.md)** to watch the footwork in slow motion, follow estimated weight transfer and judge the race with the ruling hidden. Run `python3 bin/play_inspector.py` from the repository root to build an offline page with the current Rust plays.
@@ -87,13 +89,33 @@ Plays 18–25 and 28 deliberately disable the safety read (`protect_lane: false`
 
 ## Phase 5 implementation plan
 
-**The next milestone is a live play at first.** Follow the existing first baseman and batter-runner from their approach through the catch or miss and its consequences. Keep the current comparison as a diagnostic baseline. The steps below describe planned work.
+**The next milestone is a live play at first.** Follow the existing first baseman and batter-runner from their approach through the catch or miss and its consequences. Keep the current comparison as a diagnostic baseline. Step 1 runs in live games. Steps 2–4 are planned.
 
 ### 1. Start before the throw
 
-- Define one versioned description of player dimensions, joint limits, equipment attachments and the surfaces of the soles, glove, ball and bag. Use it in Rust and Three.js. Include the bag's edges and the shape of the cleat that can touch them. Record which geometry the play used.
-- Take height, mass, handedness and movement abilities from the active players, including substitutions. Document estimates for missing dimensions. Carry position, velocity, facing, planted feet and balance forward as the receiver turns and brakes. Advance the actual runner's stride from his start. The drill's ready stance and scheduled final step are useful only in isolation.
-- Reuse the live receiver's reaction delay, noisy reads and judgment about typical throws. Update the estimate from his current position as the ball travels. Respect the time needed to change a committed step or turn the glove. Apply handling skill and execution error once to the movement. The earlier game's saved estimates, exact-look trial and eventual catch are for analysis only.
+**Implemented in live Rust play.** The [two bodies](../sim/crates/bb_game/src/live/first_base_motion.rs) start at bat contact on the same field and 60 Hz clock as the game. Each follows the existing player’s movement, including a charge already under way. The batter starts in his box. There is no restart at release, run of the drill or scheduled time to step on first.
+
+**What the receiver knows.** His [live read](../sim/crates/bb_game/src/live/bag_throw.rs) starts after his reaction delay. It weights his noisy observation against typical throws, including an estimate of the incoming direction. The same observation informs his route and his [reach](../sim/crates/bb_game/src/body/receiver.rs). A look at time `t` guides the arm over the next interval. When a force expires during the throw he keeps his latest aim through that flight. The recording, future ball positions and rulings supply no input to his aim.
+
+- The active batting slot and first-base position resolve to individual players after substitutions. Height sets bone and cleat lengths. Throwing hand sets the glove side. Speed, acceleration, agility and reaction already shape the live paths and reads. Handling and mitt skill scale one pair of motor errors held throughout the reach. The old catch check still uses its original keyed draw, independently of the new pose.
+- [Footwork](../sim/crates/bb_game/src/body/locomotion.rs) carries heading, stride phase, planted soles, support and braking between ticks. A covering player tries to plant his throwing-side foot. As he brakes, he can step toward the estimated throw with the glove-side foot. A new aim can redirect a swinging foot within its speed limit. The runner adjusts cadence toward the foul half of first. A raised foot must clear the bag. The pelvis lowers to keep both legs connected. Turning the torso carries the arm with it, then the shoulder, elbow and wrist adjust within their own speed limits.
+- **Estimates and limits.** The initial stance at bat contact assumes two planted feet even for a pre-contact charge. Arm scale is 1 until the roster supplies wingspan. Step timing, support shares, turn speeds and a target 35% of stature ahead of the receiver along the estimated throw are estimates. The roster supplies mass, with 96 kg for average players. Its effect on player impacts remains in the drill until collisions are resolved live. Paths still come from the existing movement code. Other covering players, dives, tags and short hops have no dedicated live receiving pose here.
+
+**Geometry v1.** [Rust](../sim/crates/bb_game/src/body/geometry.rs) defines segment lengths, joint limits, wrist and ankle offsets, pocket and rim, and the exact contact shapes for this step. A recording includes the [snapshot](../sim/crates/bb_game/examples/first_base/geometry.rs) with the game’s ball radius. The bag is a 457.2 mm square, 76.2 mm high, with sharp edges, centred on first and rotated 45°. The estimated horizontal cleat is 105 mm wide and 94 mm high. Its eight vertices taper the heel and toe. The toe follows the planted foot’s own direction. Rust measures the shortest separation between the solids, including corners. [Three.js](../threejs/physical-geometry.js) builds matching meshes from the snapshot. The existing viewer and older saves keep their original geometry.
+
+**Run the live check** from the repository root. Choose a new clip filename. The [example](../sim/crates/bb_game/examples/first_base_live.rs) emits a summary row for every throw to first and optionally writes the first three direct races with bases empty after a fair grounded ball. Selection uses the situation at release. No physical call is made.
+
+```sh
+(cd sim && cargo run --locked --release -p bb_game --example first_base_live -- \
+  --seed 0 --games 24 --verify --recording /tmp/live-first.jsonl --limit 3) > /tmp/live-throws.jsonl
+(cd threejs && BB_FIRST_BASE_LIVE=/tmp/live-first.jsonl node --test physical-geometry.test.js)
+```
+
+`PitchStep.first_base_motion` exposes the two profiles, counts and last frame even with recording off. Recording adds a per-tick history for that pitch. The clip file contains one JSON object per line. It uses metres relative to first in the field axes, +Z up, and seconds on the pitch clock. Subtract `release` to align throws. Each frame distinguishes the new `look` from the `steeringTarget` used for that interval. A missing receiver pose gives no contact evidence. The existing held-ball position is approximate. These files are diagnostic and separate from the saved-game and drill inspector formats.
+
+**Measured on exhibition seeds 0–23.** All 24 games had matching logs, digests, body profiles, tick and read counts and final poses per play with recording on and off. Across 2,102 plays with bodies, the receiver solved all 688,689 ticks. Both players were present before all 393 throws to first. All 242 initial races, including 202 moving starts, used the live receiver’s changing estimates. The 12,310 observations in those races matched the live read times and positions. Other throws remain visible in the report even when a different defender covers first or there is no force read.
+
+The existing catch check can end flight well before the pocket. Across the 242 races the median closest sampled ball centre to pocket centre was 1.57 m. This distance covers only ticks still in flight. A throw travels between ticks and can stop at the old reach check. **These distances cannot establish catches or misses.** The next step must carry the flight to the first physical interaction.
 
 ### 2. Let the attempt change the game
 

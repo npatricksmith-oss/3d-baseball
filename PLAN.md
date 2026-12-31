@@ -78,10 +78,10 @@ Rust can play an entire game without a renderer. It already checks whether the m
 | --- | --- | --- |
 | Pitch | [Pitcher](sim/crates/bb_agents/src/pitcher.rs) estimates the release point from height, arm slot, extension and pitch. [Motor execution](sim/crates/bb_agents/src/motor.rs) adds error before flight. | Move the throwing hand through release. Take the ball's initial state from that action and grip. |
 | Swing | [Swing model](sim/crates/bb_agents/src/swing.rs) plans a 3D bat path with height-based reach limits. [Collision detection](sim/crates/bb_physics/src/contact.rs) tests the bat against the actual pitch. | Let the motion of the hands determine the actual path. Keep the collision and flight calculations. |
-| Fielding | [Live play](sim/crates/bb_game/src/live.rs) uses player position, time, estimated reach and placement error to attempt a catch. | Move the glove with the hand. Separate a clean miss, a deflection and secure possession. |
+| Fielding | The [first baseman’s glove](sim/crates/bb_game/src/live/first_base_motion.rs) follows his reach in live play. The existing catch decision still uses position, time, estimated reach and placement error. | Test the ball against the moving glove. Separate a clean miss, a deflection and secure possession. |
 | Race to first | In `holder_act`, a ball holder within `BAG_TOUCH_M` (0.60 m) of the bag's centre can trigger a touch. [Rules](sim/crates/bb_rules/src/engine.rs) judge it against the runner's progress. | Measure when the receiver and runner each touch the bag. Establish whether the receiver has control at the same time. |
 | Playback | [Rust](sim/crates/bb_game/src/timeline/running.rs) records a player's overall path. [Three.js](threejs/README.md#replay-boundaries) builds detailed poses from tracks and events. | Record enough of the actual movement to show why a contact happened or failed. Keep old recordings playable. |
-| Contact surfaces | The [experimental Rust bag](sim/crates/bb_game/src/body/running.rs) is 76.2 mm high. [Three.js](threejs/field.js) draws a 90 mm bag with rounded edges. | Define the shape once. Check the visible cleat against the visible bag at the same instant as the Rust contact test. |
+| Contact surfaces | [Rust geometry v1](sim/crates/bb_game/src/body/geometry.rs) and the [Three.js reader](threejs/physical-geometry.js) share a 76.2 mm high bag and fitted cleats. The [current game viewer](threejs/field.js) still draws its own 90 mm rounded bag. | Use the recorded geometry for physical plays in the viewer and check both meshes at each decisive instant. |
 
 ### How a play should work
 
@@ -428,7 +428,7 @@ The original goal was 200 ms per headless game on one core. The [December 14 mea
 
 **Can the first baseman control the throw and touch the bag at the same time?** This one play exercises the legs, trunk, arms, glove, ball, runner and rules. It also gives us a way to tell a simulation improvement from a better picture. [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) tracks work and priorities.
 
-**Now running separately in Rust.** [Run the first-base experiment](docs/first-base.md) to compare how far the first baseman can stretch, where the ball crosses his glove and when his shoe touches first. The experiment uses the game's throw physics and rules. Live games still use the distance checks in [§2](#2-architecture). The steps below cover the transition to live games and recorded playback.
+**Live movement at first.** [Step 1](docs/first-base.md#1-start-before-the-throw) now runs both bodies on the game clock from bat contact. Live games still use the catch and base checks in [§2](#2-architecture). The original drills and exhibition comparison remain separate diagnostics.
 
 **Phases 1–4 · completed in isolation.** The [first-base drills](docs/first-base.md) cover reach, footwork, glove contact, two moving players, collisions, balance, recovery and the decision to leave first or try a swipe tag. The [play inspector](docs/play-inspector.md) shows their recorded movement. Those drills remain useful for testing individual mechanisms.
 
@@ -450,7 +450,7 @@ cargo test --locked -p bb_game --lib -- \
 
 The [implementation plan](docs/first-base.md#phase-5-implementation-plan) breaks the work into four steps.
 
-1. **Start with the live players.** Define shared geometry for the two players, cleats, glove, ball and bag. Carry each player's attributes, approach, facing and balance into the attempt before release. Use the receiver's ongoing observations to adjust his steps and reach within his physical limits.
+1. **Live movement and geometry implemented.** Rust advances the two active players’ bodies from contact, including approach, turns, support and the receiver’s reach. The [live sample](docs/first-base.md#1-start-before-the-throw) now covers all 242 initial races in the baseline, including the 202 moving starts. The diagnostic recording includes the geometry used for those poses. No physical catch or out is inferred from a sampled distance.
 2. **Let contact decide the live play.** Start with direct throws to first on fair grounded balls with the bases empty. Replace estimated catch reach and proximity to the base with measured glove contact, control, touches and tags for supported attempts. Feed the facts to [the existing rules](docs/rules-spec.md#55-tags-and-touching-bases). Continue loose balls, pickups, advances and subsequent throws in the same game.
 3. **Record and verify that play.** Preserve exact event times, movement and the geometry used in the [recording](docs/data-formats.md#53-tracks). Reproduce the attempt in Three.js and the inspector with the ruling hidden. Check both a real touch and a near miss against the visible surfaces. Preserve old saves and identify unavailable evidence.
 4. **Expand coverage.** Count every throw to first and document which cases still use an approximation. Extend to other approaches, backhands, short hops, covering fielders, relays and additional runners. Index the recorded plays by game, inning and pitch so an entire game can be inspected as coverage grows.

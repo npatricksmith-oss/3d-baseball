@@ -193,6 +193,7 @@ fn replay(
             }],
             fielders: core::array::from_fn(|i| 0x0180 | (i as u16 + 1)),
             fattrs: *men,
+            bodies: Default::default(),
             batter_box: Vec3::new(-0.95 * side, 0.30, 0.0),
             bats,
             pitch_x: None,

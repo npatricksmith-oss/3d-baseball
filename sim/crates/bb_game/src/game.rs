@@ -297,6 +297,8 @@ pub struct PlayViz {
 /// Everything one pitch produced, for timelines and visualization.
 #[derive(Clone, Debug)]
 pub struct PitchStep {
+    /// Both players on a live batted ball. The recorded samples are optional.
+    pub first_base_motion: Option<Box<crate::live::first_base_motion::Track>>,
     /// Zero-based pitch number, excluding throws over.
     pub play: u32,
     /// Record in LogView::plays, including any intervening throws over.
@@ -834,6 +836,7 @@ impl Game {
             }
         }
         let mut batted = None;
+        let mut first_base_motion = None;
         let mut scorer_evidence = None;
         if rec.hit_batter {
             facts.push(Input::BallTouched { t: t_plate, what: bb_rules::Touch::Batter });
@@ -1322,6 +1325,11 @@ impl Game {
             // And the swing's lead: how long before the pitch reached the plate the bat started
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
+            // Resolve player ids at contact. A pinch hitter keeps the batting
+            // slot's agent id and a replacement at first keeps the position's.
+            let lineups = &st.lineups.as_ref().expect("a game tracks lineups").sides;
+            let hitter = self.staffs[side].spec(lineups[side].order[slot]);
+            let first = self.staffs[1 - side].spec(lineups[1 - side].field[2]);
             let live = crate::live::LiveInput {
                 env: &mu.env,
                 field: &self.field,
@@ -1330,6 +1338,14 @@ impl Game {
                 runners,
                 fielders,
                 fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
+                bodies: crate::live::LiveBodies {
+                    runner_player: Some(hitter.who.player_id),
+                    fielder_player: Some(first.who.player_id),
+                    runner_height: mu.batter.height,
+                    runner_mass: hitter.mass_kg,
+                    fielder_mass: first.mass_kg,
+                    runner_throws: hitter.who.throws,
+                },
                 batter_box: {
                     let p = mu.template.pivot(&mu.batter);
                     bb_math::Vec3::new(p.x, p.y, 0.0)
@@ -1462,6 +1478,7 @@ impl Game {
             self.pending_rules.extend(out.events.iter().cloned());
             self.log.extend(out.events);
             facts.extend(out.facts);
+            first_base_motion = out.first_base_motion;
             batted = Some(out.path);
         }
         if record && viz.batted.is_empty() && loose.is_some() {
@@ -1726,6 +1743,7 @@ impl Game {
         self.sign_used(side);
         self.expire_tactics(true);
         Some(crate::running::Action::Pitch(PitchStep {
+            first_base_motion,
             play,
             log_index,
             outs_before: outs_before as u8,

@@ -1,0 +1,618 @@
+//! Continuous footwork on the live player's path. Positions are in metres
+//! relative to first, with world axes. The path supplies the ground point
+//! under the hips. Only a swinging shoe can change its position or heading.
+//! The stride clock advances from the current speed, never a time of arrival.
+
+use super::{Pose, Side, Skeleton, geometry};
+use bb_math::{Vec3, m, units::DEG};
+use std::f64::consts::TAU;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Foot {
+    pub sole: Vec3,
+    pub forward: Vec3,
+    pub planted: bool,
+    /// Estimated share of support. Both zero while airborne.
+    pub load: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stance {
+    pub left: Foot,
+    pub right: Foot,
+    pub pelvis: Vec3,
+    pub forward: Vec3,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Swing {
+    from_z: f64,
+    elapsed: f64,
+    duration: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Locomotion {
+    body: Skeleton,
+    stance: Stance,
+    velocity: Vec3,
+    phase: f64,
+    swings: [Option<Swing>; 2],
+    plant_target: Option<Vec3>,
+    reach_target: Option<Vec3>,
+    stride_target: Option<Vec3>,
+    brake: f64,
+    pump: f64,
+}
+
+fn turn(from: Vec3, toward: Vec3, limit: f64) -> Vec3 {
+    if toward.norm_sq() < 1e-12 {
+        return from;
+    }
+    let angle = m::atan2(from.cross(toward).z, from.dot(toward));
+    from.rotate(Vec3::Z, angle.clamp(-limit, limit))
+        .normalized()
+}
+
+fn bounded(delta: Vec3, max: f64) -> Vec3 {
+    if delta.norm_sq() > max * max {
+        delta.normalized() * max
+    } else {
+        delta
+    }
+}
+
+// Ease away from and back into ground contact. The flatter middle keeps
+// the shoe near its hip even when the whole player is moving quickly.
+fn travel(u: f64) -> f64 {
+    let q = u * (1.0 - u);
+    u * u * (3.0 - 2.0 * u) + 4.0 * q * q * (1.0 - 2.0 * u)
+}
+
+impl Locomotion {
+    pub fn new(body: Skeleton, root: Vec3, forward: Vec3) -> Self {
+        let forward = turn(-Vec3::X, forward.reject(Vec3::Z), TAU);
+        let right = forward.cross(Vec3::Z);
+        let foot = |side: f64| {
+            let mut sole = root.reject(Vec3::Z) + right * (side * 0.09 * body.height);
+            sole.z = geometry::support_height(sole, forward, body.sole_length);
+            Foot {
+                sole,
+                forward,
+                planted: true,
+                load: 0.5,
+            }
+        };
+        let mut gait = Self {
+            body,
+            stance: Stance {
+                left: foot(-1.0),
+                right: foot(1.0),
+                pelvis: root,
+                forward,
+            },
+            velocity: Vec3::ZERO,
+            phase: 0.5,
+            swings: [None; 2],
+            plant_target: None,
+            reach_target: None,
+            stride_target: None,
+            brake: 0.0,
+            pump: 0.0,
+        };
+        gait.balance(root, 0.0);
+        gait
+    }
+
+    pub fn stance(&self) -> Stance {
+        self.stance
+    }
+
+    /// Aim the throwing-side sole at this point on an upcoming short step.
+    /// A new request cannot move a plant or pull the foot across the body.
+    pub fn set_plant_target(&mut self, target: Option<Vec3>) {
+        self.plant_target = target.map(|p| p.reject(Vec3::Z));
+    }
+
+    /// While braking into a receive, step toward the requested pocket
+    /// with the glove-side foot. The other foot still has to support him.
+    pub fn set_reach_target(&mut self, target: Option<Vec3>) {
+        self.reach_target = target.map(|p| p.reject(Vec3::Z));
+    }
+
+    /// Let the runner adjust cadence to approach a visible landmark.
+    /// Either foot may get there, or he may stride right over it.
+    pub fn set_stride_target(&mut self, target: Option<Vec3>) {
+        self.stride_target = target.map(|p| p.reject(Vec3::Z));
+    }
+
+    /// Advance a live tick. Velocity sets stride length and braking, while
+    /// facing may differ from the direction of travel during a shuffle.
+    pub fn advance(&mut self, dt: f64, root: Vec3, velocity: Vec3, facing: Vec3) -> Stance {
+        if dt <= 0.0 {
+            return self.stance;
+        }
+        let root = root.reject(Vec3::Z);
+        let velocity = velocity.reject(Vec3::Z);
+        let speed = velocity.norm();
+        let h = self.body.height;
+        let sprint = (speed / 9.0).min(1.0);
+        let decel = (self.velocity.norm() - speed) / dt;
+        self.brake += ((decel / 10.0).clamp(0.0, 1.0) - self.brake).clamp(-5.0 * dt, 8.0 * dt);
+        self.velocity = velocity;
+
+        // A sprint needs the hips facing down the path. In the final
+        // braking steps he can turn to face the throw while moving sideways.
+        let heading = turn(
+            turn(self.stance.forward, facing.reject(Vec3::Z), TAU),
+            velocity,
+            ((speed - 2.0) * 0.8).clamp(0.0, TAU),
+        );
+        let mut forward = turn(self.stance.forward, heading, 360.0 * DEG * dt);
+        // A planted shoe must be picked up and turned before the hips
+        // can rotate more than 60 degrees away from its toes.
+        for foot in [self.stance.left, self.stance.right] {
+            if foot.planted && foot.forward.dot(forward) < 0.5 {
+                forward = self.stance.forward;
+            }
+        }
+        self.stance.forward = forward;
+        let right = forward.cross(Vec3::Z);
+        // Estimated cycle times in seconds. Shorten stance at speed so the
+        // planted shoe travels at most 34% of stature relative to the hips.
+        let cycle = (0.82 - 0.065 * speed.min(4.0) - 0.024 * (speed - 4.0).clamp(0.0, 7.0))
+            * m::sqrt(h / 1.89);
+        let duty = (0.34 * h / (speed.max(0.01) * cycle)).min(0.58);
+        let period = cycle / self.cadence(root, cycle, duty);
+        let step = dt / period;
+        let moving = speed > 0.12;
+        let mut active = moving;
+        for (i, sign) in [-1.0, 1.0].into_iter().enumerate() {
+            let supported = if i == 0 {
+                self.stance.right.planted
+            } else {
+                self.stance.left.planted
+            };
+            let foot = if i == 0 {
+                &mut self.stance.left
+            } else {
+                &mut self.stance.right
+            };
+            let hip = root + right * (sign * geometry::HIP_HALF * h);
+            let lane = right * (sign * (0.09 - 0.036 * sprint) * h);
+            let target = if sign == -self.body.side {
+                self.plant_target
+            } else {
+                None
+            };
+            let destination = |ahead: Vec3| {
+                let center = root + ahead;
+                let natural = center + lane;
+                if sign == self.body.side
+                    && speed < 2.
+                    && let Some(aim) = self.reach_target
+                {
+                    // From the hip, take a short lead step toward the
+                    // estimate [E]. Open to the glove side when needed.
+                    // A backhand must not pull this shoe across the pivot.
+                    let to = aim - natural;
+                    let open = (to.dot(right) * sign).max(0.);
+                    let lead = forward * to.dot(forward).max(0.) + right * (open * sign);
+                    let under_hip = center + right * (sign * geometry::HIP_HALF * h);
+                    return under_hip + bounded(natural + lead - under_hip, 0.20 * h);
+                }
+                let Some(aim) = target.or(self.stride_target) else {
+                    return natural;
+                };
+                let delta = aim - natural;
+                if delta.norm_sq() > (0.24 * h).powi(2) {
+                    return natural;
+                }
+                let reach = if target.is_some() { 0.155 } else { 0.068 };
+                let wanted = natural + bounded(delta, reach * h);
+                let side = (wanted - center).dot(right) * sign;
+                wanted + right * (sign * (0.04 * h - side).max(0.0))
+            };
+            let phase = (self.phase + 0.5 * i as f64).fract();
+            let lag = (foot.sole - hip).reject(Vec3::Z);
+            let within_reach =
+                lag.norm() <= 0.22 * h && (foot.sole - root).dot(right) * sign >= 0.04 * h;
+            let reset = (foot.sole - destination(Vec3::ZERO)).reject(Vec3::Z).norm() > 0.075 * h
+                || foot.forward.dot(forward) < 0.86;
+            active |= reset || !foot.planted;
+            if foot.planted {
+                let due = phase >= duty && (moving || reset);
+                // Wait for the support shoe on a shuffle. Sprinting and
+                // a root already leaving leg reach can require flight.
+                if within_reach && (!due || (speed < 2. && !supported)) {
+                    continue;
+                }
+                self.swings[i] = Some(Swing {
+                    from_z: foot.sole.z,
+                    elapsed: 0.0,
+                    duration: (1.0 - phase).max(0.24),
+                });
+                foot.planted = false;
+            }
+            let swing = self.swings[i].as_mut().unwrap();
+            let prev = (swing.elapsed / swing.duration).min(1.0);
+            swing.elapsed += step;
+            let u = (swing.elapsed / swing.duration).min(1.0);
+            // Re-evaluate the remaining portion of the step from this
+            // tick's motion. The speed cap limits late changes of mind.
+            // Keep the *signed* remainder through the last partial tick.
+            // Otherwise a toe nearly at rest lurches forward on landing.
+            let remaining = (swing.duration - swing.elapsed) * period;
+            let goal = destination(velocity * (remaining + 0.5 * duty * cycle));
+            let previous = travel(prev);
+            let progress = travel(u);
+            let fraction = if previous >= 1.0 {
+                1.0
+            } else {
+                ((progress - previous) / (1.0 - previous)).clamp(0.0, 1.0)
+            };
+            let shift = (goal - foot.sole).reject(Vec3::Z) * fraction;
+            let next = lag + bounded(shift, (5.5 + 1.6 * speed) * dt);
+            let mut sole = hip + bounded(next, 0.22 * h);
+            // In a shuffle the trailing leg must not sweep through the
+            // support leg, even if the player abruptly changes direction.
+            let side = (sole - root).dot(right) * sign;
+            sole += right * (sign * (0.04 * h - side).max(0.0));
+            let heading = turn(foot.forward, forward, 720.0 * DEG * dt);
+            let floor = geometry::support_height(sole, heading, self.body.sole_length);
+            let landing = geometry::support_height(goal, forward, self.body.sole_length);
+            let arch = 4.0 * u * (1.0 - u);
+            let lift = h * (0.05 + 0.10 * sprint) * arch * arch;
+            let grade = swing.from_z + (landing - swing.from_z) * progress;
+            let desired = if u >= 1.0 {
+                floor
+            } else {
+                (grade + lift).max(floor)
+            };
+            let dz = (2.0 + 1.5 * sprint) * dt;
+            sole.z = desired.clamp(foot.sole.z - dz, foot.sole.z + dz);
+            if sole.z < floor && within_reach {
+                // Lift clear of the vertical edge before advancing the toe.
+                foot.sole.z = sole.z;
+                continue;
+            }
+            sole.z = sole.z.max(floor);
+            foot.forward = heading;
+            foot.sole = sole;
+            if u >= 1.0 && sole.z == floor {
+                foot.planted = true;
+                self.swings[i] = None;
+            }
+        }
+        if active {
+            self.phase = (self.phase + step).fract();
+        }
+        let swing = -m::sin(TAU * (self.phase - duty * 0.5)) * (speed / 3.5).min(1.0);
+        self.pump += (swing - self.pump).clamp(-16.0 * dt, 16.0 * dt);
+        self.balance(root, sprint);
+        self.stance
+    }
+
+    fn cadence(&self, root: Vec3, cycle: f64, duty: f64) -> f64 {
+        let Some(target) = self.stride_target else {
+            return 1.0;
+        };
+        let speed = self.velocity.norm();
+        if speed < 2.0 {
+            return 1.0;
+        }
+        let distance = target - root;
+        let direction = self.velocity / speed;
+        let cycles = distance.dot(direction) / (speed * cycle) - duty * 0.5;
+        if !(0.08..1.8).contains(&cycles) || distance.reject(direction).norm() > 0.5 {
+            return 1.0;
+        }
+        let nearest = ((self.phase + cycles) * 2.0).round() * 0.5 - self.phase;
+        if nearest > 0.0 {
+            (nearest / cycles).clamp(0.85, 1.15)
+        } else {
+            1.0
+        }
+    }
+
+    fn balance(&mut self, root: Vec3, sprint: f64) {
+        let s = &mut self.stance;
+        let h = self.body.height;
+        let right = s.forward.cross(Vec3::Z);
+        // Project weight onto the support line. In flight and on a single
+        // stance leg the horizontal motion still comes from the live path.
+        let span = (s.right.sole - s.left.sole).reject(Vec3::Z);
+        let share = ((root - s.left.sole).dot(span) / span.norm_sq().max(1e-9)).clamp(0.0, 1.0);
+        (s.left.load, s.right.load) = match (s.left.planted, s.right.planted) {
+            (true, true) => (1.0 - share, share),
+            (true, false) => (1.0, 0.0),
+            (false, true) => (0.0, 1.0),
+            (false, false) => (0.0, 0.0),
+        };
+        let bob = 0.008 * sprint * m::cos(2.0 * TAU * self.phase);
+        let mut z = h * (0.48 - bob - 0.035 * self.brake);
+        // The 0.22h horizontal excursion and 0.15h maximum swing lift
+        // leave both knees a common interval, including a raised plant.
+        let mut low = 0.0_f64;
+        let mut high = f64::INFINITY;
+        for (foot, sign) in [(s.left, -1.0), (s.right, 1.0)] {
+            let hip = root + right * (sign * geometry::HIP_HALF * h);
+            let ankle = foot.sole + Vec3::Z * (geometry::ANKLE_HEIGHT * h);
+            let d2 = (ankle - hip).reject(Vec3::Z).norm_sq();
+            let reach = |r: f64| ankle.z + m::sqrt((r * r - d2).max(0.0));
+            low = low.max(reach(self.body.leg.min));
+            high = high.min(reach(self.body.leg.max));
+        }
+        z = z.clamp(low, high);
+        s.pelvis = root.reject(Vec3::Z) + Vec3::Z * z;
+    }
+
+    /// The runner has no glove. `receiving` is his non-throwing side and
+    /// the otherwise unused pocket ends at that wrist.
+    pub fn runner_pose(&self) -> Pose {
+        let s = self.stance;
+        let body = self.body;
+        let h = body.height;
+        let pitch = (13.0 * (self.velocity.norm() / 9.0).min(1.0) - 5.0 * self.brake) * DEG;
+        let right = s.forward.cross(Vec3::Z);
+        let up = Vec3::Z * m::cos(pitch) + s.forward * m::sin(pitch);
+        let across = right.rotate(up, 0.10 * self.pump);
+        let ahead = up.cross(across);
+        let neck = s.pelvis + up * body.spine;
+        let side = |sign: f64| {
+            let sole = if sign > 0.0 {
+                s.right.sole
+            } else {
+                s.left.sole
+            };
+            let ankle = sole + Vec3::Z * (geometry::ANKLE_HEIGHT * h);
+            let hip = s.pelvis + right * (sign * geometry::HIP_HALF * h);
+            let (knee, _) = body.leg.bend(hip, ankle, s.forward);
+            let shoulder = neck - up * (geometry::SHOULDER_DROP * h)
+                + across * (sign * geometry::SHOULDER_HALF * h);
+            let angle = self.pump * sign * 44.0 * DEG;
+            let flex = (85.0 + self.pump * sign * 15.0) * DEG;
+            let dir = |a| ahead * m::sin(a) - up * m::cos(a);
+            let elbow = shoulder + dir(angle) * body.arm.upper;
+            let wrist = elbow + dir(angle + flex) * body.arm.lower;
+            Side {
+                sole,
+                ankle,
+                knee,
+                hip,
+                shoulder,
+                elbow,
+                wrist,
+            }
+        };
+        let receiving = side(body.side);
+        Pose {
+            throwing: side(-body.side),
+            receiving,
+            neck,
+            head: neck + up * (geometry::HEAD_OFFSET * h),
+            pocket: receiving.wrist,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bb_observe::Hand;
+
+    const DT: f64 = 1.0 / 60.0;
+
+    fn measure(gait: &mut Locomotion, root: Vec3, velocity: Vec3, facing: Vec3) -> Stance {
+        let previous = gait.stance();
+        let s = gait.advance(DT, root, velocity, facing);
+        let body = gait.body;
+        assert!(s.forward.dot(previous.forward) >= m::cos(360. * DEG * DT) - 1e-10);
+        assert!(
+            (s.right.sole - s.left.sole).dot(s.forward.cross(Vec3::Z)) >= 0.08 * body.height - 1e-9
+        );
+        assert!((s.pelvis.reject(Vec3::Z) - root).norm() < 1e-9);
+        let support = if s.left.planted || s.right.planted {
+            1.
+        } else {
+            0.
+        };
+        assert_eq!(s.left.load + s.right.load, support);
+        for (old, new) in [(previous.left, s.left), (previous.right, s.right)] {
+            if old.planted && new.planted {
+                assert_eq!(old.sole, new.sole);
+                assert_eq!(old.forward, new.forward);
+            }
+            let ground = geometry::support_height(new.sole, new.forward, body.sole_length);
+            assert!(new.sole.z >= ground);
+            if new.planted {
+                assert_eq!(new.sole.z, ground);
+                assert!(new.forward.dot(s.forward) >= 0.5 - 1e-9);
+            } else {
+                assert_eq!(new.load, 0.);
+            }
+        }
+        let pose = gait.runner_pose();
+        let (left, right) = if body.side < 0. {
+            (pose.receiving, pose.throwing)
+        } else {
+            (pose.throwing, pose.receiving)
+        };
+        assert_eq!(left.sole, s.left.sole);
+        assert_eq!(right.sole, s.right.sole);
+        for limb in [left, right] {
+            for (bone, length) in [
+                (limb.hip - limb.knee, body.leg.upper),
+                (limb.knee - limb.ankle, body.leg.lower),
+                (limb.shoulder - limb.elbow, body.arm.upper),
+                (limb.elbow - limb.wrist, body.arm.lower),
+                (pose.neck - s.pelvis, body.spine),
+            ] {
+                assert!((bone.norm() - length).abs() < 1e-9);
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_stationary_reach_needs_a_swing_before_the_lead_shoe_can_plant() {
+        for hand in [Hand::Right, Hand::Left] {
+            let body = Skeleton::new(1.87, 1., hand).unwrap();
+            let root = Vec3::ZERO;
+            let mut gait = Locomotion::new(body, root, -Vec3::X);
+            gait.set_plant_target(Some(root));
+            let feet = |s: Stance| {
+                if body.side < 0. {
+                    (s.right, s.left)
+                } else {
+                    (s.left, s.right)
+                }
+            };
+            let (pivot, lead) = feet(gait.stance());
+            gait.set_reach_target(Some(-Vec3::X * 0.65));
+            let mut lifted = false;
+            for _ in 0..90 {
+                let (rear, front) = feet(measure(&mut gait, root, Vec3::ZERO, -Vec3::X));
+                assert!(rear.planted);
+                assert_eq!(pivot.sole, rear.sole);
+                if !front.planted {
+                    lifted = true;
+                }
+                if !lifted {
+                    assert_eq!(front.sole, lead.sole);
+                }
+            }
+            let (_, front) = feet(gait.stance());
+            assert!(lifted && front.planted);
+            assert!(front.sole.x < lead.sole.x - 0.2);
+            assert!(geometry::bag_gap(front.sole, front.forward, body.sole_length) > 0.);
+        }
+    }
+
+    #[test]
+    fn a_plant_request_needs_time_and_reach_and_leaves_the_support_shoe_fixed() {
+        let forward = geometry::BAG_AXIS;
+        for hand in [Hand::Right, Hand::Left] {
+            let body = Skeleton::new(1.88, 1., hand).unwrap();
+            let (mut touches, mut misses) = (0, 0);
+            for distance in [0.44, 0.50, 0.56, 0.75, 1.0] {
+                let root = -forward * distance;
+                let mut gait = Locomotion::new(body, root, forward);
+                let feet = |s: Stance| {
+                    if body.side < 0. {
+                        (s.right, s.left)
+                    } else {
+                        (s.left, s.right)
+                    }
+                };
+                let (start, support) = feet(gait.stance());
+                let gap = |f: Foot| geometry::bag_gap(f.sole, f.forward, body.sole_length);
+                assert!(gap(start) > 0.);
+                gait.set_plant_target(Some(
+                    -forward * 0.15 - forward.cross(Vec3::Z) * (body.side * 0.15),
+                ));
+                let mut lifted = false;
+                for _ in 0..90 {
+                    let (step, anchor) = feet(measure(&mut gait, root, Vec3::ZERO, forward));
+                    assert!(anchor.planted);
+                    assert_eq!(anchor.sole, support.sole);
+                    lifted |= !step.planted;
+                }
+                let (end, _) = feet(gait.stance());
+                assert!(end.planted);
+                if gap(end) == 0. {
+                    assert!(lifted);
+                    touches += 1;
+                } else {
+                    misses += 1;
+                }
+            }
+            assert!(touches > 0 && misses > 0);
+        }
+    }
+
+    #[test]
+    fn accelerating_runner_alternates_plants_and_flight_over_first() {
+        let forward = geometry::BAG_AXIS;
+        let mut touches = 0;
+        for h in [1.5, 1.89, 2.2] {
+            for limit in [6.5_f64, 8.0, 9.5, 11.] {
+                let body = Skeleton::new(h, 1.0, Hand::Right).unwrap();
+                let mut root = -forward * 27.43;
+                let mut gait = Locomotion::new(body, root, forward);
+                gait.set_stride_target(Some(forward.cross(Vec3::Z) * 0.12));
+                let mut plants = Vec::new();
+                let mut airborne = false;
+                let mut pump = [false; 2];
+                let mut speed = 0.0_f64;
+                let mut touched = false;
+                while root.dot(forward) < 3. {
+                    speed = (speed + 7.0 * DT).min(limit);
+                    let velocity = forward * speed;
+                    root += velocity * DT;
+                    let old = gait.stance();
+                    let s = measure(&mut gait, root, velocity, forward);
+                    let pose = gait.runner_pose();
+                    airborne |= !s.left.planted && !s.right.planted;
+                    let arm = (pose.throwing.elbow - pose.throwing.shoulder).dot(forward);
+                    pump[0] |= arm < -0.1;
+                    pump[1] |= arm > 0.1;
+                    for (i, (a, b)) in [(old.left, s.left), (old.right, s.right)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        if !a.planted && b.planted {
+                            plants.push(i);
+                            touched |= geometry::bag_gap(b.sole, b.forward, body.sole_length) == 0.;
+                        }
+                    }
+                }
+                touches += usize::from(touched);
+                assert!(airborne && pump == [true, true]);
+                assert!(
+                    plants.len() > 8 && plants.windows(2).all(|pair| pair[0] != pair[1]),
+                    "h={h} speed={limit}: {plants:?}"
+                );
+            }
+        }
+        assert!(touches > 0);
+    }
+
+    #[test]
+    fn sideways_braking_turn_and_stop_preserve_support_and_joint_limits() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.85, 1., hand).unwrap();
+            let mut root = -Vec3::Y * 4.;
+            let mut gait = Locomotion::new(body, root, Vec3::Y);
+            gait.set_plant_target(Some(-Vec3::Y * body.side * 0.2));
+            for i in 0..180 {
+                let velocity = Vec3::Y * (8.0 - i as f64 * DT * 8.).max(0.);
+                root += velocity * DT;
+                measure(&mut gait, root, velocity, -Vec3::X);
+            }
+            let stopped = gait.stance();
+            assert!(stopped.left.planted && stopped.right.planted);
+            assert!(stopped.forward.dot(-Vec3::X) > 0.999);
+            for _ in 0..60 {
+                assert_eq!(measure(&mut gait, root, Vec3::ZERO, -Vec3::X), stopped);
+            }
+            let mut misses = 0;
+            for heading in [Vec3::Y, -Vec3::Y, Vec3::X, Vec3::ZERO] {
+                for _ in 0..40 {
+                    let velocity = heading * 7.0;
+                    root += velocity * DT;
+                    let s = measure(&mut gait, root, velocity, heading);
+                    if root.norm() > 1. && (s.left.planted || s.right.planted) {
+                        for shoe in [s.left, s.right] {
+                            assert!(
+                                geometry::bag_gap(shoe.sole, shoe.forward, body.sole_length) > 0.
+                            );
+                        }
+                        misses += 1;
+                    }
+                }
+            }
+            assert!(misses > 0);
+        }
+    }
+}
