@@ -1,5 +1,6 @@
 //! Plan from the read, then follow the same time-indexed motion with or
 //! without recording. See docs/first-base.md for the estimates in this drill.
+use super::impact::{ACROSS, ALONG, Response};
 use super::{
     BAG_TOP, FielderAttrs, HALF_BAG, POCKET, Pose, SHOE_WIDTH, Setup, Skeleton, bag_gap, ease,
     first_true,
@@ -58,6 +59,7 @@ struct Stride {
     start: f64,
     duration: f64,
     returning: bool,
+    around_pivot: bool,
 }
 
 // Provisional rate limits [E], sampled on the actual fixed-length pose path.
@@ -117,6 +119,7 @@ impl Stride {
         start: f64,
         from: Plant,
         to: Plant,
+        returning: bool,
     ) -> Option<Self> {
         let rear = to.pose.throwing.sole - from.pose.throwing.sole;
         let lead = to.pose.receiving.sole - from.pose.receiving.sole;
@@ -141,7 +144,16 @@ impl Stride {
         } else {
             0.95 - 0.20 * foot.load(to)
         };
-        let (tap, lift) = if exchange {
+        // An interrupted swing already unloaded this foot. Include that
+        // fact when timing the hinges and shoe on the replacement path.
+        let airborne = match foot {
+            Foot::Rear => from.pose.throwing.sole.z > 0.0 && from.pose.throwing.sole.z != BAG_TOP,
+            Foot::Lead => from.pose.receiving.sole.z > 0.0,
+            Foot::Neither => false,
+        };
+        let (tap, lift) = if airborne {
+            (None, 0.0)
+        } else if exchange {
             let share = ground_distance(rear) / (ground_distance(rear) + ground_distance(lead));
             let up = 0.05 + 0.10 * Foot::Rear.load(from);
             let down = up + share.clamp(0.24, 0.55) * (land - up - 0.08);
@@ -149,7 +161,18 @@ impl Stride {
         } else {
             (None, 0.05 + 0.2 * foot.load(from))
         };
+        // A checked stride can reverse across a planted pivot. Get the
+        // toe clear lengthwise before bringing the foot into the infield.
+        let pivot = from.pose.throwing.sole;
+        let around_pivot = returning
+            && foot == Foot::Lead
+            && !exchange
+            && body.lateral().y < 0.
+            && (from.pose.receiving.sole - pivot).dot(ALONG).abs() < body.sole_length()
+            && (from.pose.receiving.sole - pivot).dot(ACROSS) >= SHOE_WIDTH
+            && (to.pose.receiving.sole - pivot).dot(ACROSS) < 0.;
         let mut step = Self {
+            around_pivot,
             from,
             to,
             foot,
@@ -158,7 +181,7 @@ impl Stride {
             land,
             start,
             duration: 0.0,
-            returning: false,
+            returning,
         };
 
         // For a cubic transfer of the mass center over d, peak speed and
@@ -172,6 +195,12 @@ impl Stride {
             .max(shoe_time(rear, down - up))
             .max(shoe_time(lead, land - lift))
             .max(MIN_STEP_S);
+        if around_pivot {
+            duration = duration.max(
+                1.5 * lead.dot(ALONG).abs().max(lead.dot(ACROSS).abs())
+                    / (SHOE_SPEED * 0.38 * (land - lift)),
+            );
+        }
         let mut previous = angles(from.pose);
         for i in 1..=SEGMENTS {
             let next = angles(step.pose(body, f64::from(i) / f64::from(SEGMENTS))?);
@@ -236,7 +265,15 @@ impl Stride {
             (u - up) / (down - up),
             clearance,
         );
-        let lead = swing(a.receiving.sole, b.receiving.sole, airborne, 0.10);
+        let mut lead = swing(a.receiving.sole, b.receiving.sole, airborne, 0.10);
+        if self.around_pivot && airborne > 0. && airborne < 1. {
+            let from = a.receiving.sole;
+            let d = b.receiving.sole - from;
+            lead = from.reject(Vec3::Z)
+                + ALONG * (d.dot(ALONG) * ease((airborne - 0.12) / 0.38))
+                + ACROSS * (d.dot(ACROSS) * ease((airborne - 0.50) / 0.38))
+                + Vec3::Z * lead.z;
+        }
         [rear, lead]
     }
 
@@ -292,7 +329,7 @@ impl Stride {
         let single = if self.foot == Foot::Rear { 1.0 } else { 0.0 };
         let (phase, lead_load) = if self.foot == Foot::Neither {
             ("Track", a + (b - a) * ease(u))
-        } else if u <= self.lift {
+        } else if u <= self.lift && self.lift > 0. {
             ("Push off", a + (single - a) * ease(u / self.lift))
         } else if u >= self.land {
             (
@@ -306,7 +343,7 @@ impl Stride {
         } else {
             ("Step out", single)
         };
-        let swinging = u > self.lift && u < self.land;
+        let swinging = (u > self.lift || self.lift == 0.) && u < self.land;
         Support {
             phase,
             lead_load,
@@ -384,6 +421,7 @@ pub(super) fn arrival(
 }
 
 pub(super) struct Motion {
+    pub(super) response: Option<Response>,
     pub(super) body: Skeleton,
     steps: Vec<Stride>,
 }
@@ -438,22 +476,47 @@ impl Motion {
         } else {
             anchored
         };
-        let mut steps = vec![Stride::new(&body, player, player.reaction, initial, first)?];
+        let mut steps = vec![Stride::new(
+            &body,
+            player,
+            player.reaction,
+            initial,
+            first,
+            false,
+        )?];
         if short > POCKET {
             let shoe = first.pose.receiving.sole;
             let shifted = Vec3::X * shoe.x + y * (rear.dot(y) + d);
             let gathered = plant(shifted, shoe, lean, 0.0)?;
-            steps.push(Stride::new(&body, player, steps[0].end(), first, gathered)?);
+            steps.push(Stride::new(
+                &body,
+                player,
+                steps[0].end(),
+                first,
+                gathered,
+                false,
+            )?);
             // If the read is already in reach with weight on both feet,
             // stop here. Otherwise open the stance once more.
             if (target - gathered.pose.pocket).norm() > POCKET || gathered.pose.lead_load() >= 1.0 {
                 let side = d + h * (0.18 + 0.54 * reach(d));
                 let lead = y * side + Vec3::X * (target.x - h * 0.15 * (1.0 - reach(d)));
                 let last = plant(shifted, lead, 30.0 * DEG * reach(d), 0.0)?;
-                steps.push(Stride::new(&body, player, steps[1].end(), gathered, last)?);
+                steps.push(Stride::new(
+                    &body,
+                    player,
+                    steps[1].end(),
+                    gathered,
+                    last,
+                    false,
+                )?);
             }
         }
-        let mut motion = Self { body, steps };
+        let mut motion = Self {
+            body,
+            steps,
+            response: None,
+        };
         motion.time_receive(arrival, target, player)?;
         Some(motion)
     }
@@ -489,8 +552,8 @@ impl Motion {
                 lean: 0.0,
                 forward: 0.0,
             };
-            let mut track = Stride::new(body, player, player.reaction, first.from, loaded)?;
-            let stride = Stride::new(body, player, start, loaded, first.to)?;
+            let mut track = Stride::new(body, player, player.reaction, first.from, loaded, false)?;
+            let stride = Stride::new(body, player, start, loaded, first.to, false)?;
             let fraction = if self.steps.len() == 1 {
                 RECEIVE_PROGRESS
             } else {
@@ -531,21 +594,30 @@ impl Motion {
                 continue;
             }
             let step = self.steps[i];
-            if step.tap.is_some() {
+            let into_field =
+                self.body.lateral().y < 0. && step.foot == Foot::Lead && self.on_bag(&step.to.pose);
+            if step.tap.is_some() || into_field {
+                let inside = ACROSS * (-0.32 * self.body.height());
+                let lead = if into_field {
+                    ALONG * (-0.36 * self.body.height()) + inside
+                } else {
+                    step.from.pose.receiving.sole
+                };
+                let aim = if into_field {
+                    step.from.pose.pocket + inside * 0.6
+                } else {
+                    step.from.pose.pocket
+                };
                 // Recover with the pivot still on first. Reversing the
                 // entire exchange would unnecessarily step off the bag.
                 let set = Plant {
-                    pose: self.body.receive(
-                        step.to.pose.throwing.sole,
-                        step.from.pose.receiving.sole,
-                        0.0,
-                        step.from.pose.pocket,
-                    )?,
+                    pose: self
+                        .body
+                        .receive(step.to.pose.throwing.sole, lead, 0.0, aim)?,
                     lean: 0.0,
                     forward: 0.0,
                 };
-                let mut recover = Stride::new(&self.body, player, start, step.to, set)?;
-                recover.returning = true;
+                let recover = Stride::new(&self.body, player, start, step.to, set, true)?;
                 self.steps.push(recover);
                 break;
             }
@@ -556,8 +628,83 @@ impl Motion {
         Some(())
     }
 
+    /// A collision can interrupt even a committed stride. Keep every
+    /// earlier sample. Regain the pivot, then step out of the running lane.
+    pub fn check(&mut self, response: Response, player: &FielderAttrs) -> Option<()> {
+        let at = response.at;
+        let step = *self.current(at);
+        self.response = Some(response);
+        if step.returning {
+            return Some(());
+        }
+        let u = step.progress(at);
+        let w = ease(u);
+        let mut from = Plant {
+            pose: step.pose(&self.body, u)?,
+            lean: step.from.lean + (step.to.lean - step.from.lean) * w,
+            forward: step.from.forward + (step.to.forward - step.from.forward) * w,
+        };
+        let support = step.support(u);
+        let anchor = self
+            .steps
+            .iter()
+            .filter(|s| s.start <= at)
+            .find(|s| self.on_bag(&s.to.pose))
+            .map(|s| s.to.pose.throwing.sole)
+            .unwrap_or_else(|| {
+                if self.on_bag(&from.pose) {
+                    from.pose.throwing.sole
+                } else {
+                    stance(&self.body, 0., Setup::Straddle, false).0
+                }
+            });
+        self.steps.retain(|s| s.start <= at);
+        let mut start = at;
+        let h = self.body.height();
+        let inside = ACROSS * (-0.32 * h);
+        let ready = ALONG * (-0.36 * h) + inside;
+        let hand = ready + Vec3::Z * (0.64 * h);
+        let mut plant = |a, b| {
+            let to = Plant {
+                pose: self.body.receive(a, b, 0., hand)?,
+                lean: 0.,
+                forward: 0.,
+            };
+            let stride = Stride::new(&self.body, player, start, from, to, true)?;
+            start = stride.end();
+            self.steps.push(stride);
+            from = to;
+            Some(())
+        };
+        let [a, b] = step.soles(u);
+        if a != anchor {
+            // With the pivot off first, gather the lead leg if the feet
+            // are too far across for one step back.
+            let gather = !support.lead_planted
+                || (support.rear_planted && ground_distance(b - anchor) > 0.72 * h);
+            let lead = if gather {
+                let c = a - ALONG * (0.25 * h);
+                plant(a, c)?;
+                c
+            } else {
+                b
+            };
+            plant(anchor, lead)?;
+        }
+        plant(anchor, ready)?;
+        Some(())
+    }
+
+    fn clock(&self, t: f64) -> f64 {
+        self.response.map_or(t, |r| r.clock(t))
+    }
+
+    fn time(&self, step: f64) -> f64 {
+        self.response.map_or(step, |r| r.time(step))
+    }
+
     pub(super) fn end(&self) -> f64 {
-        self.steps.last().expect("initial reach").end()
+        self.time(self.steps.last().expect("initial reach").end())
     }
 
     fn current(&self, t: f64) -> &Stride {
@@ -569,16 +716,20 @@ impl Motion {
     }
 
     pub(super) fn soles(&self, t: f64) -> [Vec3; 2] {
+        let t = self.clock(t);
         let step = self.current(t);
         step.soles(step.progress(t))
     }
 
     pub(super) fn pose(&self, t: f64) -> Option<Pose> {
-        let step = self.current(t);
-        step.pose(&self.body, step.progress(t))
+        let step_time = self.clock(t);
+        let step = self.current(step_time);
+        let p = step.pose(&self.body, step.progress(step_time))?;
+        Some(self.response.map_or(p, |r| r.apply(t, p)))
     }
 
-    pub(super) fn support(&self, t: f64) -> Support {
+    pub(super) fn support(&self, now: f64) -> Support {
+        let t = self.clock(now);
         let step = self.current(t);
         let mut status = step.support(step.progress(t));
         if t < step.start {
@@ -587,12 +738,32 @@ impl Motion {
         if t >= step.end() {
             status.phase = "Set";
         }
+        if let Some(r) = self.response
+            && let Some(phase) = r.phase(now)
+        {
+            status.phase = phase;
+            if status.rear_planted
+                && status.lead_planted
+                && let Some(step_pose) = step.pose(&self.body, step.progress(t))
+            {
+                let p = r.apply(now, step_pose);
+                // A landing foot takes weight progressively even with a
+                // shifted mass centre. Preserve zero load at touchdown.
+                let w = status.lead_load;
+                let shift = p.lead_load() - step_pose.lead_load();
+                status.lead_load = (w + 4. * w * (1. - w) * shift).clamp(0., 1.);
+            }
+        }
         status
     }
 
     pub(super) fn events(&self) -> impl Iterator<Item = (f64, &'static str)> + '_ {
-        self.steps.iter().flat_map(|s| {
-            let event = |u, label| (s.start + s.duration * u, label);
+        self.steps.iter().enumerate().flat_map(|(i, s)| {
+            let next = self
+                .steps
+                .get(i + 1)
+                .map_or(f64::INFINITY, |n| self.time(n.start));
+            let event = |u, label| (self.time(s.start + s.duration * u), label);
             let tap = s.tap.map(|(_, down)| event(down, "Pivot taps first"));
             let lift =
                 (s.foot == Foot::Lead && !s.returning).then(|| event(s.lift, "Lead foot lifts"));
@@ -601,7 +772,10 @@ impl Motion {
                 Foot::Lead => Some(event(s.land, "Lead foot plants")),
                 Foot::Neither => None,
             };
-            [tap, lift, plant].into_iter().flatten()
+            [tap, lift, plant]
+                .into_iter()
+                .flatten()
+                .filter(move |(t, _)| *t <= next)
         })
     }
 
@@ -621,20 +795,27 @@ impl Motion {
     /// tap can complete a force if the ball was already secured.
     pub(super) fn bag_contacts(&self) -> (Option<f64>, Option<f64>, Option<f64>) {
         let (mut tap, mut leave, mut back) = (None, None, None);
-        for step in &self.steps {
-            let on = self.on_bag(&step.to.pose);
+        for (i, step) in self.steps.iter().enumerate() {
+            let end = self
+                .steps
+                .get(i + 1)
+                .map_or(step.end(), |n| n.start.min(step.end()));
+            let on = step
+                .soles(step.progress(end))
+                .into_iter()
+                .any(|p| bag_gap(p, self.body.sole_length(), self.body.lateral().y < 0.) == 0.);
             if self.on_bag(&step.from.pose) == on {
                 continue;
             }
             if on {
                 // The sole descends onto the bag at the end of its swing.
                 if let Some((_, down)) = step.tap {
-                    tap = Some(step.start + step.duration * down);
+                    tap = Some(self.time(step.start + step.duration * down));
                 } else {
-                    back = Some(step.start + step.duration * step.land);
+                    back = Some(self.time(step.start + step.duration * step.land));
                 }
             } else {
-                leave = Some(first_true(step.start, step.end(), |t| {
+                leave = Some(first_true(self.time(step.start), self.time(end), |t| {
                     self.pose(t).is_some_and(|p| !self.on_bag(&p))
                 }));
             }

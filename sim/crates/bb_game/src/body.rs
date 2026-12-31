@@ -4,6 +4,8 @@
 //! describe what the player can touch. Coordinates are metres, +Z up.
 //! This first stance faces -X. Mirroring the throwing side mirrors Y.
 mod balance;
+mod running;
+pub use running::BAG_TOP;
 
 use bb_math::{Vec3, m, units::DEG};
 use bb_observe::Hand;

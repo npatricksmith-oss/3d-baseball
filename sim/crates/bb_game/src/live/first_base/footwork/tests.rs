@@ -268,7 +268,9 @@ fn one_foot_supports_the_other_and_plants_do_not_slide() {
             }
             if let Some(t) = play.facts.back {
                 let frame = play.frame(t).unwrap();
-                assert!(frame.on_bag && frame.held && frame.support.rear_planted);
+                assert!(frame.on_bag && frame.support.rear_planted);
+                // A collision can also force a replant after a miss.
+                assert!(frame.held || play.facts.runner_contact.is_some());
                 // Touch is possible before weight has shifted onto the shoe.
                 assert_eq!(frame.support.lead_load, 1.0);
             }
