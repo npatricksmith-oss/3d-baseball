@@ -226,3 +226,32 @@ fn lifting_during_glove_closure_delays_the_force() {
     }
     assert!(lifted > 0);
 }
+
+#[test]
+fn the_first_step_aims_for_a_reachable_point_even_on_an_overthrow() {
+    let mut beyond = 0;
+    for height in [1.5, 1.91, 2.2] {
+        for scale in [0.9, 1.0, 1.1] {
+            let body = Skeleton::new(height, scale, Hand::Left).unwrap();
+            for wide in [1.5, 2.0, 3.0, 5.0] {
+                let target = Vec3::new(RECEIVE_X, wide, THROW_CATCH_Z);
+                let motion = Motion::new(body, target, 0.15).unwrap();
+                let start = motion.pose(motion.reaction).unwrap().pocket;
+                let end = motion.pose(motion.reaction + STEP_S).unwrap().pocket;
+                if (end - target).norm() <= POCKET {
+                    continue;
+                }
+                beyond += 1;
+                // Aiming directly at the far-away ball exhausts the elbow's
+                // range before the foot can plant. The hand should approach
+                // its actual first endpoint at the same pace as the reach.
+                for i in 1..100 {
+                    let u = f64::from(i) / 100.0;
+                    let p = motion.pose(motion.reaction + STEP_S * u).unwrap();
+                    assert!((p.pocket - start.lerp(end, ease(u))).norm() < 1e-8);
+                }
+            }
+        }
+    }
+    assert!(beyond > 0);
+}

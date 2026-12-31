@@ -152,6 +152,8 @@ fn bag_gap(p: Vec3, length: f64, along_home: bool) -> f64 {
 struct Motion {
     body: Skeleton,
     target: Vec3,
+    // Reachable pocket positions after the first plant, shuffle and final step.
+    reach: [Vec3; 3],
     reaction: f64,
     /// Lateral displacement of the pivot foot after the first step.
     shuffle: f64,
@@ -164,15 +166,20 @@ impl Motion {
         let mut motion = Self {
             body,
             target,
+            reach: [target; 3],
             reaction,
             shuffle: 0.0,
             recover: None,
         };
         // First try a full plant with the observed throw. If the pocket is
         // short, take a shuffle. No actual flight or runner time is available.
-        let short = (target - motion.pose(reaction + STEP_S)?.pocket).dot(body.lateral());
+        motion.reach[0] = motion.pose(reaction + STEP_S)?.pocket;
+        let short = (target - motion.reach[0]).dot(body.lateral());
         if short > POCKET {
             motion.shuffle = (short + 0.12).clamp(0.35 * body.height(), 0.56 * body.height());
+            let gathered = reaction + STEP_S + SHUFFLE_S;
+            motion.reach[1] = motion.pose(gathered)?.pocket;
+            motion.reach[2] = motion.pose(gathered + STEP_S)?.pocket;
         }
         Some(motion)
     }
@@ -204,7 +211,16 @@ impl Motion {
         };
         let lean = 30.0 * DEG * ease(a) * reach(self.shuffle * ease(c));
         let ready = y * (0.28 * h) + Vec3::new(-0.46, 0.0, 0.69 * h);
-        let aim = ready.lerp(self.target, ease(time / STEP_S));
+        // Aim for the reachable pocket at each plant. Aiming immediately
+        // at a distant target would snap the elbow straight in mid-step.
+        let [first, gathered, last] = self.reach;
+        let aim = if self.shuffle == 0.0 || b <= 0.0 {
+            ready.lerp(first, ease(a))
+        } else if c <= 0.0 {
+            first.lerp(gathered, ease(b))
+        } else {
+            gathered.lerp(last, ease(c))
+        };
         self.body.receive(rear, lead_foot, lean, aim)
     }
 
