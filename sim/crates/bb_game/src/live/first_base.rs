@@ -1,10 +1,10 @@
 //! Wide throws to first, isolated from live play until the body model is
 //! validated. The field is in sim axes translated so first is at the origin.
 //! Times are seconds after the throw leaves the hand.
-mod ball_body;
+pub(super) mod ball_body;
 mod footwork;
-mod glove;
-mod impact;
+pub(super) mod glove;
+pub(super) mod impact;
 mod ruling;
 mod runner;
 mod tag;
@@ -33,7 +33,7 @@ const THROW_DISTANCE: f64 = 36.0;
 /// Reference plane for judging how wide a throw is, before stepping.
 const RECEIVE_X: f64 = -0.40;
 /// Estimated time between entering the pocket and control.
-const CLOSE_S: f64 = 0.025;
+pub const CLOSE_S: f64 = 0.025;
 
 /// Both ready positions precede the read. A receiver who sets a foot
 /// early can stride directly, but has already chosen his pivot.

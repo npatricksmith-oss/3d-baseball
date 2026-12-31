@@ -147,7 +147,7 @@ impl Glove {
     }
 }
 
-fn classify(offset: Vec3, velocity: Vec3, normal: Vec3) -> Contact {
+pub(in crate::live) fn classify(offset: Vec3, velocity: Vec3, normal: Vec3) -> Contact {
     let radius = offset.norm();
     if velocity.dot(normal) >= -1e-8 || radius > RIM {
         Contact::Miss
@@ -168,7 +168,7 @@ fn lip_normal(face: Vec3, offset: Vec3) -> Vec3 {
     face * m::sqrt(1.0 - sin * sin) + offset.reject(face).normalized() * sin
 }
 
-fn rim_velocity(v: Vec3, face: Vec3, offset: Vec3) -> Vec3 {
+pub(in crate::live) fn rim_velocity(v: Vec3, face: Vec3, offset: Vec3) -> Vec3 {
     let normal = lip_normal(face, offset);
     v - normal * ((1.0 + GLOVE_E_N) * v.dot(normal).min(0.0))
 }

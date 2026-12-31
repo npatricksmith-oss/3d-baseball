@@ -1437,9 +1437,19 @@ impl Game {
                 // Every other tick, and always the last one (after any run past a bag) and
                 // each tick a glove took the ball (where the glove met it: a man stretched out
                 // from a bag takes it 2 m from his chest, and the client reads that point).
+                // Keep the exact contact on a deflection or pocket entry.
+                let impact = out
+                    .first_base_motion
+                    .as_ref()
+                    .and_then(|track| track.race?.hit)
+                    .map(|hit| hit.t);
                 let n = out.ball_track.len();
                 for (i, (t, p)) in out.ball_track.iter().enumerate() {
-                    if i % 2 == 0 || i + 1 == n || out.secured.iter().any(|s| s.0 == *t) {
+                    if i % 2 == 0
+                        || i + 1 == n
+                        || impact == Some(*t)
+                        || out.secured.iter().any(|s| s.0 == *t)
+                    {
                         viz.batted.push([*t, p.x, p.y, p.z]);
                     }
                 }

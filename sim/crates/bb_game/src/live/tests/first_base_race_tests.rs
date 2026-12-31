@@ -1,0 +1,319 @@
+use super::*;
+use crate::body::geometry;
+use crate::game::Game;
+use first_base_contact::{CLOSE_S, Kind};
+use first_base_motion::{Frame, Pair};
+use first_base_trace::capture;
+
+// A real live possession and release. Vary the subsequent throw and
+// plant independently. The rules engine never gets a preselected call.
+fn receive(sim: &mut Sim<'_>, height: f64) -> Frame {
+    let bag = base_pos(1);
+    sim.t = 2.5;
+    sim.emit(Input::BallTouched {
+        t: 1.,
+        what: Touch::Ground { x: 0., y: 30. },
+    });
+    let from = bag - Vec3::X * 27.;
+    held_at(sim, 5, from);
+    sim.emit(Input::GloveSecured {
+        t: 1.9,
+        fielder: sim.f[5].id,
+        x: from.x,
+        y: from.y,
+    });
+    sim.f[2].pos = bag;
+    sim.r[0].s = BASE_L - 9.;
+    sim.bodies = Pair::start(sim);
+    sim.advance_bodies();
+    let a = sim.bodies.as_ref().unwrap().track.last.unwrap();
+    sim.throw_to(5, bag, 1, 2, false, 1.);
+    assert!(sim.physical_flight());
+    let pocket = bag + a.receiver_pose.unwrap().pocket;
+    let n = a.glove_normal.unwrap();
+    sim.launch_throw(
+        BallState {
+            r: pocket + n * 0.25 + Vec3::Z * height,
+            v: -n * 31.,
+            w: Vec3::ZERO,
+        },
+        bag,
+        1,
+        2,
+        false,
+    );
+    a
+}
+
+fn tick(sim: &mut Sim<'_>, a: Frame, dt: f64, setup: impl FnOnce(&mut Frame)) -> Frame {
+    sim.t += dt;
+    let mut b = Frame {
+        t: sim.t,
+        in_pocket: false,
+        ..a
+    };
+    setup(&mut b);
+    let track = &sim.bodies.as_ref().unwrap().track;
+    sim.resolve_first(&a, &mut b, track.receiver, track.runner);
+    sim.bodies.as_mut().unwrap().track.last = Some(b);
+    b
+}
+
+#[test]
+fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for lift in [false, true] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let a = receive(&mut sim, 0.);
+        let b = tick(&mut sim, a, DT, |_| {});
+        let hit = sim.race.as_ref().unwrap().evidence.hit.unwrap();
+        assert_eq!(hit.kind, Kind::Pocket);
+        assert!(b.in_pocket && !b.held);
+        assert!(!sim.r[0].out);
+        assert!(!sim.out.secured.iter().any(|(_, id)| *id == sim.f[2].id));
+        let c = tick(&mut sim, b, DT, |f| {
+            if lift {
+                f.receiver.left.sole.z += 0.03;
+                f.receiver.right.sole.z += 0.03;
+            }
+        });
+        assert!(c.held && c.in_pocket);
+        assert_eq!(c.ball, c.receiver_pose.unwrap().pocket);
+        let race = sim.race.as_ref().unwrap().evidence;
+        assert_eq!(race.control, Some(hit.t + CLOSE_S));
+        assert_eq!(sim.r[0].out, !lift);
+        if lift {
+            assert_eq!(race.receiver_touch, None);
+            sim.holder_act();
+            assert!(
+                !sim.r[0].out,
+                "standing at the centre cannot manufacture a touch"
+            );
+            let d = tick(&mut sim, c, DT, |f| {
+                f.receiver.left.sole.z = geometry::BAG_TOP
+            });
+            assert_eq!(
+                sim.race.as_ref().unwrap().evidence.receiver_touch,
+                Some(d.t)
+            );
+        }
+        assert!(sim.r[0].out);
+        assert!(sim.out.events.iter().any(|e| matches!(
+            e,
+            Event::RunnerOut {
+                kind: OutKind::Force,
+                base: 1,
+                ..
+            }
+        )));
+    }
+}
+
+#[test]
+fn runner_wins_a_tie_even_with_hips_short_of_first() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let a = receive(&mut sim, 0.);
+    let mut b = tick(&mut sim, a, DT, |_| {});
+    let control = sim.race.as_ref().unwrap().evidence.hit.unwrap().t + CLOSE_S;
+    b.runner.right.sole = Vec3::Z * (geometry::BAG_TOP + 0.02);
+    let c = tick(&mut sim, b, control - b.t, |f| {
+        f.runner.right.sole.z = geometry::BAG_TOP
+    });
+    let race = sim.race.as_ref().unwrap().evidence;
+    assert_eq!(race.runner_touch, Some(c.t));
+    assert_eq!(race.receiver_touch, race.runner_touch);
+    assert!(!sim.r[0].out);
+    assert_eq!(sim.r[0].last_base, 1);
+    assert!(sim.r[0].s < BASE_L);
+}
+
+#[test]
+fn held_mitt_retires_a_runner_away_from_the_bag() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let a = receive(&mut sim, 0.);
+    let b = tick(&mut sim, a, DT, |_| {});
+    let c = tick(&mut sim, b, DT, |f| {
+        f.receiver.left.sole.z += 0.04;
+        f.receiver.right.sole.z += 0.04;
+    });
+    assert!(!sim.r[0].out && c.held);
+    let d = tick(&mut sim, c, DT, |f| {
+        f.runner_pose.throwing.wrist = f.receiver_pose.unwrap().pocket;
+    });
+    let race = sim.race.as_ref().unwrap().evidence;
+    assert!(race.tag.is_some_and(|t| t > c.t && t <= d.t));
+    assert_eq!(race.receiver_touch, None);
+    assert!(sim.r[0].out);
+    assert!(sim.out.facts.iter().any(|f| matches!(
+        f,
+        Input::TagContact {
+            holding_ball: true,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn clean_miss_stays_on_its_trajectory_and_a_rim_strike_restarts_at_impact() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for (height, rim) in [(1.25, false), (0.09, true)] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let a = receive(&mut sim, height);
+        let Ball::Thrown { path, .. } = &sim.ball else {
+            unreachable!()
+        };
+        let flight = path.clone();
+        let mut b = tick(&mut sim, a, DT, |_| {});
+        assert!(!b.held && !sim.r[0].out);
+        if rim {
+            let hit = sim.race.as_ref().unwrap().evidence.hit.unwrap();
+            assert_eq!(hit.kind, Kind::Rim);
+            let Ball::Free { path, .. } = &sim.ball else {
+                panic!("rim must leave a loose ball")
+            };
+            assert_eq!(path.t_start(), hit.t);
+            assert!((path.at(hit.t).0 - hit.point).norm() < 1e-8);
+            assert!((hit.velocity - hit.incoming).norm() > 1.);
+        } else {
+            for _ in 0..4 {
+                b = tick(&mut sim, b, DT, |_| {});
+                assert!(!b.held && !b.in_pocket);
+                assert!((b.ball + base_pos(1) - flight.at(b.t).0).norm() < 1e-8);
+            }
+            assert!(sim.race.as_ref().unwrap().evidence.hit.is_none());
+        }
+    }
+}
+
+#[test]
+fn direct_races_have_ordered_facts_and_misses_continue_in_real_games() {
+    let (mut supported, mut recoveries, mut later_pitches) = (0, 0, 0);
+    for seed in 0..4 {
+        let mut game = Game::new(seed, true);
+        let mut recovered = false;
+        loop {
+            let (step, throws) = capture(|| game.step_pitch());
+            let Some(step) = step else { break };
+            if recovered {
+                later_pitches += 1;
+                recovered = false;
+            }
+            let Some(track) = step.first_base_motion.as_ref() else {
+                continue;
+            };
+            let eligible = throws.iter().find(|a| a.initial_race().is_ok());
+            assert_eq!(eligible.is_some(), track.race.is_some());
+            let Some(race) = track.race else { continue };
+            supported += 1;
+            let mut prev = f64::NEG_INFINITY;
+            for t in step.facts.iter().filter_map(fact_time) {
+                assert!(t + 1e-9 >= prev, "{prev} -> {t}");
+                prev = t;
+            }
+            assert!(
+                !step
+                    .rules_events
+                    .iter()
+                    .any(|e| matches!(e, Event::RulesWarning { .. })),
+                "{:?} {race:?} {:?}",
+                step.rules_events,
+                track.last
+            );
+            assert!(race.hit.is_some() ^ race.missed.is_some());
+            if let Some(control) = race.control {
+                let h = race.hit.unwrap();
+                assert_eq!(h.kind, Kind::Pocket);
+                assert!((control - h.t - CLOSE_S).abs() < 1e-8);
+                assert!(race.receiver_touch.is_none_or(|t| t >= control));
+                assert!(race.tag.is_none_or(|t| t >= control));
+            } else if let Some((pickup, who)) = race.recovery {
+                let miss = race.missed.unwrap_or_else(|| race.hit.unwrap().t);
+                assert!(pickup >= miss);
+                assert!(step.facts.iter().any(
+                    |f| matches!(f,Input::GloveSecured{t,fielder,..} if *t==pickup && *fielder==who)
+                ));
+                assert!(
+                    track
+                        .frames
+                        .iter()
+                        .any(|f| f.t >= miss && f.t <= pickup && !f.in_pocket)
+                        || pickup - miss < DT
+                );
+                recoveries += 1;
+                recovered = true;
+            }
+        }
+        if supported > 0 && recoveries > 0 && later_pitches > 0 {
+            break;
+        }
+    }
+    assert!(supported > 0 && recoveries > 0 && later_pitches > 0);
+}
+
+#[test]
+fn losing_a_pose_during_closure_cannot_create_possession() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let a = receive(&mut sim, 0.);
+    let b = tick(&mut sim, a, DT, |_| {});
+    assert!(b.in_pocket && !b.held);
+    let c = tick(&mut sim, b, DT, |f| {
+        f.receiver_pose = None;
+    });
+    assert!(!c.held && !c.in_pocket && !sim.r[0].out);
+    let Ball::Free { path, .. } = &sim.ball else {
+        panic!("control requires a valid mitt during closure")
+    };
+    assert!((path.at(b.t).0 - base_pos(1) - b.ball).norm() < 1e-8);
+    assert!(sim.race.as_ref().unwrap().evidence.control.is_none());
+}
+
+#[test]
+fn a_ground_contact_is_sent_before_the_runner_sample_on_the_same_tick() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let a = receive(&mut sim, 0.);
+    let bag = base_pos(1);
+    sim.launch_throw(
+        BallState {
+            r: bag + Vec3::new(-3., 0., 0.065),
+            v: Vec3::new(20., 0., -4.),
+            w: Vec3::ZERO,
+        },
+        bag,
+        1,
+        2,
+        false,
+    );
+    let b = tick(&mut sim, a, DT, |_| {});
+    let landing = sim.race.as_ref().unwrap().evidence.missed.unwrap();
+    assert!(landing > a.t && landing < b.t);
+    assert!(!b.held && !sim.r[0].out);
+    assert!(sim.out.scorer_muffs.is_empty());
+    assert!(sim.out.facts.iter().any(
+        |f| matches!(f, Input::BallTouched{t, what:Touch::Ground{..}} if *t>=landing && *t<=b.t)
+    ));
+    sim.sample_runners();
+    sim.t += DT;
+    sim.ball_facts();
+    assert!(
+        !sim.out
+            .events
+            .iter()
+            .any(|ev| matches!(ev, Event::RulesWarning { .. }))
+    );
+}

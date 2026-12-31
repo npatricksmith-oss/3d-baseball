@@ -41,6 +41,7 @@ pub struct Locomotion {
     plant_target: Option<Vec3>,
     reach_target: Option<Vec3>,
     stride_target: Option<Vec3>,
+    crouch: f64,
     brake: f64,
     pump: f64,
 }
@@ -97,6 +98,7 @@ impl Locomotion {
             plant_target: None,
             reach_target: None,
             stride_target: None,
+            crouch: 0.0,
             brake: 0.0,
             pump: 0.0,
         };
@@ -117,7 +119,7 @@ impl Locomotion {
     /// While braking into a receive, step toward the requested pocket
     /// with the glove-side foot. The other foot still has to support him.
     pub fn set_reach_target(&mut self, target: Option<Vec3>) {
-        self.reach_target = target.map(|p| p.reject(Vec3::Z));
+        self.reach_target = target;
     }
 
     /// Let the runner adjust cadence to approach a visible landmark.
@@ -195,7 +197,7 @@ impl Locomotion {
                     // From the hip, take a short lead step toward the
                     // estimate [E]. Open to the glove side when needed.
                     // A backhand must not pull this shoe across the pivot.
-                    let to = aim - natural;
+                    let to = (aim - natural).reject(Vec3::Z);
                     let open = (to.dot(right) * sign).max(0.);
                     let lead = forward * to.dot(forward).max(0.) + right * (open * sign);
                     let under_hip = center + right * (sign * geometry::HIP_HALF * h);
@@ -289,6 +291,14 @@ impl Locomotion {
         }
         let swing = -m::sin(TAU * (self.phase - duty * 0.5)) * (speed / 3.5).min(1.0);
         self.pump += (swing - self.pump).clamp(-16.0 * dt, 16.0 * dt);
+        // Lower the hips for a low estimate. A running player cannot
+        // squat into a sprint. Knee limits still bound both legs below.
+        // Maximum sink and speed of a controlled squat are estimates [E].
+        let depth = self.reach_target.map_or(0., |aim| {
+            (0.54 * h - aim.z).clamp(0., 0.23 * h) * (1. - sprint)
+        });
+        let step = 0.85 * h * dt;
+        self.crouch += (depth - self.crouch).clamp(-step, step);
         self.balance(root, sprint);
         self.stance
     }
@@ -330,7 +340,7 @@ impl Locomotion {
             (false, false) => (0.0, 0.0),
         };
         let bob = 0.008 * sprint * m::cos(2.0 * TAU * self.phase);
-        let mut z = h * (0.48 - bob - 0.035 * self.brake);
+        let mut z = h * (0.48 - bob - 0.035 * self.brake) - self.crouch;
         // The 0.22h horizontal excursion and 0.15h maximum swing lift
         // leave both knees a common interval, including a raised plant.
         let mut low = 0.0_f64;

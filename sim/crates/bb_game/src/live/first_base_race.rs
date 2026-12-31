@@ -1,0 +1,489 @@
+//! Direct first throws after a fair grounded ball with the bases empty.
+//! The live path, the moving bodies, and the rules engine each advance once.
+//! Times are seconds on the pitch clock. A miss is never a ruling.
+
+use super::first_base_contact::{self as contact, Hit, Kind};
+use super::first_base_motion::{Frame, Profile};
+use super::first_base_touch::{intervals, tag};
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Evidence {
+    pub ordinal: usize,
+    pub hit: Option<Hit>,
+    /// First control from this pocket entry, distinct from any subsequent pickup.
+    pub control: Option<f64>,
+    pub receiver_touch: Option<f64>,
+    pub runner_touch: Option<f64>,
+    pub tag: Option<f64>,
+    /// A clean throw reached the ground, wall or a backup without contact.
+    pub missed: Option<f64>,
+    pub recovery: Option<(f64, AgentId)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase {
+    Air,
+    Closing { offset: Vec3, until: f64 },
+    Held,
+    Loose,
+    Recovered,
+}
+
+#[derive(Clone)]
+pub(super) struct Race {
+    pub(super) evidence: Evidence,
+    release: f64,
+    pickup_after: f64,
+    phase: Phase,
+    runner_on: bool,
+    follow_runner: bool,
+}
+
+// A stable ordering on simultaneous events. A touch by the runner wins
+// the tie. A held touch or tag can never precede the end of closure.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Action {
+    Arrive,
+    Contact,
+    EndFlight,
+    Secure,
+    Force,
+    Tag,
+    Leave,
+}
+
+impl Race {
+    fn new(release: f64) -> Self {
+        Self {
+            evidence: Evidence {
+                ordinal: 1,
+                hit: None,
+                control: None,
+                receiver_touch: None,
+                runner_touch: None,
+                tag: None,
+                missed: None,
+                recovery: None,
+            },
+            phase: Phase::Air,
+            pickup_after: release,
+            release,
+            runner_on: false,
+            follow_runner: true,
+        }
+    }
+
+    fn shoe_changes(
+        &self,
+        a: &Frame,
+        b: &Frame,
+        runner: Profile,
+        actions: &mut Vec<(f64, Action)>,
+    ) {
+        let mut on = self.runner_on;
+        let spans = intervals(a, b, runner, false);
+        if on && spans.first().is_none_or(|&(start, _)| start > a.t + 1e-10) {
+            actions.push((a.t, Action::Leave));
+            on = false;
+        }
+        for (lo, hi) in spans {
+            if hi < self.release {
+                continue;
+            }
+            if !on {
+                actions.push((lo, Action::Arrive));
+            }
+            on = hi >= b.t - 1e-10;
+            if !on {
+                actions.push((hi, Action::Leave));
+            }
+        }
+    }
+
+    fn defense(
+        &self,
+        a: &Frame,
+        b: &Frame,
+        receiver: Profile,
+        from: f64,
+        actions: &mut Vec<(f64, Action)>,
+    ) {
+        if self.evidence.receiver_touch.is_none()
+            && let Some(t) = intervals(a, b, receiver, true)
+                .into_iter()
+                .find_map(|(start, end)| (end >= from).then_some(from.max(start)))
+        {
+            actions.push((t, Action::Force));
+        }
+        // A loose-ball pickup uses the ordinary fielding model. Never
+        // sweep a tag across an unmeasured transfer into the mitt.
+        if (self.phase != Phase::Recovered || a.in_pocket)
+            && self.evidence.tag.is_none()
+            && self.evidence.runner_touch.is_none()
+            && let Some(t) = tag(a, b, from)
+        {
+            actions.push((t, Action::Tag));
+        }
+    }
+}
+
+impl Sim<'_> {
+    /// Commit at release using only the situation and available bodies.
+    /// No read, landing point, eventual call or diagnostic trace is required.
+    pub(super) fn begin_first_race(&mut self) {
+        if self.out.released.len() != 1
+            || self.bodies.is_none()
+            || !matches!(
+                self.ball,
+                Ball::Thrown {
+                    to_base: 1,
+                    receiver: 2,
+                    relay: false,
+                    ..
+                }
+            )
+        {
+            return;
+        }
+        let [r] = self.r.as_slice() else { return };
+        if r.start != 0 || r.out || r.scored || r.s >= BASE_L || r.last_base != 0 {
+            return;
+        }
+        let PlayState::Live(lp) = &self.st.play else {
+            return;
+        };
+        let forced = lp
+            .runners
+            .iter()
+            .any(|x| x.runner == r.id && !x.out && x.forced_to == Some(1) && x.at < 1);
+        if lp.fair == bb_rules::FairFoul::Fair && lp.grounded && !lp.caught && forced {
+            self.race = Some(Box::new(Race::new(self.t)));
+        }
+    }
+
+    pub(super) fn physical_flight(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|r| matches!(r.phase, Phase::Air | Phase::Closing { .. }))
+    }
+    pub(super) fn awaiting_pickup(&self) -> bool {
+        self.race.as_ref().is_some_and(|r| self.t < r.pickup_after)
+    }
+    pub(super) fn closing_mitt(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|r| matches!(r.phase, Phase::Closing { .. }))
+    }
+    pub(super) fn measuring_runner(&self) -> bool {
+        self.race.as_ref().is_some_and(|r| r.follow_runner)
+    }
+    pub(super) fn owes_first(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|r| r.follow_runner && r.evidence.runner_touch.is_none())
+            && self
+                .r
+                .iter()
+                .any(|r| r.start == 0 && !r.out && !r.scored && r.s <= BASE_L)
+    }
+    // The runner must come back to the bag after running through it.
+    pub(super) fn waiting_for_shoe(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|race| race.follow_runner && !race.runner_on)
+            && self
+                .r
+                .iter()
+                .any(|r| r.start == 0 && !r.out && !r.scored && r.goal == 1)
+    }
+    pub(super) fn initial_possession(&self) -> bool {
+        self.race.as_ref().is_some_and(|r| {
+            r.evidence.ordinal == self.out.released.len()
+                && matches!(r.phase, Phase::Held | Phase::Recovered)
+        })
+    }
+    pub(super) fn playing_first(&self, by: usize) -> bool {
+        by == 2 && self.initial_possession() && self.owes_first()
+    }
+    pub(super) fn protect_first_touch(&self, by: usize, r: &Runner) -> bool {
+        by == 2
+            && r.start == 0
+            && self.initial_possession()
+            && self.measuring_runner()
+            && r.goal == 1
+    }
+    pub(super) fn note_recovery(&mut self, t: f64, id: AgentId) {
+        if let Some(r) = self.race.as_mut()
+            && r.phase == Phase::Loose
+        {
+            r.evidence.recovery = Some((t, id));
+            r.phase = Phase::Recovered;
+        }
+    }
+
+    /// Between body updates only the most recently completed tick is known.
+    pub(super) fn carried_ball(&self) -> Option<(Vec3, Vec3)> {
+        let race = self.race.as_ref()?;
+        if !(matches!(race.phase, Phase::Closing { .. })
+            || (self.initial_possession() && matches!(self.ball, Ball::Held { by: 2 })))
+            || self.out.released.len() != race.evidence.ordinal
+        {
+            return None;
+        }
+        let track = &self.bodies.as_ref()?.track;
+        let sample = track.last.as_ref()?;
+        sample
+            .in_pocket
+            .then_some((sample.ball + track.origin, sample.receiver_velocity))
+    }
+
+    fn miss(&mut self, race: &mut Race, t: f64) {
+        if let Some(h) = race.evidence.hit
+            && matches!(h.kind, Kind::Receiver | Kind::Rim)
+        {
+            let fraction = (h.point - self.f[2].pos).reject(Vec3::Z).norm() / RECEIVE_REACH;
+            self.note_muff(
+                2,
+                (h.point, h.incoming),
+                fraction,
+                fraction > 1.,
+                h.kind == Kind::Rim,
+            );
+            if let Some(muff) = self.out.scorer_muffs.last_mut() {
+                muff.t = t;
+            }
+        }
+        // He has to react before attempting a pickup. The legacy
+        // blocked_until flag would also enable a second torso collision.
+        race.pickup_after = t + self.f[2].a.reaction;
+        race.phase = Phase::Loose;
+        if race.evidence.hit.is_none() {
+            race.evidence.missed = Some(t);
+        }
+    }
+
+    fn meet_throw(&mut self, race: &mut Race, h: Hit, a: &Frame, b: &Frame) {
+        race.evidence.hit = Some(h);
+        if self.inp.record && h.t > a.t && h.t < b.t {
+            self.out.ball_track.push((h.t, h.point));
+        }
+        self.f[2].attempts += 1;
+        if h.kind != Kind::Runner {
+            self.emit(Input::BallTouched {
+                t: h.t,
+                what: Touch::Fielder {
+                    x: h.point.x,
+                    y: h.point.y,
+                    on_ground: h.point.z <= self.inp.env.ball.radius + ON_GROUND_TOL_M,
+                },
+            });
+        }
+        if h.kind == Kind::Pocket {
+            let offset = h.point - base_pos(1) - contact::glove_at(a, b, h.t);
+            race.phase = Phase::Closing {
+                offset,
+                until: h.t + contact::CLOSE_S,
+            };
+        } else {
+            self.miss(race, h.t);
+            self.hop = None;
+            self.set_free_at(
+                BallState {
+                    r: h.point,
+                    v: h.velocity,
+                    w: h.spin,
+                },
+                h.t,
+            );
+        }
+    }
+
+    /// Integrate contacts over the elapsed tick, then expose exactly this
+    /// state to the recorder. Recording and the legacy call never steer it.
+    pub(super) fn resolve_first(
+        &mut self,
+        a: &Frame,
+        b: &mut Frame,
+        receiver: Profile,
+        runner: Profile,
+    ) {
+        let Some(mut race) = self.race.take() else {
+            return;
+        };
+        let origin = base_pos(1);
+        // With no pose there is no evidence of closure. Release from
+        // the last observed position instead of inventing possession.
+        if matches!(race.phase, Phase::Closing { .. })
+            && (a.receiver_pose.is_none() || b.receiver_pose.is_none())
+        {
+            self.miss(&mut race, a.t);
+            self.set_free_at(
+                BallState {
+                    r: origin + a.ball,
+                    v: a.receiver_velocity,
+                    w: Vec3::ZERO,
+                },
+                a.t,
+            );
+        }
+        let mut actions = Vec::new();
+        if race.follow_runner && !self.r[0].out && !self.r[0].scored {
+            race.shoe_changes(a, b, runner, &mut actions);
+        }
+        let mut incoming = None;
+
+        if race.phase == Phase::Air
+            && let Ball::Thrown { path, .. } = &self.ball
+        {
+            incoming = contact::sweep(a, b, path, origin, self.inp.env.ball.radius);
+            if let Some(h) = incoming {
+                actions.push((h.t, Action::Contact));
+            } else if path.last().t <= b.t {
+                actions.push((path.last().t, Action::EndFlight));
+            }
+        }
+        let first_hold = match race.phase {
+            Phase::Closing { until, .. } if until <= b.t => Some(until),
+            Phase::Held | Phase::Recovered
+                if matches!(self.ball, Ball::Held { by: 2 })
+                    && self.out.released.len() == race.evidence.ordinal =>
+            {
+                Some(self.secured_at.max(a.t))
+            }
+            _ => None,
+        };
+        if let Some(from) = first_hold {
+            if matches!(race.phase, Phase::Closing { .. }) {
+                actions.push((from, Action::Secure));
+            }
+            if !self.r[0].out && !self.r[0].scored && race.follow_runner {
+                race.defense(a, b, receiver, from, &mut actions);
+            }
+        }
+        actions.sort_by(|(t, k), (u, l)| t.total_cmp(u).then(k.cmp(l)));
+        for (time, action) in actions {
+            if self.done {
+                break;
+            }
+            let t = time.max(race.release).max(self.last_fact_t);
+            match action {
+                Action::Arrive | Action::Leave if self.r[0].out => continue,
+                Action::Arrive => {
+                    race.runner_on = true;
+                    race.evidence.runner_touch.get_or_insert(t);
+                    self.r[0].last_base = 1;
+                    self.emit(Input::BaseTouched {
+                        t,
+                        agent: runner.id,
+                        base: 1,
+                        holding_ball: false,
+                    });
+                }
+                Action::Leave => {
+                    race.runner_on = false;
+                    self.emit(Input::BaseLeft {
+                        t,
+                        agent: runner.id,
+                        base: 1,
+                    });
+                }
+                Action::Contact => self.meet_throw(&mut race, incoming.unwrap(), a, b),
+                Action::EndFlight => {
+                    self.end_thrown(true);
+                    self.miss(&mut race, time);
+                }
+                Action::Secure => {
+                    let hit = race.evidence.hit.unwrap();
+                    let point = contact::glove_at(a, b, t) + origin;
+                    let stretched =
+                        (point - origin - b.receiver_root).reject(Vec3::Z).norm() > RECEIVE_REACH;
+                    if self.inp.record && t > a.t && t < b.t {
+                        self.out.ball_track.push((t, point));
+                    }
+                    race.phase = Phase::Held;
+                    race.evidence.control = Some(t);
+                    self.take_control(2, t, (point, hit.incoming), false, stretched, false);
+                }
+                Action::Force if !self.r[0].out => {
+                    race.evidence.receiver_touch = Some(t);
+                    self.emit(Input::BaseTouched {
+                        t,
+                        agent: receiver.id,
+                        base: 1,
+                        holding_ball: true,
+                    });
+                }
+                Action::Tag if !self.r[0].out && race.evidence.runner_touch.is_none() => {
+                    race.evidence.tag = Some(t);
+                    self.emit(Input::TagContact {
+                        t,
+                        fielder: receiver.id,
+                        runner: runner.id,
+                        holding_ball: true,
+                    });
+                }
+                _ => {}
+            }
+        }
+        // Once he has left first for the next base, later legs of the
+        // play use the normal base-running and rundown machinery.
+        if self.r[0].out || self.r[0].scored || self.r[0].s > BASE_L + 0.8 {
+            race.follow_runner = false;
+        }
+        let backup = race.phase == Phase::Air
+            && !self.done
+            && matches!(&self.ball,Ball::Thrown{path,..} if {
+                let (p,v)=path.at(b.t);
+                (p-self.f[2].pos).dot(v.reject(Vec3::Z).normalized())>RECEIVE_REACH
+            });
+        let attached = match race.phase {
+            Phase::Recovered if self.secured_at >= b.t => None,
+            Phase::Closing { offset, until } => {
+                Some(offset * ((until - b.t) / contact::CLOSE_S).clamp(0., 1.))
+            }
+            Phase::Held | Phase::Recovered
+                if matches!(self.ball, Ball::Held { by: 2 })
+                    && self.out.released.len() == race.evidence.ordinal =>
+            {
+                Some(Vec3::ZERO)
+            }
+            _ => None,
+        };
+        self.race = Some(race);
+        if backup {
+            // Backups can intercept the original trajectory after it has
+            // passed the receiver. Never re-enter his old reach check.
+            self.try_captures();
+            if !matches!(self.ball, Ball::Thrown { .. }) {
+                let r = self.race.as_mut().unwrap();
+                r.evidence.missed = Some(self.t);
+                r.phase = Phase::Loose;
+                if let Ball::Held { by } = self.ball {
+                    self.note_recovery(self.t, self.f[by].id);
+                }
+            }
+        }
+        // A miss can put the ball on the ground partway through this
+        // interval. Send that bounce before the next runner position
+        // advances the rules clock to the end of the tick.
+        if !self.done && matches!(self.ball, Ball::Free { .. }) && self.ball_since >= a.t {
+            self.ball_facts();
+        }
+        b.held = matches!(self.ball, Ball::Held { .. });
+        b.airborne_throw =
+            matches!(self.ball, Ball::Thrown { .. }).then_some(self.out.released.len());
+        if let Some(offset) = attached
+            && let Some(pose) = b.receiver_pose
+        {
+            b.in_pocket = true;
+            b.airborne_throw = None;
+            b.ball = pose.pocket + offset;
+        } else {
+            b.ball = match self.taken {
+                Some((t, at)) if b.held && t == b.t => at - origin,
+                _ => self.ball_at(b.t).0 - origin,
+            };
+        }
+    }
+}

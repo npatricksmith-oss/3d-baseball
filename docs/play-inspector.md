@@ -72,6 +72,8 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 
 **Available in [Step 1](first-base.md#1-start-before-the-throw).** The Rust motion export and [Three.js mesh test](../threejs/physical-geometry.test.js) share geometry v1. In the first three exported exhibition races the test checked 3,352 shoe positions against the visible bag, including 295 touches and 3,057 clearances. All distances agreed within 0.0001 mm. The test measures geometry at recorded ticks. It cannot time a touch between ticks. Use the live check for these JSON lines. The current inspector still opens drill and comparison recordings.
 
+**Available in [Step 2](first-base.md#2-let-the-attempt-change-the-game).** The live diagnostic export separates pocket entry, control, held touch, runner touch and tag. Follow the later actions to see who recovered a miss and where the runner finished. Use the event times for contacts between 60 Hz frames. The drill inspector still accepts its own comparison format. An ordinary saved game cannot supply the missing joints.
+
 **Planned for live playback.** The inspector and Three.js should read the same Rust timeline. The two views to compare will be the simulated surfaces and the visible meshes of the same players at the same time. Neither view should use the ruling to position anything.
 
 1. Show the rendered player, the physical surfaces, or both overlaid. Align their units, axes, attachments and geometry version. A correct ankle position alone cannot tell us whether the cleat fits.

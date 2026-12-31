@@ -102,6 +102,31 @@ impl Arm {
     }
 }
 
+impl Skeleton {
+    /// Plan from the estimated line across first. Allow for the offset of
+    /// the gloved shoulder and leave flexion available for a late correction.
+    /// These margins are choices [E], never a test of whether he catches it.
+    /// Returns the desired hip position and reach ahead of the chest.
+    pub(crate) fn receive_plan(&self, estimate: Vec3, facing: Vec3) -> (Vec3, f64) {
+        let lateral = facing.cross(Vec3::Z) * self.side;
+        let h = self.height;
+        let side = estimate.dot(lateral);
+        let high = (estimate.z - 0.78 * h).max(0.);
+        let low = (0.56 * h - estimate.z).max(0.);
+        let arm = self.gloved_arm.max;
+        let vertical = high.max(low).min(arm);
+        let room = m::sqrt((arm * arm - vertical * vertical).max(0.));
+        let shoulder = super::geometry::SHOULDER_HALF * h;
+        let width = 0.66 * room;
+        let reach = (shoulder + 0.10 * h + width).min(0.50 * h);
+        let backhand = (width - shoulder).max(0.);
+        let step = side - side.clamp(-backhand, reach);
+        let ahead =
+            (0.30 * h - 0.25 * vertical - 0.15 * (side - shoulder).abs()).clamp(0.17 * h, 0.30 * h);
+        (lateral * step, ahead)
+    }
+}
+
 impl Reach {
     pub(crate) fn advance(
         &mut self,
@@ -212,6 +237,38 @@ mod tests {
                 assert!(bend >= lo * DEG - 1e-8 && bend <= hi * DEG + 1e-8);
                 assert!(angle(s.wrist - s.elbow, normal) <= WRIST_DEG * DEG + 1e-8);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod receive_plan_tests {
+    use super::*;
+    use crate::body::locomotion::Locomotion;
+    use bb_observe::Hand;
+
+    #[test]
+    fn a_low_read_lowers_the_hips_and_a_wide_one_requires_a_step() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.9, 1., hand).unwrap();
+            let facing = -Vec3::X;
+            let belt = Vec3::Z * 1.1;
+            assert_eq!(body.receive_plan(belt, facing).0, Vec3::ZERO);
+            let wide = body.lateral() * 1.3;
+            let glove_side = body.receive_plan(belt + wide, facing).0;
+            let backhand = body.receive_plan(belt - wide, facing).0;
+            assert!(glove_side.dot(wide) > 0.);
+            assert!(backhand.dot(wide) < 0. && backhand.norm() > glove_side.norm());
+            let mut gait = Locomotion::new(body, Vec3::ZERO, facing);
+            let start = gait.stance().pelvis.z;
+            gait.set_reach_target(Some(facing * 0.4 + Vec3::Z * 0.4));
+            let dt = 1. / 60.;
+            let first = gait.advance(dt, Vec3::ZERO, Vec3::ZERO, facing).pelvis.z;
+            assert!(first < start && first > start - 0.03);
+            for _ in 0..30 {
+                gait.advance(dt, Vec3::ZERO, Vec3::ZERO, facing);
+            }
+            assert!(gait.stance().pelvis.z < first);
         }
     }
 }

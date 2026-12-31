@@ -111,9 +111,9 @@ struct Surface {
 
 // A short capsule between two joints. Radii are drill estimates [E].
 #[derive(Clone, Copy)]
-pub(super) struct Bone(pub Vec3, pub Vec3, pub f64, pub &'static str);
+pub(in crate::live) struct Bone(pub Vec3, pub Vec3, pub f64, pub &'static str);
 
-pub(super) fn bones(p: &Pose, h: f64) -> [Bone; 13] {
+pub(in crate::live) fn bones(p: &Pose, h: f64) -> [Bone; 13] {
     let (a, b) = (p.throwing, p.receiving);
     let hips = a.hip.lerp(b.hip, 0.5);
     let shoulders = a.shoulder.lerp(b.shoulder, 0.5);
