@@ -2,7 +2,7 @@
 
 The first baseman judges whether he can safely catch the throw with a foot on first. If he cannot, he comes off the bag to save the throw. To get the batter out he needs control and either a touch of first or a tag on the runner before the runner reaches first.
 
-During a live batted ball, Rust now moves the first baseman and batter-runner from contact. [Inspect the live movement](#1-start-before-the-throw) to see how the receiver responds to each new observation. On eligible direct throws, [the same players now decide the live race](#2-let-the-attempt-change-the-game).
+During a live batted ball, Rust now moves the first baseman and batter-runner from contact. [Inspect the live movement](#1-start-before-the-throw) to see how the receiver responds to each new observation. Choose [physical first-base play](#2-let-the-attempt-change-the-game) before the first pitch to let these movements decide eligible races in a full game.
 
 The [Rust drills](../sim/crates/bb_game/src/live/first_base.rs) start at throw release. The [exhibition comparison](#phase-5--throws-from-exhibition-games) tests those movements on throws from simulated games. Both run separately from the official play. The [Phase 5 plan](#phase-5-implementation-plan) brings the body into the live game under the [six principles for physical play](../PLAN.md#six-principles-for-physical-play).
 
@@ -89,7 +89,7 @@ Plays 18–25 and 28 deliberately disable the safety read (`protect_lane: false`
 
 ## Phase 5 implementation plan
 
-**Steps 1 and 2 run inside live Rust games.** Follow the first baseman and batter-runner from contact through the attempt and its consequences. Step 3 brings this evidence into playback. Step 4 extends the range of physical plays.
+**Both steps run inside the existing Rust game.** All games move the bodies. Games with physical receiving enabled use them to decide the initial race. Follow the first baseman and batter-runner from contact through the attempt and its consequences. Step 3 brings this evidence into playback. Step 4 extends the range of physical plays.
 
 ### 1. Start before the throw
 
@@ -119,7 +119,19 @@ The old catch check could end flight well before the pocket. Across the 242 race
 
 ### 2. Let the attempt change the game
 
-**One decision at release.** The [live race](../sim/crates/bb_game/src/live/first_base_race.rs) applies to the first throw on a fair grounded ball with no other runners at the pitch. The batter must still be forced to first, the throw must be direct to the first baseman and both bodies must exist. The thrower has already chosen where and how hard to throw. Eligibility does not depend on the receiver being set, how good his read is or what will happen.
+**Choose the rules once, before the first pitch.** From `sim/`, run a full game with play-by-play or use the same option on a batch.
+
+```sh
+cargo run --locked --release -p bb_cli -- game --seed 0 --physical-first-base --pbp
+cargo run --locked --release -p bb_cli -- games --n 300 --seed 0 --physical-first-base
+cargo run --locked --release -p bb_cli -- games --n 300 --seed 1000 --physical-first-base
+```
+
+The [live export](#1-start-before-the-throw) selects physical receiving for the entire exhibition using `Game::with_physical_first_base()`. The CLI example uses average teams. Both run normal innings and use the same rules whether recording or playing headless. There is one ball, one race and one resulting game state. There is no second simulation deciding the same attempt.
+
+**Rollout.** The launcher, leagues and commands without the option keep the current rules. Turning on the new rules for every game exposed 34 failures in the current viewer tests. Several assume a player will stretch to meet a throw and others exercise new plays later in the game. The [two 300-game sets](metrics-ledger.md#3-the-rows) also showed higher scoring. Before making physical receiving the default, investigate the misses and deflections, carry exact contact events into playback and check the resulting games and saves. Land the work through a reviewed PR into current `main`. The default can change separately after validation.
+
+**Eligibility at release.** The [live race](../sim/crates/bb_game/src/live/first_base_race.rs) applies to the first throw on a fair grounded ball with no other runners at the pitch. The batter must still be forced to first, the throw must be direct to the first baseman and both bodies must exist. The thrower has already chosen where and how hard to throw. Eligibility does not depend on the receiver being set, how good his read is or what will happen.
 
 1. **Move toward the estimate.** After reacting, the receiver judges how far to step from first using his gloved shoulder, arm length and the height and width he expects. A backhand leaves less reach. For a difficult throw he can receive closer to his chest, at 17–30% of his height ahead of him [E]. He bends his knees for a low throw as speed and support allow. The controlled squat is limited to 23% of stature at 0.85 statures per second [E]. He can still run past the spot or fail to reach it.
 2. **Find first contact.** The [sweep](../sim/crates/bb_game/src/live/first_base_contact.rs) follows the curved ball path through the physics samples between game ticks. It tests the moving glove face, both bodies and cleats. Front pocket entry starts 25 ms of closure. The ball moves with the mitt during closure. A missing pose prevents control. A rim or body strike changes the velocity at impact and the loose ball keeps its spin. A clean miss stays on the original path through the receiving area. The old reach allowance and catch roll cannot rescue the throw.

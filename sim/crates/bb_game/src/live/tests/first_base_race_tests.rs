@@ -9,6 +9,7 @@ use first_base_trace::capture;
 // plant independently. The rules engine never gets a preselected call.
 fn receive(sim: &mut Sim<'_>, height: f64) -> Frame {
     let bag = base_pos(1);
+    sim.physical_first_base = true;
     sim.t = 2.5;
     sim.emit(Input::BallTouched {
         t: 1.,
@@ -199,7 +200,7 @@ fn clean_miss_stays_on_its_trajectory_and_a_rim_strike_restarts_at_impact() {
 fn direct_races_have_ordered_facts_and_misses_continue_in_real_games() {
     let (mut supported, mut recoveries, mut later_pitches) = (0, 0, 0);
     for seed in 0..4 {
-        let mut game = Game::new(seed, true);
+        let mut game = Game::new(seed, true).with_physical_first_base();
         let mut recovered = false;
         loop {
             let (step, throws) = capture(|| game.step_pitch());
@@ -316,4 +317,38 @@ fn a_ground_contact_is_sent_before_the_runner_sample_on_the_same_tick() {
             .iter()
             .any(|ev| matches!(ev, Event::RulesWarning { .. }))
     );
+}
+
+#[test]
+fn the_game_selects_the_rules_before_play_independently_of_recording() {
+    for physical in [false, true] {
+        let start = |record| {
+            let game = Game::new(0, record);
+            if physical {
+                game.with_physical_first_base()
+            } else {
+                game
+            }
+        };
+        let (mut visible, mut plain) = (start(true), start(false));
+        let mut opportunities = 0;
+        loop {
+            let (pitch, throws) = capture(|| visible.step_pitch());
+            let Some(pitch) = pitch else { break };
+            let other = plain.step_pitch().unwrap();
+            let race = |p: &crate::game::PitchStep| {
+                p.first_base_motion.as_ref().and_then(|track| track.race)
+            };
+            let eligible = throws.iter().any(|a| a.initial_race().is_ok());
+            opportunities += usize::from(eligible);
+            assert_eq!(race(&pitch).is_some(), physical && eligible);
+            assert_eq!(race(&pitch), race(&other));
+        }
+        assert!(opportunities > 0);
+        assert!(plain.step_pitch().is_none());
+        let (a, b) = (visible.finish(), plain.finish());
+        assert!(a.complete && b.complete);
+        assert_eq!(a.digest, b.digest);
+        assert_eq!(a.log, b.log);
+    }
 }

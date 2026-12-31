@@ -29,7 +29,7 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
-**2026-12-31, the live race at first (PR #1133, `ea48ff74`).** Runs per team-game 4.38 → 5.12 [4.38 → 5.05], reached on balls in play (%) 32.4 → 37.7 [32.0 → 37.1], ground-ball hits 0.247 → 0.264 [0.240 → 0.259], throws out of play per game 0.040 → 0.360 [0.033 → 0.350]. One outfield play timed out in the second set. See the [physical attempts](first-base.md#2-let-the-attempt-change-the-game) and the full row below.
+**2026-12-31, opt-in physical races at first (PR #1133, `ea48ff74`).** The standard game keeps the previous defaults. With `--physical-first-base` enabled, runs per team-game 4.38 → 5.12 [4.38 → 5.05], reached on balls in play (%) 32.4 → 37.7 [32.0 → 37.1], ground-ball hits 0.247 → 0.264 [0.240 → 0.259], throws out of play per game 0.040 → 0.360 [0.033 → 0.350]. One outfield play timed out in the second set. See the [physical attempts](first-base.md#2-let-the-attempt-change-the-game) and the full row below.
 
 **2026-12-28, flies are caught over the cap (PR #1067, `5534d00`, #1049).** [Note](calibration/2026-12-28-fly-above-the-eyes.md). Runs per team-game 4.38 → 4.38 [4.39 → 4.38], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1% → 32.0%], GB hit .247 [.240] (MLB .242), LD hit .651 [.668], FB hit .104 [.102] (MLB .129), PU hit .002 [.001], PA/team-game 39.0 [38.7], pitches/game 280 [278]. Nothing moves beyond chance. No rules warnings. See §3.
 
@@ -424,7 +424,7 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ### 2026-12-31 (the physical race at first, PR #1133)
 
-Measured `3bdbf7d2` → `ea48ff74` with 300 games per set at each revision. Step 1 (`c4a04aa9`) kept the old decisions. In Step 2, on eligible throws the ball must enter the mitt and remain there through closure. The fielder must touch first or tag the runner while in control. Misses stay live.
+Measured `3bdbf7d2` → `ea48ff74` with 300 games per set at each revision. The physical rules were subsequently put behind the [per-game option](first-base.md#2-let-the-attempt-change-the-game). Reproduce the right-hand numbers with `--physical-first-base` on both standard commands. After staging, all eight standard event-log digests (`digest_sets 4`) matched `3bdbf7d2` with the option off. Step 1 (`c4a04aa9`) kept the old decisions. In Step 2, on eligible throws the ball must enter the mitt and remain there through closure. The fielder must touch first or tag the runner while in control. Misses stay live.
 
 | Measure | Seed 0 | Seed 1000 |
 | --- | ---: | ---: |
@@ -444,7 +444,7 @@ Measured `3bdbf7d2` → `ea48ff74` with 300 games per set at each revision. Step
 
 The separate [24-game exhibition sample](first-base.md#2-let-the-attempt-change-the-game) found 70 misses in 208 physical attempts. After 63 pickups and seven awards the defense salvaged eight outs on those misses. Five of the 138 direct catches still left the runner safe. Those lost outs can prolong innings. The size of each contribution to scoring, including later changes in who bats and pitches, is still unexplained. Check low throws, body strikes and the direction of deflections before broader use.
 
-**One timeout.** The second set had one rules warning. Replaying the affected game (seed 1,000,003,162, play 187 in `ea48ff74`) showed runners starting on second and third. After two late wall contacts the ball settled in the outfield at 6.87 s. All three runners scored by 15.71 s and nobody recovered the ball before the 40 s limit. There was no throw to first, no first-base race and no possession on the play. Earlier outcomes can change which situations occur. The cause of the stalled wall pickup is open.
+**One timeout.** The physical run of the second set had one rules warning. Replaying the affected game (seed 1,000,003,162, play 187 in `ea48ff74`) showed runners starting on second and third. After two late wall contacts the ball settled in the outfield at 6.87 s. All three runners scored by 15.71 s and nobody recovered the ball before the 40 s limit. There was no throw to first, no first-base race and no possession on the play. Earlier outcomes can change which situations occur. The cause of the stalled wall pickup is open.
 
 ### 2026-12-28 (some clubs develop young players better than others, PR #1042)
 

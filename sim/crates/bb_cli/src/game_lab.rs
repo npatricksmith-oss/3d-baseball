@@ -1,10 +1,13 @@
 //! Single-game reporting and run-environment measurements.
 
-use bb_game::game::{GameResult, simulate_game_fielders};
+use bb_game::game::{Game, GameResult};
 use clap::Args;
 
 #[derive(Args)]
 pub struct GameArgs {
+    /// Choose physical first-base receiving before the first pitch (Phase 5).
+    #[arg(long)]
+    physical_first_base: bool,
     #[arg(long, default_value_t = 1)]
     seed: u64,
     /// Draw game-time conditions independently of the teams and pitches.
@@ -149,6 +152,9 @@ pub fn game(a: GameArgs) {
         weather,
         index,
     );
+    if a.physical_first_base {
+        game = game.with_physical_first_base();
+    }
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {
@@ -175,6 +181,9 @@ pub fn game(a: GameArgs) {
 
 #[derive(Args)]
 pub struct GamesArgs {
+    /// Choose physical first-base receiving before the first pitch (Phase 5).
+    #[arg(long)]
+    physical_first_base: bool,
     #[arg(long, default_value_t = 100)]
     n: u64,
     #[arg(long, default_value_t = 1)]
@@ -218,7 +227,18 @@ pub fn games(a: GamesArgs) {
                 f.jump_gain = 0.0;
             }
         }
-        let hs: Vec<_> = seeds.chunks(chunk.max(1)).map(|c| s.spawn(move || c.iter().map(|&sd| simulate_game_fielders(sd, fattrs)).collect::<Vec<_>>())).collect();
+        let play = move |seed: &u64| {
+            let mut game = Game::new(*seed, false).with_fielders(fattrs);
+            if a.physical_first_base {
+                game = game.with_physical_first_base();
+            }
+            while game.step_pitch().is_some() {}
+            game.finish()
+        };
+        let hs: Vec<_> = seeds
+            .chunks(chunk.max(1))
+            .map(|c| s.spawn(move || c.iter().map(play).collect::<Vec<_>>()))
+            .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     let n = rs.len() as f64;

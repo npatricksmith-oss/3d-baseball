@@ -132,7 +132,8 @@ impl Sim<'_> {
     /// Commit at release using only the situation and available bodies.
     /// No read, landing point, eventual call or diagnostic trace is required.
     pub(super) fn begin_first_race(&mut self) {
-        if self.out.released.len() != 1
+        if !self.physical_first_base
+            || self.out.released.len() != 1
             || self.bodies.is_none()
             || !matches!(
                 self.ball,

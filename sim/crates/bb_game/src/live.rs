@@ -5976,6 +5976,7 @@ type FeedSolutions = std::collections::BTreeMap<[u64; 5], Option<bb_physics::thr
 struct Sim<'a> {
     inp: &'a LiveInput<'a>,
     bodies: Option<Box<first_base_motion::Pair>>,
+    physical_first_base: bool,
     race: Option<Box<first_base_race::Race>>,
     /// Latest fact time emitted (facts never go backward, rules-spec §1.2).
     last_fact_t: f64,
@@ -16161,11 +16162,19 @@ fn passed_base(path: &BallPath, field: &Field, t0: f64, t1: f64, r_ball: f64) ->
 }
 
 pub fn simulate_live(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
+    simulate_game_play(inp, st, false)
+}
+
+pub(crate) fn simulate_game_play(
+    inp: &LiveInput,
+    st: &mut RulesState,
+    physical_first_base: bool,
+) -> LiveOutput {
     if !prof::enabled() {
-        return simulate_live_inner(inp, st);
+        return simulate_live_inner(inp, st, physical_first_base);
     }
     let t0 = std::time::Instant::now();
-    let out = simulate_live_inner(inp, st);
+    let out = simulate_live_inner(inp, st, physical_first_base);
     prof::add(&prof::LIVE, t0.elapsed().as_nanos() as u64);
     out
 }
@@ -16369,6 +16378,7 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         last_known: vec![(false, 0, false); 9],
         last_jobs: vec![(Role::Idle, None); 9],
         bodies: None,
+        physical_first_base: false,
         race: None,
         out: LiveOutput {
             first_base_motion: None,
@@ -16457,6 +16467,7 @@ impl<'a> Sim<'a> {
         Sim {
             inp: self.inp,
             bodies: self.bodies.clone(),
+            physical_first_base: self.physical_first_base,
             race: self.race.clone(),
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
@@ -16567,9 +16578,14 @@ impl<'a> Sim<'a> {
     }
 }
 
-fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
+fn simulate_live_inner(
+    inp: &LiveInput,
+    st: &mut RulesState,
+    physical_first_base: bool,
+) -> LiveOutput {
     let t_c = inp.t_contact;
     let mut sim = new_sim(inp, st);
+    sim.physical_first_base = physical_first_base;
     sim.start_runners();
     let runs = inp
         .runner_start

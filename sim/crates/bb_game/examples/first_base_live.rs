@@ -291,7 +291,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         let seed = seed + offset;
         let clubs = exhibition(seed).map_err(|e| format!("exhibition {seed}: {e:?}"))?;
         let start = |record| {
-            Game::from_spec(seed, record, &clubs.spec).map_err(|e| format!("game {seed}: {e:?}"))
+            Game::from_spec(seed, record, &clubs.spec)
+                .map(Game::with_physical_first_base)
+                .map_err(|e| format!("game {seed}: {e:?}"))
         };
         let mut g = start(true)?;
         let mut plain = verify.then(|| start(false)).transpose()?;

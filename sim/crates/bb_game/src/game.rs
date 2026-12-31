@@ -399,6 +399,7 @@ pub struct Game {
     pub(crate) last_batter: u16,
     pub(crate) seed: u64,
     pub(crate) record: bool,
+    pub(crate) physical_first_base: bool,
     /// Each side's players and its pitcher's arm (`crate::bench`).
     pub(crate) staffs: [crate::bench::Staff; 2],
     /// How each side's computer manager does things (`crate::style`).
@@ -525,6 +526,7 @@ impl Game {
             disengagements: 0,
             watch: Default::default(),
             play: 0,
+            physical_first_base: false,
             prev: None,
             last_v: None,
             last_batter: 0,
@@ -557,6 +559,18 @@ impl Game {
     /// A batting slot's `BatSpeed`, m/s (`side` 0 away, 1 home; `slot` 0–8 in batting order).
     pub fn bat_speed(&self, side: usize, slot: usize) -> f64 {
         self.mus[self.mu_ix[side][slot]].batter.bat_speed
+    }
+
+    /// Choose physical first-base races for this entire game. The launcher
+    /// and existing saved-game path keep their current rules until they
+    /// carry the full contact timeline. Recording is independent.
+    pub fn with_physical_first_base(mut self) -> Game {
+        assert_eq!(
+            self.play, 0,
+            "choose first-base rules before the first pitch"
+        );
+        self.physical_first_base = true;
+        self
     }
 
     /// The same game with these fielders on both sides (labs; agent-models §10 grades).
@@ -1375,7 +1389,7 @@ impl Game {
                 sun: weather.sun(self.park_index, play),
             };
             let before = live.sun.is_some().then(|| st.clone());
-            let out = crate::live::simulate_live(&live, st);
+            let out = crate::live::simulate_game_play(&live, st, self.physical_first_base);
             viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;

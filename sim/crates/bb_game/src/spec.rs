@@ -265,6 +265,7 @@ impl Game {
             disengagements: 0,
             watch: Default::default(),
             play: 0,
+            physical_first_base: false,
             prev: None,
             last_v: None,
             last_batter: 0,
