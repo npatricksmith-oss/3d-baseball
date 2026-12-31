@@ -1,0 +1,149 @@
+//! Run from sim/ with cargo run --locked -p bb_game --example first_base.
+//! Add -- --json for sampled poses and exact event times in a diagnostic trace.
+use bb_game::live::first_base::{POCKET_RADIUS, Play, RIM_RADIUS, Trial};
+use bb_math::Vec3;
+use bb_observe::Hand;
+use serde_json::{Value, json};
+
+fn trials() -> [(&'static str, Trial); 8] {
+    let stretch = Trial {
+        runner_distance: 9.4,
+        ..Trial::default()
+    };
+    let step = Trial {
+        wide: 2.25,
+        runner_distance: 12.0,
+        ..stretch
+    };
+    let slow = Trial {
+        wide: 3.0,
+        speed: 20.0,
+        runner_distance: 22.0,
+        ..stretch
+    };
+    let mut mirrored = stretch;
+    mirrored.player.throws = Hand::Right;
+    [
+        ("Stretch · 1.95 m wide", stretch),
+        (
+            "Same throw · runner 15 cm closer",
+            Trial {
+                runner_distance: 9.25,
+                ..stretch
+            },
+        ),
+        ("Step across · 2.25 m wide", step),
+        (
+            "Same step · runner farther away",
+            Trial {
+                runner_distance: 16.0,
+                ..step
+            },
+        ),
+        ("Slow throw · 3 m wide", slow),
+        (
+            "Same throw · 5% longer arms",
+            Trial {
+                arm_scale: 1.05,
+                ..slow
+            },
+        ),
+        (
+            "Fast throw · 3 m wide",
+            Trial {
+                wide: 3.0,
+                ..stretch
+            },
+        ),
+        (
+            "Mirrored · 9 cm read error",
+            Trial {
+                read_error: 0.09,
+                ..mirrored
+            },
+        ),
+    ]
+}
+
+fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
+    let f = play.facts;
+    let mut times: Vec<_> = (0..)
+        .map(|i| f64::from(i) / 120.0)
+        .take_while(|&t| t < play.end())
+        .collect();
+    times.extend([f.crossing, f.runner_touch, play.end()]);
+    times.extend(
+        [f.leave, f.control, f.back, f.defender_touch]
+            .into_iter()
+            .flatten(),
+    );
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let frames: Vec<_> = times
+        .into_iter()
+        .map(|t| {
+            let frame = play.frame(t).expect("valid pose at sample");
+            let p = frame.pose;
+            let (a, b) = (p.throwing, p.receiving);
+            let joints = [
+                a.ankle, a.knee, a.hip, b.ankle, b.knee, b.hip, a.shoulder, a.elbow, a.wrist,
+                b.shoulder, b.elbow, b.wrist, p.neck, p.head,
+            ]
+            .map(Vec3::to_array);
+            json!({
+                "t": t, "ball": frame.ball.to_array(), "runner": frame.runner.to_array(),
+                "bagFoot": a.sole.to_array(), "leadFoot": b.sole.to_array(),
+                "glove": p.pocket.to_array(), "joints": joints,
+                "onBag": frame.on_bag, "held": frame.held,
+            })
+        })
+        .collect();
+    json!({
+        "label": label, "height": trial.player.height,
+        "hand": format!("{:?}",trial.player.throws), "armScale": trial.arm_scale,
+        "wide": trial.wide, "speed": trial.speed, "error": trial.read_error,
+        "closest": f.crossing, "catch": f.control, "leave": f.leave, "back": f.back,
+        "runner": f.runner_touch, "force": f.defender_touch, "out": f.out,
+        "minGap": f.pocket_error, "pocket": POCKET_RADIUS, "rim": RIM_RADIUS,
+        "footGap": f.foot_gap, "contact": format!("{:?}",f.contact), "frames": frames,
+    })
+}
+
+fn main() {
+    let export = std::env::args().any(|arg| arg == "--json");
+    let mut traces = Vec::new();
+    if !export {
+        println!(
+            "Throw                               Old reach   Glove   Offset   Control   Sole gap   With ball   Runner   Call"
+        );
+        println!(
+            "                                                     (cm)      (s)       (cm)     on bag (s)    (s)"
+        );
+    }
+    for (label, trial) in trials() {
+        let play = trial.run().expect("valid throw and stance");
+        if export {
+            traces.push(trace(label, &trial, &play));
+        } else {
+            let f = play.facts;
+            let time = |s: Option<f64>| s.map_or_else(|| "-".to_string(), |v| format!("{v:.3}"));
+            let gap = f
+                .foot_gap
+                .map_or_else(|| "-".to_string(), |v| format!("{:.1}", v * 100.0));
+            println!(
+                "{label:<36} {:>5}   {:>7}  {:>6.1}   {:>7}    {:>7}    {:>8}   {:>6.3}   {}",
+                if f.within_stretch { "in" } else { "out" },
+                format!("{:?}", f.contact),
+                f.pocket_error * 100.0,
+                time(f.control),
+                gap,
+                time(f.defender_touch),
+                f.runner_touch,
+                if f.out { "out" } else { "safe" }
+            );
+        }
+    }
+    if export {
+        println!("{}", Value::Array(traces));
+    }
+}

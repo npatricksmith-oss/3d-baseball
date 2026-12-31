@@ -2,7 +2,7 @@
 
 **Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
 
-[Owner direction](#0-purpose) · [What runs today](#2-architecture) · [First-base proposal](#14-roadmap) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues)
+[Owner direction](#0-purpose) · [What runs today](#2-architecture) · [First-base test](#14-roadmap) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues)
 
 **Status · 2026-12-31.** Rust plays full games. Three.js supports exhibitions, live management, league play and replays. The simulation still approximates the body in several places. The articulated Rust player described below is the goal. Unreal development is paused.
 
@@ -62,7 +62,7 @@ The human is the **manager**. They pick lineups, tactics, pitching changes, and 
 | D25 | **A fielder's jump at contact leans on the evidence only (owner Q84, 2026-12-01).** He leans by how far his reads (pitch location, the bat, the swing's timing) move the expected direction from the batter's average, not by where that average lies against his own line; with no useful read he stays set. Before, middle infielders leaned toward second on nearly every ball in play (play 86) | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §5.10). Q85 (owner, 2026-12-01): kept as built: every fielder leans the way his reads move the expected direction, so on a "pulled" read the corner outfielders lean toward the line | observations play 86 |
 | D26 | **A tag at home takes 0.3 s longer (owner Q86, 2026-12-01).** A tag on a runner going home takes the catcher 0.55 s from securing the ball (0.25 s at the other bases): a long throw taken often off line, and a tag swept on a sliding runner. Runners and fielders know it. Unsourced; a measurement replaces it | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §6.4, `HOME_TAG_EXTRA_S`) | [extra-base race note](docs/calibration/2026-12-01-extra-base-race.md) |
 | D27 | **League layer (owner, 2026-12-12): decisions L1–L28 in [docs/league-spec.md](docs/league-spec.md) §1.1.** 30 teams in two leagues of 15 (3 divisions of 5), MLB-style interleague; 162 games with MLB's series mix; 8-team playoffs; the human is manager and GM with per-job auto switches, no firing; an equal $100M hard cap, no revenue; cut players keep half of what is owed on the cap and enter free agency; rookie deals 3 years at the $0.5M minimum from big-league debut, clock forced at the 4th organization season; potential fixed at creation, development once a season, no rolls (D1); scouting fog with exact measurables; players-only trades first; one 20-man farm club per team with 60 real games (D3); no age-forced retirement; each CPU club's GM has his own personality (L28, owner, 2026-12-14); league state saved in one SQLite file per league with day-barrier commits and resume at the last pitch | **Decided** (owner, 2026-12-12) | docs/league-spec.md |
-| D28 | **[Players create the play](#0-purpose).** Rust moves the player's body and equipment. Actual contacts and possession determine the facts the rules receive. Three.js shows the recorded play. | **Decided** (owner, 2026-12-30, clarified 2026-12-31) | Clarifies D1–D4 and D8. [Remaining approximations](#2-architecture) and [proposed first test](#14-roadmap). |
+| D28 | **[Players create the play](#0-purpose).** Rust moves the player's body and equipment. Actual contacts and possession determine the facts the rules receive. Three.js shows the recorded play. | **Decided** (owner, 2026-12-30, clarified 2026-12-31) | Clarifies D1–D4 and D8. [Remaining approximations](#2-architecture) and [first test](#14-roadmap). |
 
 ---
 
@@ -415,11 +415,13 @@ The original goal was 200 ms per headless game on one core. The [December 14 mea
 
 ## 14. Roadmap
 
-### Proposed first step · a wide throw to first
+### First test · a wide throw to first
 
-**Can the first baseman control the throw and touch the bag at the same time?** This one play exercises the legs, trunk, arms, glove, ball, runner and rules. It also gives us a way to tell a simulation improvement from a better picture. This is a proposed sequence for D28. [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) tracks work and priorities.
+**Can the first baseman control the throw and touch the bag at the same time?** This one play exercises the legs, trunk, arms, glove, ball, runner and rules. It also gives us a way to tell a simulation improvement from a better picture. [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) tracks work and priorities.
 
-**Existing baseline.** The `take_wide_throw_at_first` helper in [live.rs](sim/crates/bb_game/src/live.rs) measures distance from first. It stops at the catch, fails on a miss and does not advance the runner. Reuse the throws and let the new test run until the race is decided, including after a missed throw or a catch off the bag.
+**Now running separately in Rust.** [Run the first-base experiment](docs/first-base.md) to compare how far the first baseman can stretch, where the ball crosses his glove and when his shoe touches first. The experiment uses the game's throw physics and rules. Live games still use the distance checks in [§2](#2-architecture). The steps below cover the transition to live games and recorded playback.
+
+**Existing baseline.** The `take_wide_throw_at_first` helper in [live.rs](sim/crates/bb_game/src/live.rs) measures distance from first. It stops at the catch, fails on a miss and does not advance the runner. The experiment reuses both throw distances and speeds, follows a loose ball and continues through the race.
 
 Run the two current checks from `sim/` to see what the distance model covers.
 
