@@ -1,20 +1,23 @@
 //! Run from sim/ with cargo run --locked -p bb_game --example first_base.
-//! Add -- --json for sampled poses and exact event times in a diagnostic trace.
-use bb_game::live::first_base::{POCKET_RADIUS, Play, RIM_RADIUS, Trial};
+//! Use -- --recording for the play inspector, or -- --json for the original array.
+use bb_game::live::first_base::{POCKET_RADIUS, Play, RIM_RADIUS, Setup, Trial};
 use bb_math::Vec3;
 use bb_observe::Hand;
 use serde_json::{Value, json};
 
-fn trials() -> [(&'static str, Trial); 8] {
+fn trials() -> [(&'static str, Trial); 14] {
     let stretch = Trial {
         runner_distance: 9.4,
         ..Trial::default()
     };
     let step = Trial {
         wide: 2.25,
-        runner_distance: 12.0,
+        speed: 29.0,
+        runner_distance: 15.5,
         ..stretch
     };
+    let mut quick = step;
+    quick.player.a_lat = 9.4;
     let slow = Trial {
         wide: 3.0,
         speed: 20.0,
@@ -23,6 +26,10 @@ fn trials() -> [(&'static str, Trial); 8] {
     };
     let mut mirrored = stretch;
     mirrored.player.throws = Hand::Right;
+    let routine = Trial {
+        wide: 1.4,
+        ..mirrored
+    };
     [
         ("Stretch · 1.95 m wide", stretch),
         (
@@ -33,10 +40,18 @@ fn trials() -> [(&'static str, Trial); 8] {
             },
         ),
         ("Step across · 2.25 m wide", step),
+        ("Same throw · quicker feet", quick),
         (
-            "Same step · runner farther away",
+            "Quicker feet · runner farther away",
             Trial {
-                runner_distance: 16.0,
+                runner_distance: 17.5,
+                ..quick
+            },
+        ),
+        (
+            "Same width · slower throw",
+            Trial {
+                speed: 25.0,
                 ..step
             },
         ),
@@ -56,10 +71,26 @@ fn trials() -> [(&'static str, Trial); 8] {
             },
         ),
         (
+            "Right-handed · straight throw",
+            Trial {
+                wide: 0.0,
+                ..mirrored
+            },
+        ),
+        ("Right-handed · glove side", mirrored),
+        (
             "Mirrored · 9 cm read error",
             Trial {
                 read_error: 0.09,
                 ..mirrored
+            },
+        ),
+        ("Straddle · 1.4 m wide", routine),
+        (
+            "Same throw · start on first",
+            Trial {
+                setup: Setup::OnBag,
+                ..routine
             },
         ),
     ]
@@ -72,6 +103,16 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
         .take_while(|&t| t < play.end())
         .collect();
     times.extend([f.crossing, f.runner_touch, play.end()]);
+    let mut moments: Vec<_> = play.footwork_events().collect();
+    moments.push((play.halfway(), "Ball halfway"));
+    moments.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let events: Vec<_> = moments
+        .into_iter()
+        .map(|(t, label)| {
+            times.push(t);
+            json!({"t":t, "label":label})
+        })
+        .collect();
     times.extend(
         [f.leave, f.control, f.back, f.defender_touch]
             .into_iter()
@@ -95,10 +136,14 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
                 "bagFoot": a.sole.to_array(), "leadFoot": b.sole.to_array(),
                 "glove": p.pocket.to_array(), "joints": joints,
                 "onBag": frame.on_bag, "held": frame.held,
+                "phase": frame.support.phase, "com": p.center_of_mass().to_array(),
+                "rearPlanted":frame.support.rear_planted,"leadPlanted":frame.support.lead_planted,
+                "leadLoad":frame.support.lead_load,
             })
         })
         .collect();
     json!({
+        "kind":"first-base", "aLat":trial.player.a_lat,"events":events,
         "label": label, "height": trial.player.height,
         "hand": format!("{:?}",trial.player.throws), "armScale": trial.arm_scale,
         "wide": trial.wide, "speed": trial.speed, "error": trial.read_error,
@@ -110,7 +155,8 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
 }
 
 fn main() {
-    let export = std::env::args().any(|arg| arg == "--json");
+    let recording = std::env::args().any(|arg| arg == "--recording");
+    let export = recording || std::env::args().any(|arg| arg == "--json");
     let mut traces = Vec::new();
     if !export {
         println!(
@@ -143,7 +189,15 @@ fn main() {
             );
         }
     }
-    if export {
+    if recording {
+        println!(
+            "{}",
+            json!({
+                "format":"3d-baseball/play-inspector","version":1,
+                "title":"First base · Footwork and recovery", "plays":traces,
+            })
+        );
+    } else if export {
         println!("{}", Value::Array(traces));
     }
 }

@@ -1,7 +1,11 @@
 //! Wide throws to first, isolated from live play until the body model is
 //! validated. The field is in sim axes translated so first is at the origin.
 //! Times are seconds after the throw leaves the hand.
+mod footwork;
 mod ruling;
+
+use footwork::Motion;
+pub use footwork::Support;
 
 use super::{
     POCKET, RIM, THROW_CATCH_Z, THROW_RELEASE_Z, glove_deflection, stretch_at_height,
@@ -9,7 +13,7 @@ use super::{
 };
 use crate::body::{Pose, Skeleton};
 use crate::play::{FielderAttrs, base_pos};
-use bb_math::{Vec3, m, units::DEG};
+use bb_math::{Vec3, m};
 use bb_physics::ground::{BallPath, Field, batted_path_dt};
 use bb_physics::throw::{THROW_DT, fly_throw, solve_throw, throw_frame, throw_state};
 use bb_physics::{BallState, FlightEnv, Trajectory};
@@ -26,10 +30,19 @@ const RECEIVE_X: f64 = -0.40;
 /// Estimated time between entering the pocket and control.
 const CLOSE_S: f64 = 0.025;
 
+/// Both ready positions precede the read. A receiver who sets a foot
+/// early can stride directly, but has already chosen his pivot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Setup {
+    Straddle,
+    OnBag,
+}
+
 /// Sweep a narrow slice of the game: one fair grounder, overhand throw
 /// from across the diamond, no tag, no other runners or fielders.
 #[derive(Clone, Copy, Debug)]
 pub struct Trial {
+    pub setup: Setup,
     pub player: FielderAttrs,
     pub arm_scale: f64,
     /// Distance to the glove side of first at the plane of the bag, m.
@@ -45,6 +58,7 @@ pub struct Trial {
 impl Default for Trial {
     fn default() -> Self {
         Self {
+            setup: Setup::Straddle,
             player: FielderAttrs {
                 throws: bb_observe::Hand::Left,
                 ..FielderAttrs::average(2)
@@ -70,6 +84,7 @@ pub enum Contact {
 pub struct Frame {
     pub t: f64,
     pub pose: Pose,
+    pub support: Support,
     pub ball: Vec3,
     pub runner: Vec3,
     pub on_bag: bool,
@@ -102,34 +117,9 @@ pub struct Play {
     runner: Approach,
 }
 
-// Experimental footwork timings [E]. Move one foot at a time. The first
-// step reaches sideways, a shuffle brings the pivot foot off the bag, and
-// the last step opens the stance again. Durations bound travel speeds.
-const STEP_S: f64 = 0.40;
-const SHUFFLE_S: f64 = 0.38;
-const READY_S: f64 = 0.06;
-
 fn ease(x: f64) -> f64 {
     let u = x.clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
-}
-
-fn step_sole(a: Vec3, b: Vec3, u: f64) -> Vec3 {
-    if u <= 0.0 || a == b {
-        return a;
-    }
-    if u >= 1.0 {
-        return b;
-    }
-    // Lift first, clear the side of the raised bag, then put the sole down.
-    let mut p = a.lerp(b, ease((u - 0.12) / 0.76));
-    let high = a.z.max(b.z) + 0.10;
-    p.z = if u < 0.5 {
-        a.z + (high - a.z) * ease(2.0 * u)
-    } else {
-        b.z + (high - b.z) * ease(2.0 - 2.0 * u)
-    };
-    p
 }
 
 // Both shoes are aligned to the sides of the diamond. The runner points
@@ -147,94 +137,6 @@ fn bag_gap(p: Vec3, length: f64, along_home: bool) -> f64 {
         (p.z - BAG_TOP).max(0.0),
     )
     .norm()
-}
-
-struct Motion {
-    body: Skeleton,
-    target: Vec3,
-    // Reachable pocket positions after the first plant, shuffle and final step.
-    reach: [Vec3; 3],
-    reaction: f64,
-    /// Lateral displacement of the pivot foot after the first step.
-    shuffle: f64,
-    /// Start the return only after control has been established.
-    recover: Option<f64>,
-}
-
-impl Motion {
-    fn new(body: Skeleton, target: Vec3, reaction: f64) -> Option<Self> {
-        let mut motion = Self {
-            body,
-            target,
-            reach: [target; 3],
-            reaction,
-            shuffle: 0.0,
-            recover: None,
-        };
-        // First try a full plant with the observed throw. If the pocket is
-        // short, take a shuffle. No actual flight or runner time is available.
-        motion.reach[0] = motion.pose(reaction + STEP_S)?.pocket;
-        let short = (target - motion.reach[0]).dot(body.lateral());
-        if short > POCKET {
-            motion.shuffle = (short + 0.12).clamp(0.35 * body.height(), 0.56 * body.height());
-            let gathered = reaction + STEP_S + SHUFFLE_S;
-            motion.reach[1] = motion.pose(gathered)?.pocket;
-            motion.reach[2] = motion.pose(gathered + STEP_S)?.pocket;
-        }
-        Some(motion)
-    }
-
-    fn pose(&self, t: f64) -> Option<Pose> {
-        let h = self.body.height();
-        let y = self.body.lateral();
-        let time = self.recover.map_or(t, |start| {
-            if t <= start {
-                t
-            } else {
-                (start - self.reaction).min(2.0 * STEP_S + SHUFFLE_S) + self.reaction - (t - start)
-            }
-        }) - self.reaction;
-        let reach = |d: f64| ((self.target.dot(y) - d - 0.34 * h) / (0.65 * h)).clamp(0.0, 1.0);
-        // Keep the inside of the bag for the pivot and the outside for the runner.
-        let pivot = -Vec3::X * 0.145 + y * 0.10;
-        let rear0 = pivot + Vec3::Z * BAG_TOP;
-        let lead = |d| y * (d + h * (0.29 + 0.45 * reach(d))) - Vec3::X * 0.19;
-        let lead0 = y * (0.29 * h) - Vec3::X * 0.19;
-        let a = time / STEP_S;
-        let b = (time - STEP_S) / SHUFFLE_S;
-        let c = (time - STEP_S - SHUFFLE_S) / STEP_S;
-        let (rear, lead_foot) = if self.shuffle == 0.0 || b <= 0.0 {
-            (rear0, step_sole(lead0, lead(0.0), a))
-        } else {
-            let rear = step_sole(rear0, pivot + y * self.shuffle, b);
-            (rear, step_sole(lead(0.0), lead(self.shuffle), c))
-        };
-        let lean = 30.0 * DEG * ease(a) * reach(self.shuffle * ease(c));
-        let ready = y * (0.28 * h) + Vec3::new(-0.46, 0.0, 0.69 * h);
-        // Aim for the reachable pocket at each plant. Aiming immediately
-        // at a distant target would snap the elbow straight in mid-step.
-        let [first, gathered, last] = self.reach;
-        let aim = if self.shuffle == 0.0 || b <= 0.0 {
-            ready.lerp(first, ease(a))
-        } else if c <= 0.0 {
-            first.lerp(gathered, ease(b))
-        } else {
-            gathered.lerp(last, ease(c))
-        };
-        self.body.receive(rear, lead_foot, lean, aim)
-    }
-
-    fn gap(&self, pose: &Pose) -> f64 {
-        let along = self.body.lateral().y < 0.0;
-        [pose.throwing.sole, pose.receiving.sole]
-            .into_iter()
-            .map(|p| bag_gap(p, self.body.sole_length(), along))
-            .fold(f64::INFINITY, f64::min)
-    }
-
-    fn on_bag(&self, pose: &Pose) -> bool {
-        self.gap(pose) == 0.0
-    }
 }
 
 struct Approach {
@@ -310,7 +212,13 @@ impl Trial {
         let arrival = first_true(read, predicted.last().t, |t| {
             predicted.at(t).0.x >= RECEIVE_X
         });
-        let mut motion = Motion::new(body, predicted.at(arrival).0, read)?;
+        let mut motion = Motion::new(
+            body,
+            predicted.at(arrival).0,
+            arrival,
+            &self.player,
+            self.setup,
+        )?;
 
         // The receiving face is perpendicular to X for this cross-diamond
         // drill. The ball crosses it once. Score the transverse offset in
@@ -334,9 +242,7 @@ impl Trial {
             Contact::Miss
         };
         let control = (contact == Contact::Pocket).then_some(crossing + CLOSE_S);
-        if let Some(t) = control {
-            motion.recover = Some(t + READY_S);
-        }
+        motion.finish(crossing, control, &self.player)?;
         // Follow loose balls over the real infield through the runner's
         // touch. Keep the original release on a miss, including its spin.
         let loose = if contact == Contact::Pocket {
@@ -386,7 +292,7 @@ impl Trial {
         if bag_gap(runner.shoe(runner_touch), RUNNER_SHOE, true) > 0.0 {
             return None;
         }
-        let (leave, back) = motion.bag_contacts()?;
+        let (tap, leave, back) = motion.bag_contacts();
         let foot_gap = match control {
             Some(t) => Some(motion.gap(&motion.pose(t)?)),
             None => None,
@@ -395,7 +301,7 @@ impl Trial {
             if foot_gap == Some(0.0) {
                 Some(t)
             } else {
-                back.filter(|at| *at >= t)
+                tap.into_iter().chain(back).find(|at| *at >= t)
             }
         });
         let out = ruling::force_out(runner_touch, defender_touch);
@@ -423,36 +329,20 @@ impl Trial {
     }
 }
 
-impl Motion {
-    /// Find actual sole contact changes. This drill has one pivot-foot
-    /// step away and at most one return. The foot stays up for a full
-    /// shuffle, much longer than the bracketing interval.
-    fn bag_contacts(&self) -> Option<(Option<f64>, Option<f64>)> {
-        let mut leave = None;
-        let mut back = None;
-        let mut on = true;
-        let end = self.recover.unwrap_or(self.reaction) + 2.0 * STEP_S + SHUFFLE_S;
-        let mut t = 0.0;
-        while t <= end {
-            let next = self.on_bag(&self.pose(t)?);
-            if next != on {
-                let at = first_true(t - 0.005, t, |s| {
-                    self.pose(s).is_some_and(|p| self.on_bag(&p) == next)
-                });
-                if next {
-                    back = Some(at);
-                } else {
-                    leave = Some(at);
-                }
-                on = next;
-            }
-            t += 0.005;
-        }
-        Some((leave, back))
-    }
-}
-
 impl Play {
+    /// Diagnostic only. Half the horizontal distance from release to
+    /// the receiving plane, including the actual deceleration of the ball.
+    pub fn halfway(&self) -> f64 {
+        first_true(0.0, self.facts.crossing, |t| {
+            self.flight.at(t).0.x >= (RECEIVE_X - THROW_DISTANCE) * 0.5
+        })
+    }
+
+    /// Physical milestones for inspection. Omit steps beyond the recording.
+    pub fn footwork_events(&self) -> impl Iterator<Item = (f64, &'static str)> + '_ {
+        self.motion.events().filter(|(t, _)| *t <= self.end())
+    }
+
     /// Include both arrivals, even when the ball gets past the glove.
     pub fn end(&self) -> f64 {
         let last = self
@@ -460,7 +350,7 @@ impl Play {
             .back
             .or(self.facts.control)
             .unwrap_or(self.facts.crossing);
-        self.facts.runner_touch.max(last) + 0.17
+        self.facts.runner_touch.max(last).max(self.motion.end()) + 0.17
     }
 
     /// Deterministic, seekable sample. No inputs from the score or the ruling.
@@ -485,6 +375,7 @@ impl Play {
         Some(Frame {
             t,
             pose,
+            support: self.motion.support(t),
             ball,
             runner: self.runner.shoe(t),
             on_bag,

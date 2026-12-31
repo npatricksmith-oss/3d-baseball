@@ -59,8 +59,22 @@ fn planted_shoes_share_first_without_overlapping() {
 
 #[test]
 fn crossing_control_and_return_are_distinct_events() {
-    let (mut planted, mut returned) = (0, 0);
-    for trial in throws() {
+    // On very late reads the ball can arrive before the first tap.
+    let late = [1.0, 1.5, 2.0].into_iter().flat_map(|a_lat| {
+        (0..=15).map(move |i| {
+            let mut trial = Trial {
+                speed: 42.0,
+                wide: f64::from(i) * 0.05,
+                ..Trial::default()
+            };
+            trial.player.height = 2.2;
+            trial.player.reaction = 0.65;
+            trial.player.a_lat = a_lat;
+            trial
+        })
+    });
+    let (mut planted, mut tapped, mut returned) = (0, 0, 0);
+    for trial in throws().chain(late) {
         let play = trial.run().unwrap();
         let f = play.facts;
         let Some(control) = f.control else { continue };
@@ -81,10 +95,17 @@ fn crossing_control_and_return_are_distinct_events() {
             planted += 1;
         } else {
             assert!(f.foot_gap.unwrap() > 0.0);
-            assert!(f.leave.unwrap() < control && control < at);
-            assert_eq!(f.back, Some(at));
+            assert!(control < at);
             assert!(!play.frame(at - 0.0001).unwrap().on_bag);
-            returned += 1;
+            if let Some(leave) = f.leave {
+                assert!(leave < control);
+                assert_eq!(f.back, Some(at));
+                returned += 1;
+            } else {
+                assert_eq!(play.motion.bag_contacts().0, Some(at));
+                assert!(f.back.is_none());
+                tapped += 1;
+            }
         }
         // Change only the runner's approach. Neither the throw nor the
         // body gets to see who will win a race decided inside one tick.
@@ -101,7 +122,7 @@ fn crossing_control_and_return_are_distinct_events() {
             assert_eq!(other.frame(f.crossing).unwrap().ball, entry.ball);
         }
     }
-    assert!(planted > 0 && returned > 0);
+    assert!(planted > 0 && tapped > 0 && returned > 0);
 }
 
 #[test]
@@ -189,6 +210,7 @@ fn sampling_and_seeking_do_not_change_the_play_or_require_the_call() {
             assert_eq!(again.pose, frame.pose);
             assert_eq!(again.ball, frame.ball);
             assert_eq!(again.runner, frame.runner);
+            assert_eq!(again.support, frame.support);
         }
     }
 }
@@ -198,12 +220,12 @@ fn lifting_during_glove_closure_delays_the_force() {
     // A late read that overestimates the width can start a shuffle
     // just as the ball arrives. Sweep the timing through glove closure.
     let mut lifted = 0;
-    for width in 76..=81 {
-        for delay in 50..=61 {
+    for width in 66..=76 {
+        for delay in 10..=65 {
             let mut trial = Trial {
                 wide: f64::from(width) * 0.025,
-                speed: 42.0,
-                read_error: -0.12,
+                speed: 36.0,
+                read_error: -0.40,
                 ..Trial::default()
             };
             trial.player.reaction = f64::from(delay) * 0.01;
@@ -228,30 +250,38 @@ fn lifting_during_glove_closure_delays_the_force() {
 }
 
 #[test]
-fn the_first_step_aims_for_a_reachable_point_even_on_an_overthrow() {
-    let mut beyond = 0;
-    for height in [1.5, 1.91, 2.2] {
-        for scale in [0.9, 1.0, 1.1] {
-            let body = Skeleton::new(height, scale, Hand::Left).unwrap();
-            for wide in [1.5, 2.0, 3.0, 5.0] {
-                let target = Vec3::new(RECEIVE_X, wide, THROW_CATCH_Z);
-                let motion = Motion::new(body, target, 0.15).unwrap();
-                let start = motion.pose(motion.reaction).unwrap().pocket;
-                let end = motion.pose(motion.reaction + STEP_S).unwrap().pocket;
-                if (end - target).norm() <= POCKET {
-                    continue;
-                }
-                beyond += 1;
-                // Aiming directly at the far-away ball exhausts the elbow's
-                // range before the foot can plant. The hand should approach
-                // its actual first endpoint at the same pace as the reach.
-                for i in 1..100 {
-                    let u = f64::from(i) / 100.0;
-                    let p = motion.pose(motion.reaction + STEP_S * u).unwrap();
-                    assert!((p.pocket - start.lerp(end, ease(u))).norm() < 1e-8);
+fn both_setups_can_wait_for_the_throw_before_striding() {
+    for setup in [Setup::OnBag, Setup::Straddle] {
+        for hand in [Hand::Left, Hand::Right] {
+            for speed in [24., 30., 36.] {
+                for wide in [0., 0.9, 1.4] {
+                    let mut trial = Trial {
+                        setup,
+                        wide,
+                        speed,
+                        ..Trial::default()
+                    };
+                    trial.player.throws = hand;
+                    let play = trial.run().unwrap();
+                    let ready = play.frame(0.).unwrap();
+                    assert_eq!(ready.on_bag, setup == Setup::OnBag);
+                    let halfway = play.halfway();
+                    let mid = play.frame(halfway).unwrap();
+                    assert!((mid.ball.x - (ready.ball.x + RECEIVE_X) * 0.5).abs() < 1e-6);
+                    let mut events = play.footwork_events();
+                    let lift = events.find(|e| e.1 == "Lead foot lifts").unwrap().0;
+                    let plant = events.find(|e| e.1 == "Lead foot plants").unwrap().0;
+                    assert!(lift >= halfway && lift < plant);
+                    assert!((plant - play.facts.crossing).abs() < 0.06);
+                    if setup == Setup::OnBag {
+                        assert_eq!(
+                            play.frame(plant).unwrap().pose.throwing.sole,
+                            ready.pose.throwing.sole
+                        );
+                        assert!(play.motion.bag_contacts().0.is_none());
+                    }
                 }
             }
         }
     }
-    assert!(beyond > 0);
 }
