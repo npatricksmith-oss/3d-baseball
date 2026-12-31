@@ -8,7 +8,9 @@ use bb_math::Vec3;
 // The skeleton omits fingers and toes. Use the wrist for the hand and
 // halfway from the sole center to the ankle for the foot [E].
 fn limb_moment(s: Side) -> Vec3 {
-    s.shoulder.lerp(s.elbow, 0.5772) * 0.0271
+    // The upper arm's center is 57.72% of the way from shoulder to elbow.
+    const UPPER_ARM_CENTER: f64 = 5772.0 / 10_000.0;
+    s.shoulder.lerp(s.elbow, UPPER_ARM_CENTER) * 0.0271
         + s.elbow.lerp(s.wrist, 0.4574) * 0.0162
         + s.wrist * 0.0061
         + s.hip.lerp(s.knee, 0.4095) * 0.1416
