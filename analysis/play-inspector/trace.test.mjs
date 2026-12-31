@@ -251,3 +251,48 @@ test('a throw deflected by the runner replaces the glove event and keeps separat
   }
   assert.throws(() => read(recording({...p, ballContact: .12, closest: .12})), /Missing sample/);
 });
+
+function swipePlay() {
+  const p = { ...bothPlayers(), intercept: true, breakTime: 0, force: null,
+    swipe: .15, tag: .181, tagPoint: [.25, .1, .97] };
+  for (const [t, label] of [[p.breakTime, 'Break down the line'], [p.swipe, 'Swipe starts'],
+                            [p.tag, 'Glove touches runner']]) {
+    p.events.push({ t, label });
+    if (t > 0) p.frames.push({ ...p.frames.at(-1), t });
+  }
+  for (const f of p.frames) f.onBag = false;
+  p.frames.sort((a, b) => a.t - b.t);
+  return p;
+}
+
+test('a swipe and a tag have independent evidence even without a ruling or force', () => {
+  const p = swipePlay();
+  const tagged = read(recording({ ...p, out: undefined })).plays[0];
+  assert.deepEqual([...tagged.tagPoint], p.tagPoint);
+  assert.equal(tagged.force, null);
+  const jumps = moments(tagged);
+  for (const { t, label } of p.events) {
+    const event = jumps.find(e => e.t === t);
+    assert.ok(event.labels.has(label));
+    assert.equal(tagged.frames[event.idx].t, t);
+  }
+  const missed = { ...p, tag: null, tagPoint: null, out: false, events: [] };
+  const noCatch = { ...missed, catch: null, swipe: null, contact: 'Miss',
+    frames: p.frames.map(f => ({...f, held: false})) };
+  const labels = sample => moments(read(recording(sample)).plays[0]).flatMap(e => [...e.labels]);
+  assert.ok(labels(missed).includes('Swipe starts'));
+  assert.ok(!labels(missed).includes('Glove touches runner'));
+  assert.ok(labels(noCatch).includes('Break down the line'));
+  assert.ok(!labels(noCatch).includes('Swipe starts'));
+});
+
+test('a tag requires an exact held-ball sample before first and a recorded point', () => {
+  const p = swipePlay();
+  for (const broken of [
+    {intercept: 'true'}, {breakTime: -1}, {swipe: null}, {swipe: .1}, {swipe: .25},
+    {tag: p.runner}, {tag: null}, {tagPoint: null}, {tagPoint: [1, 2]}, {catch: null},
+  ]) assert.throws(() => read(recording({...p, ...broken})), /tag evidence/);
+  assert.throws(() => read(recording({...p, tag: .1801})), /Missing sample/);
+  p.frames.find(f => f.t === p.tag).held = false;
+  assert.throws(() => read(recording(p)), /requires control/);
+});

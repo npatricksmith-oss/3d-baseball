@@ -4,6 +4,8 @@ use bb_observe::Hand;
 
 fn chase(setup: Setup, hand: Hand) -> Trial {
     let mut trial = Trial {
+        // Force the old route to exercise the impact response even when avoidable.
+        protect_lane: false,
         setup,
         read_error: -0.50,
         arm_scale: 1.1,
@@ -82,6 +84,8 @@ fn a_heavier_runner_changes_both_responses_but_never_the_approach() {
     for wide in [1.25, 1.4, 1.55, 1.7] {
         for runner_lane in [0.15, 0.25, 0.46] {
             let mut trial = Trial {
+                // Force the old route to exercise the impact response even when avoidable.
+                protect_lane: false,
                 wide,
                 runner_lane,
                 ..Trial::default()
@@ -118,6 +122,8 @@ fn a_throw_can_hit_the_runner_or_clear_him_before_the_return() {
     for speed in [24., 28., 30.] {
         for wide in [2.1, 2.25, 2.4] {
             let mut trial = Trial {
+                // Force the old route to exercise the impact response even when avoidable.
+                protect_lane: false,
                 wide,
                 speed,
                 runner_distance: 26.,

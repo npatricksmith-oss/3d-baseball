@@ -8,6 +8,7 @@ use bb_observe::Hand;
 
 const BRACE: f64 = 0.145;
 
+#[derive(Clone, Copy)]
 pub(super) struct Approach {
     pub body: Skeleton,
     pub speed: f64,

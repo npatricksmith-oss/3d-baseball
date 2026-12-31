@@ -1,11 +1,13 @@
 //! Plan from the read, then follow the same time-indexed motion with or
 //! without recording. See docs/first-base.md for the estimates in this drill.
+mod line;
 use super::impact::{ACROSS, ALONG, Response};
 use super::{
     BAG_TOP, FielderAttrs, HALF_BAG, POCKET, Pose, SHOE_WIDTH, Setup, Skeleton, bag_gap, ease,
     first_true,
 };
 use bb_math::{Vec3, m, units::DEG};
+pub use line::Read;
 
 /// Foot support and base contact are different observations. A toe can
 /// touch first while the other leg is still supporting all the weight.
@@ -60,6 +62,7 @@ struct Stride {
     duration: f64,
     returning: bool,
     around_pivot: bool,
+    charge: bool,
 }
 
 // Provisional rate limits [E], sampled on the actual fixed-length pose path.
@@ -139,7 +142,12 @@ impl Stride {
         // For the receiving stride, land late so the glove and lead
         // foot approach the throw together. A shuffle needs more time
         // on both feet to brake and change support.
-        let land = if lead.x < 0.0 || lead.dot(body.lateral()) > 0.0 {
+        // Both feet moving to the dirt form the two-step charge. The
+        // ordinary exchange puts the rear sole on top of the bag.
+        let charge = exchange && to.pose.throwing.sole.z == 0.;
+        let land = if charge {
+            0.96
+        } else if lead.x < 0.0 || lead.dot(body.lateral()) > 0.0 {
             0.99 - 0.08 * foot.load(to)
         } else {
             0.95 - 0.20 * foot.load(to)
@@ -153,6 +161,8 @@ impl Stride {
         };
         let (tap, lift) = if airborne {
             (None, 0.0)
+        } else if charge {
+            (Some((0.045, 0.355)), 0.39)
         } else if exchange {
             let share = ground_distance(rear) / (ground_distance(rear) + ground_distance(lead));
             let up = 0.05 + 0.10 * Foot::Rear.load(from);
@@ -172,6 +182,7 @@ impl Stride {
             && (from.pose.receiving.sole - pivot).dot(ACROSS) >= SHOE_WIDTH
             && (to.pose.receiving.sole - pivot).dot(ACROSS) < 0.;
         let mut step = Self {
+            charge,
             around_pivot,
             from,
             to,
@@ -186,12 +197,16 @@ impl Stride {
 
         // For a cubic transfer of the mass center over d, peak speed and
         // acceleration are 1.5 d/T and 6 d/T². a_lat is the player's lateral
-        // force per unit body mass. The shoe swings only while unloaded.
+        // force per unit body mass. A running charge accelerates for
+        // half its time and brakes for half, giving peaks 2d/T and 4d/T².
+        // The shoe swings only while unloaded.
         let distance = ground_distance(to.pose.center_of_mass() - from.pose.center_of_mass());
         let (up, down) = tap.unwrap_or((lift, land));
-        let shoe_time = |delta, swing| 1.5 * ground_distance(delta) / (SHOE_SPEED * 0.76 * swing);
-        let mut duration = m::sqrt(6.0 * distance / player.a_lat)
-            .max(1.5 * distance / player.speed)
+        let shoe_speed = if charge { player.speed } else { SHOE_SPEED };
+        let shoe_time = |delta, swing| 1.5 * ground_distance(delta) / (shoe_speed * 0.76 * swing);
+        let (accel, peak) = if charge { (4., 2.) } else { (6., 1.5) };
+        let mut duration = m::sqrt(accel * distance / player.a_lat)
+            .max(peak * distance / player.speed)
             .max(shoe_time(rear, down - up))
             .max(shoe_time(lead, land - lift))
             .max(MIN_STEP_S);
@@ -285,7 +300,15 @@ impl Stride {
             return Some(self.to.pose);
         }
         let (a, b) = (self.from.pose, self.to.pose);
-        let travel = ease(u);
+        let travel = if self.charge {
+            if u < 0.5 {
+                2. * u * u
+            } else {
+                1. - 2. * (1. - u) * (1. - u)
+            }
+        } else {
+            ease(u)
+        };
         let [rear, lead] = self.soles(u);
         let forward = self.from.forward + (self.to.forward - self.from.forward) * travel;
         let lean = self.from.lean + (self.to.lean - self.from.lean) * travel;
@@ -300,7 +323,7 @@ impl Stride {
         let stride = ground_distance(a.throwing.sole - b.throwing.sole)
             .max(ground_distance(a.receiving.sole - b.receiving.sole));
         let flex = 4.0 * u * (1.0 - u);
-        hips.z -= 0.16 * stride * flex * flex;
+        hips.z -= if self.charge { 0.08 } else { 0.16 } * stride * flex * flex;
         let mut pose = body.receive_at(rear, lead, lean, forward, aim, hips)?;
         for _ in 0..3 {
             hips += (center - pose.center_of_mass()).reject(Vec3::Z);
@@ -420,7 +443,19 @@ pub(super) fn arrival(
     Some(first_true(read, nearest, in_reach))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Route {
+    Hold,
+    Shuffle,
+    OriginalDrill,
+}
+
+#[derive(Clone)]
 pub(super) struct Motion {
+    pub read: Read,
+    pub line: Option<f64>,
+    pub glove_contact: Option<super::tag::Touch>,
+    pub swipe: Option<f64>,
     pub(super) response: Option<Response>,
     pub(super) body: Skeleton,
     steps: Vec<Stride>,
@@ -433,6 +468,19 @@ impl Motion {
         arrival: f64,
         player: &FielderAttrs,
         setup: Setup,
+    ) -> Option<Self> {
+        Self::plan(body, target, arrival, player, setup, Route::OriginalDrill)
+    }
+
+    // The control drills keep the original lateral estimate. During a
+    // read the receiver explicitly evaluates the planted and free routes.
+    fn plan(
+        body: Skeleton,
+        target: Vec3,
+        arrival: f64,
+        player: &FielderAttrs,
+        setup: Setup,
+        route: Route,
     ) -> Option<Self> {
         if !(1.0..=15.0).contains(&player.a_lat) || !(1.0..=15.0).contains(&player.speed) {
             return None;
@@ -448,7 +496,15 @@ impl Motion {
         let across = (-Vec3::X - y).normalized();
         let dirt = across * (HALF_BAG + 0.5 * SHOE_WIDTH + 0.08) + toe * 0.11;
         let lead0 = toe * (HALF_BAG + 0.5 * body.sole_length() + 0.015);
-        let rear0 = if setup == Setup::OnBag { rear } else { dirt };
+        // In the mirrored stance the throwing shoulder faces the runner.
+        // Set the pivot farther into fair territory while waiting on the dirt.
+        let rear0 = if setup == Setup::OnBag {
+            rear
+        } else if y.y > 0.0 && route != Route::OriginalDrill {
+            dirt - ACROSS * (0.05 * h)
+        } else {
+            dirt
+        };
         let ready = y * (0.16 * h) + Vec3::new(-0.60, 0.0, 0.64 * h);
         let initial = Plant {
             pose: body.receive(rear0, lead0, 0.0, ready)?,
@@ -469,7 +525,12 @@ impl Motion {
         // rear shoe alongside the lead shoe without crossing them [E].
         let short = (target - anchored.pose.pocket).dot(y);
         let d = (short + 0.12).clamp(0.40 * h, 0.56 * h);
-        let first = if short > POCKET {
+        let step_off = match route {
+            Route::Hold => false,
+            Route::Shuffle => true,
+            Route::OriginalDrill => short > POCKET,
+        };
+        let first = if step_off {
             let side_step = (0.65 * h).max(rear.dot(y) + d + 0.11 * h);
             let shoe = y * side_step + Vec3::X * lead1.x;
             plant(rear, shoe, lean * 0.5, 0.0)?
@@ -484,7 +545,7 @@ impl Motion {
             first,
             false,
         )?];
-        if short > POCKET {
+        if step_off {
             let shoe = first.pose.receiving.sole;
             let shifted = Vec3::X * shoe.x + y * (rear.dot(y) + d);
             let gathered = plant(shifted, shoe, lean, 0.0)?;
@@ -516,6 +577,10 @@ impl Motion {
             body,
             steps,
             response: None,
+            read: Read::Drill,
+            line: None,
+            glove_contact: None,
+            swipe: None,
         };
         motion.time_receive(arrival, target, player)?;
         Some(motion)
@@ -634,6 +699,13 @@ impl Motion {
         let at = response.at;
         let step = *self.current(at);
         self.response = Some(response);
+        if self.line.is_some() {
+            if self.swipe.is_some_and(|start| at < start) {
+                self.swipe = None;
+                self.steps.truncate(1);
+            }
+            return Some(());
+        }
         if step.returning {
             return Some(());
         }
@@ -725,7 +797,11 @@ impl Motion {
         let step_time = self.clock(t);
         let step = self.current(step_time);
         let p = step.pose(&self.body, step.progress(step_time))?;
-        Some(self.response.map_or(p, |r| r.apply(t, p)))
+        let mut pose = self.response.map_or(p, |r| r.apply(t, p));
+        if let Some(touch) = &self.glove_contact {
+            touch.follow(&self.body, t, &mut pose)?;
+        }
+        Some(pose)
     }
 
     pub(super) fn support(&self, now: f64) -> Support {
@@ -737,6 +813,18 @@ impl Motion {
         }
         if t >= step.end() {
             status.phase = "Set";
+        }
+        if let Some(start) = self.line
+            && t >= start
+            && t < self.steps[0].end()
+        {
+            status.phase = "Down the line";
+        } else if self.swipe.is_some_and(|start| t >= start) && t < self.end() {
+            status.phase = if self.steps.get(1).is_some_and(|s| t < s.end()) {
+                "Swipe"
+            } else {
+                "Recovering"
+            };
         }
         if let Some(r) = self.response
             && let Some(phase) = r.phase(now)
@@ -764,7 +852,16 @@ impl Motion {
                 .get(i + 1)
                 .map_or(f64::INFINITY, |n| self.time(n.start));
             let event = |u, label| (self.time(s.start + s.duration * u), label);
-            let tap = s.tap.map(|(_, down)| event(down, "Pivot taps first"));
+            let tap = s.tap.map(|(_, down)| {
+                event(
+                    down,
+                    if s.charge {
+                        "Rear foot plants"
+                    } else {
+                        "Pivot taps first"
+                    },
+                )
+            });
             let lift =
                 (s.foot == Foot::Lead && !s.returning).then(|| event(s.lift, "Lead foot lifts"));
             let plant = match s.foot {

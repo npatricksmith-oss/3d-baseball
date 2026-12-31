@@ -96,7 +96,10 @@ fn crossing_control_and_return_are_distinct_events() {
         })
     });
     let (mut planted, mut tapped, mut returned) = (0, 0, 0);
-    for trial in throws().chain(late) {
+    for mut trial in throws().chain(late) {
+        // Hold the route fixed to isolate sub-tick bag timing. An automatic
+        // read may choose a different route when the runner moves.
+        trial.protect_lane = false;
         let play = trial.run().unwrap();
         let f = play.facts;
         let Some(control) = f.control else { continue };

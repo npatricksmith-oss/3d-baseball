@@ -64,6 +64,8 @@ fn a_glance_into_an_adjacent_surface_stays_loose_and_outside_the_runner() {
     for wide in [1.35, 1.40, 1.45, 1.95] {
         for runner_lane in [0.25, 0.46] {
             let mut trial = Trial {
+                // Force the old route to exercise the impact response even when avoidable.
+                protect_lane: false,
                 wide,
                 runner_lane,
                 runner_distance: 9.4,

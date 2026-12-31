@@ -5,7 +5,7 @@ use bb_math::Vec3;
 use bb_observe::Hand;
 use serde_json::{Value, json};
 
-fn trials() -> [(&'static str, Trial); 25] {
+fn trials() -> [(&'static str, Trial); 28] {
     let stretch = Trial {
         runner_distance: 9.4,
         ..Trial::default()
@@ -38,6 +38,7 @@ fn trials() -> [(&'static str, Trial); 25] {
     // Reproduce the runner overlap that exposed the missing contact in
     // the first drill. The read is half a metre too far to the glove side.
     let mut chase = Trial {
+        protect_lane: false,
         arm_scale: 1.10,
         runner_speed: 11.0,
         runner_distance: 12.32,
@@ -49,6 +50,7 @@ fn trials() -> [(&'static str, Trial); 25] {
     chase.player.a_lat = 9.4;
     chase.player.reaction = 0.10;
     let mut returning = Trial {
+        protect_lane: false,
         speed: 28.0,
         wide: 2.25,
         runner_speed: 4.0,
@@ -155,6 +157,7 @@ fn trials() -> [(&'static str, Trial); 25] {
             "Closer lane · compare play 13",
             Trial {
                 runner_lane: 0.25,
+                protect_lane: false,
                 ..routine
             },
         ),
@@ -163,6 +166,7 @@ fn trials() -> [(&'static str, Trial); 25] {
             Trial {
                 runner_lane: 0.25,
                 runner_mass: 104.,
+                protect_lane: false,
                 ..routine
             },
         ),
@@ -179,6 +183,27 @@ fn trials() -> [(&'static str, Trial); 25] {
                 runner_speed: 6.5,
                 runner_distance: 1.995 * 6.5,
                 ..returning
+            },
+        ),
+        (
+            "Down the line · runner farther back",
+            Trial {
+                runner_distance: 12.5,
+                ..mirrored
+            },
+        ),
+        (
+            "Down the line · earlier runner",
+            Trial {
+                runner_distance: 12.2,
+                ..mirrored
+            },
+        ),
+        (
+            "Same throw · try to hold first",
+            Trial {
+                protect_lane: false,
+                ..mirrored
             },
         ),
     ]
@@ -202,6 +227,15 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
     times.extend([f.crossing, f.runner_touch, play.end()]);
     let mut moments: Vec<_> = play.footwork_events().chain(play.runner_events()).collect();
     moments.push((play.halfway(), "Ball halfway"));
+    if let Some(t) = f.break_time {
+        moments.push((t, "Break down the line"));
+    }
+    if let Some(t) = f.swipe {
+        moments.push((t, "Swipe starts"));
+    }
+    if let Some(t) = f.tag {
+        moments.push((t, "Glove touches runner"));
+    }
     if f.ball_part.is_some() {
         moments.push((f.crossing, "Ball hits runner"));
         moments.extend(play.rebound_times().map(|t| (t, "Ball deflects again")));
@@ -251,7 +285,7 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
             })
         })
         .collect();
-    json!({
+    let mut outcome = json!({
         "kind":"first-base", "aLat":trial.player.a_lat,"events":events,
         "label": label, "height": trial.player.height,
         "hand": format!("{:?}",trial.player.throws), "armScale": trial.arm_scale,
@@ -269,7 +303,14 @@ fn trace(label: &str, trial: &Trial, play: &Play) -> Value {
         "runner": f.runner_touch, "force": f.defender_touch, "out": f.out,
         "minGap": f.pocket_error, "pocket": POCKET_RADIUS, "rim": RIM_RADIUS,
         "footGap": f.foot_gap, "contact": format!("{:?}",f.contact), "frames": frames,
-    })
+    });
+    outcome["read"] = json!(format!("{:?}", f.read));
+    outcome["intercept"] = json!(f.break_time.is_some());
+    outcome["breakTime"] = json!(f.break_time);
+    outcome["swipe"] = json!(f.swipe);
+    outcome["tag"] = json!(f.tag);
+    outcome["tagPoint"] = json!(f.tag_point.map(|p| p.to_array()));
+    outcome
 }
 
 fn main() {
@@ -303,11 +344,15 @@ fn main() {
                 gap,
                 time(f.defender_touch),
                 f.runner_touch,
-                match (f.out, f.runner_contact.is_some()) {
-                    (true, true) => "out on timing",
-                    (false, true) => "safe on timing",
-                    (true, false) => "out",
-                    (false, false) => "safe",
+                if f.tag.is_some() {
+                    "out by tag"
+                } else {
+                    match (f.out, f.runner_contact.is_some()) {
+                        (true, true) => "out on timing",
+                        (false, true) => "safe on timing",
+                        (true, false) => "out",
+                        (false, false) => "safe",
+                    }
                 }
             );
         }

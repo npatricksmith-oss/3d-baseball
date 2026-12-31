@@ -74,6 +74,7 @@ input[type=range] { width: 100%; position: relative; margin: 0; height: 22px; di
 #ticks { position: absolute; inset: 1px 8px; pointer-events: none }
 #ticks i { position: absolute; height: 4px; bottom: -1px; width: 2px; border-radius: 2px; background: #527169 }
 #ticks i.impact { background: #bb4b27; height: 8px; width: 4px }
+#ticks i.touch { background: #be7d0e; height: 8px; width: 4px }
 .transport { gap: 6px; justify-content: center; flex-wrap: wrap }
 #play { background: #175840; color: white; min-width: 136px; border-color: #175840 }
 #play:hover { background: #0e432f }
@@ -97,6 +98,8 @@ h2 { font-size: 1.02rem; letter-spacing: -.018em; line-height: 1.18 }
 #jump button[aria-current=true] { background: #e6f5eb; color: #0d5844; font-weight: 730 }
 #jump button.impact { color: #993614; font-weight: 700 }
 #jump button.impact:is(:hover,[aria-current=true]) { background: #ffe6d9 }
+#jump button.touch { color: #855600; font-weight: 700 }
+#jump button.touch:is(:hover,[aria-current=true]) { background: #ffedc5 }
 #jump time { font-size: .78rem }
 h3 { font-size: .7rem; font-weight: 750; letter-spacing: .1em; color: var(--mute); text-transform: uppercase; margin: 0 0 5px 4px }
 .call { border-top: 1px solid var(--line); padding-top: 12px; margin-top: auto }
@@ -436,6 +439,7 @@ function moments(play) {
     if (!byIndex.has(idx)) byIndex.set(idx, {first: idx, idx, t, labels: new Set(), step});
     byIndex.get(idx).labels.add(label);
   }
+  add(play.breakTime, 'Break down the line');
   add(play.leave, 'Foot off first');
   if (play.ballContact != null) {
     add(play.ballContact, 'Ball hits runner');
@@ -445,6 +449,8 @@ function moments(play) {
     add(play.closest, passed ? 'Ball passes glove' : 'Glove plane');
   }
   add(play.catch, 'Ball secured');
+  add(play.swipe, 'Swipe starts');
+  add(play.tag, 'Glove touches runner');
   add(play.back, 'Foot back on first');
   add(play.runner, 'Runner touches first');
   add(play.runnerContact, play.frames[0].runnerJoints ? 'Players touch' : 'Shoes touch');
@@ -503,6 +509,14 @@ function validatePlay(play, legacy) {
       (play.out != null && !flag(play.out))) {
     throw Error('Check the contact and race details.');
   }
+  if ((play.intercept != null && !flag(play.intercept)) ||
+      (play.breakTime != null && (!play.intercept || !nonnegative(play.breakTime))) ||
+      (play.swipe != null && (!finite(play.swipe) || play.catch == null || play.swipe < play.catch)) ||
+      (play.tag != null && (!finite(play.tag) || play.swipe == null || play.tag < play.swipe ||
+        play.tag >= play.runner || !point(play.tagPoint))) ||
+      (play.tagPoint != null && play.tag == null)) {
+    throw Error('Check the intercept, swipe and tag evidence.');
+  }
   if (play.events != null && (!Array.isArray(play.events) ||
       !play.events.every(e => e && named(e.label) && finite(e.t)))) {
     throw Error('Each event needs a label and time.');
@@ -519,6 +533,7 @@ function validatePlay(play, legacy) {
       throw Error('Sample ' + (i + 1) + ' needs a time later than the previous sample.');
     }
     previous = f.t;
+    if (f.t === play.tag && !f.held) throw Error('Tag contact requires control of the ball.');
     if (![f.ball, f.runner, f.bagFoot, f.leadFoot, f.glove].every(point) ||
         !skeleton(f.joints) ||
         !flag(f.held) || !flag(f.onBag)) {
@@ -642,10 +657,12 @@ function frameField() {
     include(f.bagFoot);
     include(f.glove);
     if (f.t === play.ballContact) include(f.ball);
+    if (f.t === play.tag) include(play.tagPoint);
     if (f.runnerJoints && focusPlayer === 'both') {
       // Frame the meeting at first. Including the whole run-up would shrink
       // the catch and collision into a few pixels. Keep the camera still.
       if (f.t === play.runnerContact || f.t === play.ballContact || f.t === play.runner ||
+          f.t === play.swipe || f.t === play.tag ||
           Math.abs(dot(f.runnerCom, along)) < 1) {
         f.runnerJoints.forEach(include);
         include(f.runner);
@@ -653,7 +670,7 @@ function frameField() {
       }
     } else if (!f.runnerJoints && f.t === play.runnerContact) include(f.runner);
   }
-  const abovePlay = firstImpact(play) == null ? 56 : 86;
+  const abovePlay = firstImpact(play) == null && play.tag == null ? 56 : 86;
   const height = h - abovePlay - 46, centerY = abovePlay + height/2;
   const s = Math.max(1, Math.min((w-28)/Math.max(2.65, hi-lo+.88), height/Math.max(1.74, b-t+.4)));
   fit = makeProjection(cam, s, w/2-s*(lo+hi)/2, centerY+s*(b+t)/2);
@@ -665,6 +682,7 @@ function frameField() {
       const center = trackingCenter(f);
       const points = [f.runner, f.runnerOther, ...f.runnerJoints];
       if (f.t === play.ballContact) points.push(f.ball);
+      if (f.t === play.tag) points.push(play.tagPoint);
       for (const p of points) {
         const delta = add(p, center, -1);
         rx = Math.max(rx, Math.abs(dot(delta, cam.u)));
@@ -675,7 +693,8 @@ function frameField() {
     runnerScale = Math.min((w-30)/(2*rx+.5), height/(2*ry+.4));
   }
   // Keep the bag fixed in this inset, including when the pivot foot leaves it.
-  const bag = context('bag'), above = camera(-Math.PI*.25, Math.PI/2);
+  // Use the width of the inset for the full run down the line.
+  const bag = context('bag'), above = camera((play.intercept ? 1 : -1)*Math.PI/4, Math.PI/2);
   let left = -.33, right = .33, top = .33, bottom = -.33;
   const fitShoe = shoe => {
     const x = dot(shoe, above.u), y = dot(shoe, above.v);
@@ -686,7 +705,9 @@ function frameField() {
   };
   for (const f of frames) {
     fitShoe(f.bagFoot);
-    if (f.t === play.runnerContact) {
+    if (play.intercept) fitShoe(f.leadFoot);
+    if (f.t === play.runnerContact || (play.intercept &&
+        (f.t === play.closest || f.t === play.swipe || f.t === play.tag || f.t === play.runner))) {
       fitShoe(f.runner);
       if (f.runnerOther) fitShoe(f.runnerOther);
       if (play.runnerContactPoint) fitShoe(play.runnerContactPoint);
@@ -1014,22 +1035,22 @@ function pocketView(f) {
 // Only Rust marks a collision. Briefly highlight its recorded location
 // during playback since a single sample can pass between display frames.
 function markContact(g, P, f, mode) {
-  const ball = mode === 'ball', inset = mode === 'inset';
-  const time = ball ? play.ballContact : play.runnerContact;
+  const ball = mode === 'ball', tag = mode === 'tag', inset = mode === 'inset';
+  const time = tag ? play.tag : ball ? play.ballContact : play.runnerContact;
   if (time == null) return;
   const age = f.t - time;
   if (age < 0 || age >= .16) return;
-  // Rust supplies a contact point between the players and the center
-  // of the ball when it strikes a runner. Keep the marker at that sample.
+  // Keep the marker fixed at the recorded point, even as the glove
+  // or either player moves away.
   const sample = frames[nearest(frames, time)];
-  const at = ball ? sample.ball : play.runnerContactPoint ?? sample.runner;
+  const at = tag ? play.tagPoint : ball ? sample.ball : play.runnerContactPoint ?? sample.runner;
   const center = P(at), radius = Math.max(inset ? 8 : 16, .10*P.s) + age*50;
   g.save();
   g.globalAlpha = 1 - age/.16;
   disk(g, center, radius, '#ff805327', '#551c0c', 4);
-  disk(g, center, radius, 'transparent', ball ? C.white : '#ffab83', 2);
-  if (!ball && play.runnerContactPoint) disk(g, center, 3, '#fffcde', '#7c270b', 1.5);
-  if (!ball && !inset && play.contactNormal) {
+  disk(g, center, radius, 'transparent', tag ? C.amber : ball ? C.white : '#ffab83', 2);
+  if (tag || (!ball && play.runnerContactPoint)) disk(g, center, 3, '#fffcde', '#7c270b', 1.5);
+  if (mode === 'players' && play.contactNormal) {
     // The recorded normal points from fielder to runner. These are
     // directions only. The sidebar gives the estimated impulse magnitude.
     for (const [sign, color] of [[-1, C.mint], [1, C.coral]]) {
@@ -1043,17 +1064,17 @@ function markContact(g, P, f, mode) {
       g.restore();
     }
   }
-  // Two impacts may happen in quick succession. Keep both rings but
-  // give the newer event the caption, with the ball first in a tie.
-  const other = ball ? play.runnerContact : play.ballContact;
-  if (!inset && (other == null || other > f.t || other < time || (ball && other === time))) {
-    const height = ball || play.runnerContactPoint ? ' · ' + Math.round(at[2]*100) + ' cm high' : '';
-    const kind = ball ? 'Ball hits ' + (play.ballPart?.toLowerCase() ?? 'runner') :
+  // Keep each ring, but caption only the newest contact. Glove and
+  // ball evidence take priority over a simultaneous body collision.
+  const latest = Math.max(...[play.tag, play.ballContact, play.runnerContact].filter(t => t != null && t <= f.t));
+  if (!inset && time === latest && (tag || time !== play.tag) && (ball || time !== play.ballContact)) {
+    const height = tag || ball || play.runnerContactPoint ? ' · ' + Math.round(at[2]*100) + ' cm high' : '';
+    const kind = tag ? 'Glove touches runner' : ball ? 'Ball hits ' + (play.ballPart?.toLowerCase() ?? 'runner') :
       play.contactKind ?? (f.runnerJoints ? 'Contact' : 'Shoe contact');
     const label = kind + ' · ' + seconds(time) + height;
     g.font = '600 11px system-ui,sans-serif';
     const width = g.measureText(label).width;
-    g.fillStyle = '#ffe0cc';
+    g.fillStyle = tag ? '#ffedc5' : '#ffe0cc';
     g.beginPath();
     g.roundRect(16, 60, width+18, 24, 7);
     g.fill();
@@ -1116,7 +1137,7 @@ function paint() {
   if (focusPlayer === 'runner') {
     indicate(g, P, zero, w, h, 'First', C.white);
   }
-  if (focusPlayer !== 'runner' || play.ballContact != null) {
+  if (focusPlayer !== 'runner' || play.ballContact != null || (play.swipe != null && f.t >= play.swipe)) {
     trail(g, P);
     const off = indicate(g, P, f.ball, w, h, 'Ball', C.white);
     if (!off) baseball(g, P, f.ball);
@@ -1124,6 +1145,7 @@ function paint() {
       indicate(g, P, f.runnerCom ?? f.runner, w, h, 'Runner', C.coral);
     }
   }
+  markContact(g, P, f, 'tag');
   pocketView(f);
   bagView(f);
 }
@@ -1190,19 +1212,24 @@ function explain() {
   $('reveal').textContent = (hidden ? 'Show ' : 'Hide ') + (collision ? 'result' : 'call');
   $('ruling').dataset.hidden = hidden || missing;
   const title = collision ? 'Result' : 'Call';
+  const byTag = play.tag != null && (play.force == null || play.tag < play.force);
   $('ruling').textContent = missing ? title + ' unavailable' : hidden ? title + ' hidden' :
-    (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : ' at first');
+    (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : byTag && play.out ? ' by tag' : ' at first');
   if (hidden || missing) {
-    $('desc').textContent = 'Does the fielder have control and touch first before the runner arrives?';
+    $('desc').textContent = play.intercept || play.swipe != null ?
+      'Can the fielder secure the ball and tag the runner or beat him back to first?' :
+      'Does the fielder have control and touch first before the runner arrives?';
   } else if (play.ballContact != null) {
     const part = play.ballPart ? '’s ' + play.ballPart.toLowerCase() : '';
     $('desc').textContent = 'The throw deflects off the runner' + part +
       ' at ' + seconds(play.ballContact) + '. The fielder never gains control.';
-  } else if (play.force != null) {
-    const delta = play.runner - play.force;
+  } else if (byTag || play.force != null) {
+    const delta = play.runner - (byTag ? play.tag : play.force);
     const gap = Math.abs(delta) * 1000;
     const amount = (gap < 1 ? 'less than 1' : gap.toFixed(0)) + ' ms';
-    if (gap === 0) $('desc').textContent = 'Both reach first at the same time.';
+    if (byTag) $('desc').textContent = 'The glove touches the runner with the ball secure ' +
+      amount + ' before he reaches first.';
+    else if (gap === 0) $('desc').textContent = 'Both reach first at the same time.';
     else if (play.force > play.catch) {
       $('desc').textContent = 'The fielder caught the ball off the bag and touched first ' +
         amount + (delta > 0 ? ' before the runner.' : ' after the runner.');
@@ -1214,6 +1241,8 @@ function explain() {
     $('desc').textContent = play.contact === 'Rim' ?
       'The throw deflects off the rim. The receiver never gains control.' :
       'The throw gets past the glove. The receiver never gains control.';
+  } else if (play.swipe != null) {
+    $('desc').textContent = 'The fielder secures the throw off the bag. The runner reaches first without a tag.';
   } else {
     $('desc').textContent = 'The fielder secures the throw away from first. No touch with control is recorded.';
   }
@@ -1236,7 +1265,8 @@ function jumps() {
     controls.append(b);
     e.button = b;
     const tick = document.createElement('i');
-    if (e.t === play.runnerContact || e.t === play.ballContact) b.className = tick.className = 'impact';
+    if (e.t === play.tag) b.className = tick.className = 'touch';
+    else if (e.t === play.runnerContact || e.t === play.ballContact) b.className = tick.className = 'impact';
     tick.style.left = e.idx * 100 / (frames.length - 1) + '%';
     ticks.append(tick);
   }
@@ -1313,7 +1343,7 @@ function angle(type) {
     // This separates the upper bodies even with overlapping cleats.
     if (focusPlayer === 'runner') az = Math.PI / 4;
     if (pair) {
-      const at = frames[nearest(frames, firstImpact(play) ?? play.runner)];
+      const at = frames[nearest(frames, firstImpact(play) ?? play.tag ?? play.swipe ?? play.runner)];
       const delta = add(at.runnerCom, at.com, -1);
       az = Math.atan2(delta[1], delta[0]);
     }
@@ -1346,6 +1376,7 @@ function choose(i, through = false) {
   $('faceNote').hidden = !frames[0].gloveNormal;
   $('ballNote').textContent = play.ballContact == null ? 'At the glove plane, judge the ball by its center.' :
     'The white ring marks the ball’s center when it hits the runner.';
+  if (play.swipe != null) $('ballNote').textContent += ' A gold ring marks contact between the glove and runner.';
   $('balance').hidden = $('weightNote').hidden = !hasBalance;
   $('length').textContent = '/ ' + seconds(frames.at(-1).t);
   const details = [
@@ -1355,6 +1386,16 @@ function choose(i, through = false) {
     play.speed + ' m/s',
     play.wide + ' m wide'
   ];
+  const assessment = {
+    SafeReach: 'Can reach safely on first',
+    RunnerInWay: 'A stretch would block the runner',
+    BeyondReach: 'Throw looks out of reach on first',
+    LatePlant: 'Catch first, then touch the bag',
+    Drill: 'Comparison with the safety read disabled'
+  };
+  if (play.intercept) details.unshift('Steps down the line to cut off the throw');
+  else if (play.read === 'BeyondReach' || play.read === 'RunnerInWay') details.unshift('Steps off for the throw');
+  if (Object.hasOwn(assessment, play.read)) details.unshift(assessment[play.read]);
   if (play.armScale != null && play.armScale !== 1) {
     details.push('Arms ' + Number((100 * Math.abs(play.armScale - 1)).toFixed(1)) + '% ' +
       (play.armScale > 1 ? 'longer' : 'shorter'));

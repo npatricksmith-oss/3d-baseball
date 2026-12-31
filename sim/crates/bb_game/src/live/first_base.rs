@@ -7,9 +7,10 @@ mod glove;
 mod impact;
 mod ruling;
 mod runner;
+mod tag;
 
 use footwork::Motion;
-pub use footwork::Support;
+pub use footwork::{Read, Support};
 use glove::Glove;
 use runner::Approach;
 
@@ -42,7 +43,7 @@ pub enum Setup {
 }
 
 /// Sweep a narrow slice of the game: one fair grounder, overhand throw
-/// from across the diamond, no tag, no other runners or fielders.
+/// from across the diamond, one receiver and one batter-runner.
 #[derive(Clone, Copy, Debug)]
 pub struct Trial {
     pub setup: Setup,
@@ -64,6 +65,8 @@ pub struct Trial {
     pub fielder_mass: f64,
     /// Extra distance toward foul territory on the approach, in metres.
     pub runner_lane: f64,
+    /// Disable the safety read only for intentional collision comparisons.
+    pub protect_lane: bool,
 }
 
 impl Default for Trial {
@@ -85,6 +88,7 @@ impl Default for Trial {
             runner_mass: 85.,
             fielder_mass: 92.,
             runner_lane: 0.46,
+            protect_lane: true,
         }
     }
 }
@@ -118,6 +122,11 @@ pub struct Frame {
 /// The non-visual result. Recording or sampling poses cannot affect it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Facts {
+    pub read: Read,
+    pub break_time: Option<f64>,
+    pub swipe: Option<f64>,
+    pub tag: Option<f64>,
+    pub tag_point: Option<Vec3>,
     pub contact: Contact,
     /// Body part that intercepted the incoming ball, if any.
     pub ball_part: Option<&'static str>,
@@ -274,18 +283,25 @@ impl Trial {
         };
         let predicted = fly_throw(&env, seen, read, 5.0);
         let arrival = footwork::arrival(&body, &predicted, read, self.setup)?;
-        let (target, incoming) = predicted.at(arrival);
-        let glove = Glove::new(body, read, incoming, self.glove_angle)?;
-        let plan = Motion::new(body, target, arrival, &self.player, self.setup)?;
         let mut runner = Approach::new(&self)?;
+        let (mut motion, arrival) = Motion::choose(body, &self, &predicted, arrival, &runner)?;
+        let incoming = predicted.at(arrival).1;
+        let glove = Glove::new(body, read, incoming, self.glove_angle)?;
+
         // Find the first shared instant on the unimpeded paths. If that
         // precedes the ball, both bodies react before testing the glove
         // again. A later collision can only affect the remaining steps.
-        let mut motion = plan;
+
         let mut reception = Reception::find(&glove, &flight, &motion, &runner)?;
-        motion.finish(reception.crossing, reception.control, &self.player)?;
+        if motion.line.is_some() {
+            motion.swipe_back(reception.control, &self.player, &runner)?;
+        } else {
+            motion.finish(reception.crossing, reception.control, &self.player)?;
+        }
+        motion.glove_contact = tag::Touch::find(&motion, &runner, reception.control);
         let hit = impact::Hit::find(&motion, &runner, [self.runner_mass, self.fielder_mass])?;
         if let Some(h) = hit {
+            motion.glove_contact = None;
             motion.check(h.fielder, &self.player)?;
             runner.react(h, &motion);
             if h.at < reception.crossing
@@ -293,6 +309,7 @@ impl Trial {
             {
                 reception = Reception::find(&glove, &flight, &motion, &runner)?;
             }
+            motion.glove_contact = tag::Touch::find(&motion, &runner, reception.control);
         }
         let Reception {
             crossing,
@@ -374,8 +391,15 @@ impl Trial {
                 tap.into_iter().chain(back).find(|at| *at >= t)
             }
         });
-        let out = ruling::force_out(runner_touch, defender_touch);
+        let tag = motion.glove_contact.as_ref().map(|hit| (hit.at, hit.point));
+        let out = ruling::force_out(runner_touch, defender_touch)
+            || ruling::tag_out(runner_touch, tag.map(|t| t.0));
         let facts = Facts {
+            read: motion.read,
+            break_time: motion.line,
+            swipe: motion.swipe,
+            tag: tag.map(|t| t.0),
+            tag_point: tag.map(|t| t.1),
             contact,
             ball_part: block.map(|b| b.part),
             crossing,

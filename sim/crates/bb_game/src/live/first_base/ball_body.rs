@@ -25,7 +25,16 @@ struct Nearest {
 }
 
 fn nearest(runner: &Approach, t: f64, ball: Vec3) -> Option<Nearest> {
-    let radius = BallParams::default().radius;
+    surface(runner, t, ball, BallParams::default().radius)
+}
+
+// Closed glove against the same runner shape used for a free ball.
+pub(super) fn glove_gap(runner: &Approach, t: f64, pocket: Vec3) -> Option<(f64, Vec3)> {
+    let near = surface(runner, t, pocket, super::RIM)?;
+    Some((near.gap, (pocket - near.axis_point).normalized()))
+}
+
+fn surface(runner: &Approach, t: f64, ball: Vec3, radius: f64) -> Option<Nearest> {
     bones(&runner.pose(t)?, runner.body.height())
         .into_iter()
         .enumerate()
