@@ -1531,7 +1531,7 @@ fielder looks toward home and steps around to face it.
 
 ## Inspect first base
 
-Run `npm run export -- 3 --physical-first-base --whole-game` and then
+Run `npm run export -- 5 --physical-first-base --whole-game` and then
 `npx vite` here. Open **Playback → Inspect first base…**. Choose the
 inning and pitch, then jump to **Control**, **Held touch** or another
 recorded event. Use **Cleats** and **±1 ms** for a close call or

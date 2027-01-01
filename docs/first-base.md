@@ -173,19 +173,43 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 #### Three plays to watch
 
-Use the game number as the export seed at `95ac4945`. Pitch numbers here match the viewer. Pick an event with the call hidden, then move a millisecond each way.
+Use the game number as the export seed at `350e245c`. Pitch numbers here match the viewer. Pick an event with the call hidden, then move a millisecond each way.
 
 | Exhibition | Jump to | What to check |
 | --- | --- | --- |
-| 3, bottom 7, pitch 207 | **Held touch** in **Cleats** | The left shoe touches from 3.916053 to 3.921457 s. At the two surrounding 60 Hz ticks it clears by 76.214 and 0.066 mm. At 3.915053 s the gap is still 6.817 mm. |
-| 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The mitt closes at 4.187165 s. He still has to step back onto first, which he does at 4.266636 s. |
-| 18, bottom 4, pitch 86 | **Ball bounces** then **Held tag** | The ball hits dirt at 4.157982 s, enters the pocket at 4.218921 s and is secure at 4.243921 s. He is off the bag. The held glove reaches the runner at 4.270966 s. |
+| 5, top 4, pitch 105 | **Held touch** in **Cleats** | The left shoe touches from 4.500372 to 4.507409 s. At the surrounding 60 Hz ticks the gaps are 20.051 and 4.016 mm. One millisecond before contact the gap is 2.610 mm. |
+| 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The mitt closes at 4.187165 s. He gets his foot back to first at 4.246308 s. |
+| 4, bottom 6, pitch 137 | **Ball bounces** then **Held touch** | The ball hits dirt at 3.774953 s, enters the pocket at 3.835187 s and is secure at 3.860187 s. He still has to step back onto first, which he does at 4.014837 s. |
 
 [Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The left half uses the earlier recording from `68320637`. On the right, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
 
 #### What informed the movement
 
 The [footwork lessons](#phase-2--footwork-and-recovery) and [infield coaching notes](https://mason.web.unc.edu/2018/10/first-base/) describe reading the line of the throw and stepping toward it. Check the [Miami double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 11.2–11.7 s for the high glove and free arm, the [Isbel play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 23.1–24.4 s for the lead leg and late reach, and [Bohm’s throw](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 14.5–15.1 s for the stretch. These clips show the sequence. The movement limits marked [E] are estimates. Perspective and slow motion make the clips unsuitable for measuring joint angles or reaction times.
+
+On a wide throw the nearer shoe can be the pivot, even on a backhand. The player can keep that foot planted until it is 29% of his height from the hip in the horizontal plane [E]. When he comes back, he aims the next reachable plant at first. He can begin returning as the ball enters the pocket. To try a swipe after control, he leads the runner’s hip by at most his reaction time, using the last observed velocity. The glove still has to get there.
+
+For a high throw he can stop shuffling and set both feet. He can wait up to 120 ms before his 180 ms load. He allows up to 9% of his height in spare lift for a sideways adjustment, within the 20% maximum rise [E]. An airborne player cannot move his feet to the bag until he lands.
+
+#### Exhibition results at `350e245c`
+
+The first baseman caught 215 of 230 eligible throws in exhibitions 0–23. The defense got 212 outs at first. Five runners beat a direct catch. After 15 misses there were 13 pickups and two awards. Two pickups still led to outs. Use the [600-game comparison](calibration/2027-01-01-first-base-receiving.md) for the MLB benchmark. It uses different teams and filters.
+
+| First interaction | Attempts | Out at first | Safe |
+| --- | ---: | ---: | ---: |
+| Control on first | 110 | 108 | 2 |
+| Control then a step back | 100 | 99 | 1 |
+| Control then a tag | 3 | 3 | 0 |
+| Control without a held touch or tag | 2 | 0 | 2 |
+| Clean miss | 8 | 0 | 8 |
+| Receiver struck | 4 | 1 | 3 |
+| Glove rim | 3 | 1 | 2 |
+
+Of the 383 throws to first, 118 had other runners, 23 were subsequent throws and 12 went to another receiver. In 190 of the 230 eligible races the first baseman was moving at release. Nine throws continued through the first bounce, seven were caught and five produced outs.
+
+All 24 games matched with recording on and off. There were 2,169 plays with bodies, 708,459 ticks, no missing poses and no rules warnings in the throw reports. The regular viewer’s export and the independent live reports agreed on the events and calls in all 230 races. One held touch coincided with a pickup whose transfer into the pocket remains approximate.
+
+The two viewers agreed on 2,515 event entries. All 91,422 measurements of the visible surfaces matched Rust within 0.0001 mm. They included 5,830 touching and 34,802 clear shoe samples. Two held touches fell between ticks. The ball matched at 18,446 positions within 0.001 mm. Interpolation reproduced 4,345 withheld samples. The recorded races averaged 0.94 MB apiece in JSON.
 
 #### Live game results at `95ac4945`
 
