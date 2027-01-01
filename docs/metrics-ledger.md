@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2027-01-01, low throws and close passes at first (PR #1133, `cdcfdcf6`).** In the optional physical game, runs per team-game went from 4.39 to 4.41 [4.57 to 4.48], reached on balls in play (%) 32.9 → 32.9 [33.1 → 32.8], ground-ball hits .251 → .250 [.249 → .249]. Both sets finished without warnings. The [throw comparison](calibration/2027-01-01-first-base-receiving.md) shows more low catches and a loss of wide catches on one side. Default play is unchanged.
+
 **2027-01-01, optional first-base receiving (PR #1133, `6338e1e7`).** From `4c9c1deb`, runs per team-game 4.47 → 4.39 [4.57 → 4.57], reached on balls in play (%) 33.2 → 32.9 [33.1 → 33.1], ground-ball hits .252 → .251 [.249 → .249], throws out of play per game .043 → .050 [.057 → .070]. [Comparable throws to first](calibration/2027-01-01-first-base-receiving.md) went from 93.13% outs to 93.48%. No rules warnings in either final set. Default play is unchanged.
 
 **2026-12-31, opt-in physical races at first (PR #1133, `ea48ff74`).** The standard game keeps the previous defaults. With `--physical-first-base` enabled, runs per team-game 4.38 → 5.12 [4.38 → 5.05], reached on balls in play (%) 32.4 → 37.7 [32.0 → 37.1], ground-ball hits 0.247 → 0.264 [0.240 → 0.259], throws out of play per game 0.040 → 0.360 [0.033 → 0.350]. One outfield play timed out in the second set. See the [physical attempts](first-base.md#2-let-the-attempt-change-the-game) and the full row below.
@@ -423,6 +425,28 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2027-01-01 (low throws and close passes at first, PR #1133)
+
+Both 300-game sets with `--physical-first-base`, from `52906c1a` (game code `6338e1e7`) to `cdcfdcf6`. The receiver can reach into a rising hop and leave space on the return. The runner keeps his crossing stride and both players respond to a collision. See [movement and film](first-base.md#low-throws-and-close-passes-at-first) and [throw counts and limitations](calibration/2027-01-01-first-base-receiving.md#low-throws-and-body-contact-at-cdcfdcf6).
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | ---: | ---: |
+| Runs per team-game | 4.39 → 4.41 | 4.57 → 4.48 |
+| K% | 19.9 → 19.9 | 19.6 → 19.6 |
+| BB% | 9.9 → 9.9 | 9.7 → 9.7 |
+| HR/PA (%) | 2.62 → 2.63 | 2.56 → 2.53 |
+| Reached on BIP (%) | 32.9 → 32.9 | 33.1 → 32.8 |
+| GB hit | 0.251 → 0.250 | 0.249 → 0.249 |
+| LD hit | 0.649 → 0.651 | 0.670 → 0.664 |
+| FB hit | 0.103 → 0.103 | 0.101 → 0.106 |
+| PU hit | 0.002 → 0.002 | 0.001 → 0.001 |
+| PA per team-game | 39.1 → 39.2 | 39.1 → 39.2 |
+| Pitches per game | 282 → 283 | 281 → 281 |
+| Throws out of play per game | 0.050 → 0.053 | 0.070 → 0.067 |
+| Rules warnings | 0 → 0 | 0 → 0 |
+
+Comparable outs went from 4,606/4,927 to 4,598/4,885. On 4,559 matching throws there were 55 outs gained and 30 lost. Low throws and scoops combined gained 15 direct catches and lost five. On wide throws eight catches were lost, all on the same side. Six hit the rim and two missed. Inning continuations changed. The differences in scoring and throws out of play are not fully explained. The eight default game digests and the full seed 0 default replay (21,605,220 bytes) matched exactly.
 
 ### 2027-01-01 (receiving, recovery and running through first, PR #1133)
 
@@ -2547,6 +2571,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2027-01-01, catches that hide collisions (#1133).** The [24 exhibition games](first-base.md#exhibition-results-at-cdcfdcf6) include seven catches after a bounce where the forearm crossed the leg. In both builds 14 attempts had forearm penetration over 5 cm. Torso intersections through the call fell from six to zero, but three still occurred after safe touches. In game 10, pitch 208 the torsos separated and thigh penetration increased. A different play at first can also change who tries for second and how many later throws qualify for the report.
 
 **2027-01-01, first baseman’s arm and support foot (#1133).** Two elbow positions can reach the same pocket but lead to different paths during a catch. A small aim change can send the elbow around the other side of a knee. Of 57 direct catches lost on matching throws after changing the elbow path, 27 became rim strikes, 19 hit the receiver and 11 missed. Check both the moving arm and glove facing. Separately, a supported stop could leave a tiny velocity from rounding and prevent a jump. The stationary check now tolerates less than 1e-10 m/s. A 1 mm/s shuffle still prevents a jump.
 

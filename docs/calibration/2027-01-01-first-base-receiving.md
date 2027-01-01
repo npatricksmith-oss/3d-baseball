@@ -2,6 +2,66 @@
 
 The question is how often a throw becomes an out, including when a runner beats a clean catch. No out rate or throw class goes into a player's decisions. The game records the movement first. A separate report compares the results.
 
+**How to use the comparison.** A large statistical gap is a reason to review the plays. First check that the two samples include similar throws, distances, fielders and runner margins. Then look for a repeated physical error in what the player could see, where he stepped, what the ball hit and when he had control. A plausible miss stands. An out with a forearm through a thigh still needs work. A difference of a point or two by itself is no reason to change a player’s movement, reach, decision or timing.
+
+## Low throws and body contact at `cdcfdcf6`
+
+**Start with the movement.** In the [24 roster games](../first-base.md#exhibition-results-at-cdcfdcf6) there were ten catches after a bounce. On seven, the glove forearm crossed the first baseman's leg before the bounce. On 200 plays that ended in outs in both builds, the two players overlapped after the call on 31 plays before and three after. The tag in game 10, pitch 208 shows why it is important to check the legs even when the torsos stay clear.
+
+The following are **separate games with average fielders**. The 600 starting seeds and [selection rules](#sample) are the same. Of 5,744 throws, 809 came from other positions and 50 were outside the comparison. The two sets gave 2,263 outs on 2,404 opportunities and 2,335 on 2,481. The overall result hides a different mix of throws. For example, 87.04% were on target against 81.50% in the MLB sample. Long bounces made up 0.94% against 2.94%. The samples are small in the difficult categories and the game's [zones](#measuring-a-throw) are estimates.
+
+| Throw | Before `52906c1a` | After `cdcfdcf6` | MLB 2024 |
+| --- | ---: | ---: | ---: |
+| All | 4,606/4,927 (93.48%) | 4,598/4,885 (94.12%) | 15,725/16,626 (94.58%) |
+| On Target | 4,135/4,279 (96.63%) | 4,137/4,252 (97.30%) | 13,308/13,551 (98.21%) |
+| Low | 65/89 (73.03%) | 68/89 (76.40%) | 417/479 (87.06%) |
+| High | 256/310 (82.58%) | 249/299 (83.28%) | 764/848 (90.09%) |
+| Wide | 89/137 (64.96%) | 79/136 (58.09%) | 719/909 (79.10%) |
+| Scoop | 41/60 (68.33%) | 46/63 (73.02%) | 226/350 (64.57%) |
+| Bounce | 20/52 (38.46%) | 19/46 (41.30%) | 291/489 (59.51%) |
+| Beyond | 5/46 (10.87%) | 5/50 (10.00%) | — |
+
+### Which plays need review
+
+**Wide throws.** Separate the two sides of the line from the thrower to first. On the thrower's left (negative `wide`), there were 70 catches in 74 tries, but only 36 outs. On 15 catches the runner touched at least 0.2 s after control and still beat the return. This happened seven times in the first set and eight in the second. Look at where the trailing foot landed and how soon the receiver could reverse direction. The time alone cannot tell us whether he could have made it.
+
+On the thrower's right (positive `wide`), there were 46 catches and 43 outs in 62 tries. All eight lost catches on matching wide throws were on this side, five in the first set and three in the second. Six hit the rim 0.27–20.91 ms before the previous pocket entry. Two missed entirely. All eight changed the call. On 102 wide throws caught off first in the earlier build and caught again, outs went from 69 to 70. Review the path into the glove separately from the return to the bag.
+
+**Long bounces.** Of 27 safe calls, 11 were misses, three hit the rim and one hit the runner. Twelve balls were caught. In nine of those twelve the runner was already there by pocket entry, and two more arrived during closure. Check where and when the ball first hit dirt, how it came up and how late the throw was. A different step back to first cannot rescue a catch made after the runner touched.
+
+**Low balls and scoops.** Of the 21 safe calls on low throws, nine hit the rim, three missed and nine were caught. Five other low throws led to outs after a failed catch. On scoops, 59 direct catches produced 46 outs. On 13 the runner beat a catch or return. The game can classify a throw as low at eight feet even if it later bounces. Use the actual bounce to study movement.
+
+**High throws.** Of 50 safe calls, 32 missed, twelve hit the rim, one hit the receiver and five were caught. The matching sample lost three direct catches and gained none. Check the read and the feet before takeoff. An unreachable ball can be a reasonable miss.
+
+### Control and first-base touches
+
+| Throw | Direct catches, before → after | Foot on first at control, before → after |
+| --- | ---: | ---: |
+| All | 4,690 → 4,693 | 3,878 → 3,865 |
+| On Target | 4,154 → 4,164 | 3,579 → 3,568 |
+| Low | 67 → 72 | 39 → 43 |
+| High | 262 → 254 | 208 → 201 |
+| Wide | 126 → 116 | 3 → 4 |
+| Scoop | 50 → 59 | 28 → 32 |
+| Bounce | 31 → 28 | 21 → 17 |
+| Beyond | 21 → 22 | 0 → 0 |
+
+The runner was safe on 115 direct catches. The first shoe arrived by pocket entry on 25, during closure on 11, less than 0.2 s after control on 49 and at least 0.2 s later on 30. The defense got 20 outs after missed catches.
+
+### Changes on comparable throws
+
+Match the game, pitch, thrower's position, class, height and signed miss as printed to four decimal places. Counts are gains / losses. Changed plays can change later innings. Even on matches these fields cannot prove identical flights. The [six filmed examples](../first-base.md#low-throws-and-close-passes-at-first) also compare the incoming flight samples.
+
+| Throw | Matched | Outs | Direct catches | On first at control |
+| --- | ---: | ---: | ---: | ---: |
+| All | 4,559 | 55 / 30 | 62 / 29 | 64 / 53 |
+| On Target | 3,964 | 41 / 14 | 46 / 13 | 50 / 45 |
+| Low | 84 | 7 / 4 | 8 / 3 | 8 / 2 |
+| High | 287 | 0 / 2 | 0 / 3 | 0 / 2 |
+| Wide | 124 | 1 / 8 | 0 / 8 | 2 / 1 |
+| Scoop | 56 | 5 / 2 | 7 / 2 | 4 / 1 |
+| Bounce | 44 | 1 / 0 | 1 / 0 | 0 / 2 |
+
 ## Four builds on the same 600 starting seeds
 
 **The defense made 4,606 outs on 4,927 throws (93.48%) at `6338e1e7`.** The starting point (`4c9c1deb`) reproduced 4,565 on 4,902 (93.13%). High and wide throws improved. Low throws and scoops got worse. The two 300-game sets went from 2,250/2,413 to 2,272/2,429 and from 2,315/2,489 to 2,334/2,498. These are full games, so the later throws can differ.
@@ -169,6 +229,14 @@ for kind in ["All"] + sorted({key[3] for key in both}):
         gains = sum(x[field] < y[field] for x, y in pairs)
         losses = sum(x[field] > y[field] for x, y in pairs)
         print(field, gains, "gained", losses, "lost")
+for sign in (-1, 1):
+    wide = [r for r in b.values() if r["kind"] == "Wide" and sign * float(r["wide"]) > 0]
+    losses = [b[k]["impact"] for k in both if k[3] == "Wide" and sign * float(k[5]) > 0
+              and a[k]["control"] == "1" and b[k]["control"] == "0"]
+    late = [r for r in wide if r["control"] == "1" and r["out"] == "0" and r["runner_s"]
+            and float(r["runner_s"]) >= float(r["control_s"]) + 0.2]
+    print(sign, len(wide), "wide", sum(int(r["control"]) for r in wide), "caught",
+          sum(int(r["out"]) for r in wide), "outs", len(late), "late returns", sorted(losses))
 PYTHON
 ```
 
