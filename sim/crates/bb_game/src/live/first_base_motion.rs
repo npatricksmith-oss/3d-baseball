@@ -1,6 +1,8 @@
 //! The first baseman and batter-runner in the live tick. Positions are in
 //! field axes, metres relative to first. Times are seconds on the pitch clock.
 //! Only the history is optional. Neither player sees the recorded ball.
+pub mod playback;
+
 use super::{
     Fielder, Role, Sim, Take,
     bag_throw::{self, BagRead},
@@ -74,6 +76,8 @@ pub struct Track {
     pub last: Option<Frame>,
     /// Empty with recording off.
     pub frames: Vec<Frame>,
+    /// Recorded flight knots in world space. Never read by a player or the rules.
+    pub(super) flight: Vec<bb_physics::Knot>,
 }
 
 #[derive(Clone)]
@@ -127,6 +131,7 @@ impl Pair {
             missing_poses: 0,
             last: None,
             frames: Vec::new(),
+            flight: Vec::new(),
         });
         Some(Box::new(Self {
             track,

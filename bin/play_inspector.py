@@ -24,7 +24,11 @@ def recording(source):
     # The original first-base exporter wrote just the array of plays.
     plays = data
     if isinstance(data, dict):
-        if (data.get("format") != "3d-baseball/play-inspector"
+        if (not data.get("format") and isinstance(data.get("plays"), list)
+                and any(isinstance(p, dict) and p.get("physicalFirst") for p in data["plays"])):
+            # Retain original pitch metadata and measured samples only.
+            data["plays"] = [p for p in data["plays"] if isinstance(p, dict) and p.get("physicalFirst")]
+        elif (data.get("format") != "3d-baseball/play-inspector"
                 or type(data.get("version")) is not int or data["version"] != 1
                 or not isinstance(data.get("title"), str)):
             raise ValueError("Expected a version 1 play inspector recording with a title.")

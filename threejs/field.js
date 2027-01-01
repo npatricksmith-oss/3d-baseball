@@ -1169,6 +1169,7 @@ export function park(parent, p, fraction) {
       y,
       0.045,
     )
+    if (x === d && y === d) base.name = 'first-base'
     base.rotation.z = Math.PI / 4
     base.castShadow = base.receiveShadow = true
   }

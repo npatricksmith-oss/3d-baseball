@@ -361,7 +361,7 @@ kbd { font-size: .8em; border: 1px solid #bccbc2; background: white; border-radi
         </div>
       </div>
       <div class="controls">
-        <div class="row readout"><strong>Time from release</strong><div><time id="elapsed"></time> <span class="sub full" id="length"></span></div></div>
+        <div class="row readout"><strong id="clockOrigin">Time from release</strong><div><time id="elapsed"></time> <span class="sub full" id="length"></span></div></div>
         <div class="timeline"><input aria-label="Frame" id="frame" type="range" min="0" value="0" step="1"><div id="ticks"></div></div>
         <div class="transport">
           <button class="icon" id="restart" title="Replay from start" aria-label="Replay from start"><svg viewBox="0 0 18 18"><path d="M3.5 7a6 6 0 1 1 1 6M3.5 2v5h5"/></svg></button>
@@ -486,6 +486,7 @@ function compareCalls(play, hidden) {
 }
 
 function throwDetails(play) {
+  if (play.live) return ['Live Rust game', 'Pitch clock', 'Release ' + play.live.release.toFixed(6) + ' s'];
   if (!play.comparison) return [play.speed + ' m/s', play.wide + ' m wide'];
   const offset = Math.abs(play.wide);
   const distance = offset < .01 ? '<1 cm' : Number(offset.toFixed(2)) + ' m';
@@ -501,6 +502,10 @@ function moments(play) {
     if (play.frames[idx].t !== t) throw Error('Missing sample for “' + label + '”.');
     if (!byIndex.has(idx)) byIndex.set(idx, {first: idx, idx, t, labels: new Set(), step});
     byIndex.get(idx).labels.add(label);
+  }
+  if (play.live) {
+    for (const event of play.events) add(event.t, event.label);
+    return [...byIndex.values()];
   }
   add(play.breakTime, 'Break down the line');
   add(play.leave, 'Foot off first');
@@ -640,6 +645,55 @@ function validatePlay(play, legacy) {
   moments(play);
 }
 
+// The live replay already has exact event samples. Adapt the field names
+// only. Keep the pitch clock and all four individual cleat headings.
+function livePlay({physicalFirst:r, pitch}) {
+  const g = r.geometry;
+  const vec = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  const positive = n => Number.isFinite(n) && n > 0;
+  const valid = p => p?.joints?.length === 14 && p.joints.every(vec) && vec(p.com) &&
+    [p.left, p.right].every(s => vec(s?.sole) && vec(s.forward) && Math.hypot(...s.forward) && Number.isFinite(s.gap) &&
+      Number.isFinite(s.load) && typeof s.planted === 'boolean');
+  const profile = p => ['Right','Left'].includes(p?.throws) && p.capsules?.length === 13 &&
+    p.capsules.every(pair => positive(pair?.[1]));
+  if (!profile(r.receiver) || !profile(r.runner) || !Number.isFinite(r.release) ||
+      r.version !== 1 || g?.version !== 1 || !r.frames?.length || !r.events?.length ||
+      ![g.ballRadius, g.glove?.pocketRadius, g.glove?.rimRadius, g.bag?.height, g.bag?.side,
+        g.cleat?.height, g.cleat?.width, g.referenceMm?.sole, g.referenceMm?.height,
+        r.receiver?.height, r.runner?.height].every(positive) || !vec(g.bag.axis) ||
+      g.cleat.outline?.length !== 8 || !g.cleat.outline.every(pair => pair.length === 2 && pair.every(Number.isFinite))) {
+    throw Error('Incomplete or unsupported live geometry or motion.');
+  }
+  const hand = r.receiver.throws;
+  const frames = r.frames.map((f, i) => {
+    const {receiver:a, runner:b, normal, t} = f;
+    if (!Number.isFinite(t) || i && t <= r.frames[i-1].t || !valid(a) || !valid(b) ||
+        !vec(f.ball) || !vec(f.pocket) || !vec(normal) || !Math.hypot(...normal)) {
+      throw Error('Missing live evidence at sample ' + (i + 1));
+    }
+    const [rear, lead] = hand === 'Right' ? [a.right, a.left] : [a.left, a.right];
+    const [other, shoe] = r.runner.throws === 'Right' ? [b.right, b.left] : [b.left, b.right];
+    const gap = Math.min(rear.gap, lead.gap);
+    return {t, ball:f.ball, glove:f.pocket, gloveNormal:normal.map(v => v/Math.hypot(...normal)),
+      held:f.held, inPocket:f.inPocket, joints:a.joints, runnerJoints:b.joints,
+      com:a.com, runnerCom:b.com, bagFoot:rear.sole, leadFoot:lead.sole,
+      runnerOther:other.sole, runner:shoe.sole, gap, onBag:gap < 1e-9,
+      feet:[rear, lead, other, shoe], rearPlanted:rear.planted, leadPlanted:lead.planted,
+      leadLoad:lead.load, rearLoad:rear.load, runnerLeftPlanted:b.left.planted,
+      runnerRightPlanted:b.right.planted, phase:'First base', runnerPhase:'Runner'};
+  });
+  const before = pitch?.before;
+  const where = before ? (before.top ? 'Top ' : 'Bottom ') + before.inning + ' · ' : '';
+  const play = {live:r, hand, frames, label:where + 'Pitch ' + (r.pitch + 1) + ' · ' + (pitch?.batter ?? 'First base'),
+    height:r.receiver.height, runnerHeight:r.runner.height, pocket:g.glove.pocketRadius,
+    rim:g.glove.rimRadius, catch:r.control, force:r.receiverTouch, runner:r.runnerTouch,
+    closest:r.hit?.t ?? r.missed ?? r.release, contact:r.hit?.kind, tag:r.tag,
+    tagPoint:r.tag == null ? null : frames[nearest(frames, r.tag)].glove,
+    events:r.events.map(([t,label]) => ({t,label}))};
+  moments(play);
+  return play;
+}
+
 function readRecording(text) {
   let data;
   try {
@@ -647,9 +701,12 @@ function readRecording(text) {
   } catch {
     throw Error('Could not read JSON. Open a Rust play inspector recording.');
   }
+  if (Array.isArray(data?.plays) && !data.format && data.plays.some(p => p?.physicalFirst)) {
+    return {title:'Live game · Seed ' + data.seed, plays:data.plays.filter(p => p?.physicalFirst).map(livePlay)};
+  }
   const legacy = Array.isArray(data);
   if (!legacy && data?.format !== '3d-baseball/play-inspector') {
-    throw Error('Open a play inspector recording. Game saves and viewer replays do not contain these poses.');
+    throw Error('Open a play inspector recording. Game saves and older replays have no measured first-base poses.');
   }
   if (!legacy && data.version !== 1) throw Error('Unsupported recording version. This inspector reads version 1.');
   if (!legacy && typeof data.title !== 'string') throw Error('The recording needs a title.');
@@ -676,7 +733,7 @@ const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const mix = (a, b, k) => add(times(a, 1-k), b, k);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
-const seconds = t => t.toFixed(3)+' s';
+const seconds = t => t.toFixed(play?.live ? 6 : 3)+' s';
 const dist = (a, b) => Math.hypot(...add(a, b, -1));
 const axis = a => [Math.cos(a), Math.sin(a), 0];
 let play, frames, events = [], index = 0, hidden = true;
@@ -689,7 +746,7 @@ const half = .4572/2, topZ = .0762;
 function box(p, u, v, L, W) {
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => add(add(p, u, i*L/2), v, j*W/2));
 }
-const corners = box([0, 0, topZ], along, across, half*2, half*2);
+let corners = box([0, 0, topZ], along, across, half*2, half*2);
 // The scene is an orthographic projection of recorded points in metres.
 // Rotate the view axes, keeping the replay coordinates and timing intact.
 
@@ -733,6 +790,7 @@ function frameField() {
   corners.forEach(include);
   include(zero);
   for (const f of frames) {
+    if (play.live && Math.hypot(...f.glove) > 3 && f.t !== play.tag && f.t !== play.closest) continue;
     f.joints.forEach(include);
     include(f.leadFoot);
     include(f.bagFoot);
@@ -785,6 +843,7 @@ function frameField() {
     top = Math.max(top, y+.17);
   };
   for (const f of frames) {
+    if (play.live && Math.hypot(...f.bagFoot) > .65) continue;
     fitShoe(f.bagFoot);
     if (play.intercept) fitShoe(f.leadFoot);
     if (f.t === play.runnerContact || (play.intercept &&
@@ -893,30 +952,32 @@ function base(g, P) {
 // Center the sole on the recorded point. Use the same shoe dimensions
 // and diamond-aligned axes as the Rust first-base exercise.
 function shoe(g, P, p, isRunner = false) {
-  const dir = isRunner ? along : times([-1, play.hand === 'Left'?1:-1, 0], D);
+  const spec = play.live?.geometry, foot = frames[index].feet?.find(q => q.sole === p);
+  const dir = foot ? foot.forward : isRunner ? along : times([-1, play.hand === 'Left'?1:-1, 0], D);
   const cross = [-dir[1], dir[0], 0], height = isRunner ? play.runnerHeight : play.height;
-  const len = height == null ? .28 : height * 258.1 / 1741;
-  const footprint = box(p, dir, cross, len, .105);
+  const len = spec ? height * spec.referenceMm.sole / spec.referenceMm.height : height == null ? .28 : height * 258.1 / 1741;
+  const footprint = spec ? spec.cleat.outline.map(([x,y]) =>
+    add(add(p,dir,x*len),cross,y*spec.cleat.width)) : box(p, dir, cross, len, .105);
   const col = isRunner?C.coral:C.mint;
   const side = isRunner?'#ab402d':'#1c967b', edge = '#17312c';
 
   // The shoe collision model uses the full height along the entire sole.
   const solid = play.nominalRunner != null;
-  const roof = footprint.map((q, i) => add(q, up, solid || i === 0 || i === 3 ? .094 : .052));
-  for (let i = 0; i<4; i++) {
-    let j = (i+1)%4;
+  const roof = footprint.map((q, i) => add(q, up, spec ? spec.cleat.height : solid || i === 0 || i === 3 ? .094 : .052));
+  for (let i = 0; i<footprint.length; i++) {
+    let j = (i+1)%footprint.length;
     poly(g, [footprint[i], footprint[j], roof[j], roof[i]].map(P), side, edge, .9);
   }
   poly(g, roof.map(P), col, edge, .9);
   for (const x of [-.1, .03, .16]) {
-    const pt = add(add(p, dir, x*len), up, solid ? .094 : .073-.042*x);
+    const pt = add(add(p, dir, x*len), up, spec ? spec.cleat.height : solid ? .094 : .073-.042*x);
     stroke(g, P(add(pt, cross, -.03)), P(add(pt, cross, .03)), '#fffdeaaf', 1.2);
   }
 }
 
 function bone(g, P, a, b, diameter, color) {
-  const A = P(a), B = P(b), d = Math.max(2.5, P.s*diameter);
-  stroke(g, A, B, '#0b2a24bc', d+3.2);
+  const A = P(a), B = P(b), d = play.live ? P.s*diameter : Math.max(2.5, P.s*diameter);
+  if (!play.live) stroke(g, A, B, '#0b2a24bc', d+3.2);
   stroke(g, A, B, color, d);
   stroke(g, [A[0]-d*.07, A[1]-d*.18], [B[0]-d*.07, B[1]-d*.18], '#ffffff3b', d*.32);
 }
@@ -925,6 +986,10 @@ function mitt(g, P, f, detail = false) {
   const center = P(f.glove), w = P(f.joints[11]), r = Math.max(6, P.s*play.pocket);
   stroke(g, w, center, '#9a5828', r*.76);
   stroke(g, w, center, C.amber, r*.53);
+  if (play.live && f.held && f.inPocket) {
+    disk(g, center, play.rim*P.s, '#ffba4b55', C.amber, 1.5);
+    return;
+  }
   if (f.gloveNormal) {
     opening(g, P, f, detail);
     return;
@@ -999,6 +1064,15 @@ function player(g, P, f) {
   }
   function body(j, right, left, runner) {
     const mid = mix(j[2], j[5], .5);
+    if (play.live) {
+      cleat(right, runner);
+      cleat(left, runner);
+      const endpoints = [...j,mid,mix(j[6],j[9],.5)];
+      const links = [[13,12],[6,9],[14,15],[2,5],[2,1],[5,4],[1,0],[4,3],[6,7],[9,10],[7,8],[10,11],[12,15]];
+      const profile = runner ? play.live.runner : play.live.receiver;
+      links.forEach(([a,b],i) => link(endpoints[a], endpoints[b], 2*profile.capsules[i][1], runner ? C.coral : C.mint));
+      return;
+    }
     const light = runner ? '#ffc5a4' : '#eff9ed', dark = runner ? '#ff8064' : '#91dfc7';
     const edge = runner ? '#752e22' : '#194a3e';
     for (const [i, s, foot, clr] of [[0, 6, right, light], [3, 9, left, dark]]) {
@@ -1042,7 +1116,7 @@ function player(g, P, f) {
 }
 
 function baseball(g, P, p) {
-  const at = P(p), r = Math.max(3.8, .03689*P.s);
+  const at = P(p), r = play.live ? play.live.geometry.ballRadius*P.s : Math.max(3.8, .03689*P.s);
   disk(g, at, r+2, '#17342d52');
   disk(g, at, r, '#fffef5', '#152d25', 1);
   for (const side of [-1, 1]) {
@@ -1180,7 +1254,7 @@ function bagView(f) {
   g.fillRect(0, 0, w, 20);
   disk(g, [10, 10], 3.5, C.coral);
   const touch = f.runnerJoints ? 'Players touch' : 'Shoes touch';
-  text(g, [19, 10.5], hit ? touch : dt>0?'Runner in '+wait:'Runner touched first', '#fff5ed');
+  text(g, [19, 10.5], play.runner == null ? 'No runner touch recorded' : hit ? touch : dt>0?'Runner in '+wait:'Runner touched first', '#fff5ed');
   const delay = play.runner - (play.nominalRunner ?? play.runner);
   if (play.runnerContact != null && f.t >= play.runnerContact && delay > 0 && w >= (hit ? 180 : 225)) {
     const note = (delay < .001 ? '<1' : Math.round(delay * 1000)) + ' ms delay';
@@ -1237,27 +1311,32 @@ function update() {
   const f = frames[index];
   $('frame').value = index;
   $('elapsed').textContent = seconds(f.t);
-  $('frame').setAttribute('aria-valuetext', seconds(f.t) + ' after release');
+  $('frame').setAttribute('aria-valuetext', seconds(f.t) + (play.live ? ' on pitch clock' : ' after release'));
   const closing = play.catch != null && f.t >= play.closest;
   const rim = play.contact === 'Rim' && f.t === play.closest;
   const deflected = play.ballContact != null && f.t >= play.ballContact;
   $('held').textContent = f.held ? 'Control' : closing ? 'Closing' : rim ? 'Rim' :
     deflected ? 'Ball hit runner' : 'Free ball';
+  if (play.live) $('held').textContent = f.inPocket ? (f.held ? 'Control' : 'Closing') :
+    play.live.recovery && f.t >= play.live.recovery[0] ? 'Approximate pickup' : (f.held ? 'Held' : 'Free ball');
   $('held').dataset.yes = f.held;
   const gap = play.footGap != null && f.t === play.catch ? play.footGap * 100 : null;
   $('foot').textContent = f.onBag ? 'On bag' : gap == null ? 'Off bag' :
     (gap < .1 ? '<0.1' : gap.toFixed(1)) + ' cm off bag';
+  if (play.live && !f.onBag) $('foot').textContent = (f.gap * 1000).toFixed(3) + ' mm clear';
   $('foot').dataset.yes = f.onBag;
   const plant = on => on ? 'planted' : 'lifted';
   if (f.com) {
     const share = Math.round(100 * f.leadLoad);
     $('phase').textContent = f.phase;
     $('leadBar').style.width = share + '%';
-    $('rearLoad').textContent = 'Rear ' + (100 - share) + '% · ' + plant(f.rearPlanted);
-    $('leadLoad').textContent = 'Lead ' + share + '% · ' + plant(f.leadPlanted);
+    const rear = play.hand === 'Right' ? 'Right ' : 'Left ';
+    const lead = play.hand === 'Right' ? 'Left ' : 'Right ';
+    $('rearLoad').textContent = (play.live ? rear : 'Rear ') + (play.live ? Math.round(f.rearLoad*100) : 100 - share) + '% · ' + plant(f.rearPlanted);
+    $('leadLoad').textContent = (play.live ? lead : 'Lead ') + share + '% · ' + plant(f.leadPlanted);
   }
   if (f.runnerJoints) {
-    const lean = degrees => degrees < .05 ? '' : degrees.toFixed(1) + '° lean';
+    const lean = degrees => degrees == null || degrees < .05 ? '' : degrees.toFixed(1) + '° lean';
     $('runnerPhase').textContent = f.runnerPhase;
     $('leftSupport').textContent = 'Left ' + plant(f.runnerLeftPlanted);
     $('rightSupport').textContent = 'Right ' + plant(f.runnerRightPlanted);
@@ -1286,7 +1365,7 @@ function update() {
 
 // No drawing or seeking code consults the call.
 function explain() {
-  const missing = play.out == null;
+  const missing = play.live ? play.live.call == null : play.out == null;
   const collision = firstImpact(play) != null;
   const comparison = compareCalls(play, hidden);
   $('comparison').hidden = !comparison;
@@ -1312,6 +1391,11 @@ function explain() {
   $('ruling').textContent = missing ? title + ' unavailable' : hidden ? title + ' hidden' :
     comparison?.title ?? (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : byTag && play.out ? ' by tag' : ' at first');
   $('desc').hidden = !!comparison;
+  if (play.live) {
+    if (!hidden && !missing) $('ruling').textContent = play.live.call;
+    $('desc').textContent = 'Check control, the held shoe or tag and the runner’s touch. Later pickups and transfers use estimates.';
+    return;
+  }
   if (comparison) return;
   if (hidden || missing) {
     $('desc').textContent = play.intercept || play.swipe != null ?
@@ -1441,7 +1525,7 @@ function angle(type) {
     // This separates the upper bodies even with overlapping cleats.
     if (focusPlayer === 'runner') az = Math.PI / 4;
     if (pair) {
-      const at = frames[nearest(frames, firstImpact(play) ?? play.tag ?? play.swipe ?? play.runner)];
+      const at = frames[nearest(frames, firstImpact(play) ?? play.tag ?? play.swipe ?? play.runner ?? play.closest)];
       const delta = add(at.runnerCom, at.com, -1);
       az = Math.atan2(delta[1], delta[0]);
     }
@@ -1458,27 +1542,32 @@ function choose(i, through = false) {
   $('case').selectedIndex = i;
   play = plays[i];
   const game = play.comparison;
-  if (game) hidden = true;
+  if (game || play.live) hidden = true;
+  const bag = play.live?.geometry.bag;
+  corners = bag ? box([0,0,bag.height], bag.axis, [-bag.axis[1],bag.axis[0],0],bag.side,bag.side) :
+    box([0,0,topZ],along,across,2*half,2*half);
   $('counter').textContent = (game ? 'Throw ' : 'Play ') + (i + 1) + ' of ' + plays.length;
-  $('checkTitle').textContent = game ? 'Game throw · Estimated motion' : 'Contact check';
+  $('checkTitle').textContent = play.live ? 'Live race at first' : game ? 'Game throw · Estimated motion' : 'Contact check';
   $('origin').hidden = !game;
   $('origin').textContent = game ?
     'Seed ' + game.seed + ' · Play ' + game.play + ' · ' + game.half + ' ' + game.inning +
     ' · ' + game.thrower + ' release at ' + seconds(game.release) +
     '. The model assumes a set fielder and estimates the runner’s sprint.' : '';
   // Keep the two records together, with Show call visible above the jump list.
-  (game ? $('origin') : $('jump').parentElement).after($('race'));
+  (game || play.live ? $('origin') : $('jump').parentElement).after($('race'));
   frames = play.frames;
+  $('clockOrigin').textContent = play.live ? 'Pitch clock' : 'Time from release';
   $('frame').max = frames.length - 1;
   preview = !through;
   // Game comparisons start at the receiving attempt even if the two
   // players collide later while a missed throw is already loose.
-  const opening = game ? play.closest : firstImpact(play) ?? play.catch ?? play.closest;
+  const opening = game || play.live ? play.closest : firstImpact(play) ?? play.catch ?? play.closest;
   index = through ? 0 : nearest(frames, opening);
   const hasBalance = !!frames[0].com, hasRunner = !!frames[0].runnerJoints;
   $('focus').hidden = $('runnerBalance').hidden = $('fielderName').hidden = $('twoNote').hidden = !hasRunner;
   $('rotate').hidden = hasRunner;
   $('balance').classList.toggle('both', hasRunner);
+  if (play.live) $('twoNote').hidden = true;
   $('runnerKey').textContent = hasRunner ? 'Runner' : 'Runner’s shoe';
   $('projectText').textContent = hasRunner ? 'Centers of mass' : 'Show center of mass';
   $(hasRunner ? 'cameraTools' : 'fielderStatus').append($('projectLabel'));
@@ -1487,6 +1576,7 @@ function choose(i, through = false) {
   $('faceNote').hidden = !frames[0].gloveNormal;
   $('ballNote').textContent = play.ballContact == null ? 'At the glove plane, judge the ball by its center.' :
     'The white ring marks the ball’s center when it hits the runner.';
+  if (play.live) $('ballNote').textContent = 'Time is measured on the pitch clock. The first baseman is green and the runner is red.';
   if (play.swipe != null) $('ballNote').textContent += ' A gold ring marks contact between the glove and runner.';
   $('balance').hidden = $('weightNote').hidden = !hasBalance;
   $('length').textContent = '/ ' + seconds(frames.at(-1).t);

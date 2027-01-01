@@ -485,6 +485,22 @@ pub fn sweep(
     None
 }
 
+/// Dimensions and shortest gaps for the same capsules and cleats used by
+/// the sweeps. Distances to the exterior are zero inside either solid.
+pub fn surfaces(pose: &Pose, height: f64) -> [(&'static str, f64); 13] {
+    bones(pose, height).map(|b| (b.3, b.2))
+}
+
+pub fn body_gap(pose: &Pose, stance: Stance, height: f64, point: Vec3, radius: f64) -> f64 {
+    let length = height * geometry::SOLE_MM / geometry::STATURE_MM;
+    let limbs = bones(pose, height)
+        .into_iter()
+        .map(|b| (point - b.nearest(point)).norm() - b.2);
+    let feet =
+        [stance.left, stance.right].map(|f| (point - Cleat::new(f, length).nearest(point)).norm());
+    (limbs.chain(feet).fold(f64::INFINITY, f64::min) - radius).max(0.)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

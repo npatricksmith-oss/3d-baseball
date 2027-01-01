@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { Group, Mesh, Vector3 } from 'three'
+import { runInNewContext } from 'node:vm'
+import { momentAt, stagedPlay } from './moment.js'
+import { ballAt } from './tracks.js'
+import { review } from './review.js'
+import { evidence, physicalAt, inspectionCamera } from './physical-play.js'
+import { physicalLayer } from './physical-model.js'
+import { measure } from './physical-measure.js'
+
+const page = readFileSync('../analysis/play-inspector/index.html', 'utf8')
+const inspector = runInNewContext(page.match(/<script id="trace">([\s\S]*?)<\/script>/)[1] +
+  '\n({readRecording, moments})')
+const folder = process.env.BB_PHYSICAL_GAMES
+function game(seed) {
+  const json = folder ? readFileSync(folder + '/' + seed + '.json', 'utf8') :
+    execFileSync('cargo', ['run', '--quiet', '--manifest-path', '../sim/Cargo.toml', '--locked', '--release',
+      '-p', 'bb_game', '--example', 'three_replay', '--', '--stdout', String(seed), '--physical-first-base', '--whole-game'],
+    { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+  return JSON.parse(json)
+}
+
+test('actual games retain exact contacts, clearances and discontinuities in both viewers', t => {
+  let attempts = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
+  const kinds = new Set()
+  const world = new Group(), base = new Mesh(), ball = new Mesh()
+  const original = ball.geometry
+  base.name = 'first-base'
+  world.add(ball, base)
+  const draw = physicalLayer(world, ball)
+  for (let seed = 0; seed < (folder ? 24 : 2); seed++) {
+    const data = game(seed)
+    const races = data.plays.filter(p => p.physicalFirst)
+    if (!races.length) continue
+    const offline = inspector.readRecording(JSON.stringify({ seed, plays: races }))
+    assert.equal(offline.plays.length, races.length)
+    for (const [i, raw] of races.entries()) {
+      const r = evidence(raw)
+      assert.ok(r, 'unavailable evidence on pitch ' + raw.index)
+      attempts++
+      bytes += Buffer.byteLength(JSON.stringify(r))
+      const play = stagedPlay(raw, data.park)
+      const info = review(play)
+      // Check interpolation independently. Remove Rust's millisecond
+      // probes, then ask the viewer for the motion at those exact times.
+      const times = new Set(r.events.map(([t]) => t))
+      const frames = r.frames.filter(f => f.tick || times.has(f.t))
+      const reduced = { ...play, physicalFirst: { ...r, frames } }
+      const blind = { ...play, summary: '', physicalFirst: { ...r, call: null } }
+      const trace = offline.plays[i]
+      const jumps = inspector.moments(trace)
+      const ticks = r.frames.filter(f => f.tick)
+      const label = 'seed ' + seed + ' pitch ' + r.pitch
+      for (const [at, name] of r.events) {
+        events++
+        const jump = jumps.find(j => j.t === at && j.labels.has(name))
+        assert.ok(jump, label + ' ' + name)
+        const f = trace.frames[jump.idx]
+        const m = momentAt(play, at, info, data.park)
+        if (r.nextRelease != null && at >= r.nextRelease) continue
+        assert.ok(at <= play.duration, label + ' event beyond slider')
+        assert.equal(m.physical.frame.t, at)
+        assert.deepEqual(m.ball, physicalAt(blind, at).ball)
+        assert.deepEqual([...f.ball], m.physical.frame.ball)
+        assert.deepEqual([...f.glove], m.physical.frame.pocket)
+        for (const view of ['side', 'feet', 'mitt']) assert.ok(inspectionCamera(m.physical, view))
+      }
+      if (r.hit) {
+        kinds.add(r.hit.kind)
+        const impact = physicalAt(play, r.hit.t).frame
+        assert.deepEqual(impact.ball, r.hit.point)
+        const knots = r.flight.filter(k => k[0] === r.hit.t)
+        assert.deepEqual(knots[0][2], r.hit.incoming)
+        if (r.hit.kind === 'Pocket') {
+          assert.ok(!impact.held && impact.inPocket)
+          assert.ok(Math.abs(impact.measure.depth) < 1e-7)
+          if (r.control != null) {
+            assert.ok(!physicalAt(play, r.control - 1e-6).frame.held)
+            const controlled = physicalAt(play, r.control).frame
+            assert.ok(controlled.held && controlled.inPocket)
+            assert.deepEqual(controlled.ball, controlled.pocket)
+          }
+        } else {
+          assert.deepEqual(knots.at(-1)[2], r.hit.velocity)
+          assert.ok(!impact.inPocket)
+        }
+      } else if (r.missed != null) kinds.add('Miss')
+      for (const [role, at] of [['receiver', r.receiverTouch], ['runner', r.runnerTouch]]) {
+        if (at == null) continue
+        const gap = f => Math.min(f[role].left.gap, f[role].right.gap)
+        const atTouch = physicalAt(play, at).frame
+        assert.ok(gap(atTouch) < 1e-7, label + ' ' + role + ' ' + at + ' ' + gap(atTouch))
+        const a = ticks.findLast(f => f.t <= at), b = ticks.find(f => f.t >= at)
+        if (gap(a) > 1e-7 && gap(b) > 1e-7) between++
+      }
+      if (r.tag != null) {
+        const at = physicalAt(play, r.tag)
+        assert.ok(at.frame.measure.tag < 1e-7, label)
+        const { target } = inspectionCamera(at, 'side')
+        // The panel occupies the left part of the view. A tag can
+        // happen several metres down the line, well away from first.
+        const delta = at.ball.clone().sub(target)
+        assert.ok(Math.abs(delta.x + delta.y) / Math.SQRT2 < 1.25, label + ' tag outside side view')
+      }
+      // Run backwards too. The event, and the before/after probes, must
+      // survive arbitrary camera, speed and visibility changes.
+      for (const frame of r.frames.toReversed()) {
+        if (frame.t >= r.release && frame.t < r.flight.at(-1)[0]) {
+          const distance = ballAt(r.flight, frame.t).distanceTo(new Vector3(...frame.ball))
+          assert.ok(distance < 1e-6, label + ' at ' + frame.t + ' ball off by ' + distance + ' m')
+          flightChecks++
+        }
+        if (!frame.tick && !times.has(frame.t) && (r.nextRelease == null || frame.t < r.nextRelease)) {
+          const f = physicalAt(reduced, frame.t).frame
+          const near = (a, b) => assert.ok(Math.hypot(...a.map((v, i) => v - b[i])) < 1e-7,
+            label + ' interpolation at ' + frame.t)
+          near(f.ball, frame.ball)
+          near(f.normal, frame.normal)
+          near(f.pocket, frame.pocket)
+          assert.equal(f.held, frame.held)
+          assert.equal(f.inPocket, frame.inPocket)
+          for (const role of ['receiver', 'runner']) {
+            f[role].joints.forEach((p, i) => near(p, frame[role].joints[i]))
+            for (const side of ['left', 'right']) {
+              near(f[role][side].sole, frame[role][side].sole)
+              near(f[role][side].forward, frame[role][side].forward)
+            }
+          }
+          probes++
+        }
+        if (frame.tick && !r.events.some(([at]) => Math.abs(at - frame.t) < 1/60)) continue
+        const at = physicalAt(play, frame.t)
+        if (!at) continue
+        ball.position.copy(at.ball)
+        const model = draw(at, false)
+        assert.ok(!base.visible)
+        for (const row of measure(model, ball, at)) {
+          checks++
+          assert.ok(!row.mismatch, label + ' ' + JSON.stringify(row))
+          if (row.surfaces.endsWith('/ first')) {
+            if (row.rust < 1e-7) touches++
+            else clear++
+          }
+        }
+      }
+      const shoe = physicalAt(play, r.release)
+      ball.position.copy(shoe.ball)
+      const model = draw(shoe, true)
+      model.receiver.feet.left.position.x += 100
+      assert.ok(measure(model, ball, shoe).some(row => row.mismatch))
+      draw(null)
+      assert.ok(base.visible && ball.geometry === original && !model.group.parent)
+      for (const physicalFirst of [null, {}, { ...r, version: 99 }, { ...r, frames: [] },
+        { ...r, geometry: {} }, { ...r, frames: [{ ...r.frames[0], receiver: null }] }]) {
+        assert.equal(physicalAt({ ...play, physicalFirst }, r.release), null)
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({ attempts, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
+  assert.ok(attempts && events && probes && flightChecks && touches && clear)
+})

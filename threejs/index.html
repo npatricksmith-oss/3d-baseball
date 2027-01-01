@@ -162,6 +162,28 @@
     <aside id="line-score" hidden aria-label="Line score"></aside>
     <aside id="change-banner" hidden aria-label="Between innings"></aside>
     <aside id="home-run" hidden aria-label="Home run"></aside>
+    <aside id="first-review" hidden aria-label="First-base inspection">
+      <div class="row"><strong>First base</strong><span id="first-clock"></span>
+        <button id="first-close" aria-label="Leave inspection">×</button></div>
+      <div class="row">
+        <select id="first-events" aria-label="Recorded contact"></select>
+        <button id="first-jump">Jump</button>
+      </div>
+      <div class="row">
+        <button id="first-prev">−1 ms</button><button id="first-next">+1 ms</button>
+        <select id="first-angle" aria-label="Inspection camera">
+          <option value="">Game camera</option><option value="side">Side</option>
+          <option value="feet">Cleats</option><option value="mitt">Glove</option>
+        </select>
+      </div>
+      <div class="row"><label><input id="first-wire" type="checkbox" /> Wireframe</label>
+        <button id="first-call">Show call</button><strong id="first-result"></strong></div>
+      <details open>
+        <summary>Gaps at recorded samples · mm</summary>
+        <table><thead><tr><th>Player and surfaces</th><th>Rust</th><th>Mesh</th></tr></thead>
+          <tbody id="first-gaps"></tbody></table>
+      </details>
+    </aside>
     <main aria-label="Game controls">
       <div id="reel" hidden>
         <button type="button" id="reel-previous" aria-label="Previous highlight">‹ Highlight</button>
@@ -215,6 +237,7 @@
         </header>
         <section id="play-tools" aria-label="Playback">
           <div class="row timeline">
+            <select id="first-races" hidden aria-label="Inspect first base"></select>
             <select id="plays" aria-label="Choose a play"></select>
             <input type="range" id="time" step="any" value="0" aria-label="Replay time" />
             <output id="clock" for="time"></output>
@@ -274,6 +297,7 @@
           </div>
           <details id="extra-tools">
             <summary>Picture &amp; sound</summary>
+            <small id="first-evidence" hidden></small>
             <div class="tool-group">
               <strong>Picture</strong>
               <select id="lighting" aria-label="Time of day" title="Switch between daylight and stadium lights">

@@ -1,6 +1,6 @@
 # Play inspector
 
-The [play inspector](../analysis/play-inspector/index.html) shows the motion Rust recorded. You can stop at the instant a shoe lands, rotate the field, inspect the ball and glove, and make your own call. The first supported recording is a collection of first-base receiving attempts.
+The [play inspector](../analysis/play-inspector/index.html) shows the motion Rust recorded. You can stop at the instant a shoe lands, rotate the field, inspect the ball and glove, and make your own call. It reads drills, the separate exhibition comparison and measured first-base races from a regular Three.js game recording.
 
 ## Open it
 
@@ -18,6 +18,23 @@ To inspect an existing recording, open [the empty inspector](../analysis/play-in
 (cd sim && cargo run --locked -p bb_game --example first_base -- --recording) > /tmp/attempts.json
 python3 bin/play_inspector.py --input /tmp/attempts.json --output /tmp/attempts.html
 ```
+
+## Inspect an actual game
+
+From the repository root, with the [Three.js dependencies](../threejs/README.md#run-the-viewer) installed, export a complete exhibition and serve the regular viewer.
+
+```sh
+cd threejs
+npm run export -- 16 --physical-first-base --whole-game
+npx vite
+```
+
+Use the printed URL. Run Vite directly after exporting because `npm run dev` regenerates the default reel. Change the seed to inspect another game. Replace `--whole-game` with `--inning 3` for a shorter file. Put the physical option after the seed and before the game selection. It selects the Step 2 rules from the first pitch. No option changes the launcher or a saved league.
+
+1. Open **Playback → Inspect first base…**. Choose an inning and pitch. The viewer pauses at the first impact, pass or release. The call starts hidden. In **Side**, green is the receiver and red is the batter-runner. This camera follows the receiver when he comes off the bag. Try **Held tag** in exhibition 0, top of the 13th, pitch 364 on this build. **Game camera** keeps the ordinary camera controls.
+2. Jump between the recorded events, including separate pocket entry, control, held touch, runner touch and tag when present. The **shoe on** and **shoe off** times bound a closed contact interval. The latter is its last touching instant. Use **−1 ms**, **+1 ms** and **Jump** to compare each side. In **Cleats** inspect the first-base edges. In **Glove** look down the recorded face normal. Try **Wireframe** to see through a player.
+3. At a paused sample the gap table identifies the player, surfaces and distances in millimetres. **Rust** comes from the recording. **Mesh** uses the transformed cleat and bag vertices, fits round surfaces to their mesh radii and measures the ball centre against the moving glove plane and centre. Plane depth is signed. A difference over 0.0001 mm is highlighted. Between samples the table clears. **Show call** reveals the recorded race result separately. Close the panel to follow the rest of the pitch.
+4. Open the same `threejs/public/replay.json` in the offline inspector for an independent view. To make a portable copy from the repository root run `python3 bin/play_inspector.py --input threejs/public/replay.json --output /tmp/game.html`. The builder retains the eligible pitches. Both readers use the same exact event samples and pitch clock. Try the [between-tick example](first-base.md#3-verify-the-live-play-and-its-recording).
 
 ## Compare a game throw
 
@@ -70,26 +87,27 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 
 ## Checking physical contact in Phase 5
 
-**Available in [Step 1](first-base.md#1-start-before-the-throw).** The Rust motion export and [Three.js mesh test](../threejs/physical-geometry.test.js) share geometry v1. In the first three exported exhibition races the test checked 3,352 shoe positions against the visible bag, including 295 touches and 3,057 clearances. All distances agreed within 0.0001 mm. The test measures geometry at recorded ticks. It cannot time a touch between ticks. Use the live check for these JSON lines. The current inspector still opens drill and comparison recordings.
+**Available in [Step 1](first-base.md#1-start-before-the-throw).** The Rust motion export and [Three.js mesh test](../threejs/physical-geometry.test.js) share geometry v1. In the first three exported exhibition races the test checked 3,352 shoe positions against the visible bag, including 295 touches and 3,057 clearances. All distances agreed within 0.0001 mm. The test measures geometry at recorded ticks. It cannot time a touch between ticks. Use the live geometry check for those diagnostic JSON lines.
 
 **Available in [Step 2](first-base.md#2-let-the-attempt-change-the-game).** The live diagnostic export separates pocket entry, control, held touch, runner touch and tag. Follow the later actions to see who recovered a miss and where the runner finished. Use the event times for contacts between 60 Hz frames. The drill inspector still accepts its own comparison format. An ordinary saved game cannot supply the missing joints.
 
-**Planned for live playback.** The inspector and Three.js should read the same Rust timeline. The two views to compare will be the simulated surfaces and the visible meshes of the same players at the same time. Neither view should use the ruling to position anything.
+**[Step 3](first-base.md#3-verify-the-live-play-and-its-recording) checks.** Use the regular game export above. Inspect the same players at the same time with the ruling hidden.
 
-1. Show the rendered player, the physical surfaces, or both overlaid. Align their units, axes, attachments and geometry version. A correct ankle position alone cannot tell us whether the cleat fits.
+1. Compare the solid and wireframe views of the measured players. Check their units, axes, attachments and geometry version. A correct ankle position alone cannot tell us whether the cleat fits.
 2. For a close play, measure the nearest points on shoe and bag, ball and glove, or glove and runner. Show the two distances and the time. Flag both false touches and missing touches. For example, if Rust has 5 mm of clearance and the visible sole intersects the bag, report the discrepancy and preserve the recorded pose.
 3. Check the instant before, at and after contact, including a break in ball velocity. Interpolate only within continuous motion. Seek backward, change speed and camera distance, and hide the ruling. A different frame rate or level of visual detail must preserve the same contact and separation.
 4. Repeat these checks automatically when changing a model or its attachments. Include the toe, heel and the bag edges defined by that recording’s version. For older recordings, distinguish a reconstructed pose from measured evidence and retain the original call.
 
 ## Path to a whole game
 
-Today's league saves and Three.js recordings lack this joint and support evidence. They cannot be opened as first-base traces. The inspector can navigate supported first-base comparisons from multiple games. For a played game, the live simulator will need to emit the same evidence for each active player, identify the inning, at-bat and play, and preserve field coordinates and game time. A game index can then load the selected play on demand. Older recordings should identify unavailable evidence explicitly.
+The regular viewer loads all pitches and indexes measured races by inning and pitch. The inspector lists only the measured pitches. Other plays, ordinary league saves, unsupported versions and incomplete tracks use reconstructed poses in Three.js. **Playback → Picture & sound** labels missing evidence. Neither reader can establish a missing contact from the call. Physical coverage still stops at the initial direct race. Later throws use ordinary playback.
 
 ## Check the tool
 
 ```sh
 python3 bin/test_play_inspector.py
 node --test analysis/play-inspector/trace.test.mjs
+(cd threejs && node --test physical-geometry.test.js physical-play.test.js)
 ```
 
-These tests exercise the builder, file reader and navigation. For a visual check, build the current example, try both a fresh recording and an older array, and step through a catch off the bag in slow motion.
+The live test exports two games by default. To repeat the wider check, save `three_replay --stdout SEED --physical-first-base --whole-game` for each seed from 0 through 23 as `0.json` through `23.json` in one folder. Set `BB_PHYSICAL_GAMES` to that folder when running the Node test. It checks jumps in both readers, free flight, backward seeks, impacts and mesh gaps near each event. For a visual check, build the current example, try both a fresh recording and an older array, and step through a catch off the bag in slow motion.

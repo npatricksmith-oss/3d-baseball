@@ -160,6 +160,12 @@ impl Sim<'_> {
             .any(|x| x.runner == r.id && !x.out && x.forced_to == Some(1) && x.at < 1);
         if lp.fair == bb_rules::FairFoul::Fair && lp.grounded && !lp.caught && forced {
             self.race = Some(Box::new(Race::new(self.t)));
+            if self.inp.record
+                && let Ball::Thrown { path, .. } = &self.ball
+                && let Some(pair) = self.bodies.as_mut()
+            {
+                pair.track.flight.clone_from(&path.knots);
+            }
         }
     }
 
@@ -312,6 +318,7 @@ impl Sim<'_> {
         let Some(mut race) = self.race.take() else {
             return;
         };
+        let was_air = race.phase == Phase::Air;
         let origin = base_pos(1);
         // With no pose there is no evidence of closure. Release from
         // the last observed position instead of inventing possession.
@@ -463,6 +470,20 @@ impl Sim<'_> {
                 if let Ball::Held { by } = self.ball {
                     self.note_recovery(self.t, self.f[by].id);
                 }
+            }
+        }
+        if self.inp.record
+            && let Some(race) = self.race.as_deref()
+            && let Some(pair) = self.bodies.as_mut()
+        {
+            if was_air && let Some(hit) = race.evidence.hit {
+                pair.track.record_impact(hit);
+            }
+            if race.phase == Phase::Loose
+                && let Ball::Free { path, .. } = &self.ball
+                && (was_air || path.t_start() > a.t)
+            {
+                pair.track.record_loose(path);
             }
         }
         // A miss can put the ball on the ground partway through this

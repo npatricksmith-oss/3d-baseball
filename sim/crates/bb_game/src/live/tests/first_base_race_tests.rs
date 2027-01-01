@@ -216,6 +216,30 @@ fn direct_races_have_ordered_facts_and_misses_continue_in_real_games() {
             assert_eq!(eligible.is_some(), track.race.is_some());
             let Some(race) = track.race else { continue };
             supported += 1;
+            let flight = track.flown();
+            assert_eq!(flight[0].t, step.viz.released[race.ordinal - 1].0);
+            assert!(flight.windows(2).all(|p| p[0].t <= p[1].t));
+            if let Some(hit) = race.hit {
+                let impact = track.sample(hit.t).unwrap();
+                assert!((impact.ball + track.origin - hit.point).norm() < 1e-9);
+                let mut at = flight.iter().filter(|k| k.t == hit.t);
+                assert_eq!(at.next().unwrap().s.v, hit.incoming);
+                if hit.kind == Kind::Pocket {
+                    assert!(impact.in_pocket && !impact.held);
+                    assert_eq!(flight.last().unwrap().t, hit.t);
+                } else {
+                    assert_eq!(at.next().unwrap().s.v, hit.velocity);
+                }
+            }
+            if let Some((t, _)) = race.recovery {
+                assert!(flight.last().unwrap().t <= t);
+            }
+            if let Some(t) = race.control {
+                let control = track.sample(t).unwrap();
+                assert!(control.in_pocket && control.held);
+                assert_eq!(control.ball, control.receiver_pose.unwrap().pocket);
+                assert!(!track.sample(t - 1e-6).unwrap().held);
+            }
             let mut prev = f64::NEG_INFINITY;
             for t in step.facts.iter().filter_map(fact_time) {
                 assert!(t + 1e-9 >= prev, "{prev} -> {t}");

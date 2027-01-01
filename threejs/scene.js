@@ -12,6 +12,9 @@ import { umpirePose, umpireSignals, umpires } from './umpires.js'
 import { activeBenchCrew, dugoutPose, dugoutRoster } from './dugouts.js'
 import { deckPose } from './hitter-walk.js'
 import { breakPose, sideChangeState } from './side-change.js'
+import { physicalLayer } from './physical-model.js'
+import { inspectionCamera } from './physical-play.js'
+import { measure } from './physical-measure.js'
 import { momentAt } from './moment.js'
 import { drawPenGates } from './pen-gate.js'
 import { buildOnDeckCircles, onDeckBattingTeam } from './on-deck.js'
@@ -125,6 +128,7 @@ function createScene(renderer, canvas, data, athlete) {
     far.scene.add(ground)
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 48, 32), '#fffdf2')
+  const drawPhysical = physicalLayer(world, ball)
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
@@ -233,7 +237,8 @@ function createScene(renderer, canvas, data, athlete) {
   const draw = (play, t, view, info, running, dt, uniforms, weather, showZone = false, extra = null) => {
     const { timing, batting, ballEnd, events: sequence } = info
     updateCrowd((extra?.elapsed ?? 0) + t, extra?.reaction ?? 0)
-    updateBoard(extra?.boardFrame ?? false)
+    const inspect = extra?.inspect
+    updateBoard(inspect?.blind ? false : extra?.boardFrame ?? false)
     drawWeather(weather, t)
     lighting.update(!!extra?.night, weather?.rain, (extra?.elapsed ?? 0) + t)
     const playsList = extra?.plays ?? data.plays
@@ -266,15 +271,17 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const { ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
+    const { physical, ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
       momentAt(play, t, info, data.park, changing, running, !athlete.baseBody)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     updateOnDeck(onDeckBattingTeam(play, sideChange, t), uniforms)
+    const model = drawPhysical(physical, inspect?.wire)
     ball.position.copy(ballPos)
-    const spinning = orientBall(ball.quaternion, play.ballSpin, Math.min(playTime, ballEnd))
+    const rotation = physical ? [...(play.ballSpin ?? []), ...physical.spin] : play.ballSpin
+    const spinning = orientBall(ball.quaternion, rotation, physical ? t : Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
-    ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
+    if (!physical) ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = ballVisible
     // A bat on the ground stays there while the next hitter comes up.
     const drop = (!changing || sideChange.walkUp) && batting && batDrop(play, hitter, batting, data.park.base)
@@ -294,7 +301,7 @@ function createScene(renderer, canvas, data, athlete) {
     strikeZone.visible = !changing && strikeZoneVisible(showZone, shot.mode)
     showPitch(strikeZone.visible ? markAt(play, playTime, extra?.previous) : null)
     const flight = changing || deflecting || dirtBall ? null : ballFlight(play, playTime, { timing, events: sequence })
-    trail.visible = ball.visible && trailShown(flight, shot.mode)
+    trail.visible = !physical && ball.visible && trailShown(flight, shot.mode)
     const threePanel = view === PANEL_VIEW && !changing && shot.mode === 'broadcast-pitch' && runnersAboard(play)
     canvas.classList.toggle('panel-pitch', threePanel)
     const scoreBottom = scoreboard && !scoreboard.hidden
@@ -303,12 +310,12 @@ function createScene(renderer, canvas, data, athlete) {
     const layout = threePanel && broadcastPanels(play, fieldTime, data.park.base, width, height, scoreBottom, panelBoxes())
     const bottom = layout ? layout.bottom : 0
     const mainHeight = height - bottom
-    const main = layout ? layout.main : framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
+    const main = inspectionCamera(physical, inspect?.camera) ?? layout?.main ?? framing(play.followed ?? play, fieldTime, shot, width / height, sequence, {
       base: data.park.base, park: data.park, orbit: extra?.orbit,
     })
     const { target, fov } = main
     const fovScale = aim(camera, frustum, main, width / mainHeight)
-    const inset = changing || layout ? null
+    const inset = inspect?.camera || changing || layout ? null
       : runnerInset(play, fieldTime, shot, data.park.base, width, height, scoreBottom, panelBoxes())
     closeups.prepare(layout ? layout.insets : inset ? [inset] : [])
     const fromAbove = shot.mode === 'birds-eye' || shot.mode === 'overhead'
@@ -325,10 +332,10 @@ function createScene(renderer, canvas, data, athlete) {
     scene.fog.near = shot.mode === 'overhead' ? main.far : wideView ? 140 : 68
     scene.fog.far = shot.mode === 'overhead' ? 2 * main.far : wideView ? 420 : 262
     // With Tracking on, a ball in play has its routes in every wide view too.
-    const routes = !changing && (shot.mode === 'overhead' || extra?.tracking &&
+    const routes = !physical && !changing && (shot.mode === 'overhead' || extra?.tracking &&
       play.pitch?.call === 'InPlay' && playTime > timing?.contact && ROUTE_SHOTS.test(shot.mode))
     drawRoutes(routes ? play : null, playTime, data.park, main.height ? main.height / height : ROUTE_PIXEL_M)
-    drawTracking(extra?.tracking && !changing ? play : null, playTime, main.position, fovScale / mainHeight, extra?.tracking?.previous)
+    drawTracking(extra?.tracking && !changing && !physical ? play : null, playTime, main.position, fovScale / mainHeight, extra?.tracking?.previous)
     const wall = drawBounce(play, timing?.contact, sequence, t, weather?.rain)
     const ballHeight = ballReferenceHeight(width, mainHeight, ratio, fromAbove)
     if (trail.visible) {
@@ -348,7 +355,7 @@ function createScene(renderer, canvas, data, athlete) {
       ballPixels(main.position.distanceTo(ball.position), fovScale, ballHeight),
       fromAbove, ball.position.z,
     )
-    glint.visible = ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
+    glint.visible = !physical && ball.visible && glintRule.opacity > 0.01 && (fromAbove || !!flight)
     glint.material.opacity = glintRule.opacity
     glint.scale.setScalar((glintRule.px * fovScale) / ballHeight)
     shadows.begin()
@@ -359,7 +366,7 @@ function createScene(renderer, canvas, data, athlete) {
       fitMound(pose, data.park, playTime)
       // The hitter keeps the guard on his shin until the next pitch.
       pose.batting = !actor.fielding && (actor.id === play.batter || Boolean(pose.carriedBat))
-      if (pose.heldBall) {
+      if (!physical && pose.heldBall) {
         ball.position.copy(pose.heldBall)
         ball.position.z += pose.moundLift
         ball.visible = true
@@ -426,6 +433,9 @@ function createScene(renderer, canvas, data, athlete) {
         onFieldPlayerIds: [...play.actors, deck.actor].flatMap((a) => a.playerId ?? []),
       })
       for (const actor of [...play.actors, thirdCoach(play), firstCoach(play), ...crew, ...benchCrew]) {
+        if (inspect?.blind && actor.umpire) continue
+        if (physical && !actor.bench && !actor.coach && !actor.umpire &&
+          (actor.id === physical.r.receiver.id || actor.id === physical.r.runner.id)) continue
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
@@ -469,10 +479,11 @@ function createScene(renderer, canvas, data, athlete) {
       renderer.render(far.scene, far.camera)
       renderer.clearDepth()
     }
+    if (inspect) inspect.report(physical, model && !running ? measure(model, ball, physical) : [])
     drawBallShadow(ball, flight, timing, main.position, fovScale, ballHeight)
     renderer.render(scene, camera)
 
-    if (extra?.spinCloseup && spinning && flight && ball.visible)
+    if (!physical && extra?.spinCloseup && spinning && flight && ball.visible)
       spin.draw(renderer, camera, width, height, inset, bottom > 0)
     closeups.draw(renderer, scene, width, height, threePanel, (box, scale) => {
       if (!threePanel) lighting.focus(true, box.target, 6)
@@ -483,6 +494,7 @@ function createScene(renderer, canvas, data, athlete) {
     // Rigs own skeletons but share the loaded athlete. Detach them before
     // freeing the park, including its canvas maps and instanced buffers.
     for (const move of rigs.values()) move.dispose()
+    drawPhysical(null)
     lighting.dispose()
     const resources = new Set()
     for (const root of [scene, far.scene, spin.scene]) root.traverse(obj => {
