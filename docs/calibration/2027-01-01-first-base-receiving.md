@@ -4,6 +4,19 @@ The question is how often a throw becomes an out, including when a runner beats 
 
 **How to use the comparison.** A large statistical gap is a reason to review the plays. First check that the two samples include similar throws, distances, fielders and runner margins. Then look for a repeated physical error in what the player could see, where he stepped, what the ball hit and when he had control. A plausible miss stands. An out with a forearm through a thigh still needs work. A difference of a point or two by itself is no reason to change a player’s movement, reach, decision or timing.
 
+## Can the defense still get the out?
+
+At `94fbb812`, a missed first base [keeps the first baseman’s shoe check active](../first-base.md#a-missed-bag-and-a-turn-back) during his initial possession. All four games with neither an out nor a runner touch at first had byte-identical replays to `94d821f1`. In two games the first baseman recovered the ball but never got back to the bag. In the other two the ball went out of play.
+
+| Game seed | Viewer pitch | What happened after the miss |
+| ---: | ---: | --- |
+| 231 | 53 | Pickup at 6.655137 s. The closest shoe was the left, 3.679 m from first. |
+| 273 | 97 | Ball out of play at 4.435294 s. No pickup. |
+| 1000003059 | 127 | Pickup at 7.430399 s. The closest shoe was the right, 13.272 m from first. |
+| 1000003256 | 234 | Ball out of play at 6.453796 s after a rim strike. No pickup. |
+
+These are the **receiver’s** visible shoe gaps from pickup through the end of the recording, including the recorded frames and samples every 0.1 ms. All 3,150 surface measurements at recorded samples agreed with Rust. The [three turns below](#three-turns-past-first) show the **runner’s** gaps earlier in the same plays. Recording on and off gave identical facts, calls, logs and digests in all four games.
+
 ## Three turns past first
 
 From `7d96ba84` to `7f053a88`, all 5,744 throws in the two 300-game sets matched by game seed and pitch. The [eight-foot check](#measuring-a-throw) changed no throw classes. The same 5,372 throws produced outs at first, including 4,598 of 4,885 in the comparison. The only CSV differences were three missing runner touches. These were late turns on loose balls. Preserving the full stride changed where the right shoe landed. A fourth play with neither an out nor a measured runner touch (seed 273, CSV play 96) was already present.

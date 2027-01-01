@@ -426,6 +426,25 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2027-01-01 (a missed bag and a turn back, PR #1133)
+
+From `94d821f1` to `94fbb812`, the first baseman can still record a held touch after the runner misses first and passes the 0.8 m handoff. Both players respond to a closing collision when the runner turns back across open ground. The [two isolated tests](first-base.md#a-missed-bag-and-a-turn-back) reproduce the lost force and the missed impulse.
+
+Both 300-game sets with `--physical-first-base` kept the same game rates and byte-identical throw reports. All 5,744 throws kept their contacts, times and out results.
+
+| Measure | Seed 0, both builds | Seed 1000, both builds |
+| --- | ---: | ---: |
+| Runs per team-game | 4.41 | 4.48 |
+| K% / BB% / HR per PA (%) | 19.9 / 9.9 / 2.63 | 19.6 / 9.7 / 2.53 |
+| Reached on BIP (%) | 32.9 | 32.8 |
+| GB / LD / FB / PU hit | .250 / .651 / .103 / .002 | .249 / .664 / .106 / .001 |
+| PA per team-game / pitches per game | 39.2 / 283 | 39.2 / 281 |
+| Outs at first, all throws | 2,647 / 2,834 | 2,725 / 2,910 |
+| Comparable outs | 2,263 / 2,404 | 2,335 / 2,481 |
+| Rules warnings | 0 | 0 |
+
+A separate trace of the same 600 games found [two pickups after the handoff](calibration/2027-01-01-first-base-receiving.md#can-the-defense-still-get-the-out) with first still untouched. Neither receiver reached the bag. No measured open-field return triggered the new collision response. Whole-game replay files matched byte for byte for the four missed-base games, 24 exhibitions and one default game. The earlier footage still applies. The turn-back impulse was exercised only in the fixture.
+
 ### 2027-01-01 (walking back and turning past first, PR #1133)
 
 Both 300-game sets ran with `--physical-first-base` on `7d96ba84` and `7f053a88`. The runner responds to a check on the walk back, keeps his whole stride into a turn and stops at the bag on a return. Out positions use the instant of contact. All reported game rates below were identical before and after.
