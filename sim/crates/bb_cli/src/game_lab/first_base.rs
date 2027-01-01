@@ -7,7 +7,7 @@ use bb_game::play::base_pos;
 use bb_math::Vec3;
 use std::fmt::Write;
 
-pub(super) const HEADER: &str = "seed,play,pos,kind,z,wide,impact,control,on_at_control,out\n";
+pub(super) const HEADER: &str = "seed,play,pos,kind,z,wide,impact,control,on_at_control,out,impact_s,control_s,runner_s,held_touch_s,tag_s\n";
 const FT: f64 = 0.3048;
 const NEAR: f64 = 8. * FT;
 
@@ -93,15 +93,23 @@ pub(super) fn play(game: &mut Game) -> String {
             .hit
             .map_or_else(|| "Miss".to_owned(), |h| format!("{:?}", h.kind));
         let on = race.control.is_some() && race.receiver_touch == race.control;
+        // Preserve the game's pitch clock. An out can end the race
+        // before the runner touches first. Leave absent times blank.
+        let time = |t: Option<f64>| t.map(|v| v.to_string()).unwrap_or_default();
         writeln!(
             rows,
-            "{},{},{},{kind},{z:.4},{wide:.4},{impact},{},{},{}",
+            "{},{},{},{kind},{z:.4},{wide:.4},{impact},{},{},{},{},{},{},{},{}",
             a.seed,
             a.play,
             a.thrower & 127,
             race.control.is_some() as u8,
             on as u8,
-            out as u8
+            out as u8,
+            time(race.hit.map(|h| h.t)),
+            time(race.control),
+            time(race.runner_touch),
+            time(race.receiver_touch),
+            time(race.tag)
         )
         .unwrap();
     }

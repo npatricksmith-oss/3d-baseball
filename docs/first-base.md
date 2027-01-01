@@ -173,15 +173,17 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 #### Three plays to watch
 
-Use the game number as the export seed at `350e245c`. Pitch numbers here match the viewer. Pick an event with the call hidden, then move a millisecond each way.
+Use the game number as the export seed at `f54d8787`. Pitch numbers here match the viewer. Keep the call hidden until you decide which touch counts.
 
 | Exhibition | Jump to | What to check |
 | --- | --- | --- |
-| 5, top 4, pitch 105 | **Held touch** in **Cleats** | The left shoe touches from 4.500372 to 4.507409 s. At the surrounding 60 Hz ticks the gaps are 20.051 and 4.016 mm. One millisecond before contact the gap is 2.610 mm. |
-| 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The mitt closes at 4.187165 s. He gets his foot back to first at 4.246308 s. |
-| 4, bottom 6, pitch 137 | **Ball bounces** then **Held touch** | The ball hits dirt at 3.774953 s, enters the pocket at 3.835187 s and is secure at 3.860187 s. He still has to step back onto first, which he does at 4.014837 s. |
+| 14, bottom 1, pitch 16 | **1B shoe on · 3.291092 s** in **Cleats**, then **Control** and **Held touch** | The right shoe touches for 1.758 ms. It clears first by 73.238 and 2.064 mm at the surrounding ticks. The glove is empty. The shoe clears by 67.472 mm at control (3.437042 s). It gets back at 3.676937 s. |
+| 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The shoe is still on first when the mitt closes at 4.187165 s. Pitch 137 in the sixth shows a short hop. |
+| 11, top 6, pitch 166 | **Held touch** in **Cleats** | The left shoe touches at 4.199130 s, 5.469 ms after the previous tick. It clears by 5.528 mm at that tick and by 0.962 mm one millisecond before contact. The fielder already has control. |
 
 [Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The left half uses the earlier recording from `68320637`. On the right, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
+
+**A tag between frames.** Outside the 24-game sample, try exhibition 40, bottom 8, pitch 167. The ball hits the runner. After a pickup, jump to **Held tag** at 4.976354 s. The mitt clears the runner by 1.129 mm and 17.702 mm at the surrounding ticks. The recorded gap at the tag is zero. This checks the timing and display of a tag. The pickup transfer is still approximate.
 
 #### What informed the movement
 
@@ -190,6 +192,26 @@ The [footwork lessons](#phase-2--footwork-and-recovery) and [infield coaching no
 On a wide throw the nearer shoe can be the pivot, even on a backhand. When stepping toward the bag he aims to leave at least 6.5% of his height between that shoe and his midline [E]. A small weight shift can then leave his foot planted. The minimum clearance is still 4%. The player can keep that foot planted until it is 29% of his height from the hip in the horizontal plane [E]. When he comes back, he aims the next reachable plant at first. He can begin returning as the ball enters the pocket. To try a swipe after control, he leads the runner’s hip by at most his reaction time, using the last observed velocity. The glove still has to get there.
 
 For a high throw he can straighten his knees to raise his hips by up to 6% of his height [E], limited by both legs and the current stance. This takes time at the same speed as a crouch. He can stop shuffling and set both feet. He can wait up to 120 ms before his 180 ms load. He allows up to 9% of his height in spare lift for a sideways adjustment, within the 20% maximum rise [E]. An airborne player cannot move his feet to the bag until he lands.
+
+#### Exhibition results at `f54d8787`
+
+The first baseman used to aim a step at the narrowest allowed stance. A small shift could make him pick the foot right back up. With more room for that shift and a standing reach on high throws, the foot was on the bag at control on 181 of 218 direct catches. In the previous sample it was on first on 110 of 215. In exhibition 5, top 4, pitch 105, the ball still enters at 4.382523 s. The receiver now keeps a foot on first when the glove closes 25 ms later. At `350e245c` he had to step back for a 7.037 ms touch at 4.500372 s.
+
+In seeds 0–23 there were 379 throws, 231 eligible races, 218 direct catches and 214 outs at first. Six runners beat a direct catch. After 13 misses there were ten pickups and three awards. Two pickups still led to outs. Ten throws continued through dirt contact, eight were caught and five produced outs. Of the other throws to first, 112 involved other runners, 24 were later throws and 12 went to another receiver. The receiver was moving at release on 191 eligible throws.
+
+| First interaction | Attempts | Out at first | Safe |
+| --- | ---: | ---: | ---: |
+| Control on first | 181 | 179 | 2 |
+| Control then a step back | 31 | 29 | 2 |
+| Control then a tag | 4 | 4 | 0 |
+| Control without a held touch or tag | 2 | 0 | 2 |
+| Clean miss | 5 | 0 | 5 |
+| Receiver struck | 4 | 1 | 3 |
+| Glove rim | 4 | 1 | 3 |
+
+All 24 games matched with recording on and off. There were 2,145 plays with bodies, 701,463 ticks, no missing poses and no rules warnings on the reported throws. The regular game exports and the independent live reports agreed on all 231 races. One held touch coincided with a pickup whose transfer remains approximate.
+
+Both viewers agreed on 2,006 event entries. The 75,132 surface checks matched Rust within 0.0001 mm. These included 5,711 touching and 27,681 clear shoe samples. No first held touch in this set began and ended entirely between ticks. The first example above shows that happening **before** control. The free ball agreed at 17,407 points within 0.001 mm. Interpolation reproduced 3,499 withheld samples. The measured tracks averaged 0.92 MB per eligible play.
 
 #### Exhibition results at `350e245c`
 

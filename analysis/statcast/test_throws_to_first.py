@@ -41,6 +41,25 @@ class PhysicalComparison(unittest.TestCase):
         self.assertIn("On Target 2/3 (66.67%) 0/1 (0.00%) 1/1 (100.00%)", lines)
         self.assertIn("Low — 1/1 (100.00%) 0/1 (0.00%)", lines)
         self.assertIn("Beyond — 0/1 (0.00%) 0/1 (0.00%)", lines)
+        self.assertIn("unavailable: 1", lines)
+
+    def test_first_touch_relative_to_the_catch_includes_ties(self):
+        self.report.write_text(
+            "seed,play,pos,kind,control,out,impact_s,control_s,runner_s\n"
+            "1,0,4,On Target,1,0,4.1,4.125,4.1\n"
+            "1,1,5,High,1,0,4.1,4.125,4.125\n"
+            "1,2,6,Wide,1,0,4.1,4.125,4.126\n"
+            "1,3,6,Wide,1,0,4.1,4.125,4.325\n"
+            "1,4,6,Beyond,1,0,4.1,4.125,4.5\n"
+            "1,5,4,On Target,1,1,4.1,4.125,\n"
+            "1,6,4,Low,0,0,4.1,,4.5\n"
+        )
+        lines = self.compare(self.report)
+        self.assertIn("by entry: 1", lines)
+        self.assertIn("during closure: 1", lines)
+        self.assertIn("under 0.2 s later: 1", lines)
+        self.assertIn("at least 0.2 s later: 1", lines)
+        self.assertFalse(any("unavailable" in line for line in lines))
 
     def test_overlapping_samples_fail(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):

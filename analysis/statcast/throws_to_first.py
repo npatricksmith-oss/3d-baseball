@@ -11,6 +11,7 @@ in it. Each thrower's answer is kept in DIR, so that a second run asks for nothi
 """
 
 import argparse
+from collections import Counter
 import csv
 import io
 import json
@@ -113,6 +114,21 @@ def games(path):
                 }
 
 
+def runner_timing(row):
+    """First shoe contact relative to a direct catch. Older CSVs omit the clock."""
+    if not all(row.get(k) for k in ("impact_s", "control_s", "runner_s")):
+        return "unavailable"
+    arrival = float(row["runner_s"])
+    secure = float(row["control_s"])
+    if arrival <= float(row["impact_s"]):
+        return "by entry"
+    if arrival <= secure:
+        return "during closure"
+    if arrival < secure + IN_HAND_S:
+        return "under 0.2 s later"
+    return "at least 0.2 s later"
+
+
 def physical(season, cache, paths):
     """Bases empty, all margins. Keep late throws, misses and recoveries."""
     mlb = [
@@ -122,6 +138,7 @@ def physical(season, cache, paths):
     ]
     sim = []
     seen = set()
+    safe = Counter()
     for path in paths:
         with path.open() as f:
             for row in csv.DictReader(f):
@@ -130,7 +147,10 @@ def physical(season, cache, paths):
                     raise ValueError(f"duplicate game and play {key}")
                 seen.add(key)
                 if int(row["pos"]) in POSITIONS:
-                    sim.append((row["kind"], int(row["out"]), int(row["control"])))
+                    kind, out, control = row["kind"], int(row["out"]), int(row["control"])
+                    sim.append((kind, out, control))
+                    if kind in KINDS and control and not out:
+                        safe[runner_timing(row)] += 1
     if not sim or not mlb:
         raise ValueError("no comparable throws")
 
@@ -148,6 +168,12 @@ def physical(season, cache, paths):
         real = [x for x in mlb if x[0] in kinds]
         game = [x for x in sim if x[0] in kinds]
         print(f"{name:10} {rate(real, 1):>24} {rate(game, 1):>24} {rate(game, 2):>24}")
+
+    if safe:
+        print(f"Runner safe after {sum(safe.values())} direct catches. Time he touched first:")
+        for label in ("by entry", "during closure", "under 0.2 s later", "at least 0.2 s later", "unavailable"):
+            if safe[label]:
+                print(f"  {label}: {safe[label]}")
 
 
 def main():

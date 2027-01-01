@@ -422,6 +422,28 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2027-01-01 (holding the pivot and reaching overhead, PR #1133)
+
+`350e245c` → `f54d8787`, two sets of 300 games with physical receiving. Leaving room for a weight shift reduced unnecessary steps. Straightening the knees let the player reach higher without leaving the ground. The [comparison](calibration/2027-01-01-first-base-receiving.md) found 4,535 outs on 4,898 eligible throws from second, third and short in the comparison area, up from 92.00% to 92.59%. On 4,700 matching rows there were 37 outs gained and four lost. The small scoring differences across the whole games are not fully explained.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | ---: | ---: |
+| Runs per team-game | 4.48 → 4.47 | 4.56 → 4.56 |
+| K% | 19.8 → 19.8 | 19.5 → 19.4 |
+| BB% | 10.0 → 10.0 | 9.8 → 9.8 |
+| HR/PA (%) | 2.62 → 2.64 | 2.62 → 2.59 |
+| Reached on BIP (%) | 33.3 → 33.2 | 33.3 → 33.2 |
+| GB hit | 0.254 → 0.252 | 0.246 → 0.248 |
+| LD hit | 0.651 → 0.652 | 0.672 → 0.670 |
+| FB hit | 0.105 → 0.102 | 0.108 → 0.106 |
+| PU hit | 0.002 → 0.002 | 0.001 → 0.001 |
+| PA per team-game | 39.1 → 39.2 | 39.2 → 39.1 |
+| Pitches per game | 282 → 282 | 281 → 281 |
+| Throws out of play per game | 0.070 → 0.043 | 0.067 → 0.060 |
+| Rules warnings | 0 → 0 | 1 → 1 (two runners on one base) |
+
+The same warning occurred at both revisions in game seed `1000003243`, zero-based pitch 251. On a bunt with runners on first and second, both returned to their original bases and the batter ended on first too. The throw went to third. No physical race at first ran on that pitch. The cause of the runners returning remains open. Default checks matched the original viewer integration byte for byte on eight game digests and the whole seed 0 replay. The CSV timing columns only report events already measured in Rust.
+
 ### 2027-01-01 (reading the throw and getting back to first, PR #1133)
 
 Two sets of 300 average-player games with physical receiving selected from the first pitch. Each cell shows the first physical rules (`ea48ff74`), then the reads, reach and first hop at `95ac4945`, then the wider stretch, jump preparation and swipe at `350e245c`. Use the [comparison commands](calibration/2027-01-01-first-base-receiving.md#reproduce). All eight default game digests and the default seed 0 whole-game replay still match the original viewer integration. Existing leagues and the launcher keep the same rules.
@@ -444,7 +466,7 @@ Two sets of 300 average-player games with physical receiving selected from the f
 
 The first adjustment kept the free arm out of the throw, improved the read and let the player crouch, jump and play the first bounce. The follow-up let him keep a foot on first through a wider split, get set for high throws and step back sooner. The separate 24 exhibitions went from 70 misses in 208 attempts to 17 in 234 and then 15 in 230. In the 600 games the comparable out rate rose from 90.12% to 92.00% between the two adjustments. No equivalent throw classification was logged for the first physical rules. Fewer misses can end innings sooner and leave fewer balls going out of play. How much each change contributed to scoring is not explained.
 
-The second set had one `two_runners_on_base` warning. The [check in the rules engine](../sim/crates/bb_rules/src/engine.rs) requires two live runners to finish at the same base. Physical first-base races start with the bases empty. Changing an earlier out can still expose a different play later in the game. The cause of the runners ending up together remains open.
+The second set had one `two_runners_on_base` warning. See the bunt described above.
 
 ### 2026-12-31 (the physical race at first, PR #1133)
 

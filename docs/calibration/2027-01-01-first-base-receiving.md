@@ -2,31 +2,45 @@
 
 The question is how often a throw becomes an out, including when a runner beats a clean catch. No out rate or throw class goes into a player's decisions. The game records the movement first. A separate report compares the results.
 
+## Results at `f54d8787`
+
+The game got **4,535 outs on 4,898 throws (92.59%)**. MLB got **15,725 on 16,626 (94.58%)**. That leaves a gap of 1.99 percentage points. The receiver made 4,674 direct catches. Of those, 163 still left the runner safe. After a miss the defense recovered 24 outs.
+
 | Throw | MLB outs | Game outs | Game direct catches |
 | --- | ---: | ---: | ---: |
-| All | 15,725/16,626 (94.58%) | 4,521/4,914 (92.00%) | 4,666/4,914 (94.95%) |
-| On Target | 13,307/13,550 (98.21%) | 4,107/4,267 (96.25%) | 4,151/4,267 (97.28%) |
-| High | 765/849 (90.11%) | 201/291 (69.07%) | 212/291 (72.85%) |
-| Low | 417/479 (87.06%) | 68/93 (73.12%) | 76/93 (81.72%) |
-| Wide | 719/909 (79.10%) | 82/149 (55.03%) | 134/149 (89.93%) |
-| Scoop | 226/350 (64.57%) | 43/62 (69.35%) | 58/62 (93.55%) |
-| Bounce | 291/489 (59.51%) | 20/52 (38.46%) | 35/52 (67.31%) |
-| Beyond | — | 4/49 (8.16%) | 20/49 (40.82%) |
+| All | 15,725/16,626 (94.58%) | 4,535/4,898 (92.59%) | 4,674/4,898 (95.43%) |
+| On Target | 13,307/13,550 (98.21%) | 4,104/4,259 (96.36%) | 4,144/4,259 (97.30%) |
+| High | 765/849 (90.11%) | 223/292 (76.37%) | 232/292 (79.45%) |
+| Low | 417/479 (87.06%) | 67/92 (72.83%) | 77/92 (83.70%) |
+| Wide | 719/909 (79.10%) | 79/145 (54.48%) | 131/145 (90.34%) |
+| Scoop | 226/350 (64.57%) | 43/59 (72.88%) | 56/59 (94.92%) |
+| Bounce | 291/489 (59.51%) | 19/51 (37.25%) | 34/51 (66.67%) |
+| Beyond | — | 5/49 (10.20%) | 21/49 (42.86%) |
 
-Keeping the game’s mix of throws and applying the MLB out rate for each class gives 96.10%. Applying the game’s rates to the MLB mix gives 89.68%. This comparison does not adjust for how much time the runner had left.
+Keeping the game’s mix of throws and applying the MLB out rate for each class gives 96.14%. Applying the game’s rates to the MLB mix gives 90.14%. This comparison does not adjust for how much time the runner had left.
 
-The game counted 5,765 physical attempts from all positions. Of those, 802 came from other positions. The table lists 49 throws outside the area separately. The All row covers the other six rows.
+The game counted 5,747 physical attempts from all positions. Of those, 800 came from other positions. The table lists 49 throws outside the area separately. The All row covers the other six rows.
 
-At `350e245c`, the game was 2.58 percentage points below MLB. The earlier version at `95ac4945` produced 4,449 outs on 4,937 throws (90.12%). These are whole games. A different out early on can change the rest of an inning and the throws that follow.
+## What still costs outs
 
-Of 393 safe plays, 171 followed a direct catch. The defense recovered 26 outs after a miss. Even though the direct catch rate was 94.95%, the out rate was 92.00%. Comparing catches with MLB outs would hide the gap.
+On 30 of the 163 catches where the runner was safe, he reached first by pocket entry. On another 17 he arrived during the 25 ms of closure. On 50 he arrived less than 0.2 s after control. On 66 he arrived at least 0.2 s after control. These times use the runner’s first measured shoe contact. The split at 0.2 s is for diagnosis. It has no effect on the play.
 
-**Where to look next.** On high throws the game missed 79 catches. On wide throws it caught 134 but turned only 82 into outs. Of the 67 safe plays on wide throws, 52 followed a direct catch. Inspect where the supporting foot was at control and whether there was still time for a tag. The 160 safe plays on throws classed as on target include 64 direct catches and 55 rim strikes. This group includes low, descending balls that are above 1 ft at the perimeter but closer to the dirt at the glove.
+**Wide throws.** Of the 66 safe plays, 52 followed direct catches. On 31 of those, the first baseman had at least 0.2 s to get back or make a tag. That may still be too little time for the distance and direction he was moving. Watch these returns before changing how far the glove can reach.
+
+**High throws.** The receiver failed to control 60 of 292 direct throws. On the 69 safe plays, 38 balls missed, 20 hit the rim, one hit the receiver and ten were caught. A jump still needs two planted feet and a stationary start.
+
+**Routine throws.** Even the on-target class includes balls descending toward the dirt after they enter the 8 ft circle. Of the 155 safe plays, 59 were direct catches and 55 were rim strikes. Compare the ball height at the circle with the height when the mitt gets there.
+
+## What changed
+
+The first revision using the live read, deeper bend and first bounce (`95ac4945`) got 4,449 outs on 4,937 throws (90.12%). The wider stretch, earlier return and jump preparation (`350e245c`) got 4,521 on 4,914 (92.00%). The latest change gives the pivot room for a small shift of the hips and lets the player straighten his knees to reach overhead. High throws went from 201 outs on 291 to 223 on 292. Wide throws remained difficult.
+
+Earlier outs can change the rest of an inning. As a cross-check, 4,700 releases appeared in both of the last two sets with the same seed, pitch, throwing position, class, height and lateral miss at the report’s precision. On that subset the new footwork gained 37 outs and lost four. In 917 cases it put the shoe on first at control where it had previously been off or the catch had failed. In 27 the reverse happened. Matching these fields cannot guarantee identical motion or remove selection effects. Use the full samples for the rates.
 
 ## Sample
 
 - **MLB.** [Baseball Savant first-base receiving](https://baseballsavant.mlb.com/leaderboard/first-base-scoops-receiving), 2024 regular season. All 263 thrower downloads, bases empty, throws from second basemen, shortstops and third basemen. Include late throws. Use the published throw type and field-out flag. MLB records 15,725 outs in 16,626 opportunities. It doesn't supply an equivalent to the game's pocket-entry and closure test.
-- **Game.** The two standard sets of 300 games with average players and physical rules enabled. The final measurement used the games command’s Rust functions in a local driver with the same player settings and seed formula. The commands below run those functions with the regular CLI. Limit the comparison to the same three positions. The game measures the initial direct throw after a fair grounded ball with only a batter-runner. Include recovered outs and late throws. A direct catch requires a pocket entry followed by control. The game can record either a catch without an out or an out without a direct catch.
+- **Game.** Two standard sets of 300 games with average players, using the optional physical rules. The initial measurements used the games command’s Rust functions with extra logging of event times. The regular CLI now includes the times in its report. Limit the comparison to the same three positions. The game measures the initial direct throw after a fair grounded ball with only a batter-runner. Include recovered outs and late throws. A direct catch requires a pocket entry followed by control. The game can record either a catch without an out or an out without a direct catch.
 - **Limits.** The game and Savant have different players, parks, throw selection, runner margins and tracking methods. Savant sees throws that come near first. The game also reports throws outside the comparison. The two populations are close enough to locate weaknesses. A similar overall percentage alone cannot establish realistic fielding.
 
 ## Measuring a throw
@@ -37,7 +51,7 @@ For a throw that hits the ground before this circle, use the distance from first
 
 ## Reproduce
 
-Use a new folder for the reports. Each CSV contains one row per eligible release with the game seed, zero-based pitch, thrower's position, estimated class, height and signed lateral miss in metres, first player or mitt contact, direct control, bag contact at control and out at first. Reusing a CSV name fails. Combining overlapping samples also fails.
+Use a new folder for the reports. Each CSV contains one row per eligible release with the game seed, zero-based pitch, thrower's position, estimated class, height and signed lateral miss in metres, first player or mitt contact, direct control, bag contact at control and out at first. The columns `impact_s`, `control_s`, `runner_s`, `held_touch_s` and `tag_s` give the actual pitch-clock seconds. A blank means that event was absent. For example, an out can end the race before the runner touches. Reusing a CSV name fails. Combining overlapping samples also fails.
 
 ```sh
 work=$(mktemp -d)
