@@ -1,28 +1,49 @@
 # Who gets the force at second?
 
-> **Draft.** The 600-game counts are still running. Each `@@NAME@@` marks a number to fill in.
-
 **This study changes no play.** It shows how the game decides a force at second today, when the shortstop feeds the second baseman or the second baseman feeds the shortstop. It also recommends the first physical play to build there. It follows the [owner's decision on physical play](../PLAN.md#0-purpose). First base has its own work in [PR #1133](https://github.com/npatricksmith-oss/3d-baseball/pull/1133).
 
 ## Result
 
-@@RESULT@@
+- In 600 games the two men tried 809 forces with a throw to each other. They got 797 outs: 791 at the bag and 6 by a tag.
+- The 12 failures are 11 men who came off the bag and one feed that was not held. **No feed was late.** The closest out in each direction had 0.088 s to spare.
+- The game does not know if a foot was on the bag. It uses the distance from the middle of his body to the middle of the bag. Thus it can show that his body went past the bag, but not that his foot came off.
+- The first physical play to build is the shortstop's throw to the second baseman with two out and a runner on first only.
 
 ## Counts
 
-The sample is exhibitions 0–599, the same games that the viewer plays. It has @@PITCHES@@ pitches. A play counts if a fair ground ball (launch angle under 10°, no bunt) is fielded while the runner from first is forced to second. Each throw to second with that force active is one try.
+The sample is exhibitions 0–599, the same games that the viewer plays. It has 160,639 pitches. A play counts if a fair ground ball (launch angle under 10°, no bunt) is fielded while the runner from first is forced to second. Each throw to second with that force active is one try.
 
-@@TABLE@@
+| How the try ended | Shortstop to second baseman | Second baseman to shortstop |
+| --- | ---: | ---: |
+| Tries | 449 | 360 |
+| Out on the catch | 397 | 285 |
+| Out after a return to the bag | 47 | 62 |
+| Out on a tag | 0 | 6 |
+| Off the bag, runner safe | 5 | 6 |
+| Feed not held, runner safe | 0 | 1 |
+| Late feed | 0 | 0 |
+| **All outs** | **444 (98.9%)** | **353 (98.1%)** |
 
 - **Out on the catch.** His body was at the bag when he got the ball. The out came on the same tick.
 - **Out after a return.** He got the ball away from the bag, then came to it in time.
 - **Out on a tag.** He got the ball away from the bag and tagged the runner.
+- **Feed not held.** His glove error was too large.
 - **Off the bag.** He got the ball before the runner arrived. He was away from the bag and did not get back in time.
 - **Late feed.** The runner arrived before he got the ball.
 
-@@TABLE2@@
+| More about these tries | Shortstop to second baseman | Second baseman to shortstop |
+| --- | ---: | ---: |
+| With two out | 128 | 14 |
+| With two out and a runner on first only | 80 | 6 |
+| His body crossed the bag circle and was past it at the catch | 12 | 17 |
+| Median time to spare on an out | 0.48 s | 0.59 s |
+| Outs with less than 0.2 s to spare | 5 | 3 |
 
-Other feeds are not part of this study. They show that the game can make a late feed: @@OTHER@@
+The time to spare is approximate (see the next section). Before the throw, the thrower's own estimate of the chance of an out had a median above 99.9%. In nine tries of ten it was above 97%. He seldom starts a close play. That is one probable reason that no feed is late. [Issue #769](https://github.com/npatricksmith-oss/3d-baseball/issues/769) already follows forces at second that are too seldom.
+
+The man who fields the ball can also run to second himself. He got the out that way 130 times at shortstop and 70 times at second base. The report does not count a run that he gives up, so these are not success rates.
+
+Other feeds are not part of this study. They show that the game can make a late feed: all 15 late feeds in the sample came from outfielders, more than a second after the runner. The 91 throws back to second with no out in mind are not in any count.
 
 ## Where each fact comes from
 
@@ -46,9 +67,9 @@ The live play runs in ticks of 1/60 s in [`live.rs`](../sim/crates/bb_game/src/l
 
 Three details can change a close call:
 
-- **The bag is too big.** The bag is 45.7 cm square. The circle reaches 60 cm from its centre, and it uses his body, not his foot. In @@EDGE@@ of the @@OUTS@@ force outs, his body centre was outside the bag itself. That does not prove an error, because a foot can reach farther than the body centre. It proves that the game does not know.
+- **The bag is too big.** The bag is 45.7 cm square. The circle reaches 60 cm from its centre, and it uses his body, not his foot. In 218 of the 791 force outs, his body centre was outside the bag itself. That does not prove an error, because a foot can reach farther than the body centre. It proves that the game does not know.
 - **A tie goes to the fielder.** In one tick the game checks the holder before it moves the runners.
-- **The body is a point.** Arm length has no effect at second. In full games, arm length follows height, so two players of the same height cannot have different reach.
+- **The body is a point.** In 415 of the 808 catches, his body centre is within 1 cm of the centre of the bag. A real receiver keeps a foot at the edge. Arm length has no effect on the catch. In full games, arm length follows height, so two players of the same height cannot have different reach.
 
 ## Example plays
 
@@ -56,12 +77,13 @@ Each time is in seconds after bat contact. To see a play, run the command in [Ru
 
 | Play | Exhibition and pitch | What happened |
 | --- | --- | --- |
-| **Clean force** | 1, top 1, pitch 14 | Shortstop Cole Brown releases at 1.917. Second baseman Ramon Cruz has the ball at 2.417, with his body 14 cm from the centre of the bag. The runner is 6.2 m away. Out. |
-| **Closest force in the two directions** | @@CLOSE@@ |
+| **Clean force** | 1, top 1, pitch 14 | Shortstop Cole Brown releases at 1.917. Second baseman Ramon Cruz has the ball at 2.417, with his body 14 cm from the centre of the bag. The runner has 6.2 m left. Out. |
+| **Closest force in the two directions** | 350, top 3, pitch 60 | Shortstop Justin Collins releases at 2.417. Second baseman Jun-seo Oh has the ball at 3.083. The runner would arrive 0.088 s later. Out. In the other direction: 338, top 8, pitch 220, also 0.088 s. |
 | **Pulled off, runner safe** | 102, bottom 7, pitch 216 | The second baseman crosses the bag and goes past it. He has the ball at 3.633, with his body 1.48 m from the centre. He stays there. The runner touches second at 3.967. Safe, 0.33 s later. |
 | **Pulled off, runner safe** | 46, top 4, pitch 87 | The second baseman feeds from 4 m. The shortstop goes across the bag and has the ball at 3.217, 1.37 m from the centre. The runner touches at 3.500. Safe. |
+| **Feed not held, runner safe** | 553, bottom 2, pitch 43 | The second baseman feeds from 5 m. The ball meets the shortstop's try at 2.667 with an 8.0 cm glove error, more than the 6 cm limit. The ball gets away. The runner touches second at 3.583. |
 | **Pulled off, then a tag** | 96, top 4, pitch 85 | The shortstop has the ball at 2.917, 97 cm from the centre. He tags the runner at 3.500, then reaches the bag at 3.633. |
-| **Late feed** | None in the two directions | @@LATE@@ |
+| **Late feed** | None in the two directions | The nearest example is an outfield throw: 143, bottom 5, pitch 121. The runner touches second at 4.850. The ball gets there at 6.367. This is not the infield play that we want to study. |
 
 “Pulled off” here means that his **body** left the bag. The game cannot say when his foot did.
 
@@ -83,7 +105,7 @@ The failures are harder to count, because the play-by-play does not always name 
 | No error | 17 | 6 |
 | Another error, often a bobble before any throw | 74 | 38 |
 
-Thus about 2–6% of these tries fail in MLB, and some of these were not throws to second. @@COMPARE@@
+The first two rows are certain or probable bad feeds. They are 1.6% of the shortstop's tries and 1.2% of the second baseman's. With every row, the numbers are 6.4% and 4.0%, but some of those plays had no throw to second. The game fails on 1.1% of the shortstop's feeds and 1.9% of the second baseman's. **The rate is not clearly wrong. The kinds of failure are.** MLB has late feeds and feet that come off by inches. The game has bodies that stop a metre past the bag.
 
 **Six replay reviews, watched frame by frame.** I chose reviewed plays because their cameras show the feet. They are close plays and not a fair sample. I read the order of events from slow-motion video, so I give no times.
 
@@ -128,7 +150,7 @@ This is the smallest useful play:
 - It is the more common direction here and in MLB.
 - With two out, the force ends the inning. There is no relay to first to build or to judge.
 - One runner can be forced, so one race decides the play.
-- @@SMALL@@
+- The sample has 80 such tries in 600 games. All 80 are outs today, so a physical failure will be new and easy to see. Because 80 is few, the proof needs fixed throws as well as full games.
 
 Decide which plays qualify at release, as first base does. Do not look at how good the throw is.
 
@@ -166,7 +188,7 @@ Then check full games:
 From `sim/`. The [report](../sim/crates/bb_game/examples/second_base_force.rs) changes nothing in the game.
 
 ```sh
-# All counts. About nine minutes on four cores; use --games 40 for a quick look.
+# All counts. About eight minutes on four cores; use --games 40 for a quick look.
 cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 --games 600 --rows /tmp/second.jsonl
 
 # One play, with every fact and what the rules did with it.
@@ -178,6 +200,6 @@ cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 
 
 `--rows` writes one line for each try. Each time has its `basis` and its source. An unknown time is `null`. Pitch numbers start at 1, as in the viewer. To watch a game, run `npm run export -- 102 --whole-game` and then `npx vite` in `threejs/`, and choose “Pitch 216”.
 
-**Watching does not change the games.** @@VERIFY@@ The report also judges each play's facts again on a copy of the rules state, and the outs were the same in all of them. (The base named for a later tag is not compared, because the rules also use path samples that `facts` leaves out.)
+**Watching does not change the games.** All 600 games were played again with recording and traces off. Every fact, event, call, log and digest was the same. The report also judges each play's facts again on a copy of the rules state, and the outs were the same in all of them. (The base named for a later tag is not compared, because the rules also use path samples that `facts` leaves out.)
 
 **Limits of the counts.** These are simulated exhibition teams. The MLB numbers are for context and use a different definition of a try. The report repeats two private numbers from `live.rs` (the tick and the 60 cm circle). If those change, change the report.
