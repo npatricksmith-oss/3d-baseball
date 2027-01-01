@@ -8,7 +8,9 @@
 //! Leaves gameplay, rules, movement, saves, and recordings completely unchanged.
 
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::choice_trace::{Choice, OptionEstimate, capture_with_no_play};
+use bb_game::live::choice_trace::{
+    Choice, ControlSnap, DetailedTrace, OptionEstimate, capture_detailed,
+};
 use bb_game::park;
 use bb_game::play::{base_pos, home_positions};
 use bb_game::weather::Conditions;
@@ -25,11 +27,11 @@ use std::io::{BufWriter, Write};
 mod classify;
 
 use classify::{
-    BAG_SET_MPS, BAG_TOUCH_M, DP_SECOND_OUT_MIN_P, FeedCategory, PitcherMlbOutcome,
+    BAG_SET_MPS, BAG_TOUCH_M, DP_SECOND_OUT_MIN_P, FeedCategory, PitcherMlbOutcome, RunnerFate3B,
     ThirdRejectionReason, best_third_option, chosen_option, classify_feed_category,
     classify_feed_reception, classify_holder_decisions, classify_pitcher_mlb_throw,
-    classify_receiver_post_control, classify_third_rejection, cli_first_seed, horiz_dist,
-    is_no_play_action,
+    classify_receiver_post_control, classify_runner_fate_3b, classify_third_rejection,
+    cli_first_seed, find_control_snap, horiz_dist, is_no_play_action,
 };
 
 /// Standard ground-ball launch angle cutoff matching `dp_probe.rs` and `gb_hit_probe.rs`.
@@ -192,8 +194,9 @@ fn actor_pos_at(track: &[(f64, Vec3)], t: f64) -> Option<Vec3> {
     }
 }
 
-/// Finite-difference horizontal velocity from recorded 60 Hz actor track immediately
-/// preceding `t` (backward difference over the step ending at/before `t`).
+/// Finite-difference horizontal velocity from recorded actor track immediately
+/// preceding `t` (used only for pre-release / post-touch replay context; control
+/// measurements use pre-move `ControlSnap`).
 fn actor_vel_before(track: &[(f64, Vec3)], t: f64) -> Option<Vec3> {
     if track.len() < 2 {
         return None;
@@ -288,10 +291,16 @@ struct FeedBucketStats {
     total: u64,
     by_thrower: BTreeMap<&'static str, u64>,
     by_receiver: BTreeMap<&'static str, u64>,
+    targets_r2: u64,
+    targets_r1: u64,
+    targets_other: u64,
     planned_never_got_ball: u64,
+    /// Outs at 3B attributed to the SELECTED/TARGETED runner of the throw.
     outs_at_3b: u64,
     force_outs_at_3b: u64,
     tag_outs_at_3b: u64,
+    outs_on_r2_at_3b: u64,
+    outs_on_r1_at_3b: u64,
     late: u64,
     missed_or_dropped: u64,
     pulled_off_bag: u64,
@@ -299,8 +308,11 @@ struct FeedBucketStats {
     receiver_set_at_control: u64,
     receiver_moving_at_control: u64,
     receiver_off_bag_at_control: u64,
+    missing_control_snap: u64,
     abandoned_to_jog_in: u64,
     abandoned_off_bag_to_jog_in: u64,
+    temp_jog_then_return: u64,
+    post_ctrl_unknown: u64,
     lf_backed_up: u64,
     r2_scored: u64,
     dp: u64,
@@ -317,10 +329,15 @@ impl FeedBucketStats {
         for (k, v) in other.by_receiver {
             *self.by_receiver.entry(k).or_default() += v;
         }
+        self.targets_r2 += other.targets_r2;
+        self.targets_r1 += other.targets_r1;
+        self.targets_other += other.targets_other;
         self.planned_never_got_ball += other.planned_never_got_ball;
         self.outs_at_3b += other.outs_at_3b;
         self.force_outs_at_3b += other.force_outs_at_3b;
         self.tag_outs_at_3b += other.tag_outs_at_3b;
+        self.outs_on_r2_at_3b += other.outs_on_r2_at_3b;
+        self.outs_on_r1_at_3b += other.outs_on_r1_at_3b;
         self.late += other.late;
         self.missed_or_dropped += other.missed_or_dropped;
         self.pulled_off_bag += other.pulled_off_bag;
@@ -328,8 +345,11 @@ impl FeedBucketStats {
         self.receiver_set_at_control += other.receiver_set_at_control;
         self.receiver_moving_at_control += other.receiver_moving_at_control;
         self.receiver_off_bag_at_control += other.receiver_off_bag_at_control;
+        self.missing_control_snap += other.missing_control_snap;
         self.abandoned_to_jog_in += other.abandoned_to_jog_in;
         self.abandoned_off_bag_to_jog_in += other.abandoned_off_bag_to_jog_in;
+        self.temp_jog_then_return += other.temp_jog_then_return;
+        self.post_ctrl_unknown += other.post_ctrl_unknown;
         self.lf_backed_up += other.lf_backed_up;
         self.r2_scored += other.r2_scored;
         self.dp += other.dp;
@@ -401,7 +421,7 @@ struct StudyStats {
     elsewhere_3b_eval_lost_to_higher_value: u64,
     elsewhere_3b_eval_below_gate: u64,
     elsewhere_3b_no_choice_logged: u64,
-    // Cross-cutting events
+    // Cross-cutting events (strictly attributed by runner and base)
     force_removed_before_3b_play: u64,
     force_removed_step_on_3b_no_out: u64,
     force_removed_tag_at_3b: u64,
@@ -410,7 +430,10 @@ struct StudyStats {
     first_fielder_barehand: u64,
     r2_forced_out_at_3b: u64,
     r2_tagged_out_at_3b: u64,
-    r2_safe_at_3b_or_beyond: u64,
+    r2_out_other_base_tag: u64,
+    r2_out_other_base_force: u64,
+    r2_safe_reached_3b_or_beyond: u64,
+    r2_no_retirement_no_3b_touch: u64,
     r2_scored_total: u64,
     // Candidate plays for Nathan to reopen
     examples: BTreeMap<String, Vec<String>>,
@@ -442,12 +465,13 @@ fn analyze_eligible(
     inning: u8,
     half: Half,
     step: &PitchStep,
-    choices: &[Choice],
+    trace: &DetailedTrace,
     game: &Game,
     bunt: bool,
     stats: &mut StudyStats,
     inspect_print: bool,
 ) -> Value {
+    let choices = &trace.choices;
     let bag3 = base_pos(3);
     let runners = step.viz.delivery.runners;
     let r1_id = runners[0].expect("1B occupied");
@@ -547,16 +571,20 @@ fn analyze_eligible(
         }
     }
 
-    // Collect key facts for third base and runners.
-    let r2_touch_3 = step.facts.iter().find_map(|f| match *f {
-        Input::BaseTouched {
-            t,
-            agent,
-            base: 3,
-            holding_ball: false,
-        } if agent == r2_id => Some(t),
-        _ => None,
-    });
+    // Collect key facts for third base and runners (strictly attributed by runner and base).
+    let runner_touch_base = |rid: u16, base_num: u8| -> Option<f64> {
+        step.facts.iter().find_map(|f| match *f {
+            Input::BaseTouched {
+                t,
+                agent,
+                base,
+                holding_ball: false,
+            } if agent == rid && base == base_num => Some(t),
+            _ => None,
+        })
+    };
+    let r2_touch_3 = runner_touch_base(r2_id, 3);
+    let r2_touch_4 = runner_touch_base(r2_id, 4);
     let r2_scored = step
         .rules_events
         .iter()
@@ -565,10 +593,13 @@ fn analyze_eligible(
         stats.r2_scored_total += 1;
     }
 
-    let r2_out_event = step.rules_events.iter().find_map(|e| match *e {
-        Event::RunnerOut { runner, base, kind } if runner == r2_id => Some((base, kind)),
-        _ => None,
-    });
+    let runner_out_event = |rid: u16| -> Option<(u8, OutKind)> {
+        step.rules_events.iter().find_map(|e| match *e {
+            Event::RunnerOut { runner, base, kind } if runner == rid => Some((base, kind)),
+            _ => None,
+        })
+    };
+    let r2_out_event = runner_out_event(r2_id);
     let r2_out_call = step.calls.iter().find(|c| c.runner == r2_id).copied();
 
     // Force status timeline for r2:
@@ -609,6 +640,16 @@ fn analyze_eligible(
         })
         .collect();
 
+    // Only attribute a tag on R2 to third base when the rules credited an out at base 3
+    // (or when R2 was not retired at another base like 2B, e.g. 16/227 and 1000003292/135).
+    let r2_tag_at_3b_t = match r2_out_event {
+        Some((3, OutKind::Tag)) => r2_out_call
+            .filter(|c| c.base == 3)
+            .map(|c| c.t_out)
+            .or_else(|| tags_on_r2.first().map(|x| x.0)),
+        _ => None,
+    };
+
     let releases: Vec<(f64, u16, ReleaseKind)> = step
         .facts
         .iter()
@@ -635,19 +676,24 @@ fn analyze_eligible(
         .filter(|e| matches!(e, Event::RunnerOut { .. }))
         .count() as u8;
 
-    match r2_out_event {
-        Some((3, OutKind::Force)) => stats.r2_forced_out_at_3b += 1,
-        Some((3, OutKind::Tag)) => stats.r2_tagged_out_at_3b += 1,
-        None => stats.r2_safe_at_3b_or_beyond += 1,
-        _ => {}
+    let r2_fate = classify_runner_fate_3b(r2_out_event, r2_touch_3, r2_touch_4, r2_scored);
+    match r2_fate {
+        RunnerFate3B::ForcedOutAt3B => stats.r2_forced_out_at_3b += 1,
+        RunnerFate3B::TaggedOutAt3B => stats.r2_tagged_out_at_3b += 1,
+        RunnerFate3B::OutOtherBase {
+            kind: OutKind::Tag, ..
+        } => stats.r2_out_other_base_tag += 1,
+        RunnerFate3B::OutOtherBase { .. } => stats.r2_out_other_base_force += 1,
+        RunnerFate3B::SafeReached3BOrBeyond => stats.r2_safe_reached_3b_or_beyond += 1,
+        RunnerFate3B::NoRetirementNo3BTouch => stats.r2_no_retirement_no_3b_touch += 1,
     }
 
-    // Detect whether force was removed before a third-base touch/tag/throw arrival.
+    // Detect whether force was removed before a third-base touch or third-base tag on R2.
     let first_3b_event_t = fielder_touches_3
         .first()
         .map(|x| x.0)
         .into_iter()
-        .chain(tags_on_r2.first().map(|x| x.0))
+        .chain(r2_tag_at_3b_t)
         .min_by(f64::total_cmp);
     let force_removed_before_3b = match (trailing_out_t, first_3b_event_t) {
         (Some((t_trail, _, _)), Some(t_3b)) => t_trail < t_3b - 1e-9,
@@ -655,10 +701,10 @@ fn analyze_eligible(
     };
     if force_removed_before_3b {
         stats.force_removed_before_3b_play += 1;
-        if !fielder_touches_3.is_empty() && r2_out_event.is_none() {
+        if !fielder_touches_3.is_empty() && !matches!(r2_out_event, Some((3, _))) {
             stats.force_removed_step_on_3b_no_out += 1;
         }
-        if matches!(r2_out_event, Some((_, OutKind::Tag))) {
+        if matches!(r2_out_event, Some((3, OutKind::Tag))) {
             stats.force_removed_tag_at_3b += 1;
         }
     }
@@ -867,6 +913,27 @@ fn analyze_eligible(
             bucket.total += 1;
             *bucket.by_thrower.entry(thrower_pos).or_default() += 1;
 
+            // Attribute outcome to the SELECTED/TARGETED runner while keeping R2's fate separate.
+            let target_runner = opt.map(|o| o.runner);
+            let target_label = match target_runner {
+                Some(id) if id == r2_id => {
+                    bucket.targets_r2 += 1;
+                    "R2"
+                }
+                Some(id) if id == r1_id => {
+                    bucket.targets_r1 += 1;
+                    "R1"
+                }
+                _ => {
+                    bucket.targets_other += 1;
+                    "other"
+                }
+            };
+            let target_id = target_runner.unwrap_or(r2_id);
+            let target_out_event = runner_out_event(target_id);
+            let target_out_call = step.calls.iter().find(|cl| cl.runner == target_id).copied();
+            let target_touch_3 = runner_touch_base(target_id, 3);
+
             let planned_receiver = opt.and_then(|o| o.receiver);
             let est_margin = opt.map(|o| o.runner_at - o.ball_at);
             if let Some(m) = est_margin {
@@ -902,8 +969,7 @@ fn analyze_eligible(
                 bucket.lf_backed_up += 1;
             }
 
-            // Track the covering fielder's position at release (prefer actual bag receiver,
-            // fall back to planned receiver only for pre-catch tracking).
+            // Pre-release approach context (replay track only; never used for control instant).
             let cover_track = actual_receiver
                 .or(planned_receiver)
                 .and_then(|id| actor_track(step, id));
@@ -914,13 +980,17 @@ fn analyze_eligible(
                 .and_then(|tr| cover_track.and_then(|trk| actor_vel_before(trk, tr)))
                 .map(|v| v.norm());
 
+            // Exact pre-move receiver and ball coordinates captured at the instant of GloveSecured.
             let rec_control = reception.bag_control;
-            let rec_track = actual_receiver.and_then(|id| actor_track(step, id));
-            let rec_pos_at_control =
-                rec_control.and_then(|(tc, _)| rec_track.and_then(|trk| actor_pos_at(trk, tc)));
+            let ctrl_snap: Option<&ControlSnap> = match (actual_receiver, rec_control) {
+                (Some(rid), Some((tc, _))) => find_control_snap(&trace.controls, rid, tc),
+                _ => None,
+            };
+            let rec_pos_at_control = ctrl_snap.map(|s| Vec3::new(s.pos[0], s.pos[1], s.pos[2]));
+            let rec_vel_at_control = ctrl_snap.map(|s| Vec3::new(s.vel[0], s.vel[1], 0.0));
+            let ball_pos_at_control =
+                ctrl_snap.map(|s| Vec3::new(s.ball_pos[0], s.ball_pos[1], s.ball_pos[2]));
             let rec_dist_at_control = rec_pos_at_control.map(|p| horiz_dist(p, bag3));
-            let rec_vel_at_control =
-                rec_control.and_then(|(tc, _)| rec_track.and_then(|trk| actor_vel_before(trk, tc)));
             let rec_speed_at_control = rec_vel_at_control.map(|v| v.norm());
             let rec_vel_toward_3b_at_control = match (rec_pos_at_control, rec_vel_at_control) {
                 (Some(p), Some(v)) => {
@@ -934,18 +1004,38 @@ fn analyze_eligible(
                 }
                 _ => None,
             };
+            let target_tag_gate =
+                ctrl_snap.and_then(|s| s.tag_gates.iter().find(|g| g.runner == target_id).cloned());
 
-            // Post-control holder decisions for the bag receiver (now reproducible via capture_with_no_play).
-            let rec_post_choices: Vec<&Choice> = match (actual_receiver, rec_control) {
-                (Some(rid), Some((tc, _))) => choices
+            // Bound post-control decision trace to the SAME possession (`possession == t_ctrl`)
+            // and stop at the earliest of targeted runner arrival, receiver throw release, or retirement.
+            let receiver_next_release = match (actual_receiver, rec_control) {
+                (Some(rid), Some((tc, _))) => releases
                     .iter()
-                    .filter(|ch| ch.action != "decide" && ch.holder == rid && ch.t >= tc - 1e-6)
-                    .collect(),
-                _ => Vec::new(),
+                    .find(|(t, f, _)| *f == rid && *t >= tc - 1e-6)
+                    .map(|x| x.0),
+                _ => None,
             };
-            let post_ctrl = classify_receiver_post_control(&rec_post_choices);
+            let post_ctrl_bound = [
+                target_touch_3,
+                receiver_next_release,
+                target_out_call.map(|cl| cl.t_out),
+            ]
+            .into_iter()
+            .flatten()
+            .min_by(f64::total_cmp);
 
-            // Was receiver on bag earlier (between release and control) and then pulled off?
+            let post_ctrl = match (actual_receiver, rec_control) {
+                (Some(rid), Some((tc, _))) => Some(classify_receiver_post_control(
+                    choices,
+                    rid,
+                    tc,
+                    post_ctrl_bound,
+                )),
+                _ => None,
+            };
+
+            let rec_track = actual_receiver.and_then(|id| actor_track(step, id));
             let was_on_bag_before_control = match (t_release, rec_control, rec_track) {
                 (Some(tr), Some((tc, _)), Some(trk)) => trk.iter().any(|(t, p)| {
                     *t >= tr - 1e-6 && *t < tc - 0.03 && horiz_dist(*p, bag3) < BAG_TOUCH_M
@@ -962,22 +1052,31 @@ fn analyze_eligible(
                     .map(|x| x.0)
             });
 
-            let out_at_3b = matches!(r2_out_event, Some((3, _)));
+            let target_out_at_3b = matches!(target_out_event, Some((3, _)));
             if rec_control.is_none() {
                 bucket.missed_or_dropped += 1;
             } else {
-                if off_bag_at_control {
+                if ctrl_snap.is_none() {
+                    bucket.missing_control_snap += 1;
+                } else if off_bag_at_control {
                     bucket.receiver_off_bag_at_control += 1;
                 } else if rec_speed_at_control.is_some_and(|s| s <= BAG_SET_MPS) {
                     bucket.receiver_set_at_control += 1;
                 } else {
                     bucket.receiver_moving_at_control += 1;
                 }
-                if !out_at_3b && post_ctrl.abandoned_to_jog_in {
-                    bucket.abandoned_to_jog_in += 1;
-                    if off_bag_at_control {
-                        bucket.abandoned_off_bag_to_jog_in += 1;
+                match post_ctrl {
+                    Some(pc) if !pc.trace_observed => bucket.post_ctrl_unknown += 1,
+                    Some(pc) if !target_out_at_3b && pc.abandoned_to_jog_in => {
+                        bucket.abandoned_to_jog_in += 1;
+                        if off_bag_at_control {
+                            bucket.abandoned_off_bag_to_jog_in += 1;
+                        }
                     }
+                    Some(pc) if pc.temp_jog_then_return => {
+                        bucket.temp_jog_then_return += 1;
+                    }
+                    _ => {}
                 }
             }
             if pulled_off {
@@ -987,12 +1086,17 @@ fn analyze_eligible(
                 }
             }
 
-            if out_at_3b {
+            if target_out_at_3b {
                 bucket.outs_at_3b += 1;
-                match r2_out_event {
+                match target_out_event {
                     Some((3, OutKind::Force)) => bucket.force_outs_at_3b += 1,
                     Some((3, OutKind::Tag)) => bucket.tag_outs_at_3b += 1,
                     _ => {}
+                }
+                if target_id == r2_id {
+                    bucket.outs_on_r2_at_3b += 1;
+                } else if target_id == r1_id {
+                    bucket.outs_on_r1_at_3b += 1;
                 }
                 if total_outs_on_play >= 2 {
                     bucket.dp += 1;
@@ -1004,9 +1108,11 @@ fn analyze_eligible(
                 bucket.r2_scored += 1;
             }
 
-            let actual_margin = match (r2_touch_3, touch_3b) {
+            let actual_margin = match (target_touch_3, touch_3b) {
                 (Some(tr), Some(tf)) => Some(tr - tf),
-                _ => r2_out_call.filter(|c| c.base == 3).map(|c| c.margin_s),
+                _ => target_out_call
+                    .filter(|cl| cl.base == 3)
+                    .map(|cl| cl.margin_s),
             };
             if let Some(m) = actual_margin
                 && m.is_finite()
@@ -1015,7 +1121,7 @@ fn analyze_eligible(
             }
 
             let tag_str = format!(
-                "seed {} play {} ({} {}, {} out): {}->{} [{}] est_margin={:+.3}s, rec_dist_rel={:?}, rec_dist_ctrl={:?}, rec_spd_ctrl={:?}, v_to3={:?}, pulled={}, post={:?}, ctrl={:?}, touch3={:?}, r2_touch3={:?}, r2_out={:?}, lf_backup={}",
+                "seed {} play {} ({} {}, {} out): {}->{} [{} target={}] est_margin={:+.3}s, rec_dist_rel={:?}, rec_dist_ctrl={:?}, rec_spd_ctrl={:?}, v_to3={:?}, pulled={}, post={:?}, ctrl={:?}, touch3={:?}, target_touch3={:?}, target_out={:?}, r2_out={:?}, lf_backup={}",
                 seed,
                 step.play,
                 half_str(half),
@@ -1024,28 +1130,30 @@ fn analyze_eligible(
                 thrower_pos,
                 receiver_pos,
                 feed_category.as_str(),
+                target_label,
                 est_margin.unwrap_or(f64::NAN),
                 rec_dist_at_release.map(|d| format!("{d:.2}m")),
-                rec_dist_at_control.map(|d| format!("{d:.2}m")),
+                rec_dist_at_control.map(|d| format!("{d:.3}m")),
                 rec_speed_at_control.map(|s| format!("{s:.2}m/s")),
                 rec_vel_toward_3b_at_control.map(|v| format!("{v:+.2}m/s")),
                 pulled_off,
-                post_ctrl.first_action,
+                post_ctrl.and_then(|pc| pc.first_action),
                 rec_control.map(|(t, _)| format!("{t:.3}s")),
                 touch_3b.map(|t| format!("{t:.3}s")),
-                r2_touch_3.map(|t| format!("{t:.3}s")),
+                target_touch_3.map(|t| format!("{t:.3}s")),
+                target_out_event,
                 r2_out_event,
                 lf_backed_up,
             );
             if feed_category == FeedCategory::GenuineInfieldForce
-                && out_at_3b
+                && target_out_at_3b
                 && matches!(thrower_pos, "SS" | "P")
                 && !pulled_off
             {
                 push_example(&mut stats.examples, "clean_feed_force", tag_str.clone());
             }
             if feed_category == FeedCategory::GenuineInfieldForce
-                && !out_at_3b
+                && !target_out_at_3b
                 && rec_control.is_some()
             {
                 push_example(&mut stats.examples, "late_feed_3b", tag_str.clone());
@@ -1063,6 +1171,8 @@ fn analyze_eligible(
             group_detail = json!({
                 "feed_category": feed_category.as_str(),
                 "thrower_pos": thrower_pos,
+                "target_runner_id": target_id,
+                "target_runner_role": target_label,
                 "planned_receiver_pos": planned_receiver.map(|id| pos_label(fielder_pos_num(id))),
                 "actual_receiver_pos": receiver_pos,
                 "est_margin_s": est_margin,
@@ -1074,24 +1184,40 @@ fn analyze_eligible(
                 "rec_dist_at_release_m": rec_dist_at_release,
                 "rec_speed_at_release_mps": rec_speed_at_release,
                 "control_s": rec_control.map(|(t, _)| t),
+                "control_source": if ctrl_snap.is_some() { "pre_move_control_snap" } else { "none_or_missing" },
+                "rec_pos_at_control_m": rec_pos_at_control.map(|p| p.to_array()),
+                "ball_pos_at_control_m": ball_pos_at_control.map(|p| p.to_array()),
                 "rec_dist_at_control_m": rec_dist_at_control,
                 "rec_speed_at_control_mps": rec_speed_at_control,
                 "rec_vel_toward_3b_at_control_mps": rec_vel_toward_3b_at_control,
                 "pulled_off_bag": pulled_off,
-                "post_control": {
-                    "first_action": post_ctrl.first_action,
-                    "abandoned_to_jog_in": post_ctrl.abandoned_to_jog_in,
-                    "jog_in_at_s": post_ctrl.jog_in_at,
-                    "carry_to_3b": post_ctrl.carry_to_3b,
-                    "threw_base": post_ctrl.threw_base,
-                    "rejected_3b_carry_margin_s": post_ctrl.rejected_3b_carry.map(|x| x.0),
-                    "rejected_3b_carry_p_out": post_ctrl.rejected_3b_carry.and_then(|x| x.1),
-                    "rejected_3b_tag_margin_s": post_ctrl.rejected_3b_tag.map(|x| x.0),
-                    "rejected_3b_tag_p_out": post_ctrl.rejected_3b_tag.and_then(|x| x.1),
-                },
+                "target_tag_gate": target_tag_gate.map(|g| json!({
+                    "runner": g.runner,
+                    "on_base": g.on_base,
+                    "catch_to_tag_s": g.catch_to_tag_s,
+                    "tag_s": g.tag_s,
+                    "tag_ready_at_s": g.tag_ready_at,
+                    "tag_reach_m": g.tag_reach_m,
+                    "tag_dist_m": g.tag_dist_m,
+                })),
+                "post_control_bound_s": post_ctrl_bound,
+                "post_control": post_ctrl.map(|pc| json!({
+                    "trace_observed": pc.trace_observed,
+                    "first_action": pc.first_action,
+                    "abandoned_to_jog_in": pc.abandoned_to_jog_in,
+                    "temp_jog_then_return": pc.temp_jog_then_return,
+                    "jog_in_at_s": pc.jog_in_at,
+                    "carry_to_3b": pc.carry_to_3b,
+                    "threw_base": pc.threw_base,
+                    "rejected_3b_carry_margin_s": pc.rejected_3b_carry.map(|x| x.0),
+                    "rejected_3b_carry_p_out": pc.rejected_3b_carry.and_then(|x| x.1),
+                })),
                 "touch_3b_s": touch_3b,
+                "target_touch_3b_s": target_touch_3,
+                "target_out_at_3b": target_out_at_3b,
+                "target_out_event": target_out_event.map(|(b, k)| json!({"base": b, "kind": format!("{k:?}")})),
+                "r2_out_event": r2_out_event.map(|(b, k)| json!({"base": b, "kind": format!("{k:?}")})),
                 "lf_backed_up": lf_backed_up,
-                "out_at_3b": out_at_3b,
                 "first_secure_s": t_sec,
             });
         }
@@ -1640,10 +1766,16 @@ fn print_feed_bucket(title: &str, b: &mut FeedBucketStats) {
     println!("    By thrower:          {:?}", b.by_thrower);
     println!("    By receiver (at bag): {:?}", b.by_receiver);
     println!(
-        "    Outcomes: outs_at_3B={} (force={}, tag={}), late={}, missed/dropped={}, planned_never_got_ball={}, DPs={}, LF_backed_up={}, R2_scored={}",
+        "    Targeted runner:     R2={}, R1={}, other={}",
+        b.targets_r2, b.targets_r1, b.targets_other
+    );
+    println!(
+        "    Outcomes (targeted runner): outs_at_3B={} (force={}, tag={}; on_R2={}, on_R1={}), late={}, missed/dropped={}, planned_never_got_ball={}, DPs={}, LF_backed_up={}, R2_scored={}",
         b.outs_at_3b,
         b.force_outs_at_3b,
         b.tag_outs_at_3b,
+        b.outs_on_r2_at_3b,
+        b.outs_on_r1_at_3b,
         b.late,
         b.missed_or_dropped,
         b.planned_never_got_ball,
@@ -1652,14 +1784,17 @@ fn print_feed_bucket(title: &str, b: &mut FeedBucketStats) {
         b.r2_scored
     );
     println!(
-        "    Receiver at control: set_on_bag={}, moving_on_bag={}, off_bag={}; pulled_off_bag={} (returned={}); abandoned_to_jog_in={} (off_bag={})",
+        "    Receiver at control (pre-move snap): set_on_bag={}, moving_on_bag={}, off_bag={}, missing_snap={}; pulled_off_bag={} (returned={}); abandoned_to_jog_in={} (off_bag={}), temp_jog_then_return={}, post_ctrl_unknown={}",
         b.receiver_set_at_control,
         b.receiver_moving_at_control,
         b.receiver_off_bag_at_control,
+        b.missing_control_snap,
         b.pulled_off_bag,
         b.pulled_and_returned,
         b.abandoned_to_jog_in,
-        b.abandoned_off_bag_to_jog_in
+        b.abandoned_off_bag_to_jog_in,
+        b.temp_jog_then_return,
+        b.post_ctrl_unknown
     );
     if let Some((min, q25, med, q75, max)) = quantiles(&mut b.est_margins) {
         println!(
@@ -1865,10 +2000,13 @@ fn print_summary(args: &Args, stats: &mut StudyStats, verified_games: u64) {
 
     println!("\n6. Cross-Cutting Events (all eligible 1B & 2B fair grounders)");
     println!(
-        "  R2 outcomes: forced_out_3B={}, tagged_out_3B={}, safe_at_3B_or_beyond={}, scored={}",
+        "  R2 outcomes: forced_out_3B={}, tagged_out_3B={}, out_other_base=(tag={}, force={}), safe_reached_3B_or_beyond={}, no_retirement_no_3B_touch={}, scored={}",
         stats.r2_forced_out_at_3b,
         stats.r2_tagged_out_at_3b,
-        stats.r2_safe_at_3b_or_beyond,
+        stats.r2_out_other_base_tag,
+        stats.r2_out_other_base_force,
+        stats.r2_safe_reached_3b_or_beyond,
+        stats.r2_no_retirement_no_3b_touch,
         stats.r2_scored_total
     );
     println!(
@@ -1973,7 +2111,10 @@ impl StudyStats {
         self.first_fielder_barehand += other.first_fielder_barehand;
         self.r2_forced_out_at_3b += other.r2_forced_out_at_3b;
         self.r2_tagged_out_at_3b += other.r2_tagged_out_at_3b;
-        self.r2_safe_at_3b_or_beyond += other.r2_safe_at_3b_or_beyond;
+        self.r2_out_other_base_tag += other.r2_out_other_base_tag;
+        self.r2_out_other_base_force += other.r2_out_other_base_force;
+        self.r2_safe_reached_3b_or_beyond += other.r2_safe_reached_3b_or_beyond;
+        self.r2_no_retirement_no_3b_touch += other.r2_no_retirement_no_3b_touch;
         self.r2_scored_total += other.r2_scored_total;
 
         for (k, vs) in other.examples {
@@ -1996,7 +2137,7 @@ fn run_game_collect(
     let mut half = Half::Top;
 
     loop {
-        let (step, choices) = capture_with_no_play(|| g.step_pitch());
+        let (step, trace) = capture_detailed(|| g.step_pitch());
         let Some(step) = step else { break };
 
         for e in &step.rules_events {
@@ -2108,7 +2249,7 @@ fn run_game_collect(
 
         let do_inspect = inspect_play == Some(step.play);
         let row = analyze_eligible(
-            seed, inning, half, &step, &choices, &g, bunt, stats, do_inspect,
+            seed, inning, half, &step, &trace, &g, bunt, stats, do_inspect,
         );
         if let Some(buf) = rows.as_mut() {
             buf.push(row);

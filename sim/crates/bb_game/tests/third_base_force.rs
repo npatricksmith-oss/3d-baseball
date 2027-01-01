@@ -6,12 +6,15 @@
 //! `record = true` and `choice_trace::capture` leaves results byte-for-byte unchanged.
 
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::choice_trace::{Choice, OptionEstimate, capture, capture_with_no_play};
+use bb_game::live::choice_trace::{
+    Choice, OptionEstimate, capture, capture_detailed, capture_with_no_play,
+};
 use bb_game::park;
 use bb_game::play::base_pos;
 use bb_game::weather::Conditions;
 use bb_league::exhibition::exhibition;
 use bb_math::Vec3;
+use bb_physics::flight::{BallState, Knot, Trajectory};
 use bb_rules::{DeadBall, Event, Input, OutKind, Touch};
 
 #[path = "../examples/third_base_force/classify.rs"]
@@ -21,10 +24,11 @@ mod classify;
 mod physical_model;
 
 use classify::{
-    FeedCategory, PitcherMlbOutcome, ThirdRejectionReason, best_third_option, chosen_option,
-    classify_feed_category, classify_feed_reception, classify_holder_decisions,
-    classify_pitcher_mlb_throw, classify_receiver_post_control, classify_third_rejection,
-    cli_first_seed, is_no_play_action,
+    FeedCategory, PitcherMlbOutcome, RunnerFate3B, SlideTimingAtControl, ThirdRejectionReason,
+    best_third_option, chosen_option, classify_feed_category, classify_feed_reception,
+    classify_holder_decisions, classify_pitcher_mlb_throw, classify_receiver_post_control,
+    classify_runner_fate_3b, classify_slide_timing_at_control, classify_third_rejection,
+    classify_throw_zone_aligned, cli_first_seed, find_control_snap, is_no_play_action,
 };
 use physical_model::{
     BAG_AXIS_TO_2B, SlideStyle, ThrowClass3B, audit_off_bag_return_3b, classify_throw_3b,
@@ -744,10 +748,13 @@ fn classify_receiver_post_control_detects_abandoned_jog_in_vs_carry_return() {
     rejected_carry.runner_at = 3.60;
     rejected_carry.ball_at = 3.83;
 
-    // Immediate abandon to jog_in on control tick.
-    let jog = synthetic_choice(3.415, id_3b, "jog_in", 0, vec![rejected_carry], None);
-    let p1 = classify_receiver_post_control(&[&jog]);
+    // 1. Immediate abandon to jog_in on control tick (same possession, bounded by R2 arrival).
+    let mut jog = synthetic_choice(3.415, id_3b, "jog_in", 0, vec![rejected_carry], None);
+    jog.possession = 3.415;
+    let p1 = classify_receiver_post_control(&[jog.clone()], id_3b, 3.415, Some(3.548));
+    assert!(p1.trace_observed);
     assert!(p1.abandoned_to_jog_in);
+    assert!(!p1.temp_jog_then_return);
     assert_eq!(p1.first_action, Some("jog_in"));
     assert_eq!(p1.jog_in_at, Some(3.415));
     assert!(!p1.carry_to_3b);
@@ -755,21 +762,46 @@ fn classify_receiver_post_control_detects_abandoned_jog_in_vs_carry_return() {
     assert!((m - (-0.23)).abs() < 1e-6);
     assert_eq!(p_out, Some(0.03));
 
-    // Active carry return to 3B followed later (after the out) by run_on and jog_in.
-    let carry = synthetic_choice(3.114, id_3b, "carry", 3, Vec::new(), None);
-    let run_on = synthetic_choice(3.631, id_3b, "run_on", 0, Vec::new(), None);
-    let late_jog = synthetic_choice(4.664, id_3b, "jog_in", 0, Vec::new(), None);
-    let p2 = classify_receiver_post_control(&[&carry, &run_on, &late_jog]);
+    // 2. Active carry return to 3B followed later (after the out bound) by run_on and jog_in.
+    let mut carry = synthetic_choice(3.114, id_3b, "carry", 3, Vec::new(), None);
+    carry.possession = 3.114;
+    let mut run_on = synthetic_choice(3.631, id_3b, "run_on", 0, Vec::new(), None);
+    run_on.possession = 3.114;
+    let mut late_jog = synthetic_choice(4.664, id_3b, "jog_in", 0, Vec::new(), None);
+    late_jog.possession = 3.114;
+    let p2 = classify_receiver_post_control(&[carry, run_on, late_jog], id_3b, 3.114, Some(3.631));
+    assert!(p2.trace_observed);
     assert!(!p2.abandoned_to_jog_in);
+    assert!(!p2.temp_jog_then_return);
     assert_eq!(p2.first_action, Some("carry"));
     assert!(p2.carry_to_3b);
+    assert_eq!(p2.jog_in_at, None);
+
+    // 3. Temporary jog followed by a carry return BEFORE the bound is NOT abandonment.
+    let mut temp_jog = synthetic_choice(3.200, id_3b, "jog_in", 0, Vec::new(), None);
+    temp_jog.possession = 3.200;
+    let mut resumed_carry = synthetic_choice(3.250, id_3b, "carry", 3, Vec::new(), None);
+    resumed_carry.possession = 3.200;
+    let p3 = classify_receiver_post_control(&[temp_jog, resumed_carry], id_3b, 3.200, Some(3.500));
+    assert!(p3.trace_observed);
+    assert!(!p3.abandoned_to_jog_in);
+    assert!(p3.temp_jog_then_return);
+    assert!(p3.carry_to_3b);
+
+    // 4. Different possession must be ignored, leaving missing trace explicitly unknown.
+    let mut other_poss = synthetic_choice(3.415, id_3b, "jog_in", 0, Vec::new(), None);
+    other_poss.possession = 2.000;
+    let p4 = classify_receiver_post_control(&[other_poss], id_3b, 3.415, Some(3.600));
+    assert!(!p4.trace_observed);
+    assert_eq!(p4.first_action, None);
+    assert!(!p4.abandoned_to_jog_in);
 }
 
 #[test]
 fn third_base_physical_model_separates_feasible_borderline_impossible_and_overslide() {
     let bag3 = base_pos(3);
 
-    // 1. Running toward 3B with ample time: shoe return is plausible.
+    // 1. Running toward 3B with ample time: estimated step return fits window.
     let moving_in = audit_off_bag_return_3b(
         1.85,
         bag3,
@@ -778,12 +810,14 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
         bag3 + Vec3::new(-0.30, 0.45, 1.15),
         Some(bag3 + Vec3::new(4.0, 4.0, 0.0)),
         Some(-BAG_AXIS_TO_2B * 5.0),
-        0.70,
+        Some(0.70),
+        "call_margin_estimate",
     );
-    assert_eq!(moving_in.physical_verdict, "shoe_return_plausible");
+    assert_eq!(moving_in.physical_verdict, "est_step_return_within_window");
+    assert_eq!(moving_in.r2_arrival_source, "call_margin_estimate");
 
-    // 2. Pulled 1.04m east moving away with 0.133s raw left: return too late after 25ms closure,
-    //    even though ball arrived first, while an anchored stretch was geometrically plausible.
+    // 2. Pulled 1.04m east moving away with 0.133s raw left: estimated step exceeds post-25ms window,
+    //    while ball coordinates sit inside the anchored stretch envelope estimate.
     let pulled = audit_off_bag_return_3b(
         1.85,
         bag3,
@@ -792,16 +826,17 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
         bag3 + Vec3::new(1.19, -0.08, 0.77),
         Some(bag3 + Vec3::new(0.74, 0.74, 0.0)),
         Some(-BAG_AXIS_TO_2B * 5.0),
-        0.133,
+        Some(0.133),
+        "recorded_touch",
     );
-    assert!(pulled.min_shoe_touch_time_s > pulled.post_closure_time_s);
+    assert!(pulled.min_shoe_touch_time_s > pulled.post_closure_time_s.unwrap());
     assert!(pulled.catch_within_anchored_stretch);
     assert_eq!(
         pulled.physical_verdict,
-        "return_too_late_but_anchored_stretch_plausible"
+        "est_step_exceeds_window_ball_in_stretch_envelope"
     );
 
-    // 3. Runner touches during mandatory 25ms glove closure: physically impossible.
+    // 3. Runner touches during 25ms glove closure assumption: post-closure non-positive.
     let closure_beat = audit_off_bag_return_3b(
         1.85,
         bag3,
@@ -810,14 +845,34 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
         bag3 + Vec3::new(0.60, 0.10, 1.10),
         None,
         None,
-        0.020,
+        Some(0.020),
+        "recorded_touch",
     );
     assert_eq!(
         closure_beat.physical_verdict,
-        "physically_impossible_ball_late_after_closure"
+        "est_post_closure_non_positive"
     );
 
-    // 4. Stay-on-base slide physics: clean stop vs short slide vs overslide pop-off.
+    // 4. Missing R2 arrival stays explicitly unknown (never fabricated).
+    let missing_r2 = audit_off_bag_return_3b(
+        1.85,
+        bag3,
+        bag3 + Vec3::new(0.90, 0.10, 0.0),
+        Vec3::new(0.80, 0.0, 0.0),
+        bag3 + Vec3::new(0.95, 0.10, 1.10),
+        None,
+        None,
+        None,
+        "missing",
+    );
+    assert_eq!(missing_r2.post_closure_time_s, None);
+    assert_eq!(missing_r2.r2_arrival_source, "missing");
+    assert_eq!(
+        missing_r2.physical_verdict,
+        "r2_arrival_missing_estimate_only"
+    );
+
+    // 5. Stay-on-base slide physics: clean stop vs short slide vs overslide pop-off.
     let clean_ff = simulate_slide_3b(SlideStyle::FeetFirst, 3.2, 7.8);
     assert!(clean_ff.time_to_first_touch_s.is_some());
     assert!(!clean_ff.lost_bag_contact);
@@ -831,11 +886,11 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
     assert!(overslide_hf.lost_bag_contact);
     assert!(overslide_hf.off_bag_overslide_m > 0.2);
 
-    // 5. Slide-lane clearance separates inside/home corner (clear) from 2B-3B lane overlap.
+    // 6. Static 2D corridor geometry check separates off-line coordinates from 2B-3B line.
     assert!(slide_lane_clearance_m(Vec3::new(0.32, -0.32, 0.0), 0.0) > 0.0);
     assert!(slide_lane_clearance_m(Vec3::new(0.70, 0.65, 0.0), 0.0) < -0.2);
 
-    // 6. Throw classification boundaries.
+    // 7. Legacy scalar throw classification helper boundaries.
     assert_eq!(
         classify_throw_3b(None, 1.2, 0.4, 0.4),
         ThrowClass3B::OnTarget
@@ -859,4 +914,229 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
         ThrowClass3B::Bounce
     );
     assert_eq!(classify_throw_3b(None, 1.2, 2.8, 2.8), ThrowClass3B::Beyond);
+}
+
+#[test]
+fn classify_runner_fate_and_slide_timing_enforce_runner_base_attribution() {
+    // Runner fate must attribute by base AND require a recorded 3B/home touch for safe at 3B+.
+    assert_eq!(
+        classify_runner_fate_3b(Some((3, OutKind::Force)), None, None, false),
+        RunnerFate3B::ForcedOutAt3B
+    );
+    assert_eq!(
+        classify_runner_fate_3b(Some((3, OutKind::Tag)), None, None, false),
+        RunnerFate3B::TaggedOutAt3B
+    );
+    // Tag at 2B (e.g. 16/227, 1000003292/135) must NOT be counted as a tag at 3B.
+    assert_eq!(
+        classify_runner_fate_3b(Some((2, OutKind::Tag)), None, None, false),
+        RunnerFate3B::OutOtherBase {
+            base: 2,
+            kind: OutKind::Tag
+        }
+    );
+    // No retirement AND no recorded 3B touch must stay separate from safe_reached_3B_or_beyond.
+    assert_eq!(
+        classify_runner_fate_3b(None, None, None, false),
+        RunnerFate3B::NoRetirementNo3BTouch
+    );
+    assert_eq!(
+        classify_runner_fate_3b(None, Some(3.55), None, false),
+        RunnerFate3B::SafeReached3BOrBeyond
+    );
+    assert_eq!(
+        classify_runner_fate_3b(None, None, None, true),
+        RunnerFate3B::SafeReached3BOrBeyond
+    );
+
+    // Slide timing relative to control separates no-slide, later start, truncated-at-out, and spanning.
+    assert_eq!(
+        classify_slide_timing_at_control(None, 3.0, true),
+        SlideTimingAtControl::NoSlide
+    );
+    assert_eq!(
+        classify_slide_timing_at_control(Some((3.20, 3.70, 3.60)), 3.0, false),
+        SlideTimingAtControl::StartsAfterControl
+    );
+    assert_eq!(
+        classify_slide_timing_at_control(Some((2.80, 3.00, f64::INFINITY)), 3.0, true),
+        SlideTimingAtControl::TruncatedAtControlOutNoTouch
+    );
+    assert_eq!(
+        classify_slide_timing_at_control(Some((3.065, 3.682, 3.548)), 3.415, false),
+        SlideTimingAtControl::StrictlySpanningControl
+    );
+    assert_eq!(
+        classify_slide_timing_at_control(Some((2.40, 2.90, 2.85)), 3.10, false),
+        SlideTimingAtControl::EndedBeforeControl
+    );
+}
+
+#[test]
+fn classify_throw_zone_aligned_matches_first_base_rules() {
+    let bag3 = base_pos(3);
+    let from = Vec3::new(0.0, 18.288, 1.75); // pitcher mound
+    let make_line = |p1: Vec3, t1: f64, stop: Option<usize>| Trajectory {
+        knots: vec![
+            Knot {
+                t: 0.0,
+                s: BallState {
+                    r: from,
+                    v: (p1 - from) * (1.0 / t1),
+                    w: Vec3::ZERO,
+                },
+            },
+            Knot {
+                t: t1,
+                s: BallState {
+                    r: p1,
+                    v: (p1 - from) * (1.0 / t1),
+                    w: Vec3::ZERO,
+                },
+            },
+        ],
+        stop,
+        apex_z: from.z.max(p1.z),
+        apex_t: 0.0,
+    };
+
+    // On Target crossing 8-ft circle at chest height.
+    let on_target = make_line(Vec3::new(bag3.x, bag3.y, 1.2), 0.6, None);
+    let (k, z, wide, short) = classify_throw_zone_aligned(from, &on_target, bag3, 0.6);
+    assert_eq!(k, "On Target");
+    assert!(!short && z > 1.0 && z < 2.0 && wide.abs() < 0.2);
+
+    // High (> 7 ft = 2.1336 m) and Low (< 1 ft = 0.3048 m) at 8-ft circle entry.
+    let high = make_line(Vec3::new(bag3.x, bag3.y, 2.5), 0.6, None);
+    assert_eq!(
+        classify_throw_zone_aligned(from, &high, bag3, 0.6).0,
+        "High"
+    );
+    let low_from = Vec3::new(0.0, 18.288, 0.25);
+    let low = Trajectory {
+        knots: vec![
+            Knot {
+                t: 0.0,
+                s: BallState {
+                    r: low_from,
+                    v: Vec3::ZERO,
+                    w: Vec3::ZERO,
+                },
+            },
+            Knot {
+                t: 0.6,
+                s: BallState {
+                    r: Vec3::new(bag3.x, bag3.y, 0.20),
+                    v: Vec3::ZERO,
+                    w: Vec3::ZERO,
+                },
+            },
+        ],
+        stop: None,
+        apex_z: 0.25,
+        apex_t: 0.0,
+    };
+    assert_eq!(
+        classify_throw_zone_aligned(low_from, &low, bag3, 0.6).0,
+        "Low"
+    );
+
+    // Wide (> 5 ft = 1.524 m, <= 8 ft = 2.4384 m) at 8-ft circle.
+    let wide_tr = make_line(Vec3::new(bag3.x, bag3.y + 1.9, 1.2), 0.6, None);
+    assert_eq!(
+        classify_throw_zone_aligned(from, &wide_tr, bag3, 0.6).0,
+        "Wide"
+    );
+
+    // Scoop (bounces before 8-ft circle, <= 15 ft = 4.572 m from bag) vs Bounce (> 15 ft).
+    let dir_to_from = (from - bag3).reject(Vec3::Z).normalized();
+    let scoop_pt = bag3 + dir_to_from * 3.5 + Vec3::Z * 0.037;
+    let scoop = make_line(scoop_pt, 0.5, Some(0));
+    assert_eq!(
+        classify_throw_zone_aligned(from, &scoop, bag3, 0.6).0,
+        "Scoop"
+    );
+    let bounce_pt = bag3 + dir_to_from * 6.0 + Vec3::Z * 0.037;
+    let bounce = make_line(bounce_pt, 0.4, Some(0));
+    assert_eq!(
+        classify_throw_zone_aligned(from, &bounce, bag3, 0.6).0,
+        "Bounce"
+    );
+
+    // Beyond: misses 8-ft cylinder completely.
+    let beyond = make_line(Vec3::new(bag3.x, bag3.y + 4.0, 1.5), 0.6, None);
+    assert_eq!(
+        classify_throw_zone_aligned(from, &beyond, bag3, 0.6).0,
+        "Beyond"
+    );
+}
+
+#[test]
+fn capture_detailed_matches_choice_from_and_preserves_parity_and_default_capture() {
+    let mut matched_choice_controls = 0usize;
+    let mut controls_without_choice = 0usize;
+    let mut throw_flights_seen = 0usize;
+    let mut tag_gates_seen = 0usize;
+
+    for seed in 0..5u64 {
+        let mut g_det = Game::new(seed, true);
+        while let (Some(step), trace) = capture_detailed(|| g_det.step_pitch()) {
+            throw_flights_seen += trace.throws.len();
+            // Every GloveSecured fact in live play must have a pre-move ControlSnap.
+            for f in &step.facts {
+                if let Input::GloveSecured { t, fielder, .. } = *f {
+                    let snap = find_control_snap(&trace.controls, fielder, t).unwrap_or_else(|| {
+                        panic!("seed {seed} play {}: missing ControlSnap for fielder {fielder} at t={t}", step.play)
+                    });
+                    assert!((snap.possession - t).abs() <= 1e-9);
+                    tag_gates_seen += snap.tag_gates.len();
+                    let matching_choice = trace.choices.iter().find(|c| {
+                        c.action != "decide"
+                            && c.holder == fielder
+                            && (c.t - t).abs() <= 1e-6
+                            && (c.possession - t).abs() <= 1e-6
+                    });
+                    if let Some(ch) = matching_choice {
+                        let d = (Vec3::new(snap.pos[0], snap.pos[1], snap.pos[2]) - ch.from).norm();
+                        assert!(
+                            d < 1e-9,
+                            "seed {seed} play {}: ControlSnap.pos {:?} != Choice.from {:?} (diff {d})",
+                            step.play,
+                            snap.pos,
+                            ch.from
+                        );
+                        matched_choice_controls += 1;
+                    } else {
+                        controls_without_choice += 1;
+                    }
+                }
+            }
+        }
+        let res_det = g_det.finish();
+
+        // Plain game with recording & capture disabled must match byte-for-byte.
+        let mut g_plain = Game::new(seed, false);
+        while g_plain.step_pitch().is_some() {}
+        let res_plain = g_plain.finish();
+
+        assert_eq!(res_det.digest, res_plain.digest, "seed {seed} digest drift");
+        assert_eq!(res_det.log, res_plain.log, "seed {seed} log drift");
+    }
+
+    assert!(
+        matched_choice_controls >= 20,
+        "expected >= 20 matched choice controls, got {matched_choice_controls}"
+    );
+    assert!(
+        controls_without_choice >= 1,
+        "expected ControlSnap to also cover catches without a catch-tick Choice"
+    );
+    assert!(
+        throw_flights_seen >= 20,
+        "expected >= 20 captured throw flights"
+    );
+    assert!(
+        tag_gates_seen >= 20,
+        "expected >= 20 captured per-runner tag gates"
+    );
 }

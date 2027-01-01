@@ -11110,6 +11110,54 @@ impl<'a> Sim<'a> {
                 self.taken = Some((self.t, b));
                 self.out.secured.push((self.t, id));
                 self.low_catch = diving || b.z < LOW_CATCH_Z;
+                if choice_trace::events_enabled() {
+                    let fd_snap = &self.f[i];
+                    let tag_gates = self
+                        .r
+                        .iter()
+                        .filter(|r| !r.out && !r.scored && r.overrun == OverrunPhase::None)
+                        .map(|r| {
+                            let touch = Self::touch_s(r);
+                            let nearest = (touch / BASE_L).round();
+                            let on_base = self.safe_off_line(r).unwrap_or_else(|| {
+                                nearest >= 1.0
+                                    && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
+                            });
+                            let catch_to_tag_s = self.catch_to_tag_s(i, r);
+                            let tag_s = catch_to_tag_s
+                                + match (r.goal, r.rundown) {
+                                    (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
+                                    (4, None) => held_tag_extra_at(4),
+                                    _ => 0.0,
+                                };
+                            let rp = self.runner_pos(r);
+                            choice_trace::RunnerTagGate {
+                                runner: r.id,
+                                start: r.start,
+                                goal: r.goal,
+                                on_base,
+                                catch_to_tag_s,
+                                tag_s,
+                                tag_ready_at: self.secured_at + tag_s,
+                                tag_reach_m: fd_snap.a.throw_choice.tag_reach_m,
+                                tag_dist_m: self.tag_distance(r, fd_snap.pos),
+                                runner_pos: [rp.x, rp.y, rp.z],
+                            }
+                        })
+                        .collect();
+                    choice_trace::push_control(choice_trace::ControlSnap {
+                        play: self.inp.play,
+                        t: self.t,
+                        possession: self.secured_at,
+                        receiver: id,
+                        pos: [fd_snap.pos.x, fd_snap.pos.y, fd_snap.pos.z],
+                        vel: [fd_snap.vel.x, fd_snap.vel.y, fd_snap.vel.z],
+                        ball_pos: [b.x, b.y, b.z],
+                        ball_vel: [bv.x, bv.y, bv.z],
+                        thrown_to,
+                        tag_gates,
+                    });
+                }
                 // A ground ball not yet fair or foul is called where he touches it; taken on a
                 // hop it is in the air, and any part of it over fair ground makes it fair
                 // (codex stretch review P1: it was judged by its centre, as if on the ground).
@@ -11119,6 +11167,14 @@ impl<'a> Sim<'a> {
                 self.emit(Input::GloveSecured { t: self.t, fielder: id, x: b.x, y: b.y });
                 return;
             } else if d <= RIM {
+                if choice_trace::events_enabled() {
+                    choice_trace::push_rim(choice_trace::RimContactSnap {
+                        play: self.inp.play,
+                        t: self.t,
+                        fielder: fd.id,
+                        ball_pos: [b.x, b.y, b.z],
+                    });
+                }
                 // The same collision for a fly, a grounder and a throw. The miss
                 // is measured across the incoming path, independent of field axes.
                 let nv = glove_deflection(bv, gx, gz, d);
@@ -11422,6 +11478,17 @@ impl<'a> Sim<'a> {
         let dir = Vec3::new(s0.v.x, s0.v.y, 0.0).normalized();
         let w = dir.cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
         let projected_landing = fly_throw(self.inp.env, BallState { w, ..s0 }, self.t, THROW_READ_S).last().s.r;
+        if choice_trace::events_enabled() {
+            choice_trace::push_throw(choice_trace::ThrowFlightSnap {
+                play: self.inp.play,
+                release_t: self.t,
+                to_base,
+                planned_receiver: self.f[receiver].id,
+                relay,
+                from: [s0.r.x, s0.r.y, s0.r.z],
+                path: path.clone(),
+            });
+        }
         self.ball = Ball::Thrown { path, projected_landing, aim, catch_at: aim, read_at: aim, read_t: f64::INFINITY, read_err, next_read, to_base, receiver, relay };
     }
 

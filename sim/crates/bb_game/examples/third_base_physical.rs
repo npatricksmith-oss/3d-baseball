@@ -5,11 +5,14 @@
 //!   cargo run --release --locked -p bb_game --example third_base_physical -- \
 //!     [--games N] [--seed S] [--cli-seed C] [--inspect SEED PLAY] [--scenarios]
 //!
-//! Uses shared constants matching Codex's `body/geometry.rs` (PR #1133) while remaining
-//! independent of unmerged PR #1133 changes and leaving gameplay/saves/recordings untouched.
+//! Uses shared constants matching Codex's `body/geometry.rs` (PR #1133) and exact pre-move
+//! `ControlSnap` / `ThrowFlightSnap` capture while remaining independent of unmerged PR #1133
+//! changes and leaving gameplay, saves, and recordings untouched.
 
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::choice_trace::{Choice, capture_with_no_play};
+use bb_game::live::choice_trace::{
+    Choice, ControlSnap, DetailedTrace, ThrowFlightSnap, capture_detailed,
+};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
 use bb_rules::{DeadBall, Event, Input, ReleaseKind, Touch};
@@ -22,14 +25,14 @@ mod classify;
 mod model;
 
 use classify::{
-    BAG_TOUCH_M, FeedCategory, chosen_option, classify_feed_category, classify_feed_reception,
-    classify_holder_decisions, classify_receiver_post_control, cli_first_seed, horiz_dist,
-    is_no_play_action,
+    BAG_TOUCH_M, FeedCategory, SlideTimingAtControl, chosen_option, classify_feed_category,
+    classify_feed_reception, classify_holder_decisions, classify_receiver_post_control,
+    classify_slide_timing_at_control, classify_throw_zone_aligned, cli_first_seed,
+    find_control_snap, horiz_dist, is_no_play_action,
 };
 use model::{
-    BAG_AXIS_TO_2B, GLOVE_CLOSE_S, HALF_BAG_M, STATCAST_CIRCLE_M, SlideStyle, ThrowClass3B,
-    analyze_sightline_3b, audit_off_bag_return_3b, classify_throw_3b, simulate_slide_3b,
-    slide_lane_clearance_m,
+    BAG_AXIS_TO_2B, GLOVE_CLOSE_S, HALF_BAG_M, SlideStyle, analyze_sightline_3b,
+    audit_off_bag_return_3b, simulate_slide_3b, slide_lane_clearance_m,
 };
 
 const GROUND_BALL_MAX_LAUNCH_DEG: f64 = 10.0;
@@ -160,49 +163,69 @@ struct ThrowSample {
     play: u32,
     thrower: &'static str,
     bunt: bool,
-    throw_class: ThrowClass3B,
-    flight_s: f64,
-    z_at_ctrl_m: f64,
-    z_at_circle_m: f64,
-    signed_lat_m: f64,
-    ball_dist_3b_m: f64,
-    bounce_dist_m: Option<f64>,
+    zone_aligned: &'static str,
+    zone_z_m: Option<f64>,
+    zone_wide_m: Option<f64>,
+    flight_s: Option<f64>,
+    ball_z_at_ctrl_m: Option<f64>,
+    ball_dist_3b_at_ctrl_m: Option<f64>,
     sightline_deg: f64,
-    rec_dist_rel_m: f64,
-    rec_dist_ctrl_m: f64,
-    rec_spd_ctrl_mps: f64,
-    rec_v_to3_mps: f64,
+    rec_dist_rel_m: Option<f64>,
+    rec_dist_ctrl_m: Option<f64>,
+    rec_spd_ctrl_mps: Option<f64>,
+    rec_v_to3_mps: Option<f64>,
+    controlled_at_bag: bool,
+    lf_backed_up: bool,
     off_bag: bool,
     out_at_3b: bool,
     abandoned_jog_in: bool,
-    slide_lane_clearance_m: f64,
+    corridor_clearance_m: Option<f64>,
+    slide_timing: Option<SlideTimingAtControl>,
     r2_slid: bool,
-    r2_head_first: bool,
+    r2_slide_finite_touch: bool,
+    r2_replay_head_first: bool,
+    r2_arrival_source: Option<&'static str>,
     verdict: Option<&'static str>,
 }
 
 #[derive(Default)]
 struct PhysicalSummary {
     total_ss_p_force: u64,
+    controls_at_bag: u64,
+    no_control_at_bag: u64,
+    lf_recoveries: u64,
+    missing_control_snap: u64,
     by_thrower: BTreeMap<&'static str, u64>,
-    by_class: BTreeMap<&'static str, (u64, u64)>, // (total, outs)
+    by_zone_aligned: BTreeMap<&'static str, (u64, u64)>, // (total, outs)
     off_bag_total: u64,
     off_bag_outs: u64,
     off_bag_verdicts: BTreeMap<&'static str, u64>,
-    lane_overlaps: u64,
+    /// Static 2D single-instant corridor occupancy at control (NOT a moving-body collision count).
+    corridor_occupied_at_ctrl: u64,
+    corridor_clear_at_ctrl: u64,
+    corridor_unknown_no_ctrl: u64,
+    slide_timing_all_controls: BTreeMap<&'static str, u64>,
+    slide_timing_when_corridor_occupied: BTreeMap<&'static str, u64>,
     r2_slides_total: u64,
-    r2_slides_head_first: u64,
+    r2_slides_finite_touch: u64,
+    r2_slides_no_finite_touch: u64,
+    /// Replay-assigned `past_base::go_past` head-first style (only rolled when `t_touch.is_finite()`).
+    r2_replay_head_first_among_finite_touch: u64,
     samples: Vec<ThrowSample>,
 }
 
 impl PhysicalSummary {
     fn merge(&mut self, other: PhysicalSummary) {
         self.total_ss_p_force += other.total_ss_p_force;
+        self.controls_at_bag += other.controls_at_bag;
+        self.no_control_at_bag += other.no_control_at_bag;
+        self.lf_recoveries += other.lf_recoveries;
+        self.missing_control_snap += other.missing_control_snap;
         for (k, v) in other.by_thrower {
             *self.by_thrower.entry(k).or_default() += v;
         }
-        for (k, (t, o)) in other.by_class {
-            let e = self.by_class.entry(k).or_default();
+        for (k, (t, o)) in other.by_zone_aligned {
+            let e = self.by_zone_aligned.entry(k).or_default();
             e.0 += t;
             e.1 += o;
         }
@@ -211,64 +234,36 @@ impl PhysicalSummary {
         for (k, v) in other.off_bag_verdicts {
             *self.off_bag_verdicts.entry(k).or_default() += v;
         }
-        self.lane_overlaps += other.lane_overlaps;
+        self.corridor_occupied_at_ctrl += other.corridor_occupied_at_ctrl;
+        self.corridor_clear_at_ctrl += other.corridor_clear_at_ctrl;
+        self.corridor_unknown_no_ctrl += other.corridor_unknown_no_ctrl;
+        for (k, v) in other.slide_timing_all_controls {
+            *self.slide_timing_all_controls.entry(k).or_default() += v;
+        }
+        for (k, v) in other.slide_timing_when_corridor_occupied {
+            *self
+                .slide_timing_when_corridor_occupied
+                .entry(k)
+                .or_default() += v;
+        }
         self.r2_slides_total += other.r2_slides_total;
-        self.r2_slides_head_first += other.r2_slides_head_first;
+        self.r2_slides_finite_touch += other.r2_slides_finite_touch;
+        self.r2_slides_no_finite_touch += other.r2_slides_no_finite_touch;
+        self.r2_replay_head_first_among_finite_touch +=
+            other.r2_replay_head_first_among_finite_touch;
         self.samples.extend(other.samples);
     }
-}
-
-/// Measure throw height and signed lateral offset at the 8 ft circle around third base
-/// from `step.viz.ball_track` between `t_release` and `t_end`.
-fn measure_throw_at_circle(
-    ball_track: &[(f64, Vec3)],
-    t_release: f64,
-    t_end: f64,
-    bag3: Vec3,
-    throw_from: Vec3,
-) -> (f64, f64, Vec3) {
-    let dir_raw = Vec3::new(bag3.x - throw_from.x, bag3.y - throw_from.y, 0.0);
-    let throw_u = if dir_raw.norm() > 1e-6 {
-        dir_raw * (1.0 / dir_raw.norm())
-    } else {
-        -Vec3::X
-    };
-    // Lateral unit vector pointing toward 2B / fair infield side of the throw.
-    let mut lat_u = Vec3::new(-throw_u.y, throw_u.x, 0.0);
-    if lat_u.dot(BAG_AXIS_TO_2B) < 0.0 {
-        lat_u = -lat_u;
-    }
-
-    let ball_at_end = track_pos_at(ball_track, t_end).unwrap_or(bag3);
-    // Find first sample crossing inside STATCAST_CIRCLE_M (8 ft = 2.4384 m) after release.
-    let mut circle_pt = ball_at_end;
-    for w in ball_track.windows(2) {
-        let (t0, p0) = w[0];
-        let (t1, p1) = w[1];
-        if t1 < t_release || t0 > t_end {
-            continue;
-        }
-        let d0 = horiz_dist(p0, bag3);
-        let d1 = horiz_dist(p1, bag3);
-        if d0 >= STATCAST_CIRCLE_M && d1 <= STATCAST_CIRCLE_M {
-            let frac = ((d0 - STATCAST_CIRCLE_M) / (d0 - d1).max(1e-9)).clamp(0.0, 1.0);
-            circle_pt = p0 + (p1 - p0) * frac;
-            break;
-        }
-    }
-    let rel_circle = Vec3::new(circle_pt.x - bag3.x, circle_pt.y - bag3.y, 0.0);
-    let signed_lat = rel_circle.dot(lat_u);
-    (circle_pt.z, signed_lat, ball_at_end)
 }
 
 fn inspect_step_physical(
     seed: u64,
     step: &PitchStep,
-    choices: &[Choice],
+    trace: &DetailedTrace,
     bunt: bool,
     summary: &mut PhysicalSummary,
     verbose: bool,
 ) {
+    let choices = &trace.choices;
     let bag3 = base_pos(3);
     let runners = step.viz.delivery.runners;
     let (Some(_r1_id), Some(r2_id), None) = (runners[0], runners[1], runners[2]) else {
@@ -334,54 +329,78 @@ fn inspect_step_physical(
     let reception = classify_feed_reception(planned, next_secure, bag3, id_lf);
     let thrower_label = pos_label(thrower_pos_num);
 
-    let ball_track: Vec<(f64, Vec3)> = step
-        .viz
-        .batted
+    // Match the exact pre-contact flight captured at `launch_throw` for 1B-aligned zone classification.
+    let flight_snap: Option<&ThrowFlightSnap> = trace
+        .throws
         .iter()
-        .map(|&[t, x, y, z]| (t, Vec3::new(x, y, z)))
-        .collect();
-    let throw_from = track_pos_at(&ball_track, t_rel).unwrap_or(c.from);
-    let t_end = reception.bag_control.map(|(t, _)| t).unwrap_or(t_rel + 1.0);
+        .find(|th| th.to_base == 3 && !th.relay && (th.release_t - t_rel).abs() <= 1e-5);
+    let throw_from = flight_snap
+        .map(|th| Vec3::new(th.from[0], th.from[1], th.from[2]))
+        .unwrap_or(c.from);
+    let first_rim_t = trace
+        .rim_contacts
+        .iter()
+        .find(|r| r.t > t_rel + 1e-6)
+        .map(|r| r.t);
+    let first_contact_t = [next_secure.map(|(t, _, _)| t), first_rim_t]
+        .into_iter()
+        .flatten()
+        .min_by(f64::total_cmp);
 
-    // Did the thrown ball bounce before control?
-    let bounce_dist = step.facts.iter().find_map(|f| match *f {
-        Input::BallTouched {
-            t,
-            what: Touch::Ground { x, y },
-        } if t > t_rel + 1e-4 && t < t_end - 1e-4 => Some((x - bag3.x).hypot(y - bag3.y)),
-        _ => None,
-    });
-
-    let (z_circle, signed_lat, ball_at_ctrl) =
-        measure_throw_at_circle(&ball_track, t_rel, t_end, bag3, throw_from);
-    let ball_dist_3b = horiz_dist(ball_at_ctrl, bag3);
-    let throw_class = classify_throw_3b(bounce_dist, z_circle, signed_lat, ball_dist_3b);
+    let (zone_aligned, zone_z_m, zone_wide_m) = match flight_snap {
+        Some(th) => {
+            let end_t = first_contact_t.unwrap_or_else(|| th.path.last().t);
+            let (kind, z, wide, _short) =
+                classify_throw_zone_aligned(throw_from, &th.path, bag3, end_t);
+            (kind, Some(z), Some(wide))
+        }
+        None => ("Unknown", None, None),
+    };
     let sight = analyze_sightline_3b(throw_from, bag3);
 
-    let rec_id = reception.actual_receiver_at_bag.or(planned);
-    let rec_trk = rec_id.and_then(|id| actor_track(step, id));
-    let rec_pos_rel = rec_trk.and_then(|trk| track_pos_at(trk, t_rel));
-    let rec_dist_rel = rec_pos_rel.map_or(f64::NAN, |p| horiz_dist(p, bag3));
-    let rec_pos_ctrl = rec_trk.and_then(|trk| track_pos_at(trk, t_end));
-    let rec_vel_ctrl = rec_trk.and_then(|trk| track_vel_before(trk, t_end));
-    let rec_dist_ctrl = rec_pos_ctrl.map_or(f64::NAN, |p| horiz_dist(p, bag3));
-    let rec_spd_ctrl = rec_vel_ctrl.map_or(0.0, |v| v.x.hypot(v.y));
+    // Pre-release distance context (replay track only; never used for control instant).
+    let pre_rel_id = reception.actual_receiver_at_bag.or(planned);
+    let rec_dist_rel = pre_rel_id
+        .and_then(|id| actor_track(step, id))
+        .and_then(|trk| track_pos_at(trk, t_rel))
+        .map(|p| horiz_dist(p, bag3));
+
+    // Exact pre-move receiver & ball state at bag control ONLY when control actually occurred.
+    // On wild throws (e.g. 1000003049/91), NEVER substitute `release + 1 s` or planned receiver.
+    let controlled_at_bag = reception.bag_control.is_some();
+    let ctrl_snap: Option<&ControlSnap> =
+        match (reception.actual_receiver_at_bag, reception.bag_control) {
+            (Some(rid), Some((tc, _))) => find_control_snap(&trace.controls, rid, tc),
+            _ => None,
+        };
+    let t_ctrl = ctrl_snap.map(|s| s.t);
+    let rec_pos_ctrl = ctrl_snap.map(|s| Vec3::new(s.pos[0], s.pos[1], s.pos[2]));
+    let rec_vel_ctrl = ctrl_snap.map(|s| Vec3::new(s.vel[0], s.vel[1], 0.0));
+    let ball_pos_ctrl = ctrl_snap.map(|s| Vec3::new(s.ball_pos[0], s.ball_pos[1], s.ball_pos[2]));
+    let rec_dist_ctrl = rec_pos_ctrl.map(|p| horiz_dist(p, bag3));
+    let rec_spd_ctrl = rec_vel_ctrl.map(|v| v.x.hypot(v.y));
     let rec_v_to3 = match (rec_pos_ctrl, rec_vel_ctrl) {
         (Some(p), Some(v)) => {
             let to3 = Vec3::new(bag3.x - p.x, bag3.y - p.y, 0.0);
             if to3.norm() > 1e-6 {
-                (v.x * to3.x + v.y * to3.y) / to3.norm()
+                Some((v.x * to3.x + v.y * to3.y) / to3.norm())
             } else {
-                0.0
+                Some(0.0)
             }
         }
-        _ => 0.0,
+        _ => None,
     };
+    let r2_tag_gate = ctrl_snap.and_then(|s| s.tag_gates.iter().find(|g| g.runner == r2_id));
 
     let out_at_3b = step
         .rules_events
         .iter()
         .any(|e| matches!(e, Event::RunnerOut { runner, base: 3, .. } if *runner == r2_id));
+    let r2_out_call = step
+        .calls
+        .iter()
+        .find(|cl| cl.runner == r2_id && cl.base == 3)
+        .copied();
     let r2_touch_3 = step.facts.iter().find_map(|f| match *f {
         Input::BaseTouched {
             t,
@@ -392,49 +411,78 @@ fn inspect_step_physical(
         _ => None,
     });
     let r2_trk = actor_track(step, r2_id);
-    let r2_pos_ctrl = r2_trk.and_then(|trk| track_pos_at(trk, t_end));
-    let r2_vel_ctrl = r2_trk.and_then(|trk| track_vel_before(trk, t_end));
+    let r2_pos_ctrl = r2_tag_gate
+        .map(|g| Vec3::new(g.runner_pos[0], g.runner_pos[1], g.runner_pos[2]))
+        .or_else(|| t_ctrl.and_then(|tc| r2_trk.and_then(|trk| track_pos_at(trk, tc))));
+    let r2_vel_ctrl = t_ctrl.and_then(|tc| r2_trk.and_then(|trk| track_vel_before(trk, tc)));
     let r2_slide = step
         .viz
         .runner_slides
         .iter()
         .find(|s| s.agent == r2_id && s.base == 3);
 
-    let rec_post_choices: Vec<&Choice> =
-        match (reception.actual_receiver_at_bag, reception.bag_control) {
-            (Some(rid), Some((tc, _))) => choices
-                .iter()
-                .filter(|ch| ch.action != "decide" && ch.holder == rid && ch.t >= tc - 1e-6)
-                .collect(),
-            _ => Vec::new(),
-        };
-    let post_ctrl = classify_receiver_post_control(&rec_post_choices);
+    // Bound post-control decision trace to the SAME possession and earliest of R2 arrival,
+    // receiver next release, or R2 retirement.
+    let receiver_next_release = match (reception.actual_receiver_at_bag, t_ctrl) {
+        (Some(rid), Some(tc)) => step.facts.iter().find_map(|f| match *f {
+            Input::BallReleasedFromGlove { t, fielder, .. } if fielder == rid && t >= tc - 1e-6 => {
+                Some(t)
+            }
+            _ => None,
+        }),
+        _ => None,
+    };
+    let post_ctrl_bound = [
+        r2_touch_3,
+        receiver_next_release,
+        r2_out_call.map(|cl| cl.t_out),
+    ]
+    .into_iter()
+    .flatten()
+    .min_by(f64::total_cmp);
+    let post_ctrl = match (reception.actual_receiver_at_bag, t_ctrl) {
+        (Some(rid), Some(tc)) => Some(classify_receiver_post_control(
+            choices,
+            rid,
+            tc,
+            post_ctrl_bound,
+        )),
+        _ => None,
+    };
 
-    let off_bag = reception.bag_control.is_some() && rec_dist_ctrl >= BAG_TOUCH_M;
-    let clearance = rec_pos_ctrl.map_or(f64::NAN, |p| {
-        slide_lane_clearance_m(Vec3::new(p.x - bag3.x, p.y - bag3.y, 0.0), 0.0)
+    let off_bag = rec_dist_ctrl.is_some_and(|d| d >= BAG_TOUCH_M);
+    let corridor_clearance = rec_pos_ctrl
+        .map(|p| slide_lane_clearance_m(Vec3::new(p.x - bag3.x, p.y - bag3.y, 0.0), 0.0));
+    let slide_timing = t_ctrl.map(|tc| {
+        classify_slide_timing_at_control(
+            r2_slide.map(|s| (s.t_leave, s.t_end, s.t_touch)),
+            tc,
+            out_at_3b,
+        )
     });
 
+    // Off-bag kinematic estimate (identifying R2 arrival provenance explicitly; never fabricating tc + 0.5).
     let audit = if off_bag
-        && let (Some(rp), Some(rv), Some((tc, _))) =
-            (rec_pos_ctrl, rec_vel_ctrl, reception.bag_control)
+        && let (Some(rp), Some(rv), Some(bp), Some(tc)) =
+            (rec_pos_ctrl, rec_vel_ctrl, ball_pos_ctrl, t_ctrl)
     {
-        let t_r2 = r2_touch_3.unwrap_or_else(|| {
-            // If R2 was put out before touching 3B, estimate arrival from call margin.
-            step.calls
-                .iter()
-                .find(|cl| cl.runner == r2_id && cl.base == 3)
-                .map_or(tc + 0.5, |cl| cl.t_out + cl.margin_s)
-        });
+        let (raw_rem, r2_src) = if let Some(tr2) = r2_touch_3 {
+            (Some(tr2 - tc), "recorded_touch")
+        } else if let Some(cl) = r2_out_call {
+            (Some((cl.t_out + cl.margin_s) - tc), "call_margin_estimate")
+        } else {
+            (None, "missing")
+        };
         Some(audit_off_bag_return_3b(
             AVG_HEIGHT_M,
             bag3,
             rp,
             rv,
-            ball_at_ctrl,
+            bp,
             r2_pos_ctrl,
             r2_vel_ctrl,
-            t_r2 - tc,
+            raw_rem,
+            r2_src,
         ))
     } else {
         None
@@ -442,11 +490,24 @@ fn inspect_step_physical(
 
     summary.total_ss_p_force += 1;
     *summary.by_thrower.entry(thrower_label).or_default() += 1;
-    let ce = summary.by_class.entry(throw_class.as_str()).or_default();
-    ce.0 += 1;
+    let ze = summary.by_zone_aligned.entry(zone_aligned).or_default();
+    ze.0 += 1;
     if out_at_3b {
-        ce.1 += 1;
+        ze.1 += 1;
     }
+
+    if reception.lf_backed_up {
+        summary.lf_recoveries += 1;
+    }
+    if controlled_at_bag {
+        summary.controls_at_bag += 1;
+        if ctrl_snap.is_none() {
+            summary.missing_control_snap += 1;
+        }
+    } else {
+        summary.no_control_at_bag += 1;
+    }
+
     if off_bag {
         summary.off_bag_total += 1;
         if out_at_3b {
@@ -459,13 +520,37 @@ fn inspect_step_physical(
                 .or_default() += 1;
         }
     }
-    if clearance < 0.0 {
-        summary.lane_overlaps += 1;
+
+    match (corridor_clearance, slide_timing) {
+        (Some(cl), Some(st)) => {
+            *summary
+                .slide_timing_all_controls
+                .entry(st.as_str())
+                .or_default() += 1;
+            if cl < 0.0 {
+                summary.corridor_occupied_at_ctrl += 1;
+                *summary
+                    .slide_timing_when_corridor_occupied
+                    .entry(st.as_str())
+                    .or_default() += 1;
+            } else {
+                summary.corridor_clear_at_ctrl += 1;
+            }
+        }
+        _ => {
+            summary.corridor_unknown_no_ctrl += 1;
+        }
     }
+
     if let Some(sl) = r2_slide {
         summary.r2_slides_total += 1;
-        if sl.head_first {
-            summary.r2_slides_head_first += 1;
+        if sl.t_touch.is_finite() {
+            summary.r2_slides_finite_touch += 1;
+            if sl.head_first {
+                summary.r2_replay_head_first_among_finite_touch += 1;
+            }
+        } else {
+            summary.r2_slides_no_finite_touch += 1;
         }
     }
 
@@ -474,70 +559,93 @@ fn inspect_step_physical(
         play: step.play,
         thrower: thrower_label,
         bunt,
-        throw_class,
-        flight_s: t_end - t_rel,
-        z_at_ctrl_m: ball_at_ctrl.z,
-        z_at_circle_m: z_circle,
-        signed_lat_m: signed_lat,
-        ball_dist_3b_m: ball_dist_3b,
-        bounce_dist_m: bounce_dist,
+        zone_aligned,
+        zone_z_m,
+        zone_wide_m,
+        flight_s: t_ctrl.map(|tc| tc - t_rel),
+        ball_z_at_ctrl_m: ball_pos_ctrl.map(|p| p.z),
+        ball_dist_3b_at_ctrl_m: ball_pos_ctrl.map(|p| horiz_dist(p, bag3)),
         sightline_deg: sight.angle_to_runner_lane_deg,
         rec_dist_rel_m: rec_dist_rel,
         rec_dist_ctrl_m: rec_dist_ctrl,
         rec_spd_ctrl_mps: rec_spd_ctrl,
         rec_v_to3_mps: rec_v_to3,
+        controlled_at_bag,
+        lf_backed_up: reception.lf_backed_up,
         off_bag,
         out_at_3b,
-        abandoned_jog_in: post_ctrl.abandoned_to_jog_in,
-        slide_lane_clearance_m: clearance,
+        abandoned_jog_in: !out_at_3b && post_ctrl.is_some_and(|pc| pc.abandoned_to_jog_in),
+        corridor_clearance_m: corridor_clearance,
+        slide_timing,
         r2_slid: r2_slide.is_some(),
-        r2_head_first: r2_slide.is_some_and(|s| s.head_first),
+        r2_slide_finite_touch: r2_slide.is_some_and(|s| s.t_touch.is_finite()),
+        r2_replay_head_first: r2_slide.is_some_and(|s| s.t_touch.is_finite() && s.head_first),
+        r2_arrival_source: audit.map(|a| a.r2_arrival_source),
         verdict: audit.map(|a| a.physical_verdict),
     };
 
     if verbose {
         println!("================================================================");
         println!(
-            "PHYSICAL 3B INSPECT seed={seed} play={} | {} -> 3B | bunt={bunt} | out_at_3B={out_at_3b}",
-            step.play, thrower_label
+            "PHYSICAL 3B INSPECT seed={seed} play={} | {} -> 3B | bunt={bunt} | controlled={controlled_at_bag} | lf_backup={} | out_at_3B={out_at_3b}",
+            step.play, thrower_label, reception.lf_backed_up
         );
         println!(
-            "  Throw: class={} flight={:.3}s z_circle={:.2}m z_ctrl={:.2}m signed_lat={:+.2}m ball_dist_3B={:.2}m bounce={:?}",
-            throw_class.as_str(),
-            sample.flight_s,
-            z_circle,
-            ball_at_ctrl.z,
-            signed_lat,
-            ball_dist_3b,
-            bounce_dist.map(|d| format!("{d:.2}m"))
+            "  Throw (1B-aligned zone): zone={} z_zone={:?} wide={:?} flight={:?} ball_z_ctrl={:?} ball_d3_ctrl={:?}",
+            zone_aligned,
+            zone_z_m.map(|z| format!("{z:.3}m")),
+            zone_wide_m.map(|w| format!("{w:+.3}m")),
+            sample.flight_s.map(|t| format!("{t:.3}s")),
+            sample.ball_z_at_ctrl_m.map(|z| format!("{z:.3}m")),
+            sample.ball_dist_3b_at_ctrl_m.map(|d| format!("{d:.3}m")),
         );
         println!(
-            "  Sightline: angle_to_2B_lane={:.1}° | recommended={}",
+            "  Sightline: angle_to_2B_lane={:.1}° | geometry={}",
             sight.angle_to_runner_lane_deg, sight.corner_label
         );
         println!(
-            "  Receiver: d_rel={:.2}m d_ctrl={:.3}m spd_ctrl={:.2}m/s v_to3={:+.2}m/s off_bag={off_bag} post={:?} lane_clearance={:+.3}m",
-            rec_dist_rel, rec_dist_ctrl, rec_spd_ctrl, rec_v_to3, post_ctrl.first_action, clearance
+            "  Receiver (pre-move ControlSnap): d_rel={:?} d_ctrl={:?} spd_ctrl={:?} v_to3={:?} off_bag={off_bag} post={:?} static_corridor={:?} slide_timing={:?}",
+            rec_dist_rel.map(|d| format!("{d:.3}m")),
+            rec_dist_ctrl.map(|d| format!("{d:.6}m")),
+            rec_spd_ctrl.map(|s| format!("{s:.3}m/s")),
+            rec_v_to3.map(|v| format!("{v:+.3}m/s")),
+            post_ctrl.and_then(|pc| pc.first_action),
+            corridor_clearance.map(|c| format!("{c:+.4}m")),
+            slide_timing.map(|st| st.as_str()),
         );
-        if let Some(au) = audit {
-            println!("  Off-Bag Physical Reachability Audit (1.85m stature, 25ms closure):");
+        if let Some(tg) = r2_tag_gate {
             println!(
-                "    raw_rem={:+.3}s | post_25ms_closure={:+.3}s | min_hip_return={:.3}s | min_shoe_touch={:.3}s (single_step={})",
-                au.raw_time_remaining_s,
-                au.post_closure_time_s,
+                "  R2 Tag Gate (live tag_throw.rs at control): on_base={} catch_to_tag_s={:.3}s tag_s={:.3}s tag_ready_at={:.3}s tag_dist={:.3}m reach={:.2}m",
+                tg.on_base,
+                tg.catch_to_tag_s,
+                tg.tag_s,
+                tg.tag_ready_at,
+                tg.tag_dist_m,
+                tg.tag_reach_m
+            );
+        }
+        if let Some(au) = audit {
+            println!(
+                "  Off-Bag Kinematic Estimate (1.85m stature, 25ms closure; r2_arrival={}):",
+                au.r2_arrival_source
+            );
+            println!(
+                "    raw_rem={:?} | post_25ms_closure={:?} | est_hip_return={:.3}s | est_shoe_touch={:.3}s (single_step={})",
+                au.raw_time_remaining_s.map(|x| format!("{x:+.3}s")),
+                au.post_closure_time_s.map(|x| format!("{x:+.3}s")),
                 au.min_hip_return_time_s,
                 au.min_shoe_touch_time_s,
                 au.within_single_step_reach
             );
             println!(
-                "    ball_from_nearest_corner={:.2}m vs anchored_stretch_limit={:.2}m (anchored_ok={})",
+                "    ball_from_nearest_corner={:.3}m vs est_anchored_envelope={:.3}m (in_envelope={})",
                 au.ball_dist_from_nearest_corner_m,
                 au.anchored_stretch_limit_m,
                 au.catch_within_anchored_stretch
             );
             println!(
-                "    r2_dist_after_closure={:?} receiver_on_runner_side={} => verdict={}",
-                au.r2_dist_after_closure_m.map(|d| format!("{d:.2}m")),
+                "    r2_dist_after_closure={:?} receiver_on_runner_side={} => estimate={}",
+                au.r2_dist_after_closure_m.map(|d| format!("{d:.3}m")),
                 au.receiver_on_runner_side,
                 au.physical_verdict
             );
@@ -547,25 +655,14 @@ fn inspect_step_physical(
             let entry_v = r2_trk
                 .and_then(|trk| track_vel_before(trk, sl.t_leave))
                 .map_or(7.5, |v| v.x.hypot(v.y));
-            let phys_sl = simulate_slide_3b(
-                if sl.head_first {
-                    SlideStyle::HeadFirst
-                } else {
-                    SlideStyle::FeetFirst
-                },
-                takeoff_d,
-                entry_v,
-            );
             println!(
-                "  R2 Slide: style={:?} takeoff_dist={:.2}m entry_v={:.2}m/s | phys_touch={:?} v_touch={:.2}m/s final_hip={:+.2}m lost_bag={} overslide={:.3}m",
-                phys_sl.style,
+                "  R2 Slide (live timing + replay-assigned style): t_leave={:.3}s t_end={:.3}s t_touch={:?} replay_head_first={} takeoff_dist={:.2}m entry_v={:.2}m/s",
+                sl.t_leave,
+                sl.t_end,
+                sl.t_touch.is_finite().then_some(sl.t_touch),
+                sl.head_first,
                 takeoff_d,
                 entry_v,
-                phys_sl.time_to_first_touch_s.map(|t| format!("{t:.3}s")),
-                phys_sl.speed_at_touch_mps,
-                phys_sl.final_hip_offset_m,
-                phys_sl.lost_bag_contact,
-                phys_sl.off_bag_overslide_m
             );
         }
     }
@@ -575,7 +672,7 @@ fn inspect_step_physical(
 fn scan_game(seed: u64, filter_play: Option<u32>, summary: &mut PhysicalSummary, verbose: bool) {
     let mut g = Game::new(seed, true);
     loop {
-        let (step, choices) = capture_with_no_play(|| g.step_pitch());
+        let (step, trace) = capture_detailed(|| g.step_pitch());
         let Some(step) = step else { break };
         if let Some(p) = filter_play
             && step.play != p
@@ -636,7 +733,7 @@ fn scan_game(seed: u64, filter_play: Option<u32>, summary: &mut PhysicalSummary,
             .facts
             .iter()
             .any(|f| matches!(f, Input::BuntOffered { .. }));
-        inspect_step_physical(seed, &step, &choices, bunt, summary, verbose);
+        inspect_step_physical(seed, &step, &trace, bunt, summary, verbose);
     }
     let _ = g.finish();
 }
@@ -664,7 +761,7 @@ fn run_scenarios() {
             7.2,
         ),
         (
-            "Late high-speed feet-first slide (overslides bag!)",
+            "Late high-speed feet-first slide (stays on bag)",
             SlideStyle::FeetFirst,
             2.0,
             9.2,
@@ -689,58 +786,58 @@ fn run_scenarios() {
     }
 
     println!(
-        "\n2. Off-Bag Return vs. Anchored Stretch vs. Sweep Tag (25ms glove closure = {:.0}ms):",
+        "\n2. Off-Bag Kinematic Estimates (25ms glove closure = {:.0}ms; estimates do not prove cleat contact):",
         GLOVE_CLOSE_S * 1000.0
     );
     let bag3 = base_pos(3);
     for (label, rec_off, rec_vel, ball_off, r2_off, raw_rem) in [
         (
-            "A. Moving toward 3B on catch (running out)",
+            "A. Moving toward 3B on catch",
             Vec3::new(-0.35, 0.55, 0.0),
             Vec3::new(1.5, -4.5, 0.0),
             Vec3::new(-0.30, 0.45, 1.15),
             Vec3::new(4.0, 4.0, 0.0),
-            0.70,
+            Some(0.70),
         ),
         (
-            "B. Slow shuffle off infield side, 0.35s left (shoe return)",
+            "B. Slow shuffle off infield side, 0.35s left",
             Vec3::new(0.85, 0.05, 0.0),
             Vec3::new(0.90, 0.0, 0.0),
             Vec3::new(0.95, 0.05, 1.20),
             Vec3::new(2.0, 2.0, 0.0),
-            0.35,
+            Some(0.35),
         ),
         (
-            "C. Pulled 1.04m east at 1.15m/s, 0.133s left (260/230 regime)",
+            "C. Pulled 1.04m east at 1.15m/s, 0.133s left",
             Vec3::new(1.04, 0.07, 0.0),
             Vec3::new(1.13, -0.22, 0.0),
             Vec3::new(1.19, -0.08, 1.15),
             Vec3::new(0.74, 0.74, 0.0),
-            0.133,
+            Some(0.133),
         ),
         (
-            "D. Wild wide throw 2.2m off bag, 0.15s left (impossible)",
+            "D. Wild wide throw 2.2m off bag, 0.15s left",
             Vec3::new(2.10, -0.60, 0.0),
             Vec3::new(2.80, -0.40, 0.0),
             Vec3::new(2.25, -0.65, 1.40),
             Vec3::new(0.80, 0.80, 0.0),
-            0.15,
+            Some(0.15),
         ),
         (
-            "E. High throw 2.45m z, 0.12s left (unreachable anchored)",
+            "E. High throw 2.45m z, 0.12s left",
             Vec3::new(0.95, -0.20, 0.0),
             Vec3::new(1.20, 0.0, 0.0),
             Vec3::new(1.05, -0.20, 2.45),
             Vec3::new(0.70, 0.70, 0.0),
-            0.12,
+            Some(0.12),
         ),
         (
-            "F. Runner already touches during 25ms closure (impossible)",
+            "F. Runner touches during 25ms closure",
             Vec3::new(0.55, 0.10, 0.0),
             Vec3::new(0.40, 0.0, 0.0),
             Vec3::new(0.60, 0.10, 1.10),
             Vec3::new(0.10, 0.10, 0.0),
-            0.020,
+            Some(0.020),
         ),
     ] {
         let au = audit_off_bag_return_3b(
@@ -752,18 +849,21 @@ fn run_scenarios() {
             Some(bag3 + r2_off),
             Some(-BAG_AXIS_TO_2B * 5.0),
             raw_rem,
+            "scenario",
         );
         println!(
-            "  {:<58} post={:+.3}s shoe={:.3}s anch={} verdict={}",
+            "  {:<46} post={:?} est_shoe={:.3}s anch={} est={}",
             label,
-            au.post_closure_time_s,
+            au.post_closure_time_s.map(|x| format!("{x:+.3}s")),
             au.min_shoe_touch_time_s,
             au.catch_within_anchored_stretch,
             au.physical_verdict
         );
     }
 
-    println!("\n3. Slide-Lane Clearance (3B vs. R2 sliding down 2B->3B line):");
+    println!(
+        "\n3. Static 2D Corridor Geometry (single-instant centre test; NOT dynamic collision):"
+    );
     for (label, local_pos) in [
         (
             "Inside/home-side corner (+0.32, -0.32)",
@@ -774,24 +874,18 @@ fn run_scenarios() {
             "Foul-side corner (-0.45, +0.10)",
             Vec3::new(-0.45, 0.10, 0.0),
         ),
-        (
-            "Pulled into 2B-3B slide lane (+0.70, +0.65)",
-            Vec3::new(0.70, 0.65, 0.0),
-        ),
-        (
-            "Straddling bag center (0.00, 0.00)",
-            Vec3::new(0.0, 0.0, 0.0),
-        ),
+        ("In 2B-3B line (+0.70, +0.65)", Vec3::new(0.70, 0.65, 0.0)),
+        ("Bag center (0.00, 0.00)", Vec3::new(0.0, 0.0, 0.0)),
     ] {
         let c = slide_lane_clearance_m(local_pos, 0.0);
         println!(
-            "  {:<46} clearance={:+.3}m ({})",
+            "  {:<42} static_2d={:+.3}m ({})",
             label,
             c,
             if c < 0.0 {
-                format!("OVERLAP {:.0}mm", -c * 1000.0)
+                format!("inside 0.42m corridor by {:.0}mm", -c * 1000.0)
             } else {
-                "clear".into()
+                "outside 0.42m corridor".into()
             }
         );
     }
@@ -854,13 +948,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("=== Third-Base Physical Receiving Study (SS -> 3B & P -> 3B Force Feeds) ===");
     println!("Games: {} ({seed_label})", args.games);
     println!(
-        "Total genuine SS/P force feeds to 3B: {} | by thrower: {:?}",
-        summary.total_ss_p_force, summary.by_thrower
+        "Total genuine SS/P force attempts to 3B: {} | by thrower: {:?} | bag_controls={}, no_control_at_bag={} (LF_recoveries={}), missing_snap={}",
+        summary.total_ss_p_force,
+        summary.by_thrower,
+        summary.controls_at_bag,
+        summary.no_control_at_bag,
+        summary.lf_recoveries,
+        summary.missing_control_snap
     );
-    println!("By Statcast throw class (outs / total):");
-    for (k, (t, o)) in &summary.by_class {
+    println!("By 1B-aligned throw zone before first contact (outs / total):");
+    for (k, (t, o)) in &summary.by_zone_aligned {
         println!(
-            "  {:<14} {:>3}/{:<3} ({:5.1}%)",
+            "  {:<12} {:>3}/{:<3} ({:5.1}%)",
             k,
             o,
             t,
@@ -868,35 +967,57 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     }
     println!(
-        "Off-bag catches (>=0.60m hip dist): {} (outs: {}) | verdicts: {:?}",
-        summary.off_bag_total, summary.off_bag_outs, summary.off_bag_verdicts
+        "Off-bag controls (>=0.60m pre-move hip dist, among {} controls): {} (outs: {}) | estimates: {:?}",
+        summary.controls_at_bag,
+        summary.off_bag_total,
+        summary.off_bag_outs,
+        summary.off_bag_verdicts
     );
     println!(
-        "Slide-lane body corridor overlaps (<0m clearance at control): {}/{}",
-        summary.lane_overlaps, summary.total_ss_p_force
+        "Static 2D corridor occupancy at control (NOT dynamic collision): occupied={}/{}, clear={}/{}, unknown_no_control={}",
+        summary.corridor_occupied_at_ctrl,
+        summary.controls_at_bag,
+        summary.corridor_clear_at_ctrl,
+        summary.controls_at_bag,
+        summary.corridor_unknown_no_ctrl
     );
     println!(
-        "R2 slides into third: {} (head-first: {}, feet-first: {})",
+        "  R2 slide timing across all {} controls: {:?}",
+        summary.controls_at_bag, summary.slide_timing_all_controls
+    );
+    println!(
+        "  R2 slide timing when static corridor occupied ({}): {:?}",
+        summary.corridor_occupied_at_ctrl, summary.slide_timing_when_corridor_occupied
+    );
+    println!(
+        "R2 slides recorded: {} (finite_touch={}, no_finite_touch={}; replay-assigned past_base head_first among finite_touch={}/{})",
         summary.r2_slides_total,
-        summary.r2_slides_head_first,
-        summary
-            .r2_slides_total
-            .saturating_sub(summary.r2_slides_head_first)
+        summary.r2_slides_finite_touch,
+        summary.r2_slides_no_finite_touch,
+        summary.r2_replay_head_first_among_finite_touch,
+        summary.r2_slides_finite_touch
     );
-    println!("\nAll off-bag SS/P force feeds in sample:");
-    for s in summary.samples.iter().filter(|s| s.off_bag) {
+    println!("\nAll off-bag controls & non-controlled SS/P force attempts in sample:");
+    for s in summary
+        .samples
+        .iter()
+        .filter(|s| s.off_bag || !s.controlled_at_bag)
+    {
         println!(
-            "  seed={} play={} {}->3B class={} z_ctrl={:.2}m lat={:+.2}m ball_d3={:.2}m rec_d={:.2}m v_to3={:+.2}m/s clear={:+.2}m out={} jog={} verdict={:?}",
+            "  seed={} play={} {}->3B zone={} ctrl={} lf={} ball_z={:?} ball_d3={:?} rec_d={:?} spd={:?} v_to3={:?} corr={:?} slide={:?} out={} jog={} est={:?}",
             s.seed,
             s.play,
             s.thrower,
-            s.throw_class.as_str(),
-            s.z_at_ctrl_m,
-            s.signed_lat_m,
-            s.ball_dist_3b_m,
-            s.rec_dist_ctrl_m,
-            s.rec_v_to3_mps,
-            s.slide_lane_clearance_m,
+            s.zone_aligned,
+            s.controlled_at_bag,
+            s.lf_backed_up,
+            s.ball_z_at_ctrl_m.map(|x| format!("{x:.2}m")),
+            s.ball_dist_3b_at_ctrl_m.map(|x| format!("{x:.2}m")),
+            s.rec_dist_ctrl_m.map(|x| format!("{x:.6}m")),
+            s.rec_spd_ctrl_mps.map(|x| format!("{x:.2}m/s")),
+            s.rec_v_to3_mps.map(|x| format!("{x:+.2}m/s")),
+            s.corridor_clearance_m.map(|x| format!("{x:+.3}m")),
+            s.slide_timing.map(|st| st.as_str()),
             s.out_at_3b,
             s.abandoned_jog_in,
             s.verdict

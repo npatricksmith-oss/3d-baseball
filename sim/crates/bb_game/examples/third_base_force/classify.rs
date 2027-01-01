@@ -6,8 +6,10 @@
 
 #![allow(dead_code)]
 
-use bb_game::live::choice_trace::{Choice, OptionEstimate};
+use bb_game::live::choice_trace::{Choice, ControlSnap, OptionEstimate};
 use bb_math::Vec3;
+use bb_physics::flight::Trajectory;
+use bb_rules::OutKind;
 
 /// Matches `live.rs::BAG_TOUCH_M` (0.6 m center-distance approximation).
 pub const BAG_TOUCH_M: f64 = 0.6;
@@ -30,6 +32,81 @@ pub const fn cli_first_seed(cli_seed: u64) -> u64 {
 /// Horizontal distance between two field points in metres.
 pub fn horiz_dist(a: Vec3, b: Vec3) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
+}
+
+/// Match a pre-move `ControlSnap` by receiver ID and control timestamp within 1 µs.
+pub fn find_control_snap(
+    controls: &[ControlSnap],
+    receiver: u16,
+    t_ctrl: f64,
+) -> Option<&ControlSnap> {
+    controls
+        .iter()
+        .find(|c| c.receiver == receiver && (c.t - t_ctrl).abs() <= 1e-6)
+}
+
+/// Throw zone classification aligned line-for-line with first base
+/// (`52906c1:sim/crates/bb_cli/src/game_lab/first_base.rs:16-67`), using only
+/// flight before first contact (`end`).
+/// Returns `(zone_label, z_at_when_m, wide_m, short_hop_before_circle)`.
+pub fn classify_throw_zone_aligned(
+    from: Vec3,
+    path: &Trajectory,
+    bag: Vec3,
+    end: f64,
+) -> (&'static str, f64, f64, bool) {
+    const FT: f64 = 0.3048;
+    const NEAR: f64 = 8.0 * FT;
+    let axis = (bag - from).reject(Vec3::Z);
+    let distance = |t: f64| (path.at(t).0 - bag).reject(Vec3::Z).norm();
+    let mut when = end.min(path.last().t);
+    let mut near = false;
+    for w in path.knots.windows(2) {
+        if w[0].t >= when {
+            break;
+        }
+        let mut hi = w[1].t.min(when);
+        if distance(hi) <= NEAR {
+            let mut lo = w[0].t;
+            for _ in 0..24 {
+                let mid = (lo + hi) * 0.5;
+                if distance(mid) <= NEAR {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            when = hi;
+            near = true;
+            break;
+        }
+    }
+    let p = path.at(when).0;
+    let delta = p - from;
+    let wide = delta.dot(axis.cross(Vec3::Z)) * axis.norm() / delta.dot(axis).max(1e-9);
+    let short = !near
+        && (when - path.last().t).abs() <= 1e-9
+        && path.stop == Some(0)
+        && (bag - p).dot(axis) > 0.0
+        && wide.abs() <= NEAR;
+    let kind = if short {
+        if distance(when) > 15.0 * FT {
+            "Bounce"
+        } else {
+            "Scoop"
+        }
+    } else if !near {
+        "Beyond"
+    } else if p.z > 7.0 * FT {
+        "High"
+    } else if p.z < FT {
+        "Low"
+    } else if wide.abs() > 5.0 * FT {
+        "Wide"
+    } else {
+        "On Target"
+    };
+    (kind, p.z, wide, short)
 }
 
 /// Selected `OptionEstimate` from a `Choice` trace record, if present and in bounds.
@@ -192,30 +269,71 @@ pub fn classify_feed_category(
     }
 }
 
-/// True for read-only no-play trace records emitted only under `capture_with_no_play`.
+/// True for read-only no-play trace records emitted only under `capture_with_no_play` / `capture_detailed`.
 pub fn is_no_play_action(action: &str) -> bool {
     matches!(action, "jog_in" | "clear_slide" | "wait_ready" | "run_on")
 }
 
-/// Summary of what a feed receiver did in `holder_act` after securing the throw near third.
+/// Bounded summary of what a feed receiver did in `holder_act` during the SAME possession
+/// (`c.possession == possession_t` within 1 µs) up through `end_bound_t` (earliest of targeted
+/// runner arrival at third, receiver throw release, or retirement).
+///
+/// Missing traces remain explicitly unknown (`trace_observed == false`, `first_action == None`).
+/// Holder `options` only contain `"carry"` and `"throw"` kinds (`holder.rs:710-719`); per-runner
+/// tag gates are captured separately on `ControlSnap.tag_gates`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReceiverPostControl {
+    pub trace_observed: bool,
     pub first_action: Option<&'static str>,
+    /// True only when `jog_in` occurred with no prior active action AND no subsequent
+    /// carry/throw recovery before `end_bound_t`.
     pub abandoned_to_jog_in: bool,
+    /// True when `jog_in` occurred first, then the receiver resumed a `carry` or `throw`
+    /// before `end_bound_t`.
+    pub temp_jog_then_return: bool,
     pub jog_in_at: Option<f64>,
     pub carry_to_3b: bool,
     pub threw_base: Option<u8>,
     pub rejected_3b_carry: Option<(f64, Option<f64>)>,
-    pub rejected_3b_tag: Option<(f64, Option<f64>)>,
 }
 
-pub fn classify_receiver_post_control(receiver_choices: &[&Choice]) -> ReceiverPostControl {
-    let first_action = receiver_choices.first().map(|c| action_label(c.action));
+pub fn classify_receiver_post_control(
+    choices: &[Choice],
+    receiver_id: u16,
+    possession_t: f64,
+    end_bound_t: Option<f64>,
+) -> ReceiverPostControl {
+    let bounded: Vec<&Choice> = choices
+        .iter()
+        .filter(|c| {
+            c.action != "decide"
+                && c.holder == receiver_id
+                && (c.possession - possession_t).abs() <= 1e-6
+                && c.t >= possession_t - 1e-6
+                && end_bound_t.is_none_or(|b| c.t <= b + 1e-6)
+        })
+        .collect();
+    if bounded.is_empty() {
+        return ReceiverPostControl {
+            trace_observed: false,
+            first_action: None,
+            abandoned_to_jog_in: false,
+            temp_jog_then_return: false,
+            jog_in_at: None,
+            carry_to_3b: false,
+            threw_base: None,
+            rejected_3b_carry: None,
+        };
+    }
+
+    let first_action = bounded.first().map(|c| action_label(c.action));
     let mut jog_in_choice: Option<&Choice> = None;
     let mut active_before_jog = false;
+    let mut active_after_jog = false;
     let mut carry_to_3b = false;
     let mut threw_base = None;
-    for c in receiver_choices {
+
+    for c in &bounded {
         if c.action.contains("carry") && c.base == 3 {
             carry_to_3b = true;
         }
@@ -224,31 +342,108 @@ pub fn classify_receiver_post_control(receiver_choices: &[&Choice]) -> ReceiverP
         }
         if c.action == "jog_in" && jog_in_choice.is_none() {
             jog_in_choice = Some(c);
-        } else if !is_no_play_action(c.action) && jog_in_choice.is_none() {
-            active_before_jog = true;
+        } else if !is_no_play_action(c.action) {
+            if jog_in_choice.is_none() {
+                active_before_jog = true;
+            } else {
+                active_after_jog = true;
+            }
         }
     }
-    let abandoned_to_jog_in = jog_in_choice.is_some() && !active_before_jog;
+
+    let abandoned_to_jog_in = jog_in_choice.is_some() && !active_before_jog && !active_after_jog;
+    let temp_jog_then_return = jog_in_choice.is_some() && !active_before_jog && active_after_jog;
     let rejected_3b_carry = jog_in_choice.and_then(|c| {
         c.options
             .iter()
             .find(|o| o.base == 3 && o.kind == "carry")
             .map(|o| (o.runner_at - o.ball_at, o.p_out))
     });
-    let rejected_3b_tag = jog_in_choice.and_then(|c| {
-        c.options
-            .iter()
-            .find(|o| o.base == 3 && o.kind == "tag")
-            .map(|o| (o.runner_at - o.ball_at, o.p_out))
-    });
+
     ReceiverPostControl {
+        trace_observed: true,
         first_action,
         abandoned_to_jog_in,
+        temp_jog_then_return,
         jog_in_at: jog_in_choice.map(|c| c.t),
         carry_to_3b,
         threw_base,
         rejected_3b_carry,
-        rejected_3b_tag,
+    }
+}
+
+/// Fate of a runner attributed cleanly by both base and recorded third-base touch.
+/// Never claims "safe at third or beyond" without a recorded third-base (or home) touch/score.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunnerFate3B {
+    ForcedOutAt3B,
+    TaggedOutAt3B,
+    OutOtherBase { base: u8, kind: OutKind },
+    SafeReached3BOrBeyond,
+    NoRetirementNo3BTouch,
+}
+
+pub fn classify_runner_fate_3b(
+    out_event: Option<(u8, OutKind)>,
+    touch_3: Option<f64>,
+    touch_4: Option<f64>,
+    scored: bool,
+) -> RunnerFate3B {
+    match out_event {
+        Some((3, OutKind::Force)) => RunnerFate3B::ForcedOutAt3B,
+        Some((3, OutKind::Tag)) => RunnerFate3B::TaggedOutAt3B,
+        Some((base, kind)) => RunnerFate3B::OutOtherBase { base, kind },
+        None if touch_3.is_some() || touch_4.is_some() || scored => {
+            RunnerFate3B::SafeReached3BOrBeyond
+        }
+        None => RunnerFate3B::NoRetirementNo3BTouch,
+    }
+}
+
+/// Timing relationship between an `R2` slide into third (`RunnerSlide`) and receiver control.
+/// Explicitly separates slides with no finite touch truncated by a force out at control
+/// from slides strictly spanning control or starting afterward.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlideTimingAtControl {
+    NoSlide,
+    StartsAfterControl,
+    TruncatedAtControlOutNoTouch,
+    StrictlySpanningControl,
+    EndedBeforeControl,
+}
+
+impl SlideTimingAtControl {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NoSlide => "no_slide",
+            Self::StartsAfterControl => "starts_after_control",
+            Self::TruncatedAtControlOutNoTouch => "truncated_at_control_out_no_touch",
+            Self::StrictlySpanningControl => "strictly_spanning_control",
+            Self::EndedBeforeControl => "ended_before_control",
+        }
+    }
+}
+
+pub fn classify_slide_timing_at_control(
+    slide: Option<(f64, f64, f64)>, // (t_leave, t_end, t_touch)
+    t_ctrl: f64,
+    r2_out_at_3b: bool,
+) -> SlideTimingAtControl {
+    let Some((t_leave, t_end, t_touch)) = slide else {
+        return SlideTimingAtControl::NoSlide;
+    };
+    if t_leave > t_ctrl + 1e-6 {
+        SlideTimingAtControl::StartsAfterControl
+    } else if t_leave < t_ctrl - 1e-6 && t_ctrl < t_end - 1e-6 {
+        SlideTimingAtControl::StrictlySpanningControl
+    } else if t_leave < t_ctrl - 1e-6
+        && (t_end - t_ctrl).abs() <= 1e-6
+        && r2_out_at_3b
+        && !t_touch.is_finite()
+    {
+        SlideTimingAtControl::TruncatedAtControlOutNoTouch
+    } else {
+        SlideTimingAtControl::EndedBeforeControl
     }
 }
 

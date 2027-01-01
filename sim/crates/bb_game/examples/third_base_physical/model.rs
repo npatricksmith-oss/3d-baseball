@@ -173,12 +173,12 @@ pub fn analyze_sightline_3b(thrower_pos: Vec3, bag3: Vec3) -> ThirdBaseSightline
     let (corner, label) = if angle_deg <= 40.0 {
         (
             BAG_AXIS_TO_HOME * HALF_BAG_M,
-            "home_side_inside_edge (opens lane clear of R2 from SS)",
+            "home_side_inside_edge (static 2D geometry off 2B-3B line)",
         )
     } else {
         (
             (BAG_AXIS_TO_2B + BAG_AXIS_TO_HOME) * HALF_BAG_M,
-            "infield_corner (right foot anchored, clear of 2B-3B slide lane)",
+            "infield_corner (static 2D infield vertex; dynamic clearance unmeasured)",
         )
     };
 
@@ -190,42 +190,41 @@ pub fn analyze_sightline_3b(thrower_pos: Vec3, bag3: Vec3) -> ThirdBaseSightline
     }
 }
 
-/// Four-part physical reachability audit for an off-bag reception at third base.
-/// Deliberately separates body-center motion, single-step shoe reach, anchored stretch,
-/// and sweep-tag geometry so we never assume an out was physically possible just because
-/// the baseball arrived before the runner.
+/// Four-part kinematic estimate for an off-bag reception at third base.
+/// Deliberately separates body-center motion, single-step shoe reach estimate, anchored stretch
+/// envelope, and sweep-tag proximity. These are kinematic estimates only: they do NOT prove
+/// physical cleat contact, a held tag, or that a play was physically impossible.
 #[derive(Clone, Copy, Debug)]
 pub struct ReturnAudit3B {
-    /// Receiver's hip-center distance from bag center at control (m).
+    /// Receiver's pre-move hip-center distance from bag center at control (m).
     pub hip_dist_at_control_m: f64,
-    /// Horizontal speed at control (m/s) and component toward third (`+` approaching, `-` moving away).
+    /// Pre-move horizontal speed at control (m/s) and component toward third (`+` approaching, `-` moving away).
     pub speed_at_control_mps: f64,
     pub vel_toward_3b_mps: f64,
-    /// Raw time from `GloveSecured` to runner touch (`t_r2_touch - t_control`), s.
-    pub raw_time_remaining_s: f64,
-    /// Time remaining AFTER mandatory 25 ms glove closure (`raw - 0.025`), s.
-    pub post_closure_time_s: f64,
-    /// Minimum time to brake + carry body center back to the bag center (s).
+    /// Provenance of the `R2` arrival time used (`"recorded_touch"`, `"call_margin_estimate"`, or `"missing"`).
+    pub r2_arrival_source: &'static str,
+    /// Raw time from `GloveSecured` to runner arrival (`t_r2 - t_control`), s, if observed or estimated.
+    pub raw_time_remaining_s: Option<f64>,
+    /// Time remaining AFTER 25 ms glove closure assumption (`raw - 0.025`), s.
+    pub post_closure_time_s: Option<f64>,
+    /// Estimated minimum time to brake + carry body center back to the bag center (s).
     pub min_hip_return_time_s: f64,
-    /// Minimum time to brake + get nearest shoe onto the 18 in bag solid (`bag_gap == 0`), s.
-    /// Accounts for bag edge radius + half-sole + single-step foot reach (`0.35 * height`).
+    /// Estimated minimum time to brake + extend a foot to the 18 in bag edge (s).
     pub min_shoe_touch_time_s: f64,
-    /// True if a single reach-back step (without moving hips all the way to the bag) could
-    /// geometrically reach the bag solid from the stopped hip position.
+    /// True if a single reach-back step estimate reaches the bag solid from the stopped hip position.
     pub within_single_step_reach: bool,
-    /// Distance from the nearest bag corner to the actual ball catch point (m, 3D).
+    /// Horizontal distance from the nearest bag corner to the actual ball catch point (m).
     pub ball_dist_from_nearest_corner_m: f64,
     /// Estimated maximum anchored foot-to-pocket reach for this stature & ball height (m).
     pub anchored_stretch_limit_m: f64,
-    /// True if the ball's actual catch coordinates lay inside the anchored-stretch envelope
-    /// (meaning an anchored receiver could have reached it without leaving the bag).
+    /// True if the ball's catch coordinates lay inside the anchored-stretch envelope estimate.
     pub catch_within_anchored_stretch: bool,
     /// Horizontal distance from receiver to R2 at `t_control + GLOVE_CLOSE_S` (m), if known.
     pub r2_dist_after_closure_m: Option<f64>,
     /// True if 3B is positioned on the runner's side of the bag (2B/infield half) rather than
     /// pulled away toward foul/home territory.
     pub receiver_on_runner_side: bool,
-    /// Honest physical classification of the play.
+    /// Kinematic estimate summary (does not prove cleat contact or impossibility).
     pub physical_verdict: &'static str,
 }
 
@@ -280,16 +279,12 @@ pub fn brake_and_return_time(
 pub fn anchored_stretch_envelope_m(height_m: f64, ball_z_m: f64) -> f64 {
     let s = height_m / STATURE_MM;
     let arm_max = (UPPER_ARM_MM + FOREARM_MM) * s + WRIST_TO_POCKET_M + GLOVE_POCKET_M;
-    // Anchored lunge moves shoulder horizontally ~0.48 * height ahead of planted ankle
-    // (lead foot stride + 30 deg lean + shoulder half-width), reduced for very high or low balls.
     let shoulder_z = 0.72 * height_m;
     let dz = (ball_z_m - shoulder_z).abs();
     let arm_horiz = (arm_max * arm_max - (dz * 0.75).powi(2)).max(0.0).sqrt();
     let hip_lunge = if ball_z_m > 1.05 * height_m {
-        // Upright / jumping reach loses lunge extension.
         0.18 * height_m
     } else if ball_z_m < 0.25 * height_m {
-        // Low scoop drops hips and bends trunk forward.
         0.42 * height_m
     } else {
         0.48 * height_m
@@ -306,7 +301,8 @@ pub fn audit_off_bag_return_3b(
     ball_pos: Vec3,
     r2_pos_at_ctrl: Option<Vec3>,
     r2_vel_at_ctrl: Option<Vec3>,
-    raw_time_remaining_s: f64,
+    raw_time_remaining_s: Option<f64>,
+    r2_arrival_source: &'static str,
 ) -> ReturnAudit3B {
     let local_hip = Vec3::new(rec_pos.x - bag3.x, rec_pos.y - bag3.y, 0.0);
     let hip_dist = local_hip.norm();
@@ -318,14 +314,12 @@ pub fn audit_off_bag_return_3b(
     };
     let v_toward = rec_vel.x * to3_u.x + rec_vel.y * to3_u.y;
 
-    let post_closure = raw_time_remaining_s - GLOVE_CLOSE_S;
+    let post_closure = raw_time_remaining_s.map(|r| r - GLOVE_CLOSE_S);
 
-    // 1. Body-center return to bag center.
+    // 1. Body-center return estimate to bag center.
     let (min_hip_t, overshoot) = brake_and_return_time(hip_dist, v_toward, 5.5, 8.0);
 
-    // 2. Reachable shoe contact (`bag_gap == 0`):
-    //    From stopped hip position, a single reach-back foot extension can place the sole
-    //    up to ~0.35 * height from the hip center, plus half the sole length (`0.5 * sole`).
+    // 2. Single-step shoe edge reach estimate (does NOT prove physical cleat contact).
     let sole_half = 0.5 * (SOLE_MM * height_m / STATURE_MM);
     let step_reach = 0.35 * height_m + sole_half;
     let bag_edge_dist = dist_to_bag_solid_xy(local_hip);
@@ -334,13 +328,10 @@ pub fn audit_off_bag_return_3b(
     let min_shoe_t = if bag_edge_dist <= sole_half {
         0.0
     } else if v_toward > 0.0 {
-        // Already approaching third: time until hip comes within step_reach of bag edge.
         let d_rem = (bag_edge_dist - step_reach).max(0.0);
         let (t_run, _) = brake_and_return_time(d_rem, v_toward, 5.5, 8.0);
         t_run + 0.06
     } else if within_single_step_reach {
-        // Moving away or stationary, but after braking the bag edge is still within one
-        // reach-back step: must arrest outward velocity + execute foot swing (~0.14 s).
         let v_away = -v_toward;
         let brake = if v_away <= SHUFFLE_MAX_SPEED_MPS {
             SHUFFLE_BRAKE_MPS2
@@ -350,9 +341,6 @@ pub fn audit_off_bag_return_3b(
         let t_brake = v_away / brake;
         t_brake.max(0.14) + 0.04
     } else {
-        // Overshoots beyond single-step reach: must brake to zero (carrying `overshoot`
-        // farther out), then accelerate back across `stopped_bag_edge_dist - step_reach`,
-        // plus foot plant (~0.08 s).
         let v_away = -v_toward;
         let brake = if v_away <= SHUFFLE_MAX_SPEED_MPS {
             SHUFFLE_BRAKE_MPS2
@@ -365,7 +353,7 @@ pub fn audit_off_bag_return_3b(
         t_stop + t_back + 0.08
     };
 
-    // 3. Anchored stretch reach from nearest bag corner to actual catch location.
+    // 3. Anchored stretch envelope estimate from nearest bag corner to actual ball coordinates.
     let local_ball = Vec3::new(ball_pos.x - bag3.x, ball_pos.y - bag3.y, ball_pos.z);
     let nearest_corner = closest_point_on_bag_xy(local_ball);
     let ball_from_corner_horiz =
@@ -374,7 +362,7 @@ pub fn audit_off_bag_return_3b(
     let catch_within_anchored_stretch =
         ball_from_corner_horiz <= stretch_limit && ball_pos.z <= 1.25 * height_m;
 
-    // 4. Sweep tag geometry after 25 ms closure.
+    // 4. Proximity estimate after 25 ms closure.
     let r2_dist_after_closure = match (r2_pos_at_ctrl, r2_vel_at_ctrl) {
         (Some(rp), Some(rv)) => {
             let rp_c = rp + rv * GLOVE_CLOSE_S;
@@ -384,28 +372,30 @@ pub fn audit_off_bag_return_3b(
         (Some(rp), None) => Some((rp.x - rec_pos.x).hypot(rp.y - rec_pos.y)),
         _ => None,
     };
-    // Positive dot with BAG_AXIS_TO_2B means receiver is on the 2B / runner side of third.
     let receiver_on_runner_side = local_hip.dot(BAG_AXIS_TO_2B) >= -0.15;
 
-    let physical_verdict = if post_closure <= 0.0 {
-        "physically_impossible_ball_late_after_closure"
-    } else if min_shoe_t <= post_closure - 0.03 {
-        "shoe_return_plausible"
-    } else if catch_within_anchored_stretch {
-        "return_too_late_but_anchored_stretch_plausible"
-    } else if r2_dist_after_closure.is_some_and(|d| d <= 1.15)
-        && receiver_on_runner_side
-        && post_closure >= 0.12
-    {
-        "return_too_late_sweep_tag_borderline"
-    } else {
-        "physically_impossible_out_after_off_bag_catch"
+    let physical_verdict = match post_closure {
+        None => "r2_arrival_missing_estimate_only",
+        Some(pc) if pc <= 0.0 => "est_post_closure_non_positive",
+        Some(pc) if min_shoe_t <= pc - 0.03 => "est_step_return_within_window",
+        Some(_) if catch_within_anchored_stretch => {
+            "est_step_exceeds_window_ball_in_stretch_envelope"
+        }
+        Some(pc)
+            if r2_dist_after_closure.is_some_and(|d| d <= 1.15)
+                && receiver_on_runner_side
+                && pc >= 0.12 =>
+        {
+            "est_step_exceeds_window_runner_near"
+        }
+        Some(_) => "est_return_and_stretch_outside_window",
     };
 
     ReturnAudit3B {
         hip_dist_at_control_m: hip_dist,
         speed_at_control_mps: speed,
         vel_toward_3b_mps: v_toward,
+        r2_arrival_source,
         raw_time_remaining_s,
         post_closure_time_s: post_closure,
         min_hip_return_time_s: min_hip_t,
@@ -446,7 +436,7 @@ pub struct SlideOutcome3B {
     /// True if the runner's momentum carries his contacting extremity past the far edge
     /// of third base (overslide / pop-off, leaving him vulnerable to a live tag!).
     pub lost_bag_contact: bool,
-    /// Duration (s) during which the runner stayed off the far side of the bag if `lost_bag_contact`.
+    /// Distance past the far edge (positive) or short of the near edge (negative), m.
     pub off_bag_overslide_m: f64,
 }
 
@@ -467,11 +457,9 @@ pub fn simulate_slide_3b(
         SlideStyle::FeetFirst => (0.90, 0.55, 0.55),
         SlideStyle::HeadFirst => (0.96, 0.85, 0.30),
     };
-    // First contact occurs when `hip_pos + lead_reach >= -HALF_BAG_M` (near 2B-facing edge).
     let dist_to_touch = (takeoff_dist_m - lead_reach - HALF_BAG_M).max(0.0);
     let v2_touch = entry_speed_mps * entry_speed_mps - 2.0 * SLIDE_DECEL_MPS2 * dist_to_touch;
     if v2_touch <= 0.0 {
-        // Came up short of the bag! (Physically possible failure when sliding too early.)
         let stop_d = (entry_speed_mps * entry_speed_mps) / (2.0 * SLIDE_DECEL_MPS2);
         return SlideOutcome3B {
             style,
@@ -487,12 +475,9 @@ pub fn simulate_slide_3b(
     let v_touch = v2_touch.sqrt();
     let t_touch = (entry_speed_mps - v_touch) / SLIDE_DECEL_MPS2;
     let hip_at_touch = -(HALF_BAG_M + lead_reach);
-    // After touching the near edge, bag friction/impact absorbs `bag_stop_ke_frac` of KE;
-    // remaining momentum slides across the bag at `SLIDE_DECEL_MPS2`.
     let v_after_impact = v_touch * (1.0 - bag_stop_ke_frac).sqrt();
     let slide_past_touch = (v_after_impact * v_after_impact) / (2.0 * SLIDE_DECEL_MPS2);
     let final_hip = hip_at_touch + slide_past_touch;
-    // Runner loses contact if his trailing anchor passes the far edge (`+HALF_BAG_M`).
     let trailing_edge_at_stop = final_hip - trail_anchor;
     let overslide = (trailing_edge_at_stop - HALF_BAG_M).max(0.0);
     SlideOutcome3B {
@@ -507,15 +492,17 @@ pub fn simulate_slide_3b(
     }
 }
 
-/// Evaluate horizontal corridor clearance between a receiving 3B at `receiver_local_xy`
-/// (torso radius `~0.18 m`) and a runner sliding along the 2B->3B line (`-BAG_AXIS_TO_2B`,
-/// lateral half-width `~0.24 m`, lateral lane offset `runner_lat_offset_m` toward foul/home).
-/// Returns signed clearance in metres (`< 0.0` indicates genuine physical body overlap!).
+/// Static 2D single-instant corridor occupancy check along the 2B->3B line (`-BAG_AXIS_TO_2B`)
+/// for a receiver hip centre at `receiver_local_xy` (torso radius `~0.18 m`, corridor half-width
+/// `~0.24 m`, combined `0.42 m`).
+///
+/// NOTE: This is a fixed 2D geometric corridor test at a single instant — NOT a simultaneous
+/// moving-body collision check. Values `< 0.0` mean the receiver's centre lies inside the static
+/// 2B->3B corridor, regardless of whether a runner is actually sliding there at that instant.
 pub fn slide_lane_clearance_m(receiver_local_xy: Vec3, runner_lat_offset_m: f64) -> f64 {
-    // Only overlap if receiver is in the longitudinal slide zone (from 3.0 m before 3B to 0.8 m past).
     let along_2b = receiver_local_xy.dot(BAG_AXIS_TO_2B);
     let across_home = receiver_local_xy.dot(BAG_AXIS_TO_HOME);
-    let combined_radius = 0.18 + 0.24; // 0.42 m torso/hip corridor
+    let combined_radius = 0.18 + 0.24; // 0.42 m static 2D corridor
     if (-0.8..=3.0).contains(&along_2b) {
         (across_home - runner_lat_offset_m).abs() - combined_radius
     } else {
