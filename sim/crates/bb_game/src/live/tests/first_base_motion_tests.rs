@@ -182,10 +182,17 @@ fn approach(record: bool, change_future: bool, hands: f64, reaction: f64) -> Vec
 #[test]
 fn hidden_future_and_recording_cannot_steer_the_glove() {
     let base = approach(true, false, 0.04, 0.15);
-    let last = base.iter().rev().find_map(|f| f.look).unwrap();
+    let seen = base.iter().rposition(|f| f.look.is_some()).unwrap();
+    let last = base[seen].look.unwrap();
     let late = base.last().unwrap();
     assert!(late.look.is_none());
-    assert_eq!(late.steering, Some(last));
+    let steering = late.steering.unwrap();
+    assert_eq!(steering.estimate, last.estimate);
+    assert_eq!(steering.aim, last.aim);
+    // Motion uses the previous tick's read, counting down even when
+    // he no longer gets a fresh estimate after the force ends.
+    let elapsed = base[base.len() - 2].t - base[seen].t;
+    assert!((last.seconds_to_mitt - elapsed - steering.seconds_to_mitt).abs() < 1e-9);
     assert_eq!(late.airborne_throw, Some(last.ordinal));
     assert_eq!(base, approach(false, false, 0.04, 0.15));
     assert_eq!(base, approach(false, true, 0.04, 0.15));
@@ -217,4 +224,86 @@ fn reaction_gates_the_reach_and_handling_scales_one_placement_error() {
         }
     }
     assert!(moved);
+}
+
+#[test]
+fn retired_sprinters_finish_their_strides_without_new_rules_touches() {
+    let mut finishes = 0;
+    let mut third_outs = 0;
+    let mut later_contacts = 0;
+    for seed in 0..6 {
+        let mut game = Game::new(seed, true).with_physical_first_base();
+        let mut plain = Game::new(seed, false).with_physical_first_base();
+        while let Some(step) = game.step_pitch() {
+            let other = plain.step_pitch().unwrap();
+            let Some(track) = step.first_base_motion.as_deref() else {
+                continue;
+            };
+            let Some(race) = track.race else { continue };
+            let Some(call) = step.calls.iter().find(|call| {
+                call.runner == track.runner.id
+                    && [race.receiver_touch, race.tag].contains(&Some(call.t_out))
+            }) else {
+                continue;
+            };
+            let after = &track.frames[track.frames.partition_point(|f| f.t < call.t_out)..];
+            assert!(after.len() > 1);
+            let final_pose = track.last.unwrap();
+            assert_eq!(
+                other.first_base_motion.as_ref().unwrap().last,
+                Some(final_pose)
+            );
+            assert_eq!(step.facts, other.facts);
+            assert!(race.runner_touch.is_none());
+            assert!(!step.facts.iter().any(|f| matches!(f,
+                Input::BaseTouched { agent, base: 1, holding_ball: false, .. }
+                if *agent == track.runner.id)));
+            let along = |f: &Frame| f.runner_root.dot(geometry::BAG_AXIS);
+            assert!(along(&final_pose) > 0.);
+            assert_eq!(final_pose.runner_velocity, Vec3::ZERO);
+            assert!(final_pose.runner.left.planted && final_pose.runner.right.planted);
+            let mut contact = false;
+            for pair in after.windows(2) {
+                let (a, b) = (&pair[0], &pair[1]);
+                assert!((b.t - a.t - DT).abs() < 1e-9);
+                assert!(along(b) >= along(a) - 1e-8);
+                let speed = a.runner_velocity.norm();
+                assert!(speed - b.runner_velocity.norm() <= OVERRUN_DECEL * DT + 1e-7);
+                assert!(b.held && b.in_pocket);
+                assert_eq!(b.ball, b.receiver_pose.unwrap().pocket);
+                check_body(
+                    b.runner_pose,
+                    b.runner,
+                    track.runner.height,
+                    track.runner.throws,
+                );
+                for (before, next) in [
+                    (a.runner.left, b.runner.left),
+                    (a.runner.right, b.runner.right),
+                ] {
+                    if before.planted && next.planted {
+                        assert_eq!(before.sole, next.sole);
+                    }
+                }
+                contact |= !first_base_touch::intervals(a, b, track.runner, false).is_empty();
+            }
+            for (id, pos) in [
+                (track.runner.id, final_pose.runner_root),
+                (track.receiver.id, final_pose.receiver_root),
+            ] {
+                let (_, route) = step.viz.actors.iter().find(|(who, _)| *who == id).unwrap();
+                assert!(route.windows(2).all(|p| p[1].0 > p[0].0));
+                assert_eq!(route.last(), Some(&(final_pose.t, pos + track.origin)));
+            }
+            finishes += 1;
+            third_outs += usize::from(step.outs_before == 2);
+            later_contacts += usize::from(contact);
+        }
+        let (a, b) = (game.finish(), plain.finish());
+        assert_eq!(a.digest, b.digest);
+        if third_outs > 0 && later_contacts > 0 {
+            break;
+        }
+    }
+    assert!(finishes > 0 && third_outs > 0 && later_contacts > 0);
 }

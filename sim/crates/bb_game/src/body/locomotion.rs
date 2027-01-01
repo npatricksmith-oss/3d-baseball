@@ -39,6 +39,7 @@ pub struct Locomotion {
     phase: f64,
     swings: [Option<Swing>; 2],
     plant_target: Option<Vec3>,
+    recovering: bool,
     reach_target: Option<Vec3>,
     stride_target: Option<Vec3>,
     crouch: f64,
@@ -96,6 +97,7 @@ impl Locomotion {
             phase: 0.5,
             swings: [None; 2],
             plant_target: None,
+            recovering: false,
             reach_target: None,
             stride_target: None,
             crouch: 0.0,
@@ -114,6 +116,15 @@ impl Locomotion {
     /// A new request cannot move a plant or pull the foot across the body.
     pub fn set_plant_target(&mut self, target: Option<Vec3>) {
         self.plant_target = target.map(|p| p.reject(Vec3::Z));
+        self.recovering = false;
+    }
+
+    /// On the way back there's no lead foot to reserve for a stretch.
+    /// Step with whichever shoe is free. A swipe can turn his shoulders
+    /// without changing the destination of that step.
+    pub(crate) fn return_to_bag(&mut self) {
+        self.plant_target = Some(Vec3::ZERO);
+        self.recovering = true;
     }
 
     /// While braking into a receive, step toward the requested pocket
@@ -192,7 +203,7 @@ impl Locomotion {
             } else {
                 -self.body.side
             };
-            let target = if sign == pivot {
+            let target = if sign == pivot || self.recovering {
                 self.plant_target
             } else {
                 None
@@ -201,6 +212,7 @@ impl Locomotion {
                 let center = root + ahead;
                 let natural = center + lane;
                 if sign != pivot
+                    && !self.recovering
                     && speed < 2.
                     && let Some(aim) = self.reach_target
                     && aim.z < 1.08 * h
@@ -219,6 +231,16 @@ impl Locomotion {
                 }
                 let Some(aim) = target.or(self.stride_target) else {
                     return natural;
+                };
+                // Aim half a shoe inside the two nearest edges [E]. The
+                // normal limits on step length, lift and speed still apply.
+                let aim = if self.recovering {
+                    let axis = geometry::BAG_AXIS;
+                    let edge = geometry::HALF_BAG - 0.5 * geometry::SHOE_WIDTH;
+                    let along = |v: Vec3| v * natural.dot(v).clamp(-edge, edge);
+                    along(axis) + along(axis.cross(Vec3::Z))
+                } else {
+                    aim
                 };
                 let delta = aim - natural;
                 // On the way back, aim the nearer shoe at first as
@@ -615,6 +637,33 @@ mod tests {
                 z = s.pelvis.z;
             }
             assert!(z > start.pelvis.z + 0.05);
+        }
+    }
+
+    #[test]
+    fn either_foot_can_lead_the_return_while_the_glove_goes_elsewhere() {
+        let forward = geometry::BAG_AXIS;
+        let right = forward.cross(Vec3::Z);
+        for hand in [Hand::Right, Hand::Left] {
+            for sign in [-1., 1.] {
+                let body = Skeleton::new(1.88, 1., hand).unwrap();
+                let root = -forward * 0.60 + right * (0.17 * sign);
+                let mut gait = Locomotion::new(body, root, forward);
+                gait.return_to_bag();
+                gait.set_reach_target(Some(root - forward + Vec3::Z));
+                let mut lifted = false;
+                let near = |s: Stance| if sign > 0. { s.left } else { s.right };
+                let start = near(gait.stance());
+                let gap = |f: Foot| geometry::bag_gap(f.sole, f.forward, body.sole_length);
+                assert!(gap(start) > 0.);
+                for _ in 0..30 {
+                    let s = measure(&mut gait, root, Vec3::ZERO, forward);
+                    assert!(s.left.planted || s.right.planted);
+                    lifted |= !near(s).planted;
+                }
+                assert!(lifted);
+                assert!(gap(near(gait.stance())) < gap(start));
+            }
         }
     }
 

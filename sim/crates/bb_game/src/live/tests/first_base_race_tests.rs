@@ -113,6 +113,36 @@ fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
 }
 
 #[test]
+fn on_pocket_entry_a_planted_receiver_can_brake_before_he_has_control() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for planted in [true, false] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let a = receive(&mut sim, 0.);
+        tick(&mut sim, a, DT, |b| {
+            b.receiver.left.planted = planted;
+            b.receiver.right.planted = false;
+        });
+        assert!(sim.closing_mitt());
+        let fd = &mut sim.f[2];
+        fd.role = Role::Cover(1);
+        fd.pos = base_pos(1) + Vec3::Y;
+        fd.vel = Vec3::Y * 1.8;
+        fd.target = fd.pos + Vec3::Y;
+        sim.move_fielders();
+        let fd = &sim.f[2];
+        assert_eq!(fd.target, base_pos(1));
+        let brake = (1.8 - fd.vel.y) / DT;
+        let expected = if planted { sim.plant_mps2() } else { BRAKE };
+        assert!((brake - expected).abs() < 1e-8, "{brake} vs {expected}");
+        assert!(sim.closing_mitt());
+        assert!(sim.race.as_ref().unwrap().evidence.control.is_none());
+        assert!(!sim.r[0].out);
+    }
+}
+
+#[test]
 fn stopping_a_shuffle_after_control_requires_a_support_foot() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);

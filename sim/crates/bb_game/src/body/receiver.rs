@@ -106,6 +106,29 @@ impl Arm {
 }
 
 impl Skeleton {
+    /// With the hips bent at this angle, turn the gloved shoulder
+    /// toward the target. The shoulder starts to one side of the spine.
+    /// Use the same axes as receive_at. Only the actual pose can touch.
+    fn shoulder_line(&self, feet: Stance, target: Vec3, pitch: f64) -> (f64, Vec3) {
+        let d = target - feet.pelvis;
+        let side = feet.forward.cross(Vec3::Z) * self.side;
+        let trunk = Vec3::Z * m::cos(pitch) + feet.forward * m::sin(pitch);
+        let length = self.spine - super::geometry::SHOULDER_DROP * self.height;
+        let half = super::geometry::SHOULDER_HALF * self.height;
+        let lean = (m::atan2(d.dot(side), d.dot(trunk)) - m::atan2(half, length))
+            .clamp(-LEAN_DEG * DEG, LEAN_DEG * DEG);
+        let up = trunk * m::cos(lean) + side * m::sin(lean);
+        let across = side * m::cos(lean) - trunk * m::sin(lean);
+        (lean, feet.pelvis + up * length + across * half)
+    }
+
+    fn overhead(&self, feet: Stance, target: Vec3) -> (f64, f64, Vec3) {
+        let d = target - feet.pelvis;
+        let pitch = m::atan2(d.dot(feet.forward), d.z).clamp(0., PITCH_DEG * DEG);
+        let (lean, shoulder) = self.shoulder_line(feet, target, pitch);
+        (pitch, lean, shoulder)
+    }
+
     /// Plan from the estimated line across first. Allow for the offset of
     /// the gloved shoulder and leave flexion available for a late correction.
     /// These margins are choices [E], never a test of whether he catches it.
@@ -151,15 +174,25 @@ impl Jump {
     pub(crate) fn plan(
         body: &Skeleton,
         feet: Stance,
-        height: f64,
+        target: Vec3,
         remaining: f64,
         now: f64,
     ) -> Option<Self> {
         if !feet.left.planted || !feet.right.planted || feet.pelvis.z < 0.4 * body.height {
             return None;
         }
-        let shoulder = feet.pelvis.z + body.spine - super::geometry::SHOULDER_DROP * body.height;
-        let need = height - shoulder - body.gloved_arm.max;
+        if target.z < 1.08 * body.height {
+            return None;
+        }
+        // Height alone overstates his reach. Budget the part of the arm
+        // needed in front and across, even with a well aligned shoulder.
+        let (_, _, shoulder) = body.overhead(feet, target);
+        let offset = target - shoulder;
+        let vertical_sq = body.gloved_arm.max.powi(2) - offset.reject(Vec3::Z).norm_sq();
+        if vertical_sq <= 0. {
+            return None; // A vertical jump cannot close this sideways gap.
+        }
+        let need = offset.z - m::sqrt(vertical_sq);
         if need <= 0. {
             return None;
         }
@@ -237,6 +270,24 @@ impl Reach {
             .clamp(0., PITCH_DEG * DEG);
         let lean = ((offset.dot(right) * body.side - super::geometry::SHOULDER_HALF) * 1.45)
             .clamp(-LEAN_DEG * DEG, LEAN_DEG * DEG);
+        // Blend out of the ordinary reach as he straightens. These
+        // are desired angles only. The original rate limits still apply.
+        let (pitch, lean) = if request.z > h {
+            let (high_pitch, high_lean, _) = body.overhead(feet, request);
+            let weight = ((request.z / h - 1.) / 0.08).min(1.);
+            (
+                pitch + weight * (high_pitch - pitch),
+                lean + weight * (high_lean - lean),
+            )
+        } else if request.z < 0.30 * h && offset.dot(forward) > 0. {
+            // Over a bent knee, drop the glove shoulder toward the
+            // pick instead of trying to do all the work with the arm.
+            let (low_lean, _) = body.shoulder_line(feet, request, pitch);
+            let weight = ((0.30 - request.z / h) / 0.20).min(1.);
+            (pitch, lean + weight * (low_lean - lean))
+        } else {
+            (pitch, lean)
+        };
         let step = TRUNK_RATE * balance * dt;
         self.pitch += (pitch - self.pitch).clamp(-step, step);
         self.lean += (lean - self.lean).clamp(-step, step);
@@ -307,10 +358,10 @@ mod tests {
         let set = Locomotion::new(body, Vec3::ZERO, -Vec3::X).stance();
         let mut moving = set;
         moving.left.planted = false;
-        assert!(Jump::plan(&body, moving, 2.5, 0.4, 0.).is_none());
-        assert!(Jump::plan(&body, set, 1.5, 0.4, 0.).is_none());
-        assert!(Jump::plan(&body, set, 2.5, 0.1, 0.).is_none());
-        let jump = Jump::plan(&body, set, 2.5, 0.4, 0.).unwrap();
+        assert!(Jump::plan(&body, moving, Vec3::Z * 2.5, 0.4, 0.).is_none());
+        assert!(Jump::plan(&body, set, Vec3::Z * 1.5, 0.4, 0.).is_none());
+        assert!(Jump::plan(&body, set, Vec3::Z * 2.5, 0.1, 0.).is_none());
+        let jump = Jump::plan(&body, set, Vec3::Z * 2.5, 0.4, 0.).unwrap();
         let top = jump.takeoff + jump.rise;
         let apex = jump.stance(top).unwrap();
         let landed = jump.stance(top + jump.rise + 0.01).unwrap();
@@ -327,6 +378,52 @@ mod tests {
         let dt = 1. / 60.;
         let accel = (z(top + dt) - 2. * z(top) + z(top - dt)) / (dt * dt);
         assert!((accel + G).abs() < 1e-8);
+    }
+
+    #[test]
+    fn a_high_backhand_can_require_lift_at_the_same_height_as_a_standing_catch() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.9, 1., hand).unwrap();
+            let set = Locomotion::new(body, Vec3::ZERO, -Vec3::X).stance();
+            let high = Vec3::Z * 2.16 - Vec3::X * 0.18;
+            let side = body.lateral();
+            // The same set, read time and height. A bigger sideways
+            // component takes away some of the vertical reach.
+            assert!(Jump::plan(&body, set, high, 0.4, 0.).is_none());
+            let jump = Jump::plan(&body, set, high - side * 0.6, 0.4, 0.).unwrap();
+            assert!(jump.stance(0.4).unwrap().pelvis.z > set.pelvis.z);
+            assert!(Jump::plan(&body, set, high - side * 1.5, 0.4, 0.).is_none());
+        }
+    }
+
+    #[test]
+    fn hinge_and_lean_preserve_the_shoulders_on_a_low_pick_and_a_high_reach() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.89, 1., hand).unwrap();
+            for z in [0.14, 2.2] {
+                let mut gait = Locomotion::new(body, Vec3::ZERO, -Vec3::X);
+                let mut reach = Reach::default();
+                let aim = Aim {
+                    target: Vec3::Z * z + body.lateral() * 0.30 - Vec3::X * 0.46,
+                    face: -Vec3::X,
+                };
+                gait.set_reach_target(Some(aim.target));
+                let mut aligned = false;
+                for _ in 0..45 {
+                    let feet = gait.advance(1. / 60., Vec3::ZERO, Vec3::ZERO, -Vec3::X);
+                    let (pose, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                    let span = pose.receiving.shoulder - pose.throwing.shoulder;
+                    let half = body.height * super::super::geometry::SHOULDER_HALF;
+                    assert!((span.norm() - 2. * half).abs() < 1e-9);
+                    let (lean, shoulder) = body.shoulder_line(feet, aim.target, reach.pitch);
+                    if (reach.lean - lean).abs() < 1e-9 {
+                        aligned = true;
+                        assert!((pose.receiving.shoulder - shoulder).norm() < 1e-9);
+                    }
+                }
+                assert!(aligned);
+            }
+        }
     }
 
     #[test]

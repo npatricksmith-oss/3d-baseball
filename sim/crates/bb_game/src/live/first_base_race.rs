@@ -220,6 +220,23 @@ impl Sim<'_> {
     pub(super) fn playing_first(&self, by: usize) -> bool {
         by == 2 && self.initial_possession() && self.owes_first()
     }
+    /// A wide catch can leave him shuffling away. The support foot
+    /// permits a hard reversal independently of possession. This only
+    /// steers his next step, never the control clock or the touch.
+    pub(super) fn return_to_first(&mut self) {
+        let planted = self
+            .bodies
+            .as_ref()
+            .and_then(|b| b.track.last)
+            .is_some_and(|f| f.receiver.left.planted || f.receiver.right.planted);
+        self.f[2].turn_back_mps2 = if planted {
+            self.turn_back_mps2(2)
+        } else {
+            BRAKE
+        };
+        self.f[2].target = base_pos(1);
+    }
+
     pub(super) fn protect_first_touch(&self, by: usize, r: &Runner) -> bool {
         by == 2
             && r.start == 0

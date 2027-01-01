@@ -24,7 +24,7 @@ function game(seed) {
 }
 
 test('actual games retain exact contacts, clearances and discontinuities in both viewers', t => {
-  let attempts = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
+  let attempts = 0, runThroughs = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
   const kinds = new Set()
   const world = new Group(), base = new Mesh(), ball = new Mesh()
   const original = ball.geometry
@@ -122,6 +122,23 @@ test('actual games retain exact contacts, clearances and discontinuities in both
         const delta = at.ball.clone().sub(target)
         assert.ok(Math.abs(delta.x + delta.y) / Math.SQRT2 < 1.25, label + ' tag outside side view')
       }
+      if (r.call === 'Out at first' && r.nextRelease == null) {
+        // The live runner stopped being eligible. His later steps remain
+        // in both recordings, even with the official result removed.
+        const end = ticks.at(-1)
+        const m = momentAt(blind, end.t, info, data.park)
+        assert.ok(end.t <= play.duration && m.physical?.frame.held, label)
+        assert.deepEqual(m.physical.frame.ball, end.pocket)
+        assert.deepEqual(m.physical.frame.runner.joints, end.runner.joints)
+        assert.deepEqual([...trace.frames.at(-1).runnerJoints[2]], end.runner.joints[2])
+        const hips = new Vector3(...end.runner.joints[2]).lerp(new Vector3(...end.runner.joints[5]), 0.5)
+        assert.ok(hips.x + hips.y > 0, label + ' stopped before first')
+        const route = raw.actors.find(a => a.id === r.runner.id).track
+        const finish = new Vector3(...route.at(-1)[1]).sub(new Vector3(...r.origin))
+        assert.ok(Math.hypot(finish.x - hips.x, finish.y - hips.y) < 1e-5, label + ' runner track')
+        assert.equal(r.runnerTouch, null, label + ' post-out touch counted')
+        runThroughs++
+      }
       // Run backwards too. The event, and the before/after probes, must
       // survive arbitrary camera, speed and visibility changes.
       for (const frame of r.frames.toReversed()) {
@@ -176,6 +193,6 @@ test('actual games retain exact contacts, clearances and discontinuities in both
       }
     }
   }
-  t.diagnostic(JSON.stringify({ attempts, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
-  assert.ok(attempts && events && probes && flightChecks && touches && clear)
+  t.diagnostic(JSON.stringify({ attempts, runThroughs, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
+  assert.ok(attempts && runThroughs && events && probes && flightChecks && touches && clear)
 })

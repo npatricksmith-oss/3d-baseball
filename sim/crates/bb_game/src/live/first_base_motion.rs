@@ -2,6 +2,7 @@
 //! field axes, metres relative to first. Times are seconds on the pitch clock.
 //! Only the history is optional. Neither player sees the recorded ball.
 pub mod playback;
+mod run_through;
 
 use super::{
     Fielder, Role, Sim, Take,
@@ -86,6 +87,8 @@ pub(super) struct Pair {
     pub(super) track: Box<Track>,
     fielder: Locomotion,
     runner: Locomotion,
+    lane: Option<run_through::Lane>,
+    run_through: Option<run_through::Finish>,
     body: Skeleton,
     reach: Reach,
     pub(super) jump: Option<Jump>,
@@ -94,6 +97,55 @@ pub(super) struct Pair {
     placement: Option<(usize, (f64, f64))>,
     pending: Option<Look>,
     steering: Option<Look>,
+}
+
+/// Choose a point on the *perceived* line. On a ball in the dirt
+/// compare a long reach in front of the bounce with a shorter pick on
+/// the rise. Prefer the air ball when the full opening fits above the
+/// ground. The wrist and arm still have to get there in time.
+fn pick_target(
+    read: BagRead,
+    toward: Vec3,
+    offset: f64,
+    height: f64,
+    depth: f64,
+) -> (Vec3, Vec3, f64) {
+    let speed = (-read.velocity.dot(toward)).max(1.);
+    let incoming = |ahead: f64| {
+        let time = ahead / speed;
+        let point = read.side + Vec3::Z * read.z - read.velocity * time;
+        (
+            point,
+            -read.velocity.normalized(),
+            read.seconds_to_bag - time,
+        )
+    };
+    let (mut point, face, time) = if let Some((landing, up)) = read.bounce {
+        let at = landing.dot(toward);
+        // The longer reach goes out in front of the lead knee. The
+        // shorter one keeps the hand under the bent shoulder [E].
+        let long = (offset + 0.39 * height).max(0.);
+        let short = (offset + 0.24 * height).max(0.);
+        let before = incoming(long);
+        let dt = (at - short) / (-up.dot(toward)).max(1.);
+        let rise = up * dt - Vec3::Z * (0.5 * G * dt * dt);
+        if dt <= 0. || (long > at && before.0.z >= (landing.z + rise.z).min(geometry::RIM)) {
+            before
+        } else {
+            // Include the change of direction on his predicted rebound.
+            // Preserve his weighted lateral read of the incoming throw.
+            let point = read.side + toward * at + Vec3::Z * landing.z + rise;
+            (
+                point,
+                -(up - Vec3::Z * (G * dt)).normalized(),
+                read.seconds_to_bag - at / speed + dt,
+            )
+        }
+    } else {
+        incoming((offset + depth).max(0.))
+    };
+    point.z = point.z.max(geometry::RIM);
+    (point, face, time)
 }
 
 impl Pair {
@@ -140,6 +192,8 @@ impl Pair {
             body,
             fielder: Locomotion::new(body, fd.pos - origin, -fd.pos),
             runner: Locomotion::new(running, sim.runner_pos(batter) - origin, geometry::BAG_AXIS),
+            lane: None,
+            run_through: None,
             reach: Reach::default(),
             jump: None,
             seed: sim.inp.seed,
@@ -154,40 +208,24 @@ impl Pair {
     /// observation that guides his feet. No path, result or trace is available.
     pub(super) fn observe(&mut self, ordinal: usize, fd: &Fielder, read: BagRead) -> Vec3 {
         let estimate = read.side + Vec3::Z * read.z;
-        let face = -read.velocity.normalized();
-        let across = face.reject(Vec3::Z).normalized();
-        // Reach in front of the chest along the estimated incoming line [E].
-        // The arm solver may fall short. Never move the ball to this point.
-        let offset = (fd.pos - self.track.origin - estimate).dot(across);
-        let (step, depth) = self.body.receive_plan(estimate, across);
-        // A ball about to strike the dirt at the usual reach is
-        // difficult to pick. Meet it sooner, or let it come up to him.
-        let depth = if let Some((landing, _)) = read.bounce {
-            let to_hop = (landing - fd.pos + self.track.origin).dot(across);
-            let h = fd.a.height;
-            if to_hop < 0.32 * h {
-                0.39 * h
-            } else {
-                0.26 * h
-            }
+        let across = -read.velocity.reject(Vec3::Z).normalized();
+        let root = fd.pos - self.track.origin;
+        let offset = (root - estimate).dot(across);
+        // Set up on the infield edge to give the runner a lane [E].
+        // Recompute the step from there so a throw across the body
+        // can still draw him out into the lane or pull him off first.
+        let ready = Vec3::Z.cross(geometry::BAG_AXIS) * geometry::HALF_BAG;
+        let (step, depth) = self.body.receive_plan(estimate - ready, across);
+        let (intercept, face, seconds_to_mitt) =
+            pick_target(read, across, offset, fd.a.height, depth);
+        // A low throw can arrive well above his knees after a skip.
+        // Step to the expected height and line at the hand, not to the
+        // continuation of the incoming path under the dirt.
+        let step = if read.bounce.is_some() {
+            self.body.receive_plan(intercept - ready, across).0
         } else {
-            depth
+            step
         };
-        let ahead = (offset + depth).max(0.);
-        let mut intercept = estimate + face * (ahead / face.dot(across).max(0.5));
-        let mut face = face;
-        if let Some((landing, up)) = read.bounce {
-            let distance = (landing - intercept).dot(across);
-            if distance > 0. {
-                let dt = distance / (-up.dot(across)).max(1.);
-                // See the ball up on the hop [E]. The feet are still
-                // travelling to his read of the incoming line.
-                intercept.z = landing.z + dt * (up.z - 0.5 * G * dt);
-                face = -(up - Vec3::Z * (G * dt)).normalized();
-            }
-        }
-        // Set the bottom of the open mitt near the dirt.
-        intercept.z = intercept.z.max(geometry::RIM);
         // One keyed placement per throw, held across all revisions of the
         // estimate. A new look never rolls a new pair of motor errors.
         let (ex, ez) = match self.placement {
@@ -198,22 +236,25 @@ impl Pair {
                 error
             }
         };
+        // A shuffle can put him directly behind a throw well away
+        // from the bag. Charge only the remaining reach across him.
+        let across_body = (intercept - root).dot(across.cross(Vec3::Z)).abs();
         let sigma = fd.a.hands
             * bag_throw::mitt(fd.id)
-            * glove_sigma_mult(f64::INFINITY, read.side.norm(), Take::Standing);
+            * glove_sigma_mult(f64::INFINITY, across_body, Take::Standing);
         let target = intercept + (across.cross(Vec3::Z) * ex + Vec3::Z * ez) * sigma;
         self.pending = Some(Look {
             ordinal,
             estimate,
             aim: Aim { target, face },
-            seconds_to_mitt: read.seconds_to_bag - ahead / (-read.velocity.dot(across)).max(1.),
+            seconds_to_mitt,
         });
         self.track.reads += 1;
-        let spot = self.track.origin + step;
+        let spot = self.track.origin + ready + step;
         if intercept.z > 1.08 * fd.a.height {
             // Make small corrections with the glove and stay balanced
             // for a jump. Don't chase minor changes of the high read.
-            if step.norm() < 0.17 * fd.a.height {
+            if (ready + step).norm() < 0.17 * fd.a.height {
                 return self.track.origin;
             }
             if (spot - fd.pos).norm() < 0.12 * fd.a.height && fd.vel == Vec3::ZERO {
@@ -228,24 +269,36 @@ impl Sim<'_> {
     /// Once per tick after the live footpaths advance, including an early
     /// end to a play. The first frame is at contact before a stride has elapsed.
     pub(super) fn advance_bodies(&mut self) {
+        self.advance_pair(self.t);
+    }
+
+    fn advance_pair(&mut self, t: f64) {
         let Some(pair) = self.bodies.as_deref() else {
             return;
         };
         let Some(r) = self.r.iter().find(|r| r.start == 0) else {
             return;
         };
-        let t = self.t;
         let origin = pair.track.origin;
-        let runner_root = self.runner_pos(r) - origin;
-        let (dt, runner_velocity) = match &pair.track.last {
-            Some(last) if t <= last.t => return,
-            Some(last) => (t - last.t, (runner_root - last.runner_root) / (t - last.t)),
-            None => (0., Vec3::ZERO),
-        };
+        let mut runner_root = self.runner_pos(r) - origin;
+        let last = pair.track.last;
+        if last.is_some_and(|f| t <= f.t) {
+            return;
+        }
+        let dt = last.map_or(0., |f| t - f.t);
         let ball = self.ball_at(t).0 - origin;
         let returning = matches!(self.ball, super::Ball::Held { by: 2 }) && self.playing_first(2);
+        let closing = self.closing_mitt();
+        let approaching = self.physical_flight() && !closing;
+        let racing = self.measuring_runner() && !r.out;
         let pair = self.bodies.as_deref_mut().unwrap();
         let fd = &self.f[2];
+        if let (Some(run), Some(prev)) = (&mut pair.run_through, last) {
+            runner_root = run.step(&prev, r, dt, pair.lane);
+        } else if racing {
+            pair.see_cover(r, fd.pos - origin);
+        }
+        let runner_velocity = last.map_or(Vec3::ZERO, |f| (runner_root - f.runner_root) / dt);
         let receiver_root = fd.pos - origin;
         let look = pair.pending.take();
         // Finish the elapsed reach before reacting to this tick's look.
@@ -261,8 +314,15 @@ impl Sim<'_> {
                 ..
             }
         ) {
+            // When he stops getting fresh reads, the last estimate
+            // still ages. He can't save time for a later takeoff.
             pair.steering = look
-                .or(steering)
+                .or_else(|| {
+                    steering.map(|mut last| {
+                        last.seconds_to_mitt -= dt;
+                        last
+                    })
+                })
                 .filter(|l| l.ordinal == self.out.released.len());
         }
         // Watch the runner coming down the line while reaching for
@@ -297,27 +357,36 @@ impl Sim<'_> {
         };
         // A covering player tries to plant. Reaching the bag still requires
         // a step within his leg length. The runner aims for the foul half.
-        let covering = fd.role == Role::Cover(1) || steering.is_some() || returning;
-        pair.fielder
-            .set_plant_target(covering.then_some(Vec3::ZERO));
+        let covering = pair.run_through.is_none()
+            && (fd.role == Role::Cover(1) || steering.is_some() || returning);
+        if covering && (returning || closing) {
+            pair.fielder.return_to_bag();
+        } else {
+            pair.fielder
+                .set_plant_target(covering.then_some(Vec3::ZERO));
+        }
         pair.fielder.set_reach_target(aim.map(|a| a.target));
-        pair.runner.set_stride_target(
-            (r.s < super::BASE_L && !r.out).then_some(geometry::BAG_AXIS.cross(Vec3::Z) * 0.11),
-        );
+        let approaching_bag = if pair.run_through.is_some() {
+            runner_root.dot(geometry::BAG_AXIS) < 0.
+        } else {
+            r.s < super::BASE_L && !r.out
+        };
+        let target = approaching_bag.then(|| pair.stride_target(runner_root));
+        pair.runner.set_stride_target(target);
         let planted = if pair.jump.is_some() {
             pair.fielder.stance()
         } else {
             pair.fielder.advance(dt, receiver_root, fd.vel, facing)
         };
         if pair.jump.is_none()
-            && self.race.is_some()
+            && approaching
             && fd.vel == Vec3::ZERO
             && let Some(read) = steering
         {
             pair.jump = Jump::plan(
                 &pair.body,
                 planted,
-                read.aim.target.z,
+                read.aim.target,
                 read.seconds_to_mitt - dt,
                 t,
             );
@@ -352,11 +421,33 @@ impl Sim<'_> {
             airborne_throw: matches!(self.ball, super::Ball::Thrown { .. })
                 .then_some(self.out.released.len()),
         };
-        if self.race.is_some()
+        if t > self.t {
+            // No more rules facts after the play ends. The same mitt
+            // still holds the ball as the players come to rest.
+            if let Some(pose) = frame.receiver_pose {
+                frame.in_pocket = true;
+                frame.ball = pose.pocket;
+            }
+        } else if self.race.is_some()
             && let Some(last) = pair.track.last
         {
             let (receiver, runner) = (pair.track.receiver, pair.track.runner);
             self.resolve_first(&last, &mut frame, receiver, runner);
+            if racing
+                && self.r[0].out
+                && self.initial_possession()
+                && let Some(at) = self.race.as_ref().and_then(|race| {
+                    let e = race.evidence;
+                    e.receiver_touch.or(e.tag)
+                })
+            {
+                self.bodies.as_mut().unwrap().run_through = Some(run_through::Finish::new(
+                    at,
+                    self.r[0].v,
+                    &self.f[2],
+                    origin,
+                ));
+            }
         }
         let track = &mut self.bodies.as_mut().unwrap().track;
         track.ticks += 1;
@@ -365,5 +456,30 @@ impl Sim<'_> {
         if self.inp.record {
             track.frames.push(frame);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pick_depends_on_the_seen_bounce_and_the_receivers_depth() {
+        let read = BagRead {
+            side: Vec3::ZERO,
+            z: -0.08,
+            velocity: Vec3::new(25., 0., -5.),
+            bounce: Some((Vec3::new(-0.58, 0., 0.036), Vec3::new(17., 0.4, 3.))),
+            seconds_to_bag: 0.15,
+        };
+        let toward = -Vec3::X;
+        let (air, face, time) = pick_target(read, toward, 0.42, 1.9, 0.5);
+        assert!(air.x < -0.58 && air.z > geometry::RIM && face.z > 0.);
+        let (hop, face, later) = pick_target(read, toward, -0.34, 1.9, 0.5);
+        assert!(hop.x > -0.58 && hop.y > 0. && face.z < 0.);
+        assert!(later > time);
+        // Neither option can put the middle of the glove in the dirt.
+        let (low, _, _) = pick_target(read, toward, 0., 1.9, 0.5);
+        assert_eq!(low.z, geometry::RIM);
     }
 }

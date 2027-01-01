@@ -10588,6 +10588,12 @@ impl<'a> Sim<'a> {
         self.back_to_first();
         self.one_to_a_bag();
         self.cover_feeds();
+        if self.closing_mitt() && self.owes_first() {
+            // The ball has reached the pocket. No incoming feed to time
+            // and no new flight read. He can brake while the glove closes.
+            self.f[2].feed_at = f64::INFINITY;
+            self.return_to_first();
+        }
         // Once the ball is down he sees where it is and runs flat out to it.
         if !self.ball_still_up() {
             for fd in &mut self.f {
@@ -10626,6 +10632,7 @@ impl<'a> Sim<'a> {
             };
         }
         let jumping = self.bodies.as_ref().is_some_and(|pair| pair.jump.is_some());
+        let step_clear = self.first_step_clear(t - DT);
         for (i, fd) in self.f.iter_mut().enumerate() {
             // A two-foot jump starts at rest. No horizontal acceleration
             // until the receiver has absorbed the landing.
@@ -10636,7 +10643,11 @@ impl<'a> Sim<'a> {
                 fd.dove = false; // recovered
             }
             fd.prior_vel = fd.vel;
-            let (pos, vel) = gather_step(fd, fielder_step(fd, t, t_contact));
+            let (pos, vel) = if i == 2 && let Some(step) = step_clear {
+                step
+            } else {
+                gather_step(fd, fielder_step(fd, t, t_contact))
+            };
             let speed = fd.vel.norm();
             if field.wet && !fd.dove && speed > SETTLE_V {
                 // The planted foot must supply braking and turning together.
@@ -11511,9 +11522,7 @@ impl<'a> Sim<'a> {
             {
                 let spot = pair.observe(self.out.released.len(), &self.f[2], read);
                 if self.physical_flight() {
-                    // Start the return step as the ball enters the mitt.
-                    // The hold still needs closure and a measured touch.
-                    self.f[2].target = if self.closing_mitt() { bag } else { spot };
+                    self.f[2].target = spot;
                     return;
                 }
             }
@@ -13726,6 +13735,9 @@ impl<'a> Sim<'a> {
                         signed = cap.max(r.v - brake * DT).min(signed);
                     }
                 }
+                if r.start == 0 && let Some(pair) = &self.bodies {
+                    lam *= pair.lane_metric(prev);
+                }
                 (prev + signed * DT / lam, signed)
             };
             // A stop that ends within rounding of a bag ends on it, so that the arrival below
@@ -14234,14 +14246,7 @@ impl<'a> Sim<'a> {
         // While he can still make the initial force, he closes on the bag.
         // Contact with his shoe or held mitt is judged after this step.
         if self.playing_first(by) {
-            // A wide catch can leave him shuffling away from first. Use the
-            // infielder's stop on a reversal only with a foot down at the
-            // start of this interval. A shoe needn't be on the bag to push.
-            let planted = self.bodies.as_ref().and_then(|b| b.track.last).is_some_and(|f| {
-                f.receiver.left.planted || f.receiver.right.planted
-            });
-            self.f[by].turn_back_mps2 = if planted { self.turn_back_mps2(by) } else { BRAKE };
-            self.f[by].target = base_pos(1);
+            self.return_to_first();
             return;
         }
         self.f[by].turn_back_mps2 = self.turn_back_mps2(by);
@@ -16029,9 +16034,15 @@ impl<'a> Sim<'a> {
     /// distance he is charged is the length of the route he runs. Tags, his own view of the ball, and the recorded track all use
     /// this one position. On his overrun of first he is past the bag on the first-base line.
     fn runner_pos(&self, r: &Runner) -> Vec3 {
+        // The same outside route for the runner's view, tags, and both recordings.
+        let lane = if r.start == 0 && let Some(pair) = &self.bodies {
+            pair.lane_offset(r.s)
+        } else {
+            Vec3::ZERO
+        };
         if r.overrun != OverrunPhase::None {
             // Past first, straight down the first-base line.
-            return base_pos(1) * (1.0 + r.over_m / BASE_L);
+            return base_pos(1) * (1.0 + r.over_m / BASE_L) + lane;
         }
         if let Some((at, _)) = r.off_line {
             return at;
@@ -16046,11 +16057,11 @@ impl<'a> Sim<'a> {
             b + (path_pos(BOX_EXIT_M) - b) * ((r.s - s0) / (BOX_EXIT_M - s0)).clamp(0.0, 1.0)
         } else if let Some((from, target, off)) = r.blend {
             // Cutting in from his path to a bag (agent-models §6.2).
-            runner_path_pos(r.start, r.s) + off * ((target - r.s) / (target - from)).clamp(0.0, 1.0)
+            runner_path_pos(r.start, r.s) + off * ((target - r.s) / (target - from)).clamp(0.0, 1.0) + lane
         } else if let Some(p) = r.round {
-            p.pos(r.s)
+            p.pos(r.s) + lane
         } else {
-            runner_path_pos(r.start, r.s)
+            runner_path_pos(r.start, r.s) + lane
         }
     }
 
@@ -16956,6 +16967,7 @@ fn simulate_live_inner(
         // The tick that ended the play (the catch, the force, the ball leaving the park).
         sim.record(true);
     }
+    sim.finish_first_run();
     sim.out.first_base_motion = sim.bodies.take().map(|mut pair| {
         pair.track.race = sim.race.take().map(|race| race.evidence);
         pair.track
