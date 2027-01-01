@@ -135,6 +135,20 @@ fn a_tag_is_read_from_the_table_before_it() {
     assert_eq!(label(&h), (Act::TagRunner, View::NoRecord, false));
 }
 
+/// He sets off for second with the ball and tags the runner on the way. He did not pass it up.
+#[test]
+fn a_tag_on_the_way_to_second_is_no_rejection() {
+    let options = vec![
+        play(2, "carry", 0.9, 0.3),
+        play(2, "throw", 0.7, 0.1),
+        play(1, "throw", 0.5, 0.05),
+    ];
+    let run = [row("carry", 2, 2.1, options)];
+    let mut h = hold(&run, Some((3.4, 1)));
+    h.tagged = Some(2.9);
+    assert_eq!(label(&h), (Act::TagRunner, View::Chose, false));
+}
+
 #[test]
 fn a_play_he_rejected_is_not_one_he_never_weighed() {
     let first = play(1, "throw", 0.99, 0.6);
@@ -309,6 +323,10 @@ fn only_a_release_to_another_base_is_a_throw_elsewhere() {
     }
 }
 
+fn by_rule(h: &Hold<'_>) -> Vec<Explained> {
+    chances::explained(h).into_iter().map(|e| e.1).collect()
+}
+
 fn worth(mut o: OptionEstimate, weight: f64, value: f64) -> OptionEstimate {
     (o.weight, o.value) = (Some(weight), Some(value));
     o
@@ -324,7 +342,7 @@ fn a_near_tie_is_measured_as_the_live_rule_does() {
         c.selected_option = (c.options.iter()).position(|o| o.base == base && o.kind == kind);
         let c = [c];
         let h = hold(&c, Some((2.8, base)));
-        (chances::decide(&h).view, chances::explained(&h))
+        (chances::decide(&h).view, by_rule(&h))
     };
     // 0.015 behind is outside 0.02 times a weight of 0.5.
     let first = worth(play(1, "throw", 0.99, 0.5), 0.5, 0.5);
@@ -364,7 +382,7 @@ fn a_reason_is_named_only_if_that_rule_gives_the_play_he_took() {
         let c = [set_off, row("carry", 1, 2.5, options(second))];
         let h = hold(if before { &c } else { &c[1..] }, None);
         let d = chances::decide(&h);
-        (d.act, d.view, chances::explained(&h).last().copied())
+        (d.act, d.view, by_rule(&h).last().copied())
     };
     let run = |why, by| (Act::CarryFirst, View::Rejected(why), Some(by));
     let kept = run(Why::KeptCarry, Explained::KeptCarry);
@@ -388,6 +406,14 @@ fn a_reason_is_named_only_if_that_rule_gives_the_play_he_took() {
     assert_eq!(why(throw.clone(), first.clone()), caution);
     assert_eq!(why(throw, play(1, "throw", 0.2, 0.0)), unknown);
     assert_eq!(why(play(2, "carry", 0.99, 0.5), first.clone()), unknown);
+
+    // The same rule can send him to second, where first has a little more time in hand.
+    let options = vec![play(2, "throw", 0.99, 0.5), play(1, "throw", 0.99, 0.6)];
+    let mut c = [row("throw", 2, 2.8, options)];
+    c[0].outs = 2;
+    let h = hold(&c, Some((2.8, 2)));
+    assert_eq!(chances::decide(&h).view, View::Chose);
+    assert_eq!(by_rule(&h), [Explained::TwoOut(2)]);
 
     // With two out he settles on first only if that out is routine.
     let why = |hand: f64| {
@@ -531,7 +557,7 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
                     choices: &rows,
                     ..hold(&[], Some((c.t, o.base)))
                 };
-                let same = chances::explained(&h);
+                let same = by_rule(&h);
                 assert!(
                     !same.is_empty() && !same.contains(&Explained::No),
                     "{same:?}"

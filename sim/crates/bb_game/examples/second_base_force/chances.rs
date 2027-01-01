@@ -207,7 +207,8 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
         })
         .copied();
     let view = match (at, second) {
-        _ if chose => View::Chose,
+        // He can choose second and then tag the runner on the way.
+        _ if chose || taken.as_ref().is_some_and(here) => View::Chose,
         (None, _) => View::NoRecord,
         (Some(c), None) if over(c.t) => View::ForceOver,
         (Some(_), None) => View::NotWeighed,
@@ -215,7 +216,7 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     };
     Decision {
         act,
-        gave_up: !ran && carried(2).is_some(),
+        gave_up: (view != View::Chose || act == Act::ThrowSecond) && carried(2).is_some(),
         view,
         at,
         second,
@@ -316,16 +317,16 @@ fn first_can_settle(c: &choice_trace::Choice) -> bool {
 pub enum Explained {
     /// By value, near ties and the pitcher's caution.
     ByValue,
-    /// Only if he settled on first or second with two out, which the row does not say.
-    TwoOut,
+    /// Only if he settled on this base with two out, which the row does not say.
+    TwoOut(u8),
     /// Only if he kept a run that the earlier rows show.
     KeptCarry,
     No,
 }
 
 /// Whether the live rule, played again on each row of this possession, takes the play that the row
-/// says he took. This checks the copy of the rule above against the game.
-pub fn explained(h: &Hold<'_>) -> Vec<Explained> {
+/// says he took, with the time of the row. This checks the copy of the rule above against the game.
+pub fn explained(h: &Hold<'_>) -> Vec<(f64, Explained)> {
     let rows = rows(h, h.sent.map_or(f64::INFINITY, |s| s.0));
     let one = |c: &choice_trace::Choice| {
         let running = running_to(&rows, c);
@@ -339,8 +340,10 @@ pub fn explained(h: &Hold<'_>) -> Vec<Explained> {
         };
         if won(None, None) {
             Explained::ByValue
-        } else if c.outs == 2 && (won(Some(1), None) || won(Some(2), None)) {
-            Explained::TwoOut
+        } else if c.outs == 2 && won(Some(1), None) {
+            Explained::TwoOut(1)
+        } else if c.outs == 2 && won(Some(2), None) {
+            Explained::TwoOut(2)
         } else if running.is_some() && won(None, running) {
             Explained::KeptCarry
         } else {
@@ -349,7 +352,7 @@ pub fn explained(h: &Hold<'_>) -> Vec<Explained> {
     };
     rows.iter()
         .filter(|c| c.selected_option.is_some())
-        .map(|c| one(c))
+        .map(|c| (c.t, one(c)))
         .collect()
 }
 

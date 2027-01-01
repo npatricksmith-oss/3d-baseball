@@ -522,6 +522,8 @@ struct Chance {
     near_chased: Option<bool>,
     /// For each row of his table, how the live rule played again explains what he took.
     explained: Vec<Explained>,
+    /// The same for the row of his commitment.
+    committed: Option<Explained>,
     json: Value,
 }
 
@@ -600,6 +602,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         choices: p.choices,
     };
     let d = chances::decide(&hold);
+    let explained = chances::explained(&hold);
     let sent_to = hold.sent.map(|s| s.1);
     let mut result = "held";
     for e in &p.pitch.rules_events {
@@ -713,7 +716,10 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         far_man,
         elsewhere: chances::sent_elsewhere(hold.sent),
         near_chased: middle.map(|m| m[0].chased),
-        explained: chances::explained(&hold),
+        committed: d
+            .at
+            .and_then(|c| explained.iter().find(|e| e.0 == c.t).map(|e| e.1)),
+        explained: explained.into_iter().map(|e| e.1).collect(),
         json,
     })
 }
@@ -1185,6 +1191,17 @@ fn chance_tables(all: &[Chance]) {
                 format!("{act:?}"),
                 share(n, of.len()),
                 views.join(", ")
+            );
+        }
+        if name == "2 out" {
+            let by = |b| {
+                let rule = |c: &&&Chance| c.committed == Some(Explained::TwoOut(b));
+                of.iter().filter(rule).count()
+            };
+            println!(
+                "  the two-out choice, and not the values, sent him to first {}, to second {}",
+                by(1),
+                by(2)
             );
         }
         let gave = of.iter().filter(|c| c.gave_up).count();
