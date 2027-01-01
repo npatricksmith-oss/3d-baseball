@@ -7,6 +7,7 @@
 - In 600 games the two men tried 809 forces with a throw to each other. They got 797 outs: 791 at the bag and 6 by a tag.
 - The 12 failures are 11 men who came off the bag and one feed that was not held. **No feed was late.** The closest out in each direction had 0.088 s to spare.
 - The game does not know if a foot was on the bag. It uses the distance from the middle of his body to the middle of the bag. Thus it can show that his body went past the bag, but not that his foot came off.
+- **Why they pass up second** ([second part](#why-do-they-pass-up-the-lead-runner)): in the games that you watch, the old gap to MLB is nearly gone, 63.1% against 64.2%. The biggest demonstrated cause of what is left is the pitcher. The far middle infielder covers second for him and arrives too late.
 - The first physical play to build is the shortstop's throw to the second baseman with two out and a runner on first only.
 
 ## Counts
@@ -39,7 +40,7 @@ The sample is exhibitions 0–599, the same games that the viewer plays. It has 
 | Median time to spare on an out | 0.48 s | 0.59 s |
 | Outs with less than 0.2 s to spare | 5 | 3 |
 
-The time to spare is approximate (see the next section). Before the throw, the thrower's own estimate of the chance of an out had a median above 99.9%. In nine tries of ten it was above 97%. He seldom starts a close play. That is one probable reason that no feed is late. [Issue #769](https://github.com/npatricksmith-oss/3d-baseball/issues/769) already follows forces at second that are too seldom.
+The time to spare is approximate (see the next section). Before the throw, the thrower's own estimate of the chance of an out had a median above 99.9%. In nine tries of ten it was above 97%. He seldom starts a close play. That is why [no feed is late](#why-is-no-feed-late).
 
 The man who fields the ball can also run to second himself. He got the out that way 130 times at shortstop and 70 times at second base. The report does not count a run that he gives up, so these are not success rates.
 
@@ -183,13 +184,209 @@ Then check full games:
 - At the call, the shoe and glove surfaces in Three.js match the Rust shapes. Check for overlap with the runner.
 - Compare both 300-game sets before and after. Do not tune a double-play rate.
 
+## Why do they pass up the lead runner?
+
+This part answers [issue #769](https://github.com/npatricksmith-oss/3d-baseball/issues/769). It starts with **every** fair ground ball that an infielder, pitcher or catcher fields while a runner is on first, also when nobody throws to second. Bunts are out, as in the MLB count.
+
+### The answer
+
+- **In the games that you watch, the old gap is nearly gone.** With fewer than two out, the force at second is made on 63.1% of these balls. MLB made it on 64.2% in 2026.
+- **In #769's own test, about half of the gap is left.** That test uses average teams. It gave 47.9% when the issue was filed and gives 56.6% now.
+- **The pitcher is the biggest demonstrated cause.** He gets the force 26% of the time. MLB gets it 38% of the time. On a ball back to the middle, the nearer middle infielder runs at the ball. The game then gives second to the far man, who arrives about 0.9 s later. The pitcher sees too little time and throws to first.
+- **The smallest change to test:** when the pitcher has the ball, give second to the middle infielder who can get there first. Do not change the pitcher's caution.
+
+### Does the gap still exist?
+
+Share of runners from first who are forced out at second:
+
+| | 600 exhibitions | 300 average-team games | MLB 2026 |
+| --- | ---: | ---: | ---: |
+| **Fewer than two out** | **63.1%** of 2,061 | **57.7%** of 1,271 | **64.2%** of 7,891 |
+| First only, none out | 67.2% of 567 | 62.9% of 399 | 69.2% of 2,225 |
+| First only, one out | 68.7% of 812 | 61.2% of 407 | 66.2% of 2,785 |
+| First only, two out | 17.8% of 788 | 13.1% of 426 | 22.0% of 2,797 |
+| Fielded by the pitcher | 26.0% of 196 | 18.8% of 154 | 38.2% of 595 |
+| First baseman | 55.1% of 254 | 51.6% of 124 | 53.5% of 1,134 |
+| Second baseman | 69.2% of 600 | 66.5% of 352 | 72.1% of 2,250 |
+| Third baseman | 63.1% of 426 | 49.8% of 275 | 57.6% of 1,707 |
+| Shortstop | 76.2% of 550 | 76.2% of 349 | 76.0% of 2,134 |
+
+The rows by fielder are for fewer than two out. MLB was 66.1% in 2024 and about 64.6% in 2025. Chance alone can move the two bold game numbers by about 2 and 3 points.
+
+- **Exhibitions:** the gap is 1.1 points, which chance can explain. The pitcher's shortfall is worth 1.2 points.
+- **Average teams:** the gap is 6.5 points. The pitcher is worth about 2.3 of them, the third baseman 1.7 and the second baseman 1.6. I did not find why the third and second basemen do worse there. The runner is about 0.1 s quicker to second in those games, but that is not proof.
+- [`caught_probe`](../sim/crates/bb_game/examples/caught_probe.rs), the tool in #769, counts bunts too. With them the two game numbers are 61.4% and 56.6%.
+
+### What the fielder does
+
+600 exhibitions, fewer than two out, 2,061 balls:
+
+| What he did | Balls | What his own table said about second then |
+| --- | ---: | --- |
+| Threw to second | 1,152 | Chose it. 1,120 outs, 32 safe |
+| Carried it to second himself | 166 | Chose it. All outs |
+| Threw to first | 439 | Nearly always no more than a 30% chance (342), or the pitcher's caution (46) |
+| Carried it to first | 40 | No more than a 30% chance (22), or first was worth more (11) |
+| Went for third or home | 127 | Another out was worth more (101), or no more than a 30% chance (20) |
+| Tagged the runner from first | 15 | No record |
+| Kept the ball, or got another man out himself | 70 | No record for most |
+| Got the ball after the force was gone | 51 | No force to weigh |
+| Threw to second too late for a force | 1 | The runner was there |
+
+**Abandoned carries:** he set off for second with the ball and then gave it up on 4 balls.
+
+**Considered or never evaluated?** The game weighs every play on every tick, but it keeps a record only when he runs, throws or settles a two-out choice. Thus “no record” does not mean “not considered”. I added one trace line to a throwaway copy and played exhibitions 0–299 again. Of 1,062 balls with the force still on, second was in his table on the first tick 1,052 times and later 9 times. One time it was never there: he was so near the bag that he made the out at once. **So the code does not forget second. He weighs it and rejects it.**
+
+**When is it lost?** In the same 300 games, second had already no more than a 30% chance when he got the ball on 192 balls. That is most of the plays with no throw there. These are slow or wide balls, and going to first is right.
+
+With two out, he takes second on 17.3% of balls. MLB does it on 19.9%. He goes to first because the out there is as good or better. The special two-out rule decided only 4 of 1,368 plays.
+
+### Who is late: the runner, the ball or the man who covers?
+
+At the moment he gets the ball, the fielder estimates three times. These are his estimates, in the 300 games with the extra trace:
+
+| Fielded by | The cover man is last, by more than 0.1 s | Median extra wait |
+| --- | ---: | ---: |
+| Pitcher | 37 of 86 (43%) | 0.59 s |
+| First baseman | 28 of 150 (19%) | 0.27 s |
+| Second baseman | 52 of 257 (20%) | 0.34 s |
+| Third baseman | 36 of 221 (16%) | 0.49 s |
+| Shortstop | 35 of 239 (15%) | 0.28 s |
+
+**The delay is his starting place.** On 184 of these 185 plays with a known cover man, he started 10 m or more from the bag.
+
+| Step | What the cover man does on these plays |
+| --- | --- |
+| Starting place | Median 13.5 m from second. The near man starts about 8 m away |
+| First step | Median 0.30 s after contact, the same as the near man |
+| Route | Straight, 1.00 times the shortest way |
+| Best speed | Median 7.2 m/s. The near man reaches about 6 m/s |
+| Able to take a throw | Median 2.6 s after contact. The near man: 1.8 s |
+
+Usually the wait costs nothing. The runner needs about 3.3 s, so 132 of these 188 balls were still outs. It costs an out when the pitcher has the ball, because he wants more time in hand than the others do.
+
+The first step is read from the trace, which starts about 0.25 s after contact. All places are body centres. **Shoe and glove contact stay unknown.**
+
+### The biggest cause: the far man covers for the pitcher
+
+Since 2026-12-08, with fewer than two out and nobody on second, a pitcher throws to second only if he has 0.7 s in hand (`P_FORCE_SECOND_SURE_S`). That number was [fitted to MLB](calibration/2026-12-08-double-plays.md). In the 600 games it turned down 46 throws to second, and every runner was safe there. **On 43 of the 46, the far middle infielder had the bag.**
+
+This is how it happens:
+
+1. The ball comes back to the middle. The nearer middle infielder goes for it (`Role::Chase`). The far man is told to cover second.
+2. The pitcher gets the ball at about 0.7 s. The near man is then about 7 m from second and runs toward it. The far man is about 12.5 m away.
+3. The jobs stay as they are (`cover_after_chasers` keeps “the covers already taken”). The near man stops or backs up. The far man arrives at about 2.7 s.
+
+Sometimes the near man does take second. That gives a comparison inside the game. These are balls that the near man went for and the pitcher got within 1.1 s, with a runner on first only:
+
+| Who ended with second | Balls | Forced out at second | He could take a throw at | Pitcher's caution said no |
+| --- | ---: | ---: | ---: | ---: |
+| The near man | 13 | **12 (92%)** | 1.68 s | 0 |
+| The far man | 44 | **8 (18%)** | 2.68 s | 33 |
+
+The pitcher got the ball at about the same time (0.77 s and 0.69 s), and the runner was expected at the same time (3.30 s and 3.29 s). This is not a controlled test, and 13 balls are few. With all base states it is 19 of 25 against 13 of 73.
+
+**MLB uses the near man.** In 2026, with a runner on first only and fewer than two out, pitchers fielded 396 of these balls. On 144 outs at second with a named middle infielder, the one on the near side for that batter took the throw 138 times. That is the second baseman for a right-handed batter and the shortstop for a left-handed batter. I checked eight of these on video, and the near man covered in all eight.
+
+**How much is it worth?** If the far man's 73 balls went as the near man's did, that is about 40 more outs in 600 games, or 2 points. This is an estimate and probably the most that it can give. A projected time advantage does not prove an out.
+
+### A second group: his own plan gets slower
+
+On 34 balls in the 300 games, an infielder had at least a 95% chance at second when he got the ball, but he went to first. On 27 of them second was also his first choice. Most often he takes the ball on the run at 5–7 m/s and keeps going away from second. His planned throw gets later with each step. On 7 balls the plan changed in one tick from a quick throw to a toss that arrives 0.3–0.6 s later. Example: exhibition 149, pitch 136. The shortstop has the ball 1 m from second, runs past it, holds the ball for 1 s and throws to first.
+
+This does not prove 34 lost outs. His first estimate did not allow for his own run, so it was too hopeful. It needs its own study.
+
+### Are his estimates right?
+
+On the 1,353 throws to second, with any number of outs:
+
+| What happened, less what he expected when he let go | 10% | Median | 90% |
+| --- | ---: | ---: | ---: |
+| The out at second (1,320) | −0.04 s | 0.00 s | +0.11 s |
+| The runner's arrival when he was safe (33) | +0.05 s | +0.13 s | +0.22 s |
+
+| Chance that he gave the throw | Throws | Outs |
+| --- | ---: | ---: |
+| Less than 80% | 6 | 6 |
+| 80–95% | 41 | 40 |
+| 95–99% | 337 | 320 |
+| More than 99% | 969 | 954 |
+
+The estimates of time are good. Above 99% he is a little too sure, because he does not count a man who comes off the bag. On balls with no throw to second, there is no real result to compare. There, his numbers stay estimates.
+
+### Why is no feed late?
+
+Three possible reasons:
+
+1. **The decision removes the close plays: yes.** When he gets the ball, his chance at second is between 30% and 80% on only 50 of 1,062 balls. He went to second on 9 of the 50. Of the 1,353 throws, 6 had less than an 80% chance. On the 809 feeds between the two middle infielders, his own chances add up to 9 expected failures. There were 12, but all from the bag or the glove.
+2. **The report misses late feeds: no.** A try counts from the release, if the force is on then. If the runner arrives while the ball is in the air, the try stays and is called late. That happened 15 times, all on throws from outfielders. One infield throw was released after the runner was there.
+3. **The runner's approximate arrival hides close finishes: no.** When an out is made, the game divides the distance left by his top speed. Real arrivals take 0.08 s longer (median, 33 runners who were safe after a throw). So the true finish is a little less close than the report says. Only 6 of the 1,320 outs had less than 0.1 s to spare.
+
+The slide itself is not modelled, so a real late feed by inches cannot happen yet.
+
+### Example plays for the decision
+
+Times are in seconds after contact. “Expected” is the fielder's estimate.
+
+| Play | Exhibition and pitch | What happened |
+| --- | --- | --- |
+| **First made sense** | 234, bottom 6, pitch 175 | One out. The second baseman gets an 88 mph ball at 2.05, 18 m from second. The shortstop is already there. Expected at the throw: runner 3.47, ball 3.84. He throws to first for the out. |
+| **Second may have been passed up** | 92, bottom 2, pitch 38 | None out, 82 mph. The pitcher has the ball at 0.72. Expected at the throw: runner 3.34, ball 2.03, **shortstop 2.70**. He started 13.4 m away. That is 0.52 s in hand, under 0.7. He throws to first. The runner gets to second standing up. |
+| **The same, with the near man** | 66, top 8, pitch 230 | One out, 89 mph, runners on first and third. The pitcher has the ball at 0.70. The shortstop started 7.6 m away, went for the ball, then took second. Ball there at 1.95. Out at second, then a double play. |
+| **The thrower waits** | 146, bottom 3, pitch 85 | One out, 100 mph. The third baseman has the ball at 1.18. The ball could be there at 2.62, but the second baseman comes from 14.3 m and is expected at 2.78. He throws at 2.10. Out at 2.83. |
+| **His plan gets slower** | 280, top 7, pitch 164 | None out. The second baseman has the ball at 1.73, 1 m from second. He runs 5 m past it, holds the ball for 1.6 s and throws to first. |
+
+**MLB, the same start:** runner on first only, ground ball back to the pitcher. Times are from contact, read from video to about 0.1 s.
+
+| Play | Pitcher lets go | Near man |
+| --- | ---: | --- |
+| [Houser to Basabe](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-07/31/1e45e93e-31fbb5fb-fdef1c1f-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), none out, 91 mph | 1.7 s | At the bag at about 1.85 s, before the ball |
+| [Milner to Hoerner](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/23/dbad687e-21c4a5f2-8bea10ea-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), none out, 88 mph, knocked down first | 1.7 s | Gets to the bag with the ball, about 2.45 s |
+| [Warren to Bichette](https://mlb-cuts-diamond.mlb.com/FORGE/2026/2026-06/21/73692a36-a92a7a4f-d2c25831-csvm-diamondgcp-asset_1280x720_59_4000K.mp4), none out, 74 mph | 1.3 s | Takes the ball at about 1.9 s |
+
+Our far man can take a throw at about 2.7 s. These clips are highlights, so all of them are outs. They show who covers and when. They do not show how often it works.
+
+### What to change, and how to prove it
+
+**Smallest change worth testing.** When the pitcher gets a ground ball and the force at second is on, give second to the middle infielder who can get there first, also if he has just gone for the ball. He calls it, and the other man lets him have it. Before the pitcher has the ball, nothing changes, because the near man must still go for a ball that gets by. Leave the 0.7 s rule, speeds, arms and ratings as they are. The place is `cover_after_chasers` in [`live.rs`](../sim/crates/bb_game/src/live.rs).
+
+**This changes a choice, not a result.** The pitcher must still see the man, throw well and beat the runner.
+
+| Test | Must happen |
+| --- | --- |
+| Ball back to the pitcher, near man 7 m from second | The near man takes second. The pitcher throws there. Out |
+| The same, and the runner is much faster or the ball is slow | Too little time in hand. The pitcher goes to first, as now |
+| The same, and the throw is wide | The near man comes off the bag. Safe |
+| The ball gets by the pitcher | The near man is still going for it |
+
+Then play both 300-game sets before and after. Look at forces by fielder, double plays that the pitcher starts, and runs. Look at the pitcher's share again **before** anyone changes the 0.7 s. That number was fitted when he had to wait for the far man, so it can be too high or too low afterwards. Do not tune it to close the gap.
+
+**Smallest thing to record.** One line in `holder_act` would keep his table when he gets the ball. Then the normal report could show the first decision without a changed copy:
+
+```rust
+self.trace_choice(by, "weigh", best.map_or(0, |i| options[i].base), false, best, &options);
+```
+
+The 80 two-out feeds from shortstop to second baseman stay the starting group for the [first physical play](#recommendation-the-first-physical-play-at-second).
+
+### Checks and limits
+
+- All 600 exhibitions (160,639 pitches) were played again with recording and traces off. Every fact, event, call, log and digest was the same.
+- Eight [tests](../sim/crates/bb_game/tests/second_base_chances.rs) cover the labels. One plays three games with and without the traces.
+- A second reader checked the labels before the final count. The errors that it found are corrected.
+- The tables at the moment he gets the ball, and the jobs of the two middle infielders, come from a changed copy that only writes more lines. It is not in this branch. Each ball ended the same way as in the real game.
+- MLB counts are from [Retrosheet](https://www.retrosheet.org/game.htm) play files ([Chadwick copy](https://github.com/chadwickbureau/retrosheet)) with the repository's [parser](../analysis/retrosheet/runners_on_bip.py). The information used here was obtained free of charge from and is copyrighted by Retrosheet. The cover man on the 396 pitcher balls is from the [MLB Stats API](https://statsapi.mlb.com/api/v1/schedule?sportId=1&season=2026&gameType=R).
+
 ## Run it again
 
 From `sim/`. The [report](../sim/crates/bb_game/examples/second_base_force/main.rs) changes nothing in the game.
 
 ```sh
 # All counts. About eight minutes on four cores; use --games 40 for a quick look.
-cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 --games 600 --rows /tmp/second.jsonl
+cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 --games 600 --rows /tmp/second.jsonl --chances /tmp/chances.jsonl
+
+# The same counts for average teams, the test in #769.
+cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 --games 300 --average
 
 # One play, with every fact and what the rules did with it.
 cargo run --locked --release -p bb_game --example second_base_force -- --seed 102 --games 1 --show 216
@@ -198,8 +395,8 @@ cargo run --locked --release -p bb_game --example second_base_force -- --seed 10
 cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 --games 40 --verify
 ```
 
-`--rows` writes one line for each try. Each time has its `basis` and its source. An unknown time is `null`. Pitch numbers start at 1, as in the viewer. To watch a game, run `npm run export -- 102 --whole-game` and then `npx vite` in `threejs/`, and choose “Pitch 216”.
+`--rows` writes one line for each try. `--chances` writes one line for each ground ball with a runner on first, with his choice and his estimates. Each time has its `basis` and its source. An unknown time is `null`. Pitch numbers start at 1, as in the viewer. To watch a game, run `npm run export -- 102 --whole-game` and then `npx vite` in `threejs/`, and choose “Pitch 216”.
 
 **Watching does not change the games.** All 600 games were played again with recording and traces off. Every fact, event, call, log and digest was the same. The report also judges each play's facts again on a copy of the rules state, and the outs were the same in all of them. (The base named for a later tag is not compared, because the rules also use path samples that `facts` leaves out.)
 
-**Limits of the counts.** These are simulated exhibition teams. The MLB numbers are for context and use a different definition of a try. The report repeats two private numbers from `live.rs` (the tick and the 60 cm circle). If those change, change the report.
+**Limits of the counts.** These are simulated exhibition teams, except where the text says average teams. The MLB numbers are for context and use a different definition of a try. The report repeats some private numbers from `live.rs`, such as the tick, the 60 cm circle and the 0.7 s rule. If those change, change the report.

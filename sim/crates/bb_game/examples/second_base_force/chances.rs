@@ -9,10 +9,12 @@ use bb_game::play::base_pos;
 use bb_math::Vec3;
 
 /// The live play's own numbers, repeated to read its table (`live.rs`; they are private): the
-/// chance of an out below which he does not try, the time in hand a pitcher wants at second, how
+/// chance of an out below which he does not try, the time in hand a pitcher wants at second, the
+/// values that count as equal, how
 /// near the bag a man can take a throw, and how near it he touches it.
 const RACE_MIN_P: f64 = 0.3;
 const P_FORCE_SECOND_SURE_S: f64 = 0.7;
+const NEAR_TIE_VALUE: f64 = 0.02;
 pub const RECEIVE_REACH_M: f64 = 1.5;
 pub const BAG_TOUCH_M: f64 = 0.6;
 /// What the table adds to a throw's arrival before it calls the out made, s.
@@ -33,8 +35,12 @@ pub enum Act {
     TagRunner,
     ThrowFirst,
     CarryFirst,
+    /// A throw to second when the runner was there already, or was out.
+    ThrowSecondAfter,
     /// A throw or a run to third or home.
     OtherBase,
+    /// He put another man out himself, and threw nowhere.
+    OtherOut,
     /// He kept the ball and ran to no base.
     Held,
     /// The runner was not forced any more when he got the ball.
@@ -48,10 +54,14 @@ pub enum Why {
     NoChance,
     /// A play, but another was worth more.
     WorthLess,
-    /// Two out, both outs on: he takes the routine throw to first.
+    /// As good as another play, which had more time in hand or needed no throw.
+    NearTie,
+    /// Worth the most, but with two out he takes the routine throw to first.
     TwoOutRoutine,
-    /// A pitcher without 0.7 s in hand.
+    /// Worth the most, but a pitcher wants 0.7 s in hand there.
     PitcherCaution,
+    /// Worth the most in this table. The table does not say why he left it.
+    Unexplained,
 }
 
 /// Whether he weighed the force at second when he committed.
@@ -59,7 +69,9 @@ pub enum Why {
 pub enum View {
     Chose,
     Rejected(Why),
-    /// His table has a row, and no play on this runner at second is in it.
+    /// The runner was at second already, or was out, when he committed.
+    ForceOver,
+    /// His table at the commitment has no play on this runner at second.
     NotWeighed,
     /// No row for this possession. It is unknown what he weighed.
     NoRecord,
@@ -75,11 +87,14 @@ pub struct Hold<'a> {
     /// Before he let the ball go: he made the force at second, tagged the runner from first, or
     /// put the batter out at first.
     pub own_second: bool,
-    pub tagged: bool,
+    pub tagged: Option<f64>,
     pub own_first: bool,
+    /// He put out another man.
+    pub other_out: bool,
+    /// When the runner from first got to second or was out.
+    pub force_over: Option<f64>,
     /// When he let it go, and the base it was for.
     pub sent: Option<(f64, u8)>,
-    pub outs: u8,
     /// A runner started on second.
     pub second_taken: bool,
     pub choices: &'a [choice_trace::Choice],
@@ -101,7 +116,10 @@ fn sure(p: Option<f64>) -> f64 {
 }
 
 pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
-    let end = h.sent.map_or(f64::INFINITY, |s| s.0);
+    // A tag ends the choice about this runner, whatever he threw later.
+    let sent = h.sent.map_or(f64::INFINITY, |s| s.0);
+    let end = h.tagged.filter(|_| !h.own_second).unwrap_or(sent);
+    let over = |t: f64| h.force_over.is_some_and(|x| x <= t - DT / 2.0);
     let rows: Vec<&choice_trace::Choice> = h
         .choices
         .iter()
@@ -118,18 +136,20 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
         Act::ForceGone
     } else if h.own_second {
         Act::CarrySecond
-    } else if h.tagged {
+    } else if h.tagged.is_some() {
         Act::TagRunner
     } else if h.own_first {
         Act::CarryFirst
     } else {
         match (h.sent, last_carry.map(|c| c.base)) {
+            (Some((t, 2)), _) if over(t) => Act::ThrowSecondAfter,
             (Some((_, 2)), _) => Act::ThrowSecond,
             (Some((_, 1)), _) => Act::ThrowFirst,
             (Some(_), _) => Act::OtherBase,
             (None, Some(2)) => Act::CarrySecondLate,
             (None, Some(1)) => Act::CarryFirst,
             (None, Some(_)) => Act::OtherBase,
+            (None, None) if h.other_out => Act::OtherOut,
             (None, None) => Act::Held,
         }
     };
@@ -158,8 +178,9 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     let view = match (at, second) {
         _ if chose => View::Chose,
         (None, _) => View::NoRecord,
+        (Some(c), None) if over(c.t) => View::ForceOver,
         (Some(_), None) => View::NotWeighed,
-        (Some(c), Some(o)) => View::Rejected(why(h, c, o)),
+        (Some(c), Some(o)) => View::Rejected(why(h, c, o, taken)),
     };
     Decision {
         act,
@@ -171,35 +192,62 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     }
 }
 
-fn why(h: &Hold<'_>, c: &choice_trace::Choice, o: &choice_trace::OptionEstimate) -> Why {
+fn why(
+    h: &Hold<'_>,
+    c: &choice_trace::Choice,
+    o: &choice_trace::OptionEstimate,
+    taken: Option<&choice_trace::OptionEstimate>,
+) -> Why {
     if sure(o.p_out) <= RACE_MIN_P {
         return Why::NoChance;
     }
-    let first = c
-        .options
-        .iter()
-        .any(|x| x.base == 1 && x.force && sure(x.p_out) > RACE_MIN_P);
-    if h.outs == 2 && first && c.base == 1 {
-        return Why::TwoOutRoutine;
+    // Would it have won by value alone (`holder::pick`)? In a near tie a run comes first, then
+    // the play with more time in hand.
+    if let Some(x) = taken {
+        let more = sure(o.value) - sure(x.value);
+        let hand = |o: &choice_trace::OptionEstimate| (o.kind == "carry", o.runner_at - o.ball_at);
+        if more < -NEAR_TIE_VALUE {
+            return Why::WorthLess;
+        }
+        if more <= NEAR_TIE_VALUE && hand(x) >= hand(o) {
+            return Why::NearTie;
+        }
     }
-    let pitcher = h.holder & 0x7f == 1;
-    if pitcher
-        && h.outs < 2
+    let hand = o.runner_at - o.ball_at;
+    if c.outs == 2 && c.base == 1 {
+        Why::TwoOutRoutine
+    } else if h.holder & 0x7f == 1
+        && c.outs < 2
         && !h.second_taken
         && o.kind == "throw"
-        && o.runner_at - o.ball_at < P_FORCE_SECOND_SURE_S
+        && hand < P_FORCE_SECOND_SURE_S
     {
-        return Why::PitcherCaution;
+        Why::PitcherCaution
+    } else {
+        Why::Unexplained
     }
-    Why::WorthLess
 }
 
-/// How long a throw to second would wait for the man who covers it, s: 0 when the ball is the
-/// last to get there. The table holds the arrival of the ball, the time he can take it, and the
-/// time of the out, which is the latest of those and of his touch.
+/// How long a throw would wait for the man who takes it, s: 0 when he can take it before the ball
+/// gets there. (He may still touch the bag a little after the catch: he times his run to cross it
+/// with the throw.)
 pub fn wait_for_cover(o: &choice_trace::OptionEstimate) -> Option<f64> {
     let ball = if o.through { o.via_at? } else { o.direct_at? };
-    (o.kind == "throw").then(|| (o.ball_at - OUT_MARGIN_S - ball).max(0.0))
+    Some((o.receiver_at? - ball).max(0.0))
+}
+
+/// Whether middle infielder `i` was farther from second than his partner on the trace's first
+/// tick (about 0.25 s after contact, when the jobs are given).
+pub fn farther_man(ticks: &[job_trace::Tick], i: usize) -> Option<bool> {
+    let partner = match i {
+        3 => 5,
+        5 => 3,
+        _ => return None,
+    };
+    let bag = base_pos(2);
+    let from = |p: Vec3| (p.x - bag.x).hypot(p.y - bag.y);
+    let first = ticks.first()?;
+    Some(from(first.pos[i]) > from(first.pos[partner]))
 }
 
 /// How the man who covers second got there, from his places every tick.
@@ -219,7 +267,8 @@ pub struct Cover {
     pub best_mps: f64,
 }
 
-/// `until`: the end of the play's first throw or possession; he has no such job after it.
+/// `until`: when the runner got to second or was out. What he does later is not his run to cover.
+/// The trace starts when the jobs are given, so `job_at` and `moved_at` cannot be before that.
 pub fn cover(ticks: &[job_trace::Tick], i: usize, until: f64) -> Option<Cover> {
     let bag = base_pos(2);
     let gap = |p: Vec3| (p.x - bag.x).hypot(p.y - bag.y);

@@ -5,7 +5,7 @@ mod chances;
 
 use bb_game::game::Game;
 use bb_game::live::choice_trace::{self, Choice, OptionEstimate};
-use bb_game::live::job_trace::Tick;
+use bb_game::live::job_trace::{self, Tick};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
 use chances::{Act, BAG_TOUCH_M, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, View, Why};
@@ -73,10 +73,11 @@ fn hold(choices: &[Choice], sent: Option<(f64, u8)>) -> Hold<'_> {
         gather: GATHER,
         forced: true,
         own_second: false,
-        tagged: false,
+        tagged: None,
         own_first: false,
+        other_out: false,
+        force_over: None,
         sent,
-        outs: 0,
         second_taken: false,
         choices,
     }
@@ -104,9 +105,10 @@ fn what_he_did_with_the_ball() {
         assert_eq!(chances::decide(&h).act, act);
     }
     // The rules' facts come before what the trace says he meant.
-    let facts: [(fn(&mut Hold<'_>), Act); 4] = [
+    type Change = fn(&mut Hold<'_>);
+    let facts: [(Change, Act); 4] = [
         (|h| h.own_second = true, Act::CarrySecond),
-        (|h| h.tagged = true, Act::TagRunner),
+        (|h| h.tagged = Some(2.5), Act::TagRunner),
         (|h| h.own_first = true, Act::CarryFirst),
         (|h| h.forced = false, Act::ForceGone),
     ];
@@ -115,6 +117,22 @@ fn what_he_did_with_the_ball() {
         change(&mut h);
         assert_eq!(chances::decide(&h).act, act);
     }
+    // A throw to second when the force is over is no try for it. An out on another man is no hold.
+    let mut h = hold(&second, Some((2.8, 2)));
+    h.force_over = Some(2.7);
+    assert_eq!(chances::decide(&h).act, Act::ThrowSecondAfter);
+    let mut h = hold(&[], None);
+    h.other_out = true;
+    assert_eq!(chances::decide(&h).act, Act::OtherOut);
+}
+
+/// After a tag on the runner he can still throw to first. That table is not about second.
+#[test]
+fn a_tag_is_read_from_the_table_before_it() {
+    let late = [row("throw", 1, 3.4, vec![play(1, "throw", 0.9, 0.3)])];
+    let mut h = hold(&late, Some((3.4, 1)));
+    h.tagged = Some(2.5);
+    assert_eq!(label(&h), (Act::TagRunner, View::NoRecord, false));
 }
 
 #[test]
@@ -134,7 +152,11 @@ fn a_play_he_rejected_is_not_one_he_never_weighed() {
     let base = |o: Option<&OptionEstimate>| o.map(|o| o.base);
     assert_eq!((base(d.second), base(d.taken)), (Some(2), Some(1)));
     // His table is there and second is not in it; or only a tag play there is.
-    assert_eq!(view(&went_first(None)), View::NotWeighed);
+    let none = went_first(None);
+    assert_eq!(view(&none), View::NotWeighed);
+    let mut h = hold(&none, Some((2.8, 1)));
+    h.force_over = Some(2.5);
+    assert_eq!(chances::decide(&h).view, View::ForceOver);
     let mut tag = play(2, "throw", 0.9, 0.3);
     tag.force = false;
     assert_eq!(view(&went_first(Some(tag))), View::NotWeighed);
@@ -150,26 +172,39 @@ fn a_play_he_rejected_is_not_one_he_never_weighed() {
     }
 }
 
+/// A rule is the reason only where second was worth more: by value it would have won.
 #[test]
 fn the_two_rules_that_turn_down_a_likely_out() {
-    let options = |hand| vec![play(2, "throw", 0.99, hand), play(1, "throw", 0.99, 0.6)];
-    let view = |holder: u16, outs: u8, second_taken: bool, hand: f64| {
-        let mut c = row("throw", 1, 2.8, options(hand));
-        c.holder = holder;
+    let view = |holder: u16, outs: u8, second_taken: bool, hand: f64, first: f64| {
+        let options = vec![play(2, "throw", 0.99, hand), play(1, "throw", first, 0.6)];
+        let mut c = row("throw", 1, 2.8, options);
+        (c.holder, c.outs) = (holder, outs);
         let c = [c];
         let mut h = hold(&c, Some((2.8, 1)));
-        (h.outs, h.second_taken) = (outs, second_taken);
+        h.second_taken = second_taken;
         chances::decide(&h).view
     };
     let caution = View::Rejected(Why::PitcherCaution);
-    let worth = View::Rejected(Why::WorthLess);
-    assert_eq!(view(PITCHER, 1, false, 0.69), caution);
-    assert_eq!(view(PITCHER, 1, false, 0.71), worth);
-    assert_eq!(view(PITCHER, 1, true, 0.69), worth);
-    assert_eq!(view(SHORTSTOP, 1, false, 0.69), worth);
+    let routine = View::Rejected(Why::TwoOutRoutine);
+    let unknown = View::Rejected(Why::Unexplained);
+    assert_eq!(view(PITCHER, 1, false, 0.69, 0.8), caution);
+    assert_eq!(view(PITCHER, 1, false, 0.71, 0.8), unknown);
+    assert_eq!(view(PITCHER, 1, true, 0.69, 0.8), unknown);
+    assert_eq!(view(SHORTSTOP, 1, false, 0.69, 0.8), unknown);
     for who in [PITCHER, SHORTSTOP] {
-        assert_eq!(view(who, 2, false, 0.5), View::Rejected(Why::TwoOutRoutine));
+        assert_eq!(view(who, 2, false, 0.5, 0.8), routine);
+        // As good as first: the time in hand decides, and no rule has to.
+        for outs in [1, 2] {
+            let tie = View::Rejected(Why::NearTie);
+            assert_eq!(view(who, outs, false, 0.5, 0.99), tie);
+        }
     }
+    // First was worth more.
+    let options = vec![play(2, "throw", 0.8, 0.3), play(1, "throw", 0.99, 0.6)];
+    let mut c = [row("throw", 1, 2.8, options)];
+    c[0].holder = PITCHER;
+    let worth = View::Rejected(Why::WorthLess);
+    assert_eq!(chances::decide(&hold(&c, Some((2.8, 1)))).view, worth);
 }
 
 #[test]
@@ -193,13 +228,15 @@ fn a_run_he_gave_up_is_counted_with_the_throw() {
 #[test]
 fn the_wait_for_the_cover_man_is_the_time_after_the_ball() {
     let mut o = play(2, "throw", 0.99, 0.5);
-    assert!(chances::wait_for_cover(&o).unwrap().abs() < 1e-9);
-    o.direct_at = Some(o.ball_at - OUT_MARGIN_S - 0.4);
+    assert_eq!(chances::wait_for_cover(&o), None);
+    let ball = o.direct_at.unwrap();
+    o.receiver_at = Some(ball - 0.3);
+    assert_eq!(chances::wait_for_cover(&o), Some(0.0));
+    o.receiver_at = Some(ball + 0.4);
     assert!((chances::wait_for_cover(&o).unwrap() - 0.4).abs() < 1e-9);
     // A throw through another man is timed by that way.
-    (o.through, o.via_at) = (true, Some(o.ball_at - OUT_MARGIN_S - 0.1));
+    (o.through, o.via_at) = (true, Some(ball + 0.3));
     assert!((chances::wait_for_cover(&o).unwrap() - 0.1).abs() < 1e-9);
-    assert_eq!(chances::wait_for_cover(&play(2, "carry", 0.9, 0.3)), None);
 }
 
 #[test]
@@ -236,6 +273,12 @@ fn the_way_of_the_cover_man() {
     assert!(!c.chased && (c.from_m - from).abs() < 1e-9 && (c.best_mps - mps).abs() < 1e-9);
     // Only what happened by the end of the window counts.
     assert_eq!(chances::cover(&ticks, 3, 1.0).unwrap().reach_at, None);
+    // The shortstop starts nearer: his place in this trace is 2 m from the bag.
+    let mut ticks = ticks;
+    ticks[0].pos[5] = Vec3::new(bag.x - 2.0, bag.y, 0.0);
+    assert_eq!(chances::farther_man(&ticks, 3), Some(true));
+    assert_eq!(chances::farther_man(&ticks, 5), Some(false));
+    assert_eq!(chances::farther_man(&ticks, 0), None);
 }
 
 /// The trace only watches. And in real games every throw that it records has one label, whose
@@ -246,7 +289,10 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
     for seed in 0..3 {
         let (mut plain, mut seen) = (Game::new(seed, false), Game::new(seed, false));
         loop {
+            job_trace::ON.set(true);
             let (a, rows) = choice_trace::capture(|| seen.step_pitch());
+            job_trace::ON.set(false);
+            let ticks = job_trace::take();
             let b = plain.step_pitch();
             let (Some(a), Some(b)) = (a, b) else { break };
             assert!(a.facts == b.facts && a.rules_events == b.rules_events);
@@ -264,6 +310,11 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
                 };
                 let d = chances::decide(&h);
                 let second = o.base == 2;
+                if let Some(id) = o.receiver.filter(|_| second) {
+                    let i = usize::from(id & 0x7f) - 1;
+                    let middle = matches!(i, 3 | 5);
+                    assert_eq!(chances::farther_man(&ticks, i).is_some(), middle);
+                }
                 assert_eq!(
                     d.act,
                     if second {
