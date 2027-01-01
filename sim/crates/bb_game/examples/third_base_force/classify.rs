@@ -4,6 +4,8 @@
 //! so tests exercise the report's own classification code directly without
 //! touching `sim/crates/bb_game/src/`.
 
+#![allow(dead_code)]
+
 use bb_game::live::choice_trace::{Choice, OptionEstimate};
 use bb_math::Vec3;
 
@@ -158,6 +160,130 @@ pub fn classify_feed_reception(
     }
 }
 
+/// Category of a Group 2 throw to third base, separating genuine infield force feeds
+/// (which target the forced runner from second) from non-force infield throws and outfield throws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedCategory {
+    GenuineInfieldForce,
+    NonForceInfield,
+    Outfield,
+}
+
+impl FeedCategory {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GenuineInfieldForce => "genuine_infield_force",
+            Self::NonForceInfield => "non_force_infield",
+            Self::Outfield => "outfield",
+        }
+    }
+}
+
+pub fn classify_feed_category(
+    thrower_pos: u8,
+    selected_opt: Option<&OptionEstimate>,
+) -> FeedCategory {
+    if (7..=9).contains(&thrower_pos) {
+        FeedCategory::Outfield
+    } else if selected_opt.is_some_and(|o| o.force) {
+        FeedCategory::GenuineInfieldForce
+    } else {
+        FeedCategory::NonForceInfield
+    }
+}
+
+/// True for read-only no-play trace records emitted only under `capture_with_no_play`.
+pub fn is_no_play_action(action: &str) -> bool {
+    matches!(action, "jog_in" | "clear_slide" | "wait_ready" | "run_on")
+}
+
+/// Summary of what a feed receiver did in `holder_act` after securing the throw near third.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReceiverPostControl {
+    pub first_action: Option<&'static str>,
+    pub abandoned_to_jog_in: bool,
+    pub jog_in_at: Option<f64>,
+    pub carry_to_3b: bool,
+    pub threw_base: Option<u8>,
+    pub rejected_3b_carry: Option<(f64, Option<f64>)>,
+    pub rejected_3b_tag: Option<(f64, Option<f64>)>,
+}
+
+pub fn classify_receiver_post_control(receiver_choices: &[&Choice]) -> ReceiverPostControl {
+    let first_action = receiver_choices.first().map(|c| action_label(c.action));
+    let mut jog_in_choice: Option<&Choice> = None;
+    let mut active_before_jog = false;
+    let mut carry_to_3b = false;
+    let mut threw_base = None;
+    for c in receiver_choices {
+        if c.action.contains("carry") && c.base == 3 {
+            carry_to_3b = true;
+        }
+        if c.action == "throw" && threw_base.is_none() {
+            threw_base = Some(c.base);
+        }
+        if c.action == "jog_in" && jog_in_choice.is_none() {
+            jog_in_choice = Some(c);
+        } else if !is_no_play_action(c.action) && jog_in_choice.is_none() {
+            active_before_jog = true;
+        }
+    }
+    let abandoned_to_jog_in = jog_in_choice.is_some() && !active_before_jog;
+    let rejected_3b_carry = jog_in_choice.and_then(|c| {
+        c.options
+            .iter()
+            .find(|o| o.base == 3 && o.kind == "carry")
+            .map(|o| (o.runner_at - o.ball_at, o.p_out))
+    });
+    let rejected_3b_tag = jog_in_choice.and_then(|c| {
+        c.options
+            .iter()
+            .find(|o| o.base == 3 && o.kind == "tag")
+            .map(|o| (o.runner_at - o.ball_at, o.p_out))
+    });
+    ReceiverPostControl {
+        first_action,
+        abandoned_to_jog_in,
+        jog_in_at: jog_in_choice.map(|c| c.t),
+        carry_to_3b,
+        threw_base,
+        rejected_3b_carry,
+        rejected_3b_tag,
+    }
+}
+
+/// Pitcher first-throw classification matching the MLB 2024 95-throw benchmark criteria:
+/// runners on first and second only, fewer than two outs, non-bunt, pitcher fields first,
+/// and makes an actual throw (separating pitcher non-throws cleanly).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PitcherMlbOutcome {
+    Ineligible,
+    NoThrow,
+    Throw { base: u8, force: bool },
+}
+
+pub fn classify_pitcher_mlb_throw(
+    outs_before: u8,
+    bunt: bool,
+    first_pos_num: Option<u8>,
+    first_holder_choices: &[&Choice],
+) -> PitcherMlbOutcome {
+    if outs_before >= 2 || bunt || first_pos_num != Some(1) {
+        return PitcherMlbOutcome::Ineligible;
+    }
+    let first_throw = first_holder_choices
+        .iter()
+        .copied()
+        .find(|c| c.action == "throw" && (1..=4).contains(&c.base));
+    match first_throw {
+        Some(c) => PitcherMlbOutcome::Throw {
+            base: c.base,
+            force: chosen_option(c).is_some_and(|o| o.force),
+        },
+        None => PitcherMlbOutcome::NoThrow,
+    }
+}
+
 /// Decision sequence for the first fielder who secured the ground ball, tracking whether
 /// he changed his decision after the catch (e.g. starting a carry to third and switching
 /// to a throw to second for a double play).
@@ -175,6 +301,11 @@ fn action_label(action: &str) -> &'static str {
         "throw" => "throw",
         "return" => "return",
         "carry" => "carry",
+        "jog_in" => "jog_in",
+        "clear_slide" => "clear_slide",
+        "wait_ready" => "wait_ready",
+        "run_on" => "run_on",
+        "rundown" => "rundown",
         a if a.contains("carry") => "carry",
         _ => "other",
     }
@@ -187,8 +318,13 @@ pub fn classify_holder_decisions(
     first_holder_choices: &[&Choice],
     touched_3b: bool,
 ) -> HolderDecisionChain {
-    let first_choice = first_holder_choices.first().copied();
-    let last_choice = first_holder_choices.last().copied();
+    let active_choices: Vec<&Choice> = first_holder_choices
+        .iter()
+        .copied()
+        .filter(|c| !is_no_play_action(c.action))
+        .collect();
+    let first_choice = active_choices.first().copied();
+    let last_choice = active_choices.last().copied();
 
     let first_action = first_choice.map(|c| (action_label(c.action), c.base));
     let final_action = last_choice.map(|c| (action_label(c.action), c.base));
@@ -215,7 +351,7 @@ pub fn classify_holder_decisions(
         && !touched_3b
         && first_holder_choices
             .iter()
-            .any(|c| c.action == "throw" && c.base != 3);
+            .any(|c| (c.action == "throw" && c.base != 3) || c.action == "jog_in");
 
     HolderDecisionChain {
         initial_group,

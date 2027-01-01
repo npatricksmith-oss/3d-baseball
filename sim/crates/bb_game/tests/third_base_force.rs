@@ -6,7 +6,7 @@
 //! `record = true` and `choice_trace::capture` leaves results byte-for-byte unchanged.
 
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::choice_trace::{Choice, OptionEstimate, capture};
+use bb_game::live::choice_trace::{Choice, OptionEstimate, capture, capture_with_no_play};
 use bb_game::park;
 use bb_game::play::base_pos;
 use bb_game::weather::Conditions;
@@ -14,13 +14,21 @@ use bb_league::exhibition::exhibition;
 use bb_math::Vec3;
 use bb_rules::{DeadBall, Event, Input, OutKind, Touch};
 
-#[allow(dead_code)]
 #[path = "../examples/third_base_force/classify.rs"]
 mod classify;
 
+#[path = "../examples/third_base_physical/model.rs"]
+mod physical_model;
+
 use classify::{
-    ThirdRejectionReason, best_third_option, chosen_option, classify_feed_reception,
-    classify_holder_decisions, classify_third_rejection, cli_first_seed,
+    FeedCategory, PitcherMlbOutcome, ThirdRejectionReason, best_third_option, chosen_option,
+    classify_feed_category, classify_feed_reception, classify_holder_decisions,
+    classify_pitcher_mlb_throw, classify_receiver_post_control, classify_third_rejection,
+    cli_first_seed, is_no_play_action,
+};
+use physical_model::{
+    BAG_AXIS_TO_2B, SlideStyle, ThrowClass3B, audit_off_bag_return_3b, classify_throw_3b,
+    simulate_slide_3b, slide_lane_clearance_m,
 };
 
 const GROUND_BALL_MAX_LAUNCH_DEG: f64 = 10.0;
@@ -601,4 +609,254 @@ fn classify_holder_decisions_tracks_changed_decision_after_catch() {
 fn cli_seed_matches_bb_cli_standard_second_set() {
     assert_eq!(cli_first_seed(0), 0);
     assert_eq!(cli_first_seed(1000), 1_000_003_000);
+}
+
+#[test]
+fn capture_with_no_play_reproduces_jog_in_without_changing_game_or_default_capture() {
+    let mut jog_ins_seen = 0usize;
+    let mut games_verified = 0usize;
+
+    for seed in 0u64..15 {
+        let mut g_np = Game::new(seed, true);
+        let mut seed_jog_ins = 0usize;
+        while let (Some(_step), choices) = capture_with_no_play(|| g_np.step_pitch()) {
+            for c in &choices {
+                if c.action == "jog_in" {
+                    assert_eq!(c.base, 0);
+                    assert_eq!(c.selected_option, None);
+                    assert!(c.ticks >= 1);
+                    seed_jog_ins += 1;
+                }
+            }
+        }
+        let res_np = g_np.finish();
+
+        // Default `capture` must never emit no-play actions and must match plain game bytes.
+        let mut g_def = Game::new(seed, false);
+        while let (Some(_step), choices) = capture(|| g_def.step_pitch()) {
+            assert!(
+                choices.iter().all(|c| !is_no_play_action(c.action)),
+                "seed {seed}: default capture emitted no-play action"
+            );
+        }
+        let res_def = g_def.finish();
+
+        assert_eq!(res_np.digest, res_def.digest, "seed {seed} digest mismatch");
+        assert_eq!(res_np.log, res_def.log, "seed {seed} log mismatch");
+        jog_ins_seen += seed_jog_ins;
+        games_verified += 1;
+        if jog_ins_seen >= 5 && games_verified >= 3 {
+            break;
+        }
+    }
+    assert!(
+        jog_ins_seen >= 5,
+        "expected >= 5 jog_in no-play decisions, found {jog_ins_seen}"
+    );
+    assert!(games_verified >= 3);
+}
+
+#[test]
+fn classify_feed_category_separates_genuine_force_non_force_and_outfield() {
+    let force_opt = synthetic_opt(3, "throw", Some(0.90), Some(0.95), None);
+    let mut non_force_opt = force_opt.clone();
+    non_force_opt.force = false;
+
+    assert_eq!(
+        classify_feed_category(6, Some(&force_opt)),
+        FeedCategory::GenuineInfieldForce
+    );
+    assert_eq!(
+        classify_feed_category(1, Some(&force_opt)),
+        FeedCategory::GenuineInfieldForce
+    );
+    assert_eq!(
+        classify_feed_category(6, Some(&non_force_opt)),
+        FeedCategory::NonForceInfield
+    );
+    assert_eq!(
+        classify_feed_category(6, None),
+        FeedCategory::NonForceInfield
+    );
+    assert_eq!(
+        classify_feed_category(7, Some(&force_opt)),
+        FeedCategory::Outfield
+    );
+    assert_eq!(
+        classify_feed_category(8, Some(&non_force_opt)),
+        FeedCategory::Outfield
+    );
+}
+
+#[test]
+fn classify_pitcher_mlb_throw_enforces_exact_95_throw_eligibility() {
+    let id_p = 128 + 1;
+    let opt_3b = synthetic_opt(3, "throw", Some(0.99), Some(1.09), None);
+    let opt_2b = synthetic_opt(2, "throw", Some(0.98), Some(1.50), Some(0.75));
+    let throw_3 = synthetic_choice(2.0, id_p, "throw", 3, vec![opt_3b], Some(0));
+    let throw_2 = synthetic_choice(2.0, id_p, "throw", 2, vec![opt_2b], Some(0));
+    let jog_in = synthetic_choice(2.0, id_p, "jog_in", 0, Vec::new(), None);
+    let carry_1 = synthetic_choice(2.0, id_p, "carry", 1, Vec::new(), None);
+
+    // Eligible: 0 or 1 out, non-bunt, pitcher fields first, throws to 3B or 2B.
+    assert_eq!(
+        classify_pitcher_mlb_throw(0, false, Some(1), &[&throw_3]),
+        PitcherMlbOutcome::Throw {
+            base: 3,
+            force: true
+        }
+    );
+    assert_eq!(
+        classify_pitcher_mlb_throw(1, false, Some(1), &[&throw_2]),
+        PitcherMlbOutcome::Throw {
+            base: 2,
+            force: true
+        }
+    );
+    // Eligible fielder but no actual throw (jog-in or carry): separated cleanly as NoThrow.
+    assert_eq!(
+        classify_pitcher_mlb_throw(0, false, Some(1), &[&jog_in]),
+        PitcherMlbOutcome::NoThrow
+    );
+    assert_eq!(
+        classify_pitcher_mlb_throw(1, false, Some(1), &[&carry_1]),
+        PitcherMlbOutcome::NoThrow
+    );
+    // Ineligible: 2 outs, bunt, or non-pitcher.
+    assert_eq!(
+        classify_pitcher_mlb_throw(2, false, Some(1), &[&throw_3]),
+        PitcherMlbOutcome::Ineligible
+    );
+    assert_eq!(
+        classify_pitcher_mlb_throw(0, true, Some(1), &[&throw_3]),
+        PitcherMlbOutcome::Ineligible
+    );
+    assert_eq!(
+        classify_pitcher_mlb_throw(0, false, Some(6), &[&throw_3]),
+        PitcherMlbOutcome::Ineligible
+    );
+}
+
+#[test]
+fn classify_receiver_post_control_detects_abandoned_jog_in_vs_carry_return() {
+    let id_3b = 128 + 5;
+    let mut rejected_carry = synthetic_opt(3, "carry", Some(0.03), Some(0.001), None);
+    rejected_carry.runner_at = 3.60;
+    rejected_carry.ball_at = 3.83;
+
+    // Immediate abandon to jog_in on control tick.
+    let jog = synthetic_choice(3.415, id_3b, "jog_in", 0, vec![rejected_carry], None);
+    let p1 = classify_receiver_post_control(&[&jog]);
+    assert!(p1.abandoned_to_jog_in);
+    assert_eq!(p1.first_action, Some("jog_in"));
+    assert_eq!(p1.jog_in_at, Some(3.415));
+    assert!(!p1.carry_to_3b);
+    let (m, p_out) = p1.rejected_3b_carry.expect("rejected carry:3B captured");
+    assert!((m - (-0.23)).abs() < 1e-6);
+    assert_eq!(p_out, Some(0.03));
+
+    // Active carry return to 3B followed later (after the out) by run_on and jog_in.
+    let carry = synthetic_choice(3.114, id_3b, "carry", 3, Vec::new(), None);
+    let run_on = synthetic_choice(3.631, id_3b, "run_on", 0, Vec::new(), None);
+    let late_jog = synthetic_choice(4.664, id_3b, "jog_in", 0, Vec::new(), None);
+    let p2 = classify_receiver_post_control(&[&carry, &run_on, &late_jog]);
+    assert!(!p2.abandoned_to_jog_in);
+    assert_eq!(p2.first_action, Some("carry"));
+    assert!(p2.carry_to_3b);
+}
+
+#[test]
+fn third_base_physical_model_separates_feasible_borderline_impossible_and_overslide() {
+    let bag3 = base_pos(3);
+
+    // 1. Running toward 3B with ample time: shoe return is plausible.
+    let moving_in = audit_off_bag_return_3b(
+        1.85,
+        bag3,
+        bag3 + Vec3::new(-0.35, 0.55, 0.0),
+        Vec3::new(1.5, -4.5, 0.0),
+        bag3 + Vec3::new(-0.30, 0.45, 1.15),
+        Some(bag3 + Vec3::new(4.0, 4.0, 0.0)),
+        Some(-BAG_AXIS_TO_2B * 5.0),
+        0.70,
+    );
+    assert_eq!(moving_in.physical_verdict, "shoe_return_plausible");
+
+    // 2. Pulled 1.04m east moving away with 0.133s raw left: return too late after 25ms closure,
+    //    even though ball arrived first, while an anchored stretch was geometrically plausible.
+    let pulled = audit_off_bag_return_3b(
+        1.85,
+        bag3,
+        bag3 + Vec3::new(1.04, 0.07, 0.0),
+        Vec3::new(1.13, -0.22, 0.0),
+        bag3 + Vec3::new(1.19, -0.08, 0.77),
+        Some(bag3 + Vec3::new(0.74, 0.74, 0.0)),
+        Some(-BAG_AXIS_TO_2B * 5.0),
+        0.133,
+    );
+    assert!(pulled.min_shoe_touch_time_s > pulled.post_closure_time_s);
+    assert!(pulled.catch_within_anchored_stretch);
+    assert_eq!(
+        pulled.physical_verdict,
+        "return_too_late_but_anchored_stretch_plausible"
+    );
+
+    // 3. Runner touches during mandatory 25ms glove closure: physically impossible.
+    let closure_beat = audit_off_bag_return_3b(
+        1.85,
+        bag3,
+        bag3 + Vec3::new(0.55, 0.10, 0.0),
+        Vec3::new(0.40, 0.0, 0.0),
+        bag3 + Vec3::new(0.60, 0.10, 1.10),
+        None,
+        None,
+        0.020,
+    );
+    assert_eq!(
+        closure_beat.physical_verdict,
+        "physically_impossible_ball_late_after_closure"
+    );
+
+    // 4. Stay-on-base slide physics: clean stop vs short slide vs overslide pop-off.
+    let clean_ff = simulate_slide_3b(SlideStyle::FeetFirst, 3.2, 7.8);
+    assert!(clean_ff.time_to_first_touch_s.is_some());
+    assert!(!clean_ff.lost_bag_contact);
+
+    let short_ff = simulate_slide_3b(SlideStyle::FeetFirst, 4.6, 7.2);
+    assert!(short_ff.time_to_first_touch_s.is_none());
+    assert!(short_ff.lost_bag_contact);
+
+    let overslide_hf = simulate_slide_3b(SlideStyle::HeadFirst, 1.8, 9.4);
+    assert!(overslide_hf.time_to_first_touch_s.is_some());
+    assert!(overslide_hf.lost_bag_contact);
+    assert!(overslide_hf.off_bag_overslide_m > 0.2);
+
+    // 5. Slide-lane clearance separates inside/home corner (clear) from 2B-3B lane overlap.
+    assert!(slide_lane_clearance_m(Vec3::new(0.32, -0.32, 0.0), 0.0) > 0.0);
+    assert!(slide_lane_clearance_m(Vec3::new(0.70, 0.65, 0.0), 0.0) < -0.2);
+
+    // 6. Throw classification boundaries.
+    assert_eq!(
+        classify_throw_3b(None, 1.2, 0.4, 0.4),
+        ThrowClass3B::OnTarget
+    );
+    assert_eq!(classify_throw_3b(None, 2.3, 0.2, 0.2), ThrowClass3B::High);
+    assert_eq!(classify_throw_3b(None, 0.2, 0.2, 0.2), ThrowClass3B::Low);
+    assert_eq!(
+        classify_throw_3b(None, 1.2, 1.7, 1.7),
+        ThrowClass3B::WideInfield
+    );
+    assert_eq!(
+        classify_throw_3b(None, 1.2, -1.7, 1.7),
+        ThrowClass3B::WideFoul
+    );
+    assert_eq!(
+        classify_throw_3b(Some(2.5), 0.5, 0.2, 0.3),
+        ThrowClass3B::Scoop
+    );
+    assert_eq!(
+        classify_throw_3b(Some(5.5), 0.5, 0.2, 0.3),
+        ThrowClass3B::Bounce
+    );
+    assert_eq!(classify_throw_3b(None, 1.2, 2.8, 2.8), ThrowClass3B::Beyond);
 }

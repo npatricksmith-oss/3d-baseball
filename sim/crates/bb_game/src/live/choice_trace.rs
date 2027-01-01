@@ -67,6 +67,7 @@ pub struct Choice {
 
 thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
+    static NO_PLAY_ON: Cell<bool> = const { Cell::new(false) };
     static RECORDS: RefCell<Vec<Choice>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -74,12 +75,59 @@ pub(super) fn enabled() -> bool {
     ON.with(Cell::get)
 }
 
+pub(super) fn no_play_enabled() -> bool {
+    ON.with(Cell::get) && NO_PLAY_ON.with(Cell::get)
+}
+
+fn is_mergeable_tick_action(action: &str) -> bool {
+    action.contains("carry") || matches!(action, "jog_in" | "clear_slide" | "wait_ready" | "run_on")
+}
+
+/// Fast path before allocating `runners` and `options`: if this tick merges into the
+/// previous record under the exact same rule as [`push`], extend it in place and return `true`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn extend_if_same(
+    play: u32,
+    t: f64,
+    holder: u16,
+    possession: f64,
+    action: &'static str,
+    base: u8,
+    outs: u8,
+    selected_runner: Option<u16>,
+) -> bool {
+    if !is_mergeable_tick_action(action) {
+        return false;
+    }
+    RECORDS.with_borrow_mut(|records| {
+        if let Some(last) = records.last_mut()
+            && (t - last.until) < 1.5 / 60.0
+            && last.action == action
+            && last.play == play
+            && last.holder == holder
+            && last.possession == possession
+            && last.base == base
+            && last.outs == outs
+            && last
+                .selected_option
+                .and_then(|i| last.options.get(i))
+                .map(|o| o.runner)
+                == selected_runner
+        {
+            last.until = t;
+            last.ticks += 1;
+            return true;
+        }
+        false
+    })
+}
+
 pub(super) fn push(c: Choice) {
     RECORDS.with_borrow_mut(|records| {
         if let Some(last) = records.last_mut() {
-            // Only consecutive ticks merge (one 1/60 s tick apart): a carry given up and taken
-            // up again shows as two records (Gemini A4 review P2-5).
-            if c.action.contains("carry")
+            // Only consecutive ticks merge (one 1/60 s tick apart): a carry or no-play
+            // state given up and taken up again shows as two records (Gemini A4 review P2-5).
+            if is_mergeable_tick_action(c.action)
                 && (c.t - last.until) < 1.5 / 60.0
                 && last.action == c.action
                 && last.play == c.play
@@ -87,7 +135,13 @@ pub(super) fn push(c: Choice) {
                 && last.possession == c.possession
                 && last.base == c.base
                 && last.outs == c.outs
-                && last.selected_option.and_then(|i| last.options.get(i)).map(|o| o.runner) == c.selected_option.and_then(|i| c.options.get(i)).map(|o| o.runner)
+                && last
+                    .selected_option
+                    .and_then(|i| last.options.get(i))
+                    .map(|o| o.runner)
+                    == c.selected_option
+                        .and_then(|i| c.options.get(i))
+                        .map(|o| o.runner)
             {
                 last.until = c.t;
                 last.ticks += 1;
@@ -98,14 +152,14 @@ pub(super) fn push(c: Choice) {
     });
 }
 
-/// Capture a synchronous operation on this thread. No RNG, environment change or
-/// simulator mutation. The guard also disables and clears the sink on unwinding.
-pub fn capture<T>(f: impl FnOnce() -> T) -> (T, Vec<Choice>) {
+fn capture_inner<T>(include_no_play: bool, f: impl FnOnce() -> T) -> (T, Vec<Choice>) {
     ON.with(|on| assert!(!on.replace(true), "nested choice capture"));
+    NO_PLAY_ON.with(|on| on.set(include_no_play));
     struct Guard;
     impl Drop for Guard {
         fn drop(&mut self) {
             ON.with(|on| on.set(false));
+            NO_PLAY_ON.with(|on| on.set(false));
             RECORDS.with_borrow_mut(Vec::clear);
         }
     }
@@ -113,4 +167,17 @@ pub fn capture<T>(f: impl FnOnce() -> T) -> (T, Vec<Choice>) {
     let result = f();
     let choices = RECORDS.with_borrow_mut(core::mem::take);
     (result, choices)
+}
+
+/// Capture a synchronous operation on this thread. No RNG, environment change or
+/// simulator mutation. The guard also disables and clears the sink on unwinding.
+pub fn capture<T>(f: impl FnOnce() -> T) -> (T, Vec<Choice>) {
+    capture_inner(false, f)
+}
+
+/// Like [`capture`], but also records read-only infielder no-play decisions
+/// (`jog_in`, `clear_slide`, `wait_ready`, `run_on`) with their evaluated options.
+/// Existing [`capture`] callers never see these entries.
+pub fn capture_with_no_play<T>(f: impl FnOnce() -> T) -> (T, Vec<Choice>) {
+    capture_inner(true, f)
 }

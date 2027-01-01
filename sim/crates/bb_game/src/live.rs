@@ -14202,6 +14202,21 @@ impl<'a> Sim<'a> {
         if !choice_trace::enabled() {
             return;
         }
+        let selected_runner = selected_option
+            .and_then(|i| options.get(i))
+            .map(|o| self.r[o.runner].id);
+        if choice_trace::extend_if_same(
+            self.inp.play,
+            self.t,
+            self.f[by].id,
+            self.secured_at,
+            action,
+            base,
+            self.st.outs,
+            selected_runner,
+        ) {
+            return;
+        }
         choice_trace::push(choice_trace::Choice {
             play: self.inp.play,
             t: self.t,
@@ -14473,6 +14488,9 @@ impl<'a> Sim<'a> {
         {
             // No further play. Finish his stride before turning back toward the mound.
             // A new play can still take precedence on any tick.
+            if choice_trace::no_play_enabled() {
+                self.trace_choice(by, "run_on", 0, false, None, &options);
+            }
             return;
         } else if by >= 6 && m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R && self.no_play_cutoff(by).is_some() {
             // No play, and a cutoff man out in front of him: he hits the cutoff man, even when
@@ -14511,11 +14529,19 @@ impl<'a> Sim<'a> {
                 if let Some(slide) = self.current_slide(by)
                     && self.t < slide.end + 0.2
                 {
+                    if choice_trace::no_play_enabled() {
+                        self.trace_choice(by, "clear_slide", 0, false, None, &options);
+                    }
                     self.f[by].target = slide.clear_to;
                 } else {
+                    if choice_trace::no_play_enabled() {
+                        self.trace_choice(by, "jog_in", 0, false, None, &options);
+                    }
                     self.f[by].target = to;
                     self.f[by].jog_in = true;
                 }
+            } else if choice_trace::no_play_enabled() {
+                self.trace_choice(by, "wait_ready", 0, false, None, &options);
             }
             return;
         } else if m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R {

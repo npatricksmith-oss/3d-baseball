@@ -2,7 +2,8 @@
 
 - **Date:** 2027-01-01
 - **Branch / Base commit:** `agy/third-base-force` from `origin/main` at `3bdbf7d` (read-only with respect to gameplay, rules, movement, saves, and Three.js)
-- **Diagnostic tool & shared classifier:** [`sim/crates/bb_game/examples/third_base_force.rs`](../../sim/crates/bb_game/examples/third_base_force.rs), [`sim/crates/bb_game/examples/third_base_force/classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs)
+- **Diagnostic tools & shared classifier:** [`sim/crates/bb_game/examples/third_base_force.rs`](../../sim/crates/bb_game/examples/third_base_force.rs), [`sim/crates/bb_game/examples/third_base_force/classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs), [`sim/crates/bb_game/examples/third_base_physical.rs`](../../sim/crates/bb_game/examples/third_base_physical.rs)
+- **Companion physical receiving study:** [`docs/calibration/third-base-physical-receiving.md`](third-base-physical-receiving.md)
 - **Parity & classification tests:** [`sim/crates/bb_game/tests/third_base_force.rs`](../../sim/crates/bb_game/tests/third_base_force.rs)
 - **Related work (read-only reference):** First base live physical receiving (`codex/first-base-live-comparison`, draft PR #1133; [`docs/first-base.md`](../first-base.md), [`docs/calibration/2027-01-01-first-base-receiving.md`](2027-01-01-first-base-receiving.md)); second base force study (draft PR #1134).
 
@@ -18,12 +19,13 @@ When a fair ground ball is hit with runners on first and second and nobody on th
 
 Here is what third base does on `main` today:
 
-1. **Where the defense goes initially:** In the official 600 standard games (`0..299` + `1,000,003,000..1,000,003,299`, `n = 1,372`), the third baseman carries to third **49 times (3.6%)**, teammates throw infield force feeds to third **67 times (4.9%)** (plus 2 deep infield non-force throws and 26 outfield non-force throws on `R1`), and the defense goes elsewhere **1,228 times (89.5%)**. In the earlier 600-game sample (`0..299` + literal `1000..1299`, `n = 1,348`), the split is virtually identical: **47 carries (3.5%)**, **60 infield force feeds (4.5%)**, 1 deep-SS + 25 outfield non-force throws, and **1,215 elsewhere (90.1%)**.
-2. **What the third baseman actually does between gaining control and the runner arriving (verified tick-by-tick):** Temporary diagnostic logging in our isolated worktree (kept strictly out of the PR) verified our `step_holder` claim directly across all **8 failed infield force feeds** (`0..299` + literal `1000..1299`) and all **5 successful off-bag pitcher catches**:
-   - On **all 8 failed feeds**, `extending = None`, `stretch_take = false`, `dove = false`, so **`fd.up_at == t_control`**, `current_slide(3B) == None` (confirmed from [`pivot_slide.rs`](../../sim/crates/bb_game/src/live/pivot_slide.rs): `note_pivot_slide` only runs at second base), and `carry:3B` evaluates negative (`-0.072 s` to `-0.793 s`, `p_out = 0.000–0.274 ≤ 0.30`). On the **exact catch tick (`dt = 0.000 s`)**, `holder_act` picks `best = None`, **immediately overwrites `fd.target = base_pos(3)` with the pitcher's mound `(0.000, 18.288)`, and sets `fd.jog_in = true`**. On every subsequent tick through `R2`'s arrival, `best` stays `None` and he jogs toward the mound — never running back, never waiting to move, never clearing a slide, never preparing another throw, and locked out of any tag because `catch_to_tag_s` (`0.407–0.419 s`) exceeds the entire time left (`0.133–0.400 s`).
-   - Conversely, on **all 5 successful off-bag pitcher catches** (`67/93`, `155/105`, `205/263`, `1003/53`, `1159/15`), 3B catches at nearly the **same distance** (`0.72–0.94 m`), but moving **straight toward third at `+4.88` to `+5.09 m/s`** with `R2` still `5.0–7.8 m` away — so `carry:3B` wins (`+0.56` to `+0.90 s`, `p_out = 1.000`), keeps `tgt = 3B_BAG`, and crosses the `0.60 m` hip-center circle **33–67 ms later**. And in Official Standard Set 2, `seed 1000003166 play 214` (`P -> 3B`, pulled off to `0.83 m` with `+0.465 s` margin) proves that a pulled-off receiver **does** run back and record the force out (`517 ms` after control) whenever `carry:3B` clears `p_out > 0.30`.
-3. **Catching before `R2` arrives does not prove an out was physically possible.** Separating hip-center distance (`d3`) from unknown shoe contact and measuring actual time remaining (`0.133–0.400 s`) splits the 8 failures honestly: one (`1263/153`, `3.19 m` off bag, `150 ms`) was physically impossible; two (`260/230`, `1085/214`, `133–217 ms`, moving away `-0.97` to `-2.09 m/s`) were impossible as center returns and are really tag-sweep or anchored-stretch questions; two (`11/182`, `1104/237`, `366–400 ms`) were genuinely borderline off-bag returns; and three (`1180/154` [ball `0.15 m` over bag], `174/59` [ball `0.78 m`], and bunt `1177/128` [ball `0.87 m`]) had throws right near third where an anchored corner cleat or not overshooting the bag on an early read would decide the play.
-4. **Smallest physical case at third:** Start with **infield force feeds to third base (`SS -> 3B` and `P -> 3B`) starting at throw release**, exercising three minimal shared capabilities: (a) fixed-bone reach + 25 ms glove closure, (b) cleat-to-bag contact separate from hip center (anchored inside corner vs. pulled off vs. stride foot landing on the run), and (c) stay-on-base sliding arrival + pulled-off return vs. sweep-tag decision — without touching ground-ball fielding or carries yet.
+1. **Where the defense goes initially (separated cleanly in the printed summary):** In the official 600 standard games (`0..299` + `1,000,003,000..1,000,003,299`, `n = 1,372`), the third baseman carries to third **49 times (3.6%)**, teammates throw **67 genuine infield force feeds to third (4.9%, 63/67 = 94.0% force outs)** — kept strictly separate from **2 non-force infield throws** and **26 outfield non-force throws** on `R1` — and the defense goes elsewhere **1,228 times (89.5%)**.
+2. **Exact MLB 2024 95-throw pitcher comparison (`1B & 2B only`, `< 2` outs, non-bunts, actual pitcher throws):** Matching the exact eligibility filter of the MLB 2024 Statcast benchmark (`n = 95` throws: `44% 1B / 52% 2B / 4% 3B / 0% Home`), our official 600 standard games have `47` actual pitcher throws (`5` no-throws excluded): **`1B = 8 (17.0%)`, `2B = 18 (38.3%)`, `3B = 21 (44.7%, all 21 force)`, `Home = 0 (0.0%)`** (and across all 900 games, `n = 67` throws: `19.4% 1B / 44.8% 2B / 35.8% 3B / 0.0% Home`). Pooling 2-out plays and non-throws earlier masked this: on true `< 2`-out non-bunt pitcher throws, our pitchers throw to third **9–11× as often as MLB pitchers (`35.8%–44.7%` vs. `4%`)**.
+3. **Reproducible `jog_in` abandonment trace between control and runner arrival:** Opt-in `choice_trace::capture_with_no_play` (read-only; default `choice_trace::capture`, gameplay, saves, and recordings are 100% unchanged) now reproduces the exact post-control `jog_in` / `clear_slide` / `wait_ready` / `run_on` decisions directly inside `third_base_force` and `--inspect` without temporary logging:
+   - Across all **8 failed infield force feeds** (`3/3` in Set 1, `0/0` in Official Set 2, `5/5` in Literal Set 2 — all `8/8` reported as `abandoned_to_jog_in = 8 (off_bag = 8)`), `fd.up_at == t_control`, `current_slide(3B) == None` ([`pivot_slide.rs`](../../sim/crates/bb_game/src/live/pivot_slide.rs) only runs at 2B), `carry:3B` evaluates negative (`-0.072 s` to `-0.793 s`, `p_out = 0.000–0.274 ≤ 0.30`), and on the **exact catch tick (`dt = 0.000 s`)**, `holder_act` picks `best = None`, immediately sets `fd.target = MOUND` and `fd.jog_in = true`, and stays `jog_in` through `R2`'s arrival while `catch_to_tag_s` (`0.407–0.419 s`) locks out tagging.
+   - Conversely, on all **5 successful off-bag pitcher catches** (`67/93`, `155/105`, `205/263`, `1003/53`, `1159/15`), 3B catches at the same `0.72–0.94 m` distance moving **straight toward third at `+4.88` to `+5.09 m/s`** and crosses `< 0.60 m` in `33–67 ms`. And on Official Set 2's `1000003166/214` (`P -> 3B`), a pulled-off 3B (`0.83 m`, `-2.65 m/s` away) **does** return (`517 ms`) when `+0.465 s` margin clears `RACE_MIN_P`.
+4. **Catching before `R2` arrives never proves an out was physically possible:** Separating **hip-center return**, **single-step shoe contact (`bag_gap == 0`)**, **anchored corner stretch**, and **sweep tag after mandatory `25 ms` glove closure** (detailed in [`third-base-physical-receiving.md`](third-base-physical-receiving.md)) shows that once legacy movement pulled 3B off the bag moving away on `260/230` (`108 ms` post-closure vs. `180 ms` min shoe touch), `1085/214` (`192 ms` vs. `492 ms`), and `1104/237` (`342 ms` vs. `409 ms`), stepping back to third was physically **too late or impossible** — whereas an anchored corner cleat could have reached `260/230` (`0.87 m` from corner) and `1104/237` (`0.89 m` from corner, confirmed at `0.0 mm` cleat gap on Codex's PR #1133 physical body) without ever leaving third.
+5. **Physical receiving study & coordination with Codex PR #1133:** We built an isolated physical receiving & sliding model ([`third_base_physical.rs`](../../sim/crates/bb_game/examples/third_base_physical.rs)) and directly tested Codex's `5bf2e06` physical body at third base in a detached worktree, documenting the six shared capabilities needed before opt-in live third-base receiving begins.
 
 ---
 
@@ -47,19 +49,22 @@ Before running the study, we inspected `main` (`3bdbf7d`) and `codex/first-base-
 
 ## 2. Reproducible Commands, Sample Sizes, Exclusions, and Reporting Corrections
 
-### Three Reporting Corrections Applied in This Revision
+### Reporting & Diagnostic Corrections Applied
 
-1. **Unified double-play cutoff (`DP_SECOND_OUT_MIN_P = 0.30`):** Both [`classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) and every table in this report now use the exact same `second_out_p > 0.30` threshold (fixing an earlier prose vs. analyzer mismatch where an ad-hoc summary used `> 0.05` while the analyzer used `> 0.30`).
-2. **Missing `p_out` preserved as `missing_estimate`:** [`classify_third_rejection`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) explicitly returns `ThirdRejectionReason::MissingEstimate` whenever `p_out` is `None` or non-finite, instead of coercing `unwrap_or(0.0)` into `below_gate`. Across all live datasets (`0..299`, `1,000,003,000..1,000,003,299`, literal `1000..1299`, and exhibition `0..99`), `missing_estimate = 0`, and unit tests verify `None` / `NaN` behavior directly. Similarly, [`classify_feed_reception`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) no longer falls back to `planned_receiver` when nobody catches a throw near third (`actual_receiver_at_bag = None`, counted separately as `planned_never_got_ball`).
-3. **Actual standard second seed set (`--cli-seed 1000` → `1,000,003,000..1,000,003,299`):** Per [`docs/metrics-ledger.md`](../metrics-ledger.md) and `sim/crates/bb_cli/src/game_lab.rs:204`, `bb_cli games --seed N` starts at `N * 1_000_003`. The analyzer now supports `--cli-seed N` alongside literal `--seed S`. We keep the earlier literal `1000..1299` sample explicitly labeled and add the actual standard second set (`1,000,003,000..1,000,003,299`) alongside it for full comparison.
+1. **Unified double-play cutoff (`DP_SECOND_OUT_MIN_P = 0.30`):** Both [`classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) and every table in this report use the exact same `second_out_p > 0.30` threshold.
+2. **Missing `p_out` preserved as `missing_estimate`:** [`classify_third_rejection`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) explicitly returns `ThirdRejectionReason::MissingEstimate` whenever `p_out` is `None` or non-finite, instead of coercing `unwrap_or(0.0)` into `below_gate`. Across all live datasets, `missing_estimate = 0`, and unit tests verify `None` / `NaN` behavior directly. Similarly, [`classify_feed_reception`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) no longer falls back to `planned_receiver` when nobody catches a throw near third (`actual_receiver_at_bag = None`, counted separately as `planned_never_got_ball`).
+3. **Actual standard second seed set (`--cli-seed 1000` → `1,000,003,000..1,000,003,299`):** Per [`docs/metrics-ledger.md`](../metrics-ledger.md) and `sim/crates/bb_cli/src/game_lab.rs:204`, `bb_cli games --seed N` starts at `N * 1_000_003`. The analyzer supports `--cli-seed N` alongside literal `--seed S`, keeping literal `1000..1299` explicitly labeled alongside Official Set 2.
+4. **Separated Group 2 printed summary:** The printed summary now reports `4a. Genuine Infield Force Feeds to 3B`, `4b. Non-Force Infield Throws to 3B`, and `4c. Outfield Throws to 3B` separately (using [`classify_feed_category`](../../sim/crates/bb_game/examples/third_base_force/classify.rs)), so non-force throws on `R1` never dilute infield force counts or `abandoned_to_jog_in` statistics.
+5. **Exact MLB 2024 95-throw pitcher comparison (`5b`):** Printed section `5b` enforces the exact eligibility criteria of the MLB 2024 Statcast pitcher benchmark (`1B & 2B only`, `< 2` outs, non-bunts, pitcher secures first, actual pitcher throws; [`classify_pitcher_mlb_throw`](../../sim/crates/bb_game/examples/third_base_force/classify.rs)).
+6. **Reproducible `jog_in` abandonment tracing (`choice_trace::capture_with_no_play`):** Opt-in `capture_with_no_play` in [`choice_trace.rs`](../../sim/crates/bb_game/src/live/choice_trace.rs) + [`live.rs`](../../sim/crates/bb_game/src/live.rs) records `jog_in`, `clear_slide`, `wait_ready`, and `run_on` with zero-allocation tick merging (`extend_if_same`) and zero effect on gameplay, saves, recordings, or existing `choice_trace::capture` callers. `--inspect` prints the full post-control `choice_trace` and 60 Hz receiver track (`d3B`, `spd`, `v_to3`, `cos_mound`).
 
 ### Exact Commands
 
 Run from `sim/` on branch `agy/third-base-force` (base `origin/main` `3bdbf7d`):
 
 ```bash
-# Build release binary
-cargo build --release --locked -p bb_game --example third_base_force
+# Build release binaries
+cargo build --release --locked -p bb_game --example third_base_force --example third_base_physical
 
 # Standard Set 1 (seeds 0..299, matches `bb_cli games --n 300 --seed 0` and `three_replay --average-players`)
 ./target/release/examples/third_base_force --games 300 --seed 0 --threads 4 --jsonl /tmp/std_0.jsonl
@@ -73,11 +78,12 @@ cargo build --release --locked -p bb_game --example third_base_force
 # Exhibition 100-game set with full observation-parity verification (seeds 0..99, matches default `three_replay`)
 ./target/release/examples/third_base_force --exhibition --games 100 --seed 0 --threads 4 --verify --jsonl /tmp/exh_0.jsonl
 
-# Inspect any individual play in full detail
-./target/release/examples/third_base_force --exhibition --inspect 65 312
+# Inspect any individual play (now reproduces `jog_in` abandonment + 60 Hz post-control track directly)
 ./target/release/examples/third_base_force --inspect 260 230
+./target/release/examples/third_base_force --inspect 67 93
+./target/release/examples/third_base_force --inspect 1000003166 214
 
-# Focused parity, invariant, and classification unit tests (8 tests)
+# Focused parity, invariant, classification, and physical model tests (13 tests)
 cargo test --locked -p bb_game --test third_base_force
 ```
 
@@ -136,36 +142,56 @@ Eligible plays are counted **before** filtering by what the defense chose:
   1. Across `0..299` + literal `1000..1299`, 3B gathered within `2.5 m` of third 6 times and **0 of 6** became Group 1 carries (e.g., `seed 16 play 154`: gathered **0.61 m** from third at `7.09 m/s`, missed `BAG_TOUCH_M = 0.60 m` by 1 cm, slid 5+ m past the bag during `0.90 s` settle, then sailed a wild throw to 1B). Meanwhile, 7 Group 3 plays (`50/154`, `94/223`, `219/107`, `230/256`, `294/78`, `1021/14`, `1152/80`) had 3B tag forced `R2` in the baseline (`OutKind::Force`) before any `choice_trace` ran, turning 6 tag-and-throw DPs.
   2. `holder.rs:374, 421` (`sliding_into_second`) only applies slide delay when `base == 2`, giving 3B `0.0 s` slide-avoidance penalty on `5-3` DPs.
 
-### Group 2 — Teammate Feeds Third (Infield Force Feeds vs. Non-Force Feeds)
+### Group 2 — Teammate Feeds Third (Separated: Genuine Force vs. Non-Force Infield vs. Outfield)
 
-| Metric (Infield Force Feeds on `R2` Only) | **Std Set 1 (`0..299`)** | **Official Std Set 2 (`cli --seed 1000`)** | **Official 600 Std** | **Literal `1000..1299`** | **All 900 Std Combined** |
+The analyzer's printed summary now separates Group 2 into **4a. Genuine Infield Force Feeds to 3B**, **4b. Non-Force Infield Throws to 3B**, and **4c. Outfield Throws to 3B** via [`classify_feed_category`](../../sim/crates/bb_game/examples/third_base_force/classify.rs):
+
+| Metric (4a. Genuine Infield Force Feeds on `R2` Only) | **Std Set 1 (`0..299`)** | **Official Std Set 2 (`cli --seed 1000`)** | **Official 600 Std** | **Literal `1000..1299`** | **All 900 Std Combined** |
 |---|---:|---:|---:|---:|---:|
-| **Infield force feeds (`force = true`)** | 29 | 38 | **67** | 31 | **98** |
+| **Genuine infield force feeds (`force = true`)** | 29 | 38 | **67** | 31 | **98** |
 | **Force outs on `R2`** | 26 (89.7%) | 37 (97.4%) | **63 (94.0%)** | 26 (83.9%) | **89 (90.8%)** |
 | **Safe / late (caught off bag, no touch)** | 3 | 0 | **3** | 5 | **8** |
+| **Abandoned to `jog_in` (`!out_at_3b`, reproduced by `capture_with_no_play`)** | **3 (`3` off-bag)** | **0 (`0` off-bag)** | **3 (`3` off-bag)** | **5 (`5` off-bag)** | **8 (`8` off-bag)** |
 | **Missed / wild throw (`planned_never_got_ball`)** | 0 | 1 (`1000003049/91`, `P -> none`, LF backed up) | **1** | 0 | **1** |
 | **Catches outside `0.60 m` circle (`d_ctrl > 0.60 m`)** | 6 (`3` out, `3` fail) | 9 (`9` out, `0` fail) | **15 (`12` out, `3` fail)** | 7 (`2` out, `5` fail) | **22 (`14` out, `8` fail)** |
 | **Pulled off bag (`reached < 0.60 m`, caught `> 0.60 m`)** | 3 (`0` returned) | 1 (`1` returned: `1000003166/214`) | **4 (`1` returned)** | 3 (`0` returned) | **7 (`1` returned)** |
 
-- **Who covered third on infield force feeds:** `3B` was planned on **98/98 (100%)** and received at the bag on **97/97** controlled infield force feeds (`1` wild `P` throw on `1000003049/91` went past third and was backed up by `LF`).
-- **Pitcher feeds to third:** `8/56 (14.3%)` in Std Set 1 (`0..299`), `13/42 (31.0%)` in Official Std Set 2 (`1,000,003,000..1,000,003,299`), and `4/47 (8.5%)` in literal `1000..1299` — combined **25 / 145 (17.2%)** across all 900 games (`21/98 = 21.4%` in the official 600-game standard pair). This is far below the earlier 63–65% bug (`2026-12-08-double-plays.md` §13), but still well above MLB's ~4% benchmark because `P -> 3B` catches on the run (`+5.3 m/s`) and `1-5-3` turns currently face zero slide interference.
-- **Outfield feeds (`26` in Official 600; `9` in literal `1000..1299`):** All `force = false`, targeting `R1` advancing first-to-third after `R2` scored or passed third (`0` outs on `R2`; `2` wild outfield throws with `actual_receiver = none`: `1216/119` CF error and `1000003031/87` LF).
+- **Who covered third on genuine infield force feeds:** `3B` was planned on **98/98 (100%)** and received at the bag on **97/97** controlled infield force feeds (`1` wild `P` throw on `1000003049/91` went past third and was backed up by `LF`).
+- **4b. Non-force infield throws (`2` in Official 600; `0` in literal `1000..1299`):** `1` late deep-SS throw on `R1` in Set 1 (`0` outs), and `1` catcher throw in Official Set 2 resulting in a `Tag` double play (`1` out).
+- **4c. Outfield throws (`26` in Official 600; `9` in literal `1000..1299`):** All `force = false`, targeting `R1` advancing first-to-third after `R2` scored or passed third (`0` outs on `R2`; `2` wild outfield throws with `actual_receiver = none`: `1216/119` CF error and `1000003031/87` LF).
+
+### MLB-Matched Pitcher First-Throw Comparison (`5b`: Exact 95-Throw Eligibility)
+
+Earlier we reported pitcher feeds to third as a share of *all* pitcher-fielded 1st-&-2nd grounders (`25/145 = 17.2%`), which pooled 2-out plays (where 3B's `1.10` force weight drops to `1.00`) and non-throws. The MLB 2024 Statcast benchmark (`n = 95` throws, [`docs/reviews/2026-12-08-opus-pitcher-second-caution-review.md`](../reviews/2026-12-08-opus-pitcher-second-caution-review.md)) uses strict criteria: **runners on 1B & 2B only, `< 2` outs, non-bunts, pitcher fields first, actual pitcher throws**. Printed section `5b` in `third_base_force` now enforces that exact filter ([`classify_pitcher_mlb_throw`](../../sim/crates/bb_game/examples/third_base_force/classify.rs)):
+
+| Sample (`1B & 2B only`, `< 2` outs, non-bunts, actual P throws) | Eligible P Secured | No-Throw Excl. | **Actual P Throws (`n`)** | **1B** | **2B** | **3B (all force)** | **Home** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Std Set 1 (`0..299`)** | 26 | 5 | **21** | 4 (19.0%) | 9 (42.9%) | **8 (38.1%)** | 0 (0.0%) |
+| **Official Std Set 2 (`cli --seed 1000`)** | 26 | 0 | **26** | 4 (15.4%) | 9 (34.6%) | **13 (50.0%)** | 0 (0.0%) |
+| **Official 600 Standard Combined** | **52** | **5** | **47** | **8 (17.0%)** | **18 (38.3%)** | **21 (44.7%)** | **0 (0.0%)** |
+| **Literal `1000..1299` (Extra 300)** | 22 | 2 | **20** | 5 (25.0%) | 12 (60.0%) | **3 (15.0%)** | 0 (0.0%) |
+| **All 900 Standard Combined** | **74** | **7** | **67** | **13 (19.4%)** | **30 (44.8%)** | **24 (35.8%)** | **0 (0.0%)** |
+| **MLB 2024 Statcast Benchmark** | — | — | **95** | **44%** | **52%** | **4%** | **0%** |
+
+**Takeaway:** Under exact MLB eligibility, our pitchers throw to third **`44.7%`** of the time in the official 600 standard games (`35.8%` across all 900) — roughly **9–11× MLB's 4%** — while throwing to first only `17.0%–19.4%` vs. MLB's `44%`. Why? In the current engine, a pitcher's `1-5-3` turn faces zero slide interference at third, 3B's `+5.3 m/s` on-the-run catches are effortless (whereas our physical test on Codex's PR #1133 body clipped the glove rim on `67/93`), and `holder.rs` gives third a `1.10` force weight whenever `< 2` outs. Following D28, we will **never** add a quota against pitcher throws to third; instead, physical on-the-run receiving difficulty, slide-lane clearance, and realistic `1-5-3` turn timing should naturally shape the pitcher's perceived margin.
 
 ### Group 3 — Defense Goes Elsewhere (Unified `p2 > 0.30` Cutoff & Explicit `missing_estimate`)
 
-| Group 3 Breakdown | **Std Set 1 (`0..299`, `n=622`)** | **Official Std Set 2 (`cli --seed 1000`, `n=606`)** | **Official 600 Std (`n=1,228`)** | **Literal `1000..1299` (`n=593`)** | **100 Exhibition (`n=149`)** |
+*(Enabling opt-in `capture_with_no_play` also surfaced the rejected `options` on 54 previously silent Group 3 `no_play_jog_in` plays in Official 600 — dropping `no_choice_trace:no_play_jog_in` from `56` to `2` while revealing whether third was `below_gate` or `r2_already_stopped_on_3b`.)*
+
+| Group 3 Breakdown | **Std Set 1 (`0..299`, `n=622`)** | **Official Std Set 2 (`cli --seed 1000`, `n=606`)** | **Official 600 Std (`n=1,228`)** | **Literal `1000..1299` (`n=593`)** | **100 Exhibition (`n=149`, pre-no-play)** |
 |---|---:|---:|---:|---:|---:|
-| **Evaluated in `choice.options`** | 488 | 498 | **986 (80.3%)** | 487 | 113 (75.8%) |
+| **Evaluated in `choice.options`** | 504 | 511 | **1,015 (82.7%)** | 497 | 113 (75.8%) |
 | — `missing_estimate` (`p_out` is `None`/non-finite) | 0 | 0 | **0** | 0 | 0 |
-| — `below_gate` (`p_out ≤ 0.30`) | 428 | 422 | **850** | 428 | 93 |
+| — `below_gate` (`p_out ≤ 0.30`) | 444 | 435 | **879** | 438 | 93 |
 | — `lost_to_dp` (`p_out > 0.30` and chosen `second_out_p > 0.30`) | 34 | 47 | **81** | 39 | 13 |
 | — `lost_to_higher_value` (`p_out > 0.30`, non-DP) | 26 | 29 | **55** | 20 | 7 |
-| **NOT evaluated in `choice.options`** | 134 | 108 | **242 (19.7%)** | 106 | 36 (24.2%) |
-| — `r2_already_headed_home` | 69 | 61 | 130 | 58 | 22 |
-| — `no_choice_trace:no_play_jog_in` | 34 | 22 | 56 | 27 | 6 |
-| — `r2_already_stopped_on_3b` | 19 | 13 | 32 | 17 | 6 |
-| — `r2_already_out` | 4 | 3 | 7 | 2 | 1 |
-| — `r2_goal3_absent` / `r2_stopped_or_back_on_2b` | 8 | 9 | 17 | 2 | 1 |
+| **NOT evaluated in `choice.options`** | 118 | 95 | **213 (17.3%)** | 96 | 36 (24.2%) |
+| — `r2_already_headed_home` | 71 | 61 | **132** | 59 | 22 |
+| — `no_choice_trace:no_play_jog_in` | 1 | 1 | **2** | 4 | 6 |
+| — `r2_already_stopped_on_3b` | 34 | 21 | **55** | 29 | 6 |
+| — `r2_already_out` | 4 | 3 | **7** | 2 | 1 |
+| — `r2_goal3_absent` / `r2_stopped_or_back_on_2b` | 8 | 9 | **17** | 2 | 1 |
 
 **Infield decision matrix (earlier 600-game sample `0..299` + literal `1000..1299`, `n = 1,053` infield gathers, unified `p2 > 0.30` cutoff):**
 
@@ -186,18 +212,18 @@ Eligible plays are counted **before** filtering by what the defense chose:
 
 ## 4. What the Third Baseman Actually Does Between Control and Runner Arrival
 
-To test our earlier claim about `step_holder` without guessing, we ran temporary env-gated tick-by-tick diagnostic logging in our isolated worktree (reverted cleanly before commit; zero lines touched in `sim/crates/bb_game/src/`) across **all 13 off-bag infield force catches (`d_ctrl > 0.60 m`)** from `0..299` + literal `1000..1299`: the **8 failed infield force feeds** and the **5 successful off-bag pitcher catches**.
+This behavior is now **100% reproducible directly through our diagnostic tools** via opt-in `choice_trace::capture_with_no_play` ([`choice_trace.rs`](../../sim/crates/bb_game/src/live/choice_trace.rs), [`live.rs`](../../sim/crates/bb_game/src/live.rs)) and `third_base_force --inspect <seed> <play>`, which prints both the receiver's post-control `choice_trace` (`jog_in`, `clear_slide`, `wait_ready`, `run_on`, `carry`, `throw`) and the 60 Hz receiver trajectory (`d3B`, `spd`, `v_to3`, `cos_mound`) with zero temporary logging and zero change to gameplay, saves, recordings, or existing `choice_trace::capture` callers.
 
 ### 4.1 Direct Verification of `step_holder` (`fd.up_at`, `fd.ready_at`, `current_slide`, `jog_in`)
 
-On **all 8 failed infield force feeds**, the tick-by-tick trace proves the exact same sequence:
+On **all 8 failed infield force feeds** (`0..299` + literal `1000..1299`, all `8/8` now reported as `abandoned_to_jog_in = 8 (off_bag = 8)`), the trace proves the exact same sequence:
 1. **At `GloveSecured` (`live.rs:11019–11084`):** `extending = None`, `stretch_take = false`, `dove = false`. Therefore **`fd.up_at == t_control`** (no `0.30 s` stretch recovery wait, no dive get-up wait). `fd.ready_at == t_control + 0.730 s` (`base_throw_s`, which gates throws/dives only, not carries or `jog_in`). Line `11074` sets `fd.target = base_pos(3)`.
 2. **On the very same 1/60 s tick (`tick[0]`, `dt = 0.000 s`):** `sim.holder_act()` runs immediately after `sim.try_captures()` (`live.rs:16697–16705`):
    - **Tag check (`live.rs:14298`):** Blocked on all 8 plays because `catch_to_tag_s` (`0.407–0.419 s`) makes `tag_ready = t_control + 0.407..0.419 s` — **later than `R2`'s arrival on all 8 plays (`dt_avail = 0.133–0.400 s`)**, even on `260/230` (`tag_d = 0.806 m`) and `1085/214` (`tag_d = 0.783 m`) where `R2` is already inside `tag_reach_m = 1.20 m`!
    - **Base touch check (`live.rs:14333`):** Fails because hip-center distance `d3` is `0.763–3.194 m >= BAG_TOUCH_M (0.60 m)`.
    - **Option evaluation (`holder_options`):** `carry:3B` IS evaluated on every play, but because 3B's velocity already points **away from third** (`v_to3 = -0.156` to `-2.090 m/s`), braking and reversing the hip center back inside `0.60 m` yields a negative margin (`-0.072 s` to `-0.793 s`) and **`p_out = 0.000–0.274 ≤ 0.30` (`RACE_MIN_P`)**. All throw options also fail (`p_out = 0.000`). Thus **`best = None`**.
-   - **No-play branch (`live.rs:14496–14519`):** Because `self.t >= fd.up_at` (`wait_up = false`) and `self.current_slide(4)` is **`None`** (confirmed in [`pivot_slide.rs:29–36`](../../sim/crates/bb_game/src/live/pivot_slide.rs): `note_pivot_slide` only fires for `r.start == 1` at `base == 2`, never at third), lines `14516–14517` **immediately overwrite `fd.target = base_pos(3)` with the pitcher's mound `(0.000, 18.288)` and set `fd.jog_in = true` on `tick[0]`**.
-3. **On `tick[1]` through `R2`'s arrival:** On all 8 plays, **`best` never changes from `None`**, `fd.target` stays locked on the pitcher's mound, and `fd.jog_in` stays `true` on every single tick. The third baseman does **not** run back to third, wait to move, clear a slide, prepare another throw, or attempt a tag — he immediately jogs toward the mound.
+   - **No-play branch (`live.rs:14496–14519`):** Because `self.t >= fd.up_at` (`wait_up = false`) and `self.current_slide(4)` is **`None`** (confirmed in [`pivot_slide.rs:29–36`](../../sim/crates/bb_game/src/live/pivot_slide.rs): `note_pivot_slide` only fires for `r.start == 1` at `base == 2`, never at third), lines `14516–14517` **immediately overwrite `fd.target = base_pos(3)` with the pitcher's mound `(0.000, 18.288)` and set `fd.jog_in = true` on `tick[0]`** (emitted as `action = "jog_in"` under `capture_with_no_play`).
+3. **On `tick[1]` through `R2`'s arrival:** On all 8 plays, **`best` never changes from `None`**, `fd.target` stays locked on the pitcher's mound, and `fd.jog_in` stays `true` on every single tick (`cos_mound = +0.96` to `+1.00`). The third baseman does **not** run back to third, wait to move, clear a slide, prepare another throw, or attempt a tag — he immediately jogs toward the mound.
 4. **Proof that `step_holder` *does* return when margin clears `0.30`:** In Official Standard Set 2 (`--cli-seed 1000`), on `seed 1000003166 play 214` (`P -> 3B`), 3B was pulled off third to `0.83 m`, but with `+0.465 s` margin, `carry:3B` cleared `RACE_MIN_P`, `best` chose `carry:3B`, and 3B ran back to touch third `517 ms` after control (`Force` out).
 
 ---
@@ -218,29 +244,29 @@ Comparing the **3 failed `SS -> 3B` feeds** (`260/230`, `1085/214`, `1104/237`) 
 
 ---
 
-### 4.3 All 13 Off-Bag Plays Traced Tick-by-Tick (Separated by Pre-Catch Group & Bunt)
+### 4.3 All 13 Off-Bag Plays Revisited (Distinguishing Body Center, Shoe Contact, Anchored Stretch & Sweep Tag)
 
-*Measurements below are Rust body-center coordinates (`d3`, `v_to3`, `tag_d`) and ball-to-bag-center distance (`dball3`). Shoe/cleat contact is **unknown** on `main`; the viewer cannot supply a missing foot, glove, or tag.*
+*Measurements below separate Rust body-center coordinates (`d3`, `v_to3`, `tag_d`) and ball-to-bag-center distance (`dball3`) from four distinct physical questions evaluated in [`third-base-physical-receiving.md`](third-base-physical-receiving.md) using Codex's shared geometry (`HALF_BAG = 0.2286 m`, `CLOSE_S = 25 ms`, `SHUFFLE_BRAKE = 10.2 m/s²`): **(1) hip-center return**, **(2) single-step shoe touch (`bag_gap == 0`)**, **(3) anchored corner stretch**, and **(4) sweep tag after 25 ms closure**. Catching the ball before `R2` arrives never proves an out was physically possible.*
 
 #### Group A — 6 Failed Feeds Where 3B Reached the `0.60 m` Circle (`0.00–0.38 m`) and Moved Away
 
-| Seed / Play | Feed (Type) | Min `d3` Before Pull | At Control: `d3` / `dball3` | Speed & `v_to3` at Control | Time & Dist Left (`R2` to 3B) | `carry:3B` on `tick[0]` | `tag_d` / `tag_ready − t_r2` | Post-Control Action (`tick[0..end]`) | Physical Feasibility Assessment (Body Center ≠ Shoe) |
+| Seed / Play | Feed (Type) | Min `d3` Before Pull | At Control: `d3` / `dball3` | Speed & `v_to3` at Control | Time Left (`R2` to 3B / Post-25 ms) | `carry:3B` on `tick[0]` | `tag_d` / `tag_ready − t_r2` | Post-Control Action (`capture_with_no_play`) | 4-Way Physical Audit (Hip vs. Shoe vs. Stretch vs. Sweep Tag) |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
-| **`11 / 182`** | `2B -> 3B` (swing) | `0.000 m` (set) | `1.353 m` / `1.313 m` | `0.76` / `-0.76 m/s` | `0.400 s` (`2.51 m`) | `-0.163 s` (`p=0.088`) | `3.60 m` / `+0.019 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Borderline return:** braking `-0.76 m/s` (`~0.09 s`) leaves `~310 ms` to step `~1.35 m` back; not guaranteed, but never attempted. |
-| **`174 / 59`** | `1B -> 3B` (swing) | `0.139 m` | `1.308 m` / **`0.780 m`** | `0.16` / `-0.16 m/s` | `0.350 s` (`2.27 m`) | `-0.102 s` (`p=0.199`) | `3.35 m` / `+0.069 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Plausible anchored stretch or quick return:** nearly stationary, ball only `78 cm` from bag center, `350 ms` available; hidden by `0.60 m` hip-center proxy + `jog_in`. |
-| **`260 / 230`** | `SS -> 3B` (swing) | `0.376 m` | `1.022 m` / `1.194 m` | `1.01` / `-0.97 m/s` | `0.133 s` (`1.03 m`) | `-0.231 s` (`p=0.027`) | **`0.81 m`** / `+0.286 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Center return unlikely (`133 ms`); tag/stretch question:** `R2` is already `0.81 m` away (inside `1.20 m` tag reach), but `catch_to_tag_s` (`0.419 s`) locks out tagging until `286 ms` after `R2` is safe. |
-| **`1085 / 214`** | `SS -> 3B` (swing) | `0.187 m` | `0.899 m` / `1.248 m` | `2.12` / `-2.09 m/s` | `0.217 s` (`1.38 m`) | `-0.321 s` (`p=0.004`) | **`0.78 m`** / `+0.202 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Center return impossible (`-2.09 m/s` takes `~260 ms` just to stop); tag question:** `R2` closes to `0.70 m` on `tick[1]`, locked out by `0.419 s` `catch_to_tag_s`. |
-| **`1180 / 154`** | `1B -> 3B` (swing) | `0.014 m` | `0.798 m` / **`0.148 m`** | `1.45` / `-1.45 m/s` | `0.366 s` (`2.43 m`) | `-0.072 s` (`p=0.274`) | `2.99 m` / `+0.041 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Receiver-read overshoot on an on-bag throw:** ball crossed **15 cm** from bag center, but an early read (`max_dtgt3 = 0.97 m`) carried 3B's center past third; `p = 0.274` missed the `0.30` gate by `0.026`. |
-| **`1177 / 128`** *(Bunt — kept separate)* | **`C -> 3B` (BUNT)** | `0.000 m` (set) | `0.763 m` / **`0.870 m`** | `1.12` / `-1.12 m/s` | `0.250 s` (`1.59 m`) | `-0.085 s` (`p=0.239`) | `1.62 m` / `+0.169 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Bunt force — anchored-cleat question:** 3B was set at `0.000 m` at release; throw was only `87 cm` from bag center (`d3 = 0.763 m`, just `16 cm` outside `0.60 m`). With a physical corner anchor, he likely never had to leave third. |
+| **`11 / 182`** | `2B -> 3B` (swing) | `0.000 m` (set) | `1.353 m` / `1.313 m` | `0.76` / `-0.76 m/s` | `0.400 s` (`0.375 s`) | `-0.163 s` (`p=0.088`) | `3.60 m` / `+0.019 s` | `tick[0]` → `jog_in` (`MOUND`) | **Hip:** too late (`~0.68 s`). **Shoe:** borderline (`~0.35–0.42 s` to brake & reach edge). **Stretch:** marginal (`0.99 m` from corner). **Tag:** out of reach (`3.60 m`). Never guaranteed. |
+| **`174 / 59`** | `1B -> 3B` (swing) | `0.139 m` | `1.308 m` / **`0.780 m`** | `0.16` / `-0.16 m/s` | `0.350 s` (`0.325 s`) | `-0.102 s` (`p=0.199`) | `3.35 m` / `+0.069 s` | `tick[0]` → `jog_in` (`MOUND`) | **Hip:** too late. **Shoe:** plausible (`~0.24 s`, nearly stationary). **Stretch:** **well inside anchored reach** (`~0.46 m` from nearest corner!). **Tag:** out of reach (`3.35 m`). |
+| **`260 / 230`** | `SS -> 3B` (swing) | `0.376 m` | `1.022 m` / `1.194 m` | `1.01` / `-0.97 m/s` | `0.133 s` (`0.108 s`) | `-0.231 s` (`p=0.027`) | **`0.81 m`** / `+0.286 s` | `tick[0]` → `jog_in` (`MOUND`, `450 ticks`) | **Hip:** impossible (`0.74 s`). **Shoe:** **too late (`0.180 s > 0.108 s`) once pulled off!** **Stretch:** reachable anchored (`0.87 m` from corner; Codex `5bf2e06` caught `+1.05 m` east at `0.0 mm` gap). **Tag:** `R2` `0.78 m` away, tight `108 ms` post-closure sweep. |
+| **`1085 / 214`** | `SS -> 3B` (swing) | `0.187 m` | `0.899 m` / `1.248 m` | `2.12` / `-2.09 m/s` | `0.217 s` (`0.192 s`) | `-0.321 s` (`p=0.004`) | **`0.78 m`** / `+0.202 s` | `tick[0]` → `jog_in` (`MOUND`) | **Hip:** impossible (`0.73 s`). **Shoe:** **impossible (`0.492 s > 0.192 s`)** — braking `-2.29 m/s` alone exceeds available time! **Stretch:** reachable anchored (`0.94 m` from corner). **Tag:** `R2` closes to `0.61 m` (`+192 ms` post-closure sweep window). |
+| **`1180 / 154`** | `1B -> 3B` (swing) | `0.014 m` | `0.798 m` / **`0.148 m`** | `1.45` / `-1.45 m/s` | `0.366 s` (`0.341 s`) | `-0.072 s` (`p=0.274`) | `2.99 m` / `+0.041 s` | `tick[0]` → `jog_in` (`MOUND`) | **Overshoot artifact:** ball crossed **15 cm** from bag center (`0.00 m` from corner!), but early read carried 3B past third. **Stretch:** trivial (`0.00 m`). **Shoe:** borderline once overshot (`~0.33 s`). **Tag:** out of reach (`2.99 m`). |
+| **`1177 / 128`** *(Bunt — kept separate)* | **`C -> 3B` (BUNT)** | `0.000 m` (set) | `0.763 m` / **`0.870 m`** | `1.12` / `-1.12 m/s` | `0.250 s` (`0.225 s`) | `-0.085 s` (`p=0.239`) | `1.62 m` / `+0.169 s` | `tick[0]` → `jog_in` (`MOUND`) | **Bunt force:** set at `0.00 m` at release; throw `0.55 m` from corner. **Stretch:** well inside anchored reach (never needed to leave bag). **Shoe:** tight once pulled off (`~0.24 s` vs `0.225 s`). **Tag:** out of reach (`1.62 m`). |
 
 #### Group B — 2 Failed Feeds Where 3B Never Reached the `0.60 m` Circle (Still Moving Away at Control)
 
-*(Note: Both had `d_ctrl < d_rel` because 3B started `2.67–3.95 m` away at release, but tick-by-tick logs prove 3B peeled off to chase an offline throw **before** reaching `0.60 m` and was already moving **away** from third at catch.)*
+*(Note: Both had `d_ctrl < d_rel` because 3B started `2.67–3.95 m` away at release, but 3B peeled off to chase an offline throw **before** reaching `0.60 m` and was already moving **away** from third at catch.)*
 
-| Seed / Play | Feed | Closest Approach `min_d3` | At Control: `d3` / `dball3` | Speed & `v_to3` at Control | Time & Dist Left (`R2` to 3B) | `carry:3B` on `tick[0]` | `tag_d` / `tag_ready − t_r2` | Post-Control Action (`tick[0..end]`) | Physical Feasibility Assessment |
+| Seed / Play | Feed | Closest Approach `min_d3` | At Control: `d3` / `dball3` | Speed & `v_to3` at Control | Time Left (`R2` to 3B / Post-25 ms) | `carry:3B` on `tick[0]` | `tag_d` / `tag_ready − t_r2` | Post-Control Action (`capture_with_no_play`) | 4-Way Physical Audit (Hip vs. Shoe vs. Stretch vs. Sweep Tag) |
 |---|---|---:|---:|---:|---:|---:|---:|---|---|
-| **`1104 / 237`** | `SS -> 3B` (swing) | `0.809 m` (`t=3.178`) | `0.991 m` / `1.124 m` | `1.87` / `-0.91 m/s` | `0.366 s` (`2.27 m`) | `-0.184 s` (`p=0.062`) | `2.52 m` / `+0.053 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Borderline return:** braking `-0.91 m/s` (`~0.11 s`) leaves `~255 ms` to step `~1.0 m` back to third; tight physically (not guaranteed), aborted on `tick[0]`. |
-| **`1263 / 153`** | `1B -> 3B` (swing) | `1.290 m` (`t=2.741`) | `3.194 m` / `3.009 m` | `1.67` / `-0.83 m/s` | `0.150 s` (`1.07 m`) | `-0.793 s` (`p=0.000`) | `3.73 m` / `+0.269 s` | `tick[0]` → `MOUND`, `jog=true`, `best=None` | **Physically impossible:** wild throw `3.01 m` off the bag; no fielder can return `3.19 m` or tag from `3.73 m` in `150 ms`. Safe call is physically right. |
+| **`1104 / 237`** | `SS -> 3B` (swing) | `0.809 m` (`t=3.178`) | `0.991 m` / `1.124 m` | `1.87` / `-0.91 m/s` | `0.366 s` (`0.342 s`) | `-0.184 s` (`p=0.062`) | `2.52 m` / `+0.053 s` | `tick[0]` → `jog_in` (`MOUND`) | **Hip:** too late (`0.69 s`). **Shoe:** **marginal/too late (`0.409 s > 0.342 s`) once pulled off** at `-1.48 m/s`. **Stretch:** reachable anchored (`0.89 m` from corner; **Codex `5bf2e06` caught anchored at `0.0 mm` gap, beating `R2` by `+0.342 s`**). **Tag:** out of reach (`2.52 m`). |
+| **`1263 / 153`** | `1B -> 3B` (swing) | `1.290 m` (`t=2.741`) | `3.194 m` / `3.009 m` | `1.67` / `-0.83 m/s` | `0.150 s` (`0.125 s`) | `-0.793 s` (`p=0.000`) | `3.73 m` / `+0.269 s` | `tick[0]` → `jog_in` (`MOUND`) | **All four impossible:** wild throw `3.01 m` off the bag; hip, shoe, stretch, and tag (`3.73 m`) are all physically impossible in `125 ms`. Safe call is 100% physically right. |
 
 #### Group C — 5 Successful Off-Bag Catches (`d3 > 0.60 m`, All `P -> 3B`)
 
@@ -252,7 +278,7 @@ Comparing the **3 failed `SS -> 3B` feeds** (`260/230`, `1085/214`, `1104/237`) 
 | **`1003 / 53`** | `P -> 3B` | `4.157 m` | `0.937 m` / `0.587 m` | `5.09` / **`+5.09 m/s`** | `5.30 m` | `+0.583 s` (`p=1.000`) | **`+0.067 s`** (4 ticks, `d3=0.588 m`) | `carry(3)/Cross` → `BaseTouched` → `RunOn` (1 out; `1B` `-0.22 s`) |
 | **`1159 / 15`** | `P -> 3B` | `3.805 m` | `0.853 m` / `0.254 m` | `5.01` / **`+5.01 m/s`** | `4.96 m` | `+0.557 s` (`p=1.000`) | **`+0.050 s`** (3 ticks, `d3=0.597 m`) | `carry(3)/Cross` → `BaseTouched` → `RunOn` (1 out; `1B` `-0.24 s`) |
 
-*(Note: Official Standard Set 2 added 9 more successful off-bag catches with the exact same mechanics: 6 `P -> 3B` on-the-run catches at `5.26–5.48 m/s`, 1 `SS -> 3B` approaching catch `1000003063/85` at `2.59 m/s`, 1 `1B -> 3B` approaching catch `1000003201/34` at `1.40 m/s`, and 1 pulled-off `P -> 3B` return `1000003166/214` that touched third `517 ms` after control.)*
+*(Note: Official Standard Set 2 added 9 more successful off-bag catches with the exact same mechanics: 6 `P -> 3B` on-the-run catches at `5.26–5.48 m/s`, 1 `SS -> 3B` approaching catch `1000003063/85` at `2.59 m/s`, 1 `1B -> 3B` approaching catch `1000003201/34` at `1.40 m/s`, and 1 pulled-off `P -> 3B` return `1000003166/214` that touched third `517 ms` after control — confirmed on Codex's `5bf2e06` body at `shoe_gap_at_ctrl = 489.6 mm`, `held_touch = 3.647 s` vs. legacy `3.631 s`.)*
 
 ---
 
@@ -260,7 +286,7 @@ Comparing the **3 failed `SS -> 3B` feeds** (`260/230`, `1085/214`, `1104/237`) 
 
 Under D28, we never infer a touch from a call and never mistake a proxy check for physical contact. Rust owns the coordinates; the viewer cannot supply a missing foot, glove, or tag.
 
-| Fact / Field | Source on `main` (`3bdbf7d`) | Provenance Tier | What It Does **Not** Prove |
+| Fact / Field | Source on `main` (`3bdbf7d`) + Branch Diagnostic Trace | Provenance Tier | What It Does **Not** Prove |
 |---|---|---|---|
 | Base occupancy & outs at delivery | `Game::bases()`, `Game::outs()` before `step_pitch` | **Exact rules state** | — |
 | Batted ball (`EV`, `LA`, spray, bounces) | `PitchStep.facts` (`BatContact`, `BallTouched(Ground)`) + `viz.batted` | **World physics** (3D ball kinematics) | — |
@@ -268,15 +294,15 @@ Under D28, we never infer a touch from a call and never mistake a proxy check fo
 | `BaseTouched { holding_ball: true }` | `live.rs:14333`: `(base_pos(3) - fd.pos).norm() < BAG_TOUCH_M` (`0.60 m`) | **Approximation** (2D body-center circle) | Does **not** prove where a shoe/cleat was, which foot touched third, whether a heel stayed anchored during a stretch, or whether a shoe clipped a corner while hips were `0.61–1.2 m` away. |
 | `BaseTouched { holding_ball: false }` (`R2` at 3B) | `live.rs:13591`: 1D basepath `r.s >= 3 * 27.432 m` | **Approximation** (1D arc-length crossing) | Does **not** prove lead cleat vs. hand touch, slide pop-up/overslide, or slide-lane clearance around 3B's legs. |
 | `TagContact` | `live.rs:14298`: `tag_distance < tag_reach_m` (`1.2 m`) after `catch_to_tag_s` (`~0.41–0.42 s`) | **Approximation** (center-to-runner distance + flat delay) | Does **not** prove glove-to-body sweep contact or explain why a receiver `0.78–0.81 m` from `R2` cannot drop a quick tag in `< 0.42 s`. |
-| `ChoiceTrace` (`options`, `runners`, `margin`, `p_out`) | `live/choice_trace.rs` + `live/holder.rs` | **Player internal estimate** (separates holder `seen_goal` from runner `audit_intended`) | Not emitted when `holder_act` hits `no_play_jog_in` (`live.rs:14496`), hiding `carry:3B` rejections on all 8 failed feeds unless instrumented. |
+| `ChoiceTrace` (`options`, `runners`, `margin`, `p_out`, opt-in no-play `jog_in`/`clear_slide`/`wait_ready`/`run_on`) | `live/choice_trace.rs` + `live/holder.rs` (`capture_with_no_play`) | **Player internal estimate** (separates holder `seen_goal` from runner `audit_intended`) | Reproduces exact rejected `carry:3B` options and `jog_in` abandonment on all 8 failed feeds without altering default `capture` or gameplay. |
 | Fielder & runner positions / velocities | `PitchStep.viz.actors` (`60 Hz` sampled centers) | **Recorded body-center track** | Center-of-mass trajectory only; no joints, footfalls, shoe boxes, torso facing, or sightline. |
 | Cover assignment (`Role::Cover(3)`) | Internal `live.rs:10405` (`[3B, SS, P]`) | **Internal only / inferred** | Not exported on `PitchStep` when no throw to 3B occurs. |
 
-### Smallest Future Read-Only Changes to Expose Missing Facts
+### Smallest Read-Only Changes to Expose Missing Facts
 
-1. **Emit a `choice_trace` entry on `no_play_jog_in` (`live.rs:14496`, ~1 line):** Calling `self.trace_choice(by, "hold", 0, false, None, &options)` (already a no-op outside `choice_trace::capture`) exposes the exact rejected `options` table on `no_play_jog_in` plays — including all 8 off-bag feeds — without needing temporary instrumentation.
+1. **Opt-in `no_play` trace (`choice_trace::capture_with_no_play`) — DONE on this branch:** Emits `jog_in`, `clear_slide`, `wait_ready`, and `run_on` with zero-allocation tick merging (`extend_if_same`) only when opted in, exposing the exact rejected `options` on all 8 failed off-bag feeds and 54 Group 3 `no_play_jog_in` plays while keeping default `capture`, gameplay, saves, and recordings byte-for-byte identical.
 2. **Export active `Role::Cover(1..=4)` in `choice_trace` or optional debug metadata:** Lets any study verify who broke to cover third even when the ball went elsewhere.
-3. **Share PR #1133's physical body telemetry when extended to 3B:** Cleat-to-bag contact intervals, back-foot lift time, 25 ms glove closure timestamps, and runner-vs-fielder torso/leg clearance.
+3. **Share PR #1133's physical body telemetry when extended to 3B (see [`third-base-physical-receiving.md`](third-base-physical-receiving.md) §5):** Cleat-to-bag contact intervals, back-foot lift time, 25 ms glove closure timestamps, stay-on-base runner slide/overslide events, and runner-vs-fielder torso/leg clearance.
 
 ---
 
@@ -284,7 +310,7 @@ Under D28, we never infer a touch from a call and never mistake a proxy check fo
 
 ### Existing Repository Calibration & Footage References
 
-- **[`docs/calibration/2026-12-08-double-plays.md`](2026-12-08-double-plays.md) (§13):** MLB 2024 1st-&-2nd pitcher-throw-to-third benchmark (~4%). Our 900-game data (`17.2%` across all 3 standard sets) shows the earlier 63–65% bug is gone, but `P -> 3B` remains elevated by zero-interference `1-5-3` turns and effortless `+5.3 m/s` on-the-run catches.
+- **[`docs/calibration/2026-12-08-double-plays.md`](2026-12-08-double-plays.md) (§13) & [`docs/reviews/2026-12-08-opus-pitcher-second-caution-review.md`](../reviews/2026-12-08-opus-pitcher-second-caution-review.md):** MLB 2024 1st-&-2nd `< 2`-out non-bunt pitcher first-throw benchmark (`n = 95`: `44% 1B / 52% 2B / 4% 3B / 0% Home`). Under that exact filter, our pitchers still throw to third **`44.7%`** in Official 600 (`35.8%` across 900) — **9–11× MLB's 4%** — driven by zero-interference `1-5-3` turns, effortless `+5.3 m/s` on-the-run catches, and `holder.rs`'s `1.10` third-base force weight.
 - **[`docs/calibration/2026-12-26-carry-to-a-bag.md`](2026-12-26-carry-to-a-bag.md):** Carry braking vs. crossing (`carry_max_m = 8.0 m`).
 - **[`docs/calibration/2026-12-26-first-then-second.md`](2026-12-26-first-then-second.md):** 16 MLB bag-touch-to-throw turns (median **0.45 s** from touching the bag to releasing the next throw).
 - **[`docs/calibration/2026-12-27-past-the-base.md`](2026-12-27-past-the-base.md):** 38 MLB runner arrivals (including Fernando Tatis Jr. and CJ Abrams sliding into third), confirming runners decelerate and slide to **stay on third** rather than sprinting through it.
@@ -333,24 +359,35 @@ From `threejs/`:
 
 ---
 
-## 8. Focused Tests (Parity, Invariants, and Classification Logic)
+## 8. Focused Tests (Parity, Invariants, Classification & Physical Model)
 
-[`sim/crates/bb_game/tests/third_base_force.rs`](../../sim/crates/bb_game/tests/third_base_force.rs) runs **8 focused tests** (`4` live behavior/parity tests finding plays dynamically with zero hardcoded seed/play expectations per `AGENTS.md` rule 9, plus `4` unit tests directly exercising the report's shared [`classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) code):
+[`sim/crates/bb_game/tests/third_base_force.rs`](../../sim/crates/bb_game/tests/third_base_force.rs) runs **13 focused tests** (`5` live behavior/parity tests finding plays dynamically with zero hardcoded seed/play expectations per `AGENTS.md` rule 9, plus `8` unit tests directly exercising [`classify.rs`](../../sim/crates/bb_game/examples/third_base_force/classify.rs) and [`third_base_physical/model.rs`](../../sim/crates/bb_game/examples/third_base_physical/model.rs)):
 
 1. `observing_third_base_forces_leaves_standard_games_unchanged` — Byte-for-byte identical `digest` and `log` between `record=false` and `record=true` + `choice_trace::capture` across standard games containing carries, feeds, and decisions elsewhere.
 2. `observing_third_base_forces_leaves_exhibition_games_unchanged` — Same parity assertion on exhibition games (`exhibition(seed)`).
 3. `third_base_force_calls_match_recorded_facts_and_force_status` — Verifies choice trace structural consistency, matching `BaseTouched`/`TagContact` fact for every `OutKind::Force` on `R2`, and zero force outs credited after a trailing runner is already retired.
 4. `third_base_study_is_repeatable_for_same_seed` — Verifies deterministic `digest`, `log`, and observed summaries across repeated runs.
-5. `classify_third_rejection_preserves_missing_estimate_and_dp_cutoff` — Exercises `classify_third_rejection`, `best_third_option`, `chosen_option`, and `ThirdRejectionReason::as_str`, proving `p_out: None` and `NaN` map to `MissingEstimate` (never `BelowGate`) and verifying the unified `DP_SECOND_OUT_MIN_P = 0.30` cutoff (`0.29` → `LostToHigherValue`, `0.31` → `LostToDoublePlay`).
-6. `classify_feed_reception_handles_planned_receiver_who_never_gets_ball` — Exercises `classify_feed_reception` for an unrecovered wild throw (`None`), an errant throw backed up by `LF` far from third, a different fielder catching at third (`SS` instead of planned `3B`), and a clean planned reception.
-7. `classify_holder_decisions_tracks_changed_decision_after_catch` — Exercises `classify_holder_decisions` for an abandoned 3B carry switched to a 2B throw (without touching 3rd), a completed 5-3 DP carry-then-throw (touching 3rd), an SS carry-to-2B switched to throw-to-3B, and an unchanged direct feed.
-8. `cli_seed_matches_bb_cli_standard_second_set` — Verifies `cli_first_seed(0) == 0` and `cli_first_seed(1000) == 1_000_003_000`.
+5. `capture_with_no_play_reproduces_jog_in_without_changing_game_or_default_capture` — Verifies that opt-in `choice_trace::capture_with_no_play` leaves game `digest` and `log` byte-for-byte identical, keeps default `choice_trace::capture` completely free of no-play actions, and reproducibly captures `jog_in` / `wait_ready` / `clear_slide` / `run_on` records on live games.
+6. `classify_third_rejection_preserves_missing_estimate_and_dp_cutoff` — Exercises `classify_third_rejection`, `best_third_option`, `chosen_option`, and `ThirdRejectionReason::as_str`, proving `p_out: None` and `NaN` map to `MissingEstimate` (never `BelowGate`) and verifying the unified `DP_SECOND_OUT_MIN_P = 0.30` cutoff (`0.29` → `LostToHigherValue`, `0.31` → `LostToDoublePlay`).
+7. `classify_feed_reception_handles_planned_receiver_who_never_gets_ball` — Exercises `classify_feed_reception` for an unrecovered wild throw (`None`), an errant throw backed up by `LF` far from third, a different fielder catching at third (`SS` instead of planned `3B`), and a clean planned reception.
+8. `classify_holder_decisions_tracks_changed_decision_after_catch` — Exercises `classify_holder_decisions` for an abandoned 3B carry switched to a 2B throw (without touching 3rd), a completed 5-3 DP carry-then-throw (touching 3rd), an SS carry-to-2B switched to throw-to-3B, an abandoned carry to `jog_in`, and an unchanged direct feed.
+9. `cli_seed_matches_bb_cli_standard_second_set` — Verifies `cli_first_seed(0) == 0` and `cli_first_seed(1000) == 1_000_003_000`.
+10. `classify_feed_category_separates_genuine_force_non_force_and_outfield` — Verifies `GenuineInfieldForce`, `NonForceInfield`, and `Outfield` separation.
+11. `classify_pitcher_mlb_throw_enforces_exact_95_throw_eligibility` — Verifies exact MLB 2024 95-throw pitcher filter (`1B & 2B`, `< 2` outs, non-bunts, actual pitcher throws to 1B/2B/3B/Home, excluding 2 outs, bunts, non-pitchers, and no-throws).
+12. `classify_receiver_post_control_detects_abandoned_jog_in_vs_carry_return` — Verifies `ReceiverPostControl` distinguishing `jog_in` abandonment, `carry` return, `throw`, `clear_slide`, `wait_ready`, and `run_on`.
+13. `third_base_physical_model_separates_feasible_borderline_impossible_and_overslide` — Exercises `third_base_physical::model` across throw classification, sightline angles, off-bag return feasibility (approaching vs. moving away vs. wild), feet-first/head-first slides (clean, too-early short, late overslide/pop-off), and slide-lane clearance.
 
-**Focused test result:** `8 passed; 0 failed; 0 ignored` (`cargo test --locked -p bb_game --test third_base_force`); `0` warnings from `cargo clippy --locked --no-deps` on both new targets; `rustfmt --edition 2024 --check` passed on all 3 Rust files.
+**Focused test results (58 passed; 0 failed; 0 ignored):**
+- `cargo test --locked -p bb_game --test third_base_force`: `13 passed; 0 failed; 0 ignored`
+- `cargo test --locked -p bb_game --test determinism`: `6 passed; 0 failed; 0 ignored`
+- `cargo test --locked -p bb_game --test throw_choices`: `39 passed; 0 failed; 0 ignored`
+- `cargo clippy --locked --no-deps -p bb_game --example third_base_force --example third_base_physical --test third_base_force`: `0` warnings across all new/modified files; `rustfmt --edition 2024 --check` passed cleanly.
 
 ---
 
-## 9. Recommendation: The Smallest Physical Case at Third Base
+## 9. Recommendation & Next Physical Phase at Third Base
+
+*(Full physical analysis, controlled 10-throw Codex `5bf2e06` body evaluation, stay-on-base sliding mechanics, and the 6-item coordination list for Codex PR #1133 live in [`docs/calibration/third-base-physical-receiving.md`](third-base-physical-receiving.md).)*
 
 ### Start with **Infield Force Feeds to Third (`SS -> 3B` and `P -> 3B`) From Throw Release**
 
