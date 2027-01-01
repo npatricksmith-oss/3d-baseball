@@ -11511,7 +11511,9 @@ impl<'a> Sim<'a> {
             {
                 let spot = pair.observe(self.out.released.len(), &self.f[2], read);
                 if self.physical_flight() {
-                    self.f[2].target = spot;
+                    // Start the return step as the ball enters the mitt.
+                    // The hold still needs closure and a measured touch.
+                    self.f[2].target = if self.closing_mitt() { bag } else { spot };
                     return;
                 }
             }

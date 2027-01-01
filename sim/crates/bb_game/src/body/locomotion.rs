@@ -184,10 +184,9 @@ impl Locomotion {
             let lane = right * (sign * (0.09 - 0.036 * sprint) * h);
             // On a backhand the throwing foot may have to stride away.
             // Try to leave the nearer shoe at first.
-            let pivot = if self.reach_target.is_some()
-                && self
-                    .plant_target
-                    .is_some_and(|p| (p - root).dot(right) * self.body.side > 0.07 * h)
+            let pivot = if self
+                .plant_target
+                .is_some_and(|p| (p - root).dot(right) * self.body.side > 0.07 * h)
             {
                 self.body.side
             } else {
@@ -204,6 +203,7 @@ impl Locomotion {
                 if sign != pivot
                     && speed < 2.
                     && let Some(aim) = self.reach_target
+                    && aim.z < 1.08 * h
                 {
                     // From the hip, take a short lead step toward the
                     // estimate [E]. Open to the glove side when needed.
@@ -221,18 +221,24 @@ impl Locomotion {
                     return natural;
                 };
                 let delta = aim - natural;
-                if delta.norm_sq() > (0.24 * h).powi(2) {
+                // On the way back, aim the nearer shoe at first as
+                // soon as the next plant can reach the edge of the bag.
+                let range = if target.is_some() { 0.38 } else { 0.24 };
+                if delta.norm_sq() > (range * h).powi(2) {
                     return natural;
                 }
-                let reach = if target.is_some() { 0.155 } else { 0.068 };
+                let reach = if target.is_some() { 0.25 } else { 0.068 };
                 let wanted = natural + bounded(delta, reach * h);
                 let side = (wanted - center).dot(right) * sign;
                 wanted + right * (sign * (0.04 * h - side).max(0.0))
             };
             let phase = (self.phase + 0.5 * i as f64).fract();
             let lag = (foot.sole - hip).reject(Vec3::Z);
-            let within_reach =
-                lag.norm() <= 0.22 * h && (foot.sole - root).dot(right) * sign >= 0.04 * h;
+            // The pivot can stay on first through a wider split than
+            // a running step. Both knees still have to reach the hips.
+            let excursion = if target.is_some() { 0.29 } else { 0.22 };
+            let within_reach = lag.norm() <= excursion * h + 1e-9
+                && (foot.sole - root).dot(right) * sign + 1e-9 >= 0.04 * h;
             let reset = (foot.sole - destination(Vec3::ZERO)).reject(Vec3::Z).norm() > 0.075 * h
                 || foot.forward.dot(forward) < 0.86;
             active |= reset || !foot.planted;
@@ -240,10 +246,10 @@ impl Locomotion {
                 // A shuffle can finish with the pivot already on first.
                 // Keep its load while the lead shoe steps to the throw.
                 let holding = target.is_some()
-                    && speed < 2.
                     && foot.forward.dot(forward) >= 0.86
                     && geometry::bag_gap(foot.sole, foot.forward, self.body.sole_length) <= 1e-9;
-                let setting = target.is_some() && speed < 2. && supported && reset;
+                let overhead = self.reach_target.is_some_and(|p| p.z >= 1.08 * h);
+                let setting = (target.is_some() || overhead) && speed < 2. && supported && reset;
                 let due = (setting || phase >= duty && (moving || reset)) && !holding;
                 // Wait for the support shoe on a shuffle. Sprinting and
                 // a root already leaving leg reach can require flight.
@@ -253,8 +259,11 @@ impl Locomotion {
                 self.swings[i] = Some(Swing {
                     from_z: foot.sole.z,
                     elapsed: 0.0,
-                    duration: if setting {
-                        0.26
+                    // A shuffle at the bag can start at any point in
+                    // the running cycle. A correction is a short step
+                    // even if the previous stride had just begun.
+                    duration: if self.plant_target.is_some() && speed < 2. {
+                        0.22
                     } else {
                         (1.0 - phase).max(0.24)
                     },
@@ -280,7 +289,7 @@ impl Locomotion {
             };
             let shift = (goal - foot.sole).reject(Vec3::Z) * fraction;
             let next = lag + bounded(shift, (5.5 + 1.6 * speed) * dt);
-            let mut sole = hip + bounded(next, 0.22 * h);
+            let mut sole = hip + bounded(next, excursion * h);
             // In a shuffle the trailing leg must not sweep through the
             // support leg, even if the player abruptly changes direction.
             let side = (sole - root).dot(right) * sign;
@@ -368,8 +377,9 @@ impl Locomotion {
         };
         let bob = 0.008 * sprint * m::cos(2.0 * TAU * self.phase);
         let mut z = h * (0.48 - bob - 0.035 * self.brake) - self.crouch;
-        // The 0.22h horizontal excursion and 0.15h maximum swing lift
-        // leave both knees a common interval, including a raised plant.
+        // At 0.29h horizontal reach the longest leg still gives at
+        // least 0.39h of vertical room. Even a 0.15h swing over the
+        // raised bag can bend the other knee into that interval.
         let mut low = 0.0_f64;
         let mut high = f64::INFINITY;
         for (foot, sign) in [(s.left, -1.0), (s.right, 1.0)] {

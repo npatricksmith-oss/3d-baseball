@@ -17,9 +17,9 @@ pub(crate) const JUMP_CATCH_Z: f64 = 2.75;
 /// spare for his misread [E].
 const OFF_BAG_REACH: f64 = 0.7;
 /// A throw that comes down farther than this from the bag he goes to meet, m [E].
-pub(super) const HOP_M: f64 = 6.0;
+const HOP_M: f64 = 6.0;
 /// ... or, a long throw for a tag, which is meant to come in on a hop, farther than this, m [E].
-const LONG_HOP_M: f64 = 15.0;
+pub(super) const LONG_HOP_M: f64 = 15.0;
 /// ... and so he does one that is slower than this off the ground, m/s [E].
 const HOP_MIN_MPS: f64 = 5.0;
 

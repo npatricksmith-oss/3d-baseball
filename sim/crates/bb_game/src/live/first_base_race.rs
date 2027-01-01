@@ -313,13 +313,13 @@ impl Sim<'_> {
         }
     }
 
-    /// Keep a short hop in the same attempt. Use the actual surface at
+    /// Keep the first airborne hop in the same attempt. Use the actual surface at
     /// impact, including the same keyed roughness as a loose ball. Rolls,
     /// long skips and second bounces go to the usual loose-ball model.
     fn first_hop(&self, s: BallState, at: f64) -> Option<Trajectory> {
         use bb_physics::ground::{ROLL_VZ, bounce_on, grade_at};
         let to = (base_pos(1) - s.r).reject(Vec3::Z);
-        if to.norm() > bag_throw::HOP_M || to.dot(s.v) <= 0. {
+        if to.norm() > bag_throw::LONG_HOP_M || to.dot(s.v) <= 0. {
             return None;
         }
         let field = self.inp.field;

@@ -209,7 +209,18 @@ impl Pair {
             seconds_to_mitt: read.seconds_to_bag - ahead / (-read.velocity.dot(across)).max(1.),
         });
         self.track.reads += 1;
-        self.track.origin + step
+        let spot = self.track.origin + step;
+        if intercept.z > 1.08 * fd.a.height {
+            // Make small corrections with the glove and stay balanced
+            // for a jump. Don't chase minor changes of the high read.
+            if step.norm() < 0.17 * fd.a.height {
+                return self.track.origin;
+            }
+            if (spot - fd.pos).norm() < 0.12 * fd.a.height && fd.vel == Vec3::ZERO {
+                return fd.pos;
+            }
+        }
+        spot
     }
 }
 
@@ -254,22 +265,27 @@ impl Sim<'_> {
                 .or(steering)
                 .filter(|l| l.ordinal == self.out.released.len());
         }
-        // After control, reach toward the visible runner if he comes
-        // alongside while the fielder is still returning to first [E].
-        // Only the last completed interval is available. Turning and
-        // extending take time and neither action establishes a tag.
+        // Watch the runner coming down the line while reaching for
+        // the throw. Once the ball is secure he can start his swipe
+        // at the approaching hip. Use only the last observed motion.
+        // Turning and extending still take time [E].
         let swipe = pair
             .track
             .last
             .filter(|last| {
                 returning
                     && last.in_pocket
-                    && last.t >= self.secured_at + fd.a.reaction
-                    && (last.runner_root - last.receiver_root).norm() < fd.a.height
+                    && last.t >= self.secured_at
+                    && (last.runner_root - last.receiver_root).norm() < 1.5 * fd.a.height
             })
-            .map(|last| Aim {
-                target: last.runner.pelvis,
-                face: (last.runner_root - last.receiver_root).normalized(),
+            .map(|last| {
+                let offset = last.runner_root - last.receiver_root;
+                let v = last.runner_velocity;
+                let lead = (-offset.dot(v) / v.norm_sq().max(1.)).clamp(0., fd.a.reaction);
+                Aim {
+                    target: last.runner.pelvis + v * lead,
+                    face: offset.normalized(),
+                }
             });
         let aim = swipe.or(steering.map(|l| l.aim));
         // Turn back toward the infield while covering. His own estimate

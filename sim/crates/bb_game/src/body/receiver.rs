@@ -163,14 +163,17 @@ impl Jump {
         if need <= 0. {
             return None;
         }
-        let lift = (need + 0.03 * body.height).min(0.20 * body.height);
+        // Keep enough spare reach to adjust to a sideways miss
+        // instead of aiming to catch at full extension [E].
+        let lift = (need + 0.09 * body.height).min(0.20 * body.height);
         let rise = m::sqrt(2. * lift / G);
-        if remaining > Self::LOAD + rise || remaining <= Self::LOAD {
+        if remaining > Self::LOAD + rise + 0.12 || remaining <= Self::LOAD {
             return None;
         }
         Some(Self {
             feet,
-            takeoff: now + Self::LOAD,
+            // Hold a short set before the dip if both feet are ready early.
+            takeoff: now + (remaining - rise).max(Self::LOAD),
             rise,
         })
     }
