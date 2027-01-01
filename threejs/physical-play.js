@@ -103,7 +103,11 @@ export function inspectionCamera(physical, view) {
     // his reach when he leaves, so an off-base tag stays in the shot.
     const j = frame.receiver.joints
     const hips = new Vector3(...j[2]).lerp(new Vector3(...j[5]), 0.5)
-    const u = Math.min(1, Math.max(0, (Math.hypot(hips.x, hips.y) - 0.5) / 0.8))
+    // A swipe can reach past the edge of the picture even when his hips
+    // are still close to first. Give the glove half a metre of free motion.
+    const reach = Math.hypot(frame.pocket[0], frame.pocket[1])
+    const away = Math.max(Math.hypot(hips.x, hips.y), reach - 0.5)
+    const u = Math.min(1, Math.max(0, (away - 0.5) / 0.8))
     const focus = hips.lerp(new Vector3(...frame.pocket), 0.75).setZ(0)
     target.addScaledVector(focus, u * u * (3 - 2 * u))
     // Look back across the bag from the mound when the receiver's

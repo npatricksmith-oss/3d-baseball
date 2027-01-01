@@ -173,7 +173,7 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 #### Three plays to watch
 
-Use the game number as the export seed. Pitch numbers here match the viewer. Pick an event with the call hidden, then move a millisecond each way.
+Use the game number as the export seed at `95ac4945`. Pitch numbers here match the viewer. Pick an event with the call hidden, then move a millisecond each way.
 
 | Exhibition | Jump to | What to check |
 | --- | --- | --- |
@@ -181,9 +181,32 @@ Use the game number as the export seed. Pitch numbers here match the viewer. Pic
 | 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The mitt closes at 4.187165 s. He still has to step back onto first, which he does at 4.266636 s. |
 | 18, bottom 4, pitch 86 | **Ball bounces** then **Held tag** | The ball hits dirt at 4.157982 s, enters the pocket at 4.218921 s and is secure at 4.243921 s. He is off the bag. The held glove reaches the runner at 4.270966 s. |
 
+[Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The left half uses the earlier recording from `68320637`. On the right, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
+
 #### What informed the movement
 
 The [footwork lessons](#phase-2--footwork-and-recovery) and [infield coaching notes](https://mason.web.unc.edu/2018/10/first-base/) describe reading the line of the throw and stepping toward it. Check the [Miami double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 11.2–11.7 s for the high glove and free arm, the [Isbel play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 23.1–24.4 s for the lead leg and late reach, and [Bohm’s throw](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 14.5–15.1 s for the stretch. These clips show the sequence. The movement limits marked [E] are estimates. Perspective and slow motion make the clips unsuitable for measuring joint angles or reaction times.
+
+#### Live game results at `95ac4945`
+
+Replayed exhibition seeds 0–23 with recording on and off. All 24 matched in logs, game digests and physical evidence. In 2,176 plays the bodies ran for 711,013 ticks with no missing poses. Of 388 throws, 234 qualified and 194 had a moving receiver at release. The exclusions were 119 with other runners, 25 later throws and 10 with a different receiver. No warnings appeared on these pitches. Independent exports agreed on all 234 releases, impacts, controls, touches, tags, misses, recoveries and calls.
+
+| First interaction | Attempts | Out at first | Safe |
+| --- | ---: | ---: | ---: |
+| Control with a foot on first | 117 | 115 | 2 |
+| Control then a return to first | 72 | 70 | 2 |
+| Control then a tag | 24 | 24 | 0 |
+| Control without a held touch or tag | 4 | 0 | 4 |
+| Rim | 6 | 2 | 4 |
+| First baseman’s body | 3 | 1 | 2 |
+| Passed untouched | 8 | 0 | 8 |
+| **Total** | **234** | **212** | **22** |
+
+The game now follows the mitt through the first short hop. Ten attempts included one. Nine were caught directly, six of those led to outs and another out followed a deflection and pickup. Three throws resulted in awards. Across the full sample, 16 safe runners ended on first, five on second and one on third.
+
+Compared with the [earlier sample](#step-2-results-on-exhibition-seeds-023), direct catches went from 138/208 (66.3%) to 217/234 (92.7%) and outs from 141/208 (67.8%) to 212/234 (90.6%). The original eligibility rules still apply. Earlier outs change later situations, so the same seeds do not yield the same throws. For MLB comparisons, measure comparable throws from second, short and third separately.
+
+The viewer test matched 2,023 event entries and 18,323 ball positions. All 75,276 measurements of visible surfaces agreed within 0.0001 mm. Removing Rust’s extra probes and interpolating reproduced 3,495 samples. This check found one tag close to the edge of the picture when the receiver swiped while his hips stayed near first. Both wide views now follow a long reach. Replays averaged 0.94 MB per eligible play.
 
 #### Earlier measurements
 

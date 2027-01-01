@@ -1531,10 +1531,11 @@ fielder looks toward home and steps around to face it.
 
 ## Inspect first base
 
-Run `npm run export -- 16 --physical-first-base --whole-game` and then
+Run `npm run export -- 3 --physical-first-base --whole-game` and then
 `npx vite` here. Open **Playback → Inspect first base…**. Choose the
 inning and pitch, then jump to **Control**, **Held touch** or another
-recorded event. Use **Cleats** and **±1 ms** for a close call. The
+recorded event. Use **Cleats** and **±1 ms** for a close call or
+**Infield** to see the glove from the mound. The
 [guide](../docs/play-inspector.md#inspect-an-actual-game) explains the
 distances, the offline inspector and an example between two ticks.
 
