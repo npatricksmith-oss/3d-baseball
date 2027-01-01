@@ -201,7 +201,7 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 **After an out.** The runner and fielder estimate which side they can pass on from their current movement. The fielder allows for his stopping distance. A runner who already saw the fielder can steer around him while still reacting to the call. The [running and coaching references](#what-informed-the-movement) inform these choices. The contact response continues while they slow down.
 
-**Turning on a loose ball.** If he sprinted straight to first and decided at the bag to take second, the old path could turn him 90° in one step. After a measured touch, Rust now carries his position, heading and speed into the [same turn](../sim/crates/bb_game/src/live/overthrow.rs) used for a late start from past first. When the step spans the middle of first, Rust keeps the distance already run past the centre. Clipping the step at the bag could briefly cut the recorded speed in half. A player already rounding first keeps his planned route.
+**Turning on a loose ball.** If he sprinted straight to first and decided at the bag to take second, the old path could turn him 90° in one step. After a measured touch, Rust now carries his position, heading and speed into the [same turn](../sim/crates/bb_game/src/live/overthrow.rs) used for a late start from past first. When the step spans the middle of first, Rust keeps the distance already run past the centre. Clipping the step at the bag could briefly cut the recorded speed in half. A player already rounding first keeps his planned route. One timing estimate still differs from the movement. At the bag a runner deciding whether to take second can credit himself with his full sprint speed toward second, even though his next steps still have to turn. The effect on his decisions has not been measured.
 
 **Limits.** The response uses the players’ ground velocities and continues between running steps and into a straight overrun. It pauses during a planned vertical jump, whose takeoff spot stays fixed. It omits their mitts and cleats. The two players can still meet between ticks, and a swinging arm can pass through a leg. A push changes velocity going forward. It cannot undo an overlap that already happened. The [playback check](play-inspector.md#measure-body-clearance) looks between ticks as well.
 
@@ -223,6 +223,33 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 **Rust and the visible surfaces.** On game 66 at 4.503839 s the rounded torsos overlapped by 17.984 mm and the visible triangles by 17.550 mm. The revised bodies are 177.065 mm clear and the triangles are 178.059 mm clear on the same line. The smallest torso gap over the revised run after the out is 158.980 mm. Checking all 169 pairs gives 51.978 mm at the hips. These measurements exclude shoes and mitts.
 
 **Checks on the six plays.** The same players and 640 shared incoming flight samples matched before the first intervention. The two builds supplied 536 recorded frames across the review windows. All 4,824 measured surface distances agreed with the inspector. There was no sole translation in 659 pairs of consecutive planted positions. The [wider check](play-inspector.md#measure-body-clearance) looks beyond the moments selected for film.
+
+#### Exhibition results at `cdcfdcf6`
+
+**The forearm still crosses the knee while he gets ready.** On eight of twelve throws that actually bounced, the first baseman's glove forearm crossed a thigh or shin. All eight reached their deepest overlap **before** the ball hit dirt, 77–959 ms early. Seven ended in a catch. In game 16, pitch 52, the left forearm reached 134 mm inside the left thigh at 4.037862 s, about half a second before the hop. Check the descent of the arm as well as where the pocket ends up.
+
+We ran the same 24 exhibition seeds (0–23) with roster players. Of 393 throws to first, 114 had other runners, 25 came after another throw and 14 went to a different covering player. Of the 240 eligible throws, 199 found the first baseman moving at release. The defense made 221 forces and one tag. There were 225 direct catches, 176 with a shoe on first at control. On the twelve bounced throws there were ten catches and seven outs. See the [separate 600-game comparison](calibration/2027-01-01-first-base-receiving.md) for average fielders and throw classes.
+
+| Plays with an overlap | Before `52906c1a` | After `cdcfdcf6` |
+| --- | ---: | ---: |
+| Glove forearm against own leg through control, impact or miss | 24/233 | 20/240 |
+| Same, deeper than 5 cm | 14/233 | 14/240 |
+| Same, on balls that bounced, any depth | 9/13 | 8/12 |
+| Runner's own arm against leg across the full track | 0/233 | 0/240 |
+| Any part of one player against the other through the call | 12/233 | 9/240 |
+| Torso against torso through the call | 6/233 | 0/240 |
+| Any part against the other player after an out | 34/214 | 5/222 |
+| Torso against torso after an out | 10/214 | 0/222 |
+| Any part against the other player after a safe touch | 7/19 | 5/18 |
+| Torso against torso after a safe touch | 4/19 | 3/18 |
+
+The [clearance report](play-inspector.md#measure-body-clearance) checks the 13 rounded parts of each player, excluding mitts and cleats. It includes event frames and samples gaps of up to 0.2 ms near possible contact. This finds one more torso intersection in the earlier races than the older tick count below. An overlap can span the call. On regular ticks alone, the glove forearm crossed a leg 172 times in 14,878 samples before and 79 in 15,265 after. The deepest overlap rose from 130 to 134 mm.
+
+**Compare the same races.** Matching by game, pitch, receiver and release within one microsecond gave 220 pairs. Player overlaps through the call went from 12 to eight, torso overlaps from six to zero and glove forearm overlaps through the attempt from 24 to 18. On 200 outs common to both builds, player overlaps after the out went from 31 to three. Four safe calls became outs (0/28, 7/181, 9/242 and 10/292). The players still intersect in 0/28 and the forearm crosses a leg in 9/242 and 10/292. In 16/6 a held tag became a rim strike and a safe touch at 4.626210 s. A changed play can add or remove later races.
+
+**Where bodies still cross.** In 10/208 the tag at 4.989362 s beats the runner's shoe by 8 ms. At that instant the torsos went from 256 mm of overlap to 127 mm of clearance, but the left thighs went from 47 mm to 112 mm of overlap. They reach 172 mm of overlap 26 ms later. In 14/26 the runner passes a jumping first baseman and their torsos overlap by 153 mm after a safe touch. The other two torso crossings after a safe call are 11/119 and 20/57. The current approach also uses the runner's choice of an outside lane as a cue for the first baseman. He can get that cue before the runner moves sideways.
+
+**Running and replay.** All 222 retired batters passed first and stopped, a median 5.685 m beyond the bag. Their median crossing speed was 6.93 m/s. None of 74,026 pairs of consecutive planted positions showed a sliding sole. Recording on and off gave identical play across 2,193 plays with bodies and 744,811 ticks, with no missing poses. Both viewers passed checks on 2,569 events. The visible shoes agreed with Rust on 16,729 contacts and 362,811 clear positions. A [second throw in 18/86](play-inspector.md#path-to-a-whole-game) exposed an early movement of the held ball in playback. The viewer now follows the pocket up to the release.
 
 #### Seven throws before and after
 
@@ -288,6 +315,8 @@ The [roster conversion](../sim/crates/bb_league/src/game_spec.rs) supplies speed
 For a first baseman standing behind the throw with no sideways reach, the per-axis glove-placement standard deviation is 16.4 mm at Hands 30, 14.6 mm at 50 and 13.0 mm at 70. These are the model parameters, computed from the 16.5 mm baseline, the [hands scale](../sim/crates/bb_agents/src/throwing.rs) and the [mitt factor](../sim/crates/bb_game/src/live/bag_throw.rs). They describe the spread of errors. A player can accurately reach for the wrong place. No rating decides whether the ball enters the glove. All players need the same 25 ms for control in this version.
 
 The 600-game comparison uses average fielders. The exhibitions use roster attributes. To isolate Hands, run the [paired pitch example](../sim/crates/bb_game/examples/first_base_hands.rs) from `sim/` with `cargo run --release --locked -p bb_game --example first_base_hands -- 60`. Each grade-50 pitch that produces a physical race is replayed from the same pre-pitch game state at Hands 30 and 70. The three trials use the same fielders, with only the first basemen’s Hands grade changed. Only the original game advances. The example checks the two player profiles and every flight sample before the earliest impact or miss. It reports the distance between the actual pockets of the two extreme grades at that common instant, plus direct control and the eventual out at first for each grade. Missing attempts, mismatched flights and absent poses count as exclusions. This study includes all throwing positions.
+
+**Same pitch, different Hands at `cdcfdcf6`.** In the new set of 60 games, all 563 attempts matched across the three grades. None were excluded. At grades 30, 50 and 70, respectively, there were 544, 546 and 547 direct catches and 533, 535 and 536 outs. The median difference in pocket position between 30 and 70 was 4.09 mm at the earliest contact or miss. The largest was 23.52 mm. The three catches that changed also changed the call. The spread in the glove positions is measurable. Three changed calls tell us little about whether the difference between players is realistic.
 
 **Same pitch, different Hands at `6338e1e7`.** Across 60 games (average fielders, seeds 0–59), all 566 attempts matched, with none excluded. These are the same opportunities in each column.
 

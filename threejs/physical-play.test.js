@@ -62,7 +62,7 @@ function checkBodySurfaces(model, { r, frame }, label) {
 }
 
 test('actual games retain exact contacts, clearances and discontinuities in both viewers', t => {
-  let attempts = 0, bodyChecks = 0, runThroughs = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
+  let handoffs = 0, attempts = 0, bodyChecks = 0, runThroughs = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
   const kinds = new Set()
   const world = new Group(), base = new Mesh(), ball = new Mesh()
   const original = ball.geometry
@@ -177,6 +177,21 @@ test('actual games retain exact contacts, clearances and discontinuities in both
         assert.equal(r.runnerTouch, null, label + ' post-out touch counted')
         runThroughs++
       }
+      // Exercise a second release even on short recordings with
+      // no follow-up throw. Use an actual pair of held poses and
+      // change only the release sample to the throwing wrist.
+      const iHeld = frames.findIndex((f, i) =>
+        f.held && f.inPocket && frames[i + 1]?.held && frames[i + 1].inPocket)
+      if (iHeld >= 0) {
+        const a = frames[iHeld], b = frames[iHeld + 1]
+        const handoff = frames.slice()
+        handoff[iHeld + 1] = { ...b, held: false, inPocket: false, ball: b.receiver.joints[8] }
+        const second = { ...play, physicalFirst: { ...r, frames: handoff, nextRelease: b.t } }
+        const between = physicalAt(second, (a.t + b.t) / 2).frame
+        assert.deepEqual(between.ball, between.pocket)
+        assert.equal(physicalAt(second, b.t), null)
+        handoffs++
+      }
       // Run backwards too. The event, and the before/after probes, must
       // survive arbitrary camera, speed and visibility changes.
       for (const frame of r.frames.toReversed()) {
@@ -251,6 +266,6 @@ test('actual games retain exact contacts, clearances and discontinuities in both
       }
     }
   }
-  t.diagnostic(JSON.stringify({ attempts, bodyChecks, runThroughs, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
-  assert.ok(attempts && runThroughs && events && probes && flightChecks && touches && clear)
+  t.diagnostic(JSON.stringify({ attempts, handoffs, bodyChecks, runThroughs, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
+  assert.ok(attempts && handoffs && runThroughs && events && probes && flightChecks && touches && clear)
 })

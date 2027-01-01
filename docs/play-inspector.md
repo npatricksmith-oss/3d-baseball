@@ -112,6 +112,8 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 
 The regular viewer loads all pitches and indexes measured races by inning and pitch. The inspector lists only the measured pitches. Other plays, ordinary league saves, unsupported versions and incomplete tracks use reconstructed poses in Three.js. **Playback → Picture & sound** labels missing evidence. Neither reader can establish a missing contact from the call. Physical coverage still stops at the initial direct race. Later throws use ordinary playback.
 
+**Check the handoff on a second throw.** A controlled ball follows the pocket until the next release. At release, the ordinary throw record takes over. In game 18, pitch 86 of the `cdcfdcf6` recordings the switch comes at 7.233524 s. Without the extra one-millisecond samples, blending the two hand positions used to move the ball 631 mm away from the pocket a millisecond early. The [test](../threejs/physical-play.test.js) strips those samples, compares the result with Rust and checks that a second release ends this view. The transfer to the throwing hand itself is still approximate.
+
 ## Measure body clearance
 
 Export whole games with physical first base enabled. With one file per seed in a folder, run the following from `threejs/` in Bash. Use separate folders for each build.
@@ -121,9 +123,11 @@ node first-base-gaps.js /path/to/games/{0..23}.json
 node --test first-base-gaps.test.js
 ```
 
-The [report](../threejs/first-base-gaps.js) measures the viewer’s joint positions with the radii in each Rust recording. It compares the receiver’s glove forearm with both legs from release to control, impact or a miss. It also checks every pair of body parts between the two players, including a separate count for the two torsos. The deciding sample belongs to the race. Later motion after an out is counted separately, up to any subsequent release. Cleats and mitts have their own geometry and are excluded here.
+The [report](../threejs/first-base-gaps.js) measures the viewer’s joint positions with the radii in each Rust recording. It compares the receiver’s glove forearm with both legs from release to control, impact or a miss. It also checks every pair of body parts between the two players, including a separate count for the two torsos. The deciding sample belongs to the race. The report separates later motion after a safe touch from later motion after an out. Both stop at the next release or the end of the track. The runner’s own arms against his legs are checked across all three phases. Cleats and mitts have their own geometry and are excluded here.
 
 `overlapTicks` counts each recorded game tick once per category, even if several body parts overlap. `overlapPlays` also includes exact event frames and checks at most 0.2 ms apart inside intervals where the bodies could meet. A shorter crossing can still escape detection. `worst` lists the game, one-based pitch, players, body parts, seconds on the pitch clock and depth in millimetres. These are distances between rounded surfaces. The [triangle check](first-base.md#runner-and-fielder-clearance-at-09c49e40) can differ slightly. These measurements have no effect on the game.
+
+`forearmOnHop` repeats the forearm check just for balls that actually bounced before the attempt. `peakBeforeHop` counts plays where the deepest overlap occurred before the bounce. Negative `msFromHop` locates those moments on replay. Compare `catchesWithOverlap` and `catches` to find problems a successful catch can hide. The [Statcast comparison](calibration/2027-01-01-first-base-receiving.md#measuring-a-throw) classifies throws farther from first, so a ball classed as low can still bounce by the glove.
 
 ## Check the tool
 

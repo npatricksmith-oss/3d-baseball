@@ -80,8 +80,12 @@ export function physicalAt(play, t) {
     t, held: a.held, inPocket: a.inPocket,
     receiver: blend(a.receiver, b.receiver, u), runner: blend(a.runner, b.runner, u),
     normal: mix(a.normal, b.normal, u), pocket: mix(a.pocket, b.pocket, u),
-    ball: t >= r.flight[0][0] && t < r.flight.at(-1)[0]
-      ? ballAt(r.flight, t).toArray() : mix(a.ball, b.ball, u),
+    // Rust keeps a controlled ball in the pocket up to the next
+    // release. The first point of the next throw can be at a
+    // different hand position. Never blend it into possession.
+    ball: a.held && a.inPocket ? mix(a.pocket, b.pocket, u)
+      : t >= r.flight[0][0] && t < r.flight.at(-1)[0]
+        ? ballAt(r.flight, t).toArray() : mix(a.ball, b.ball, u),
   }
   return { r, shapes, frame, spin, ball: new Vector3(...frame.ball).add(new Vector3(...r.origin)) }
 }

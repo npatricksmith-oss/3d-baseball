@@ -60,19 +60,29 @@ export function raceGaps(r, model) {
   const all = [...receiver, ...runner]
   const arm = receiver.find(p => p.name === 'Forearm' && p.gloveSide)
   const legs = receiver.filter(p => p.name === 'Thigh' || p.name === 'Lower leg')
+  const pumping = runner.filter(p => p.name === 'Forearm' || p.name === 'Upper arm')
+  const rising = runner.filter(p => p.name === 'Thigh' || p.name === 'Lower leg')
   const until = r.control ?? r.hit?.t ?? r.missed
   const out = r.call === 'Out at first'
   const decision = out ? r.receiverTouch ?? r.tag : r.runnerTouch
   const rows = {}
+  if (pumping.length && rising.length) rows.runnerArms = empty()
   if (until != null) rows.forearm = empty()
   if (decision != null) {
     rows.playersThroughCall = empty()
     rows.torsosThroughCall = empty()
-    if (out && decision < Math.min(r.frames.at(-1).t, r.nextRelease ?? Infinity)) {
-      rows.playersAfterOut = empty()
-      rows.torsosAfterOut = empty()
+    if (decision < Math.min(r.frames.at(-1).t, r.nextRelease ?? Infinity)) {
+      if (out) {
+        rows.playersAfterOut = empty()
+        rows.torsosAfterOut = empty()
+      } else {
+        rows.playersAfterSafe = empty()
+        rows.torsosAfterSafe = empty()
+      }
     }
   }
+  const afterPlayers = out ? rows.playersAfterOut : rows.playersAfterSafe
+  const afterTorsos = out ? rows.torsosAfterOut : rows.torsosAfterSafe
   let previous
   for (const f of r.frames) {
     if (f.t < r.release) continue
@@ -82,15 +92,19 @@ export function raceGaps(r, model) {
     // Each event has its own exported frame. Interior samples belong
     // to the same phase as the right endpoint, including the decision.
     const before = frame.t <= decision
-    const players = before ? rows.playersThroughCall : rows.playersAfterOut
-    const torsos = before ? rows.torsosThroughCall : rows.torsosAfterOut
+    const players = before ? rows.playersThroughCall : afterPlayers
+    const torsos = before ? rows.torsosThroughCall : afterTorsos
     const reaching = rows.forearm && frame.t <= until
-    if (!players && !reaching) break
+    if (!players && !reaching && !rows.runnerArms) break
     for (const role of ['receiver', 'runner']) model[role].move(frame[role])
     for (const p of all) {
       p.travel = previous == null ? 0 : Math.max(p.prevA.distanceTo(p.a), p.prevB.distanceTo(p.b))
       // Sphere about the first endpoint covering this entire interval.
       p.reach = p.radius + p.a.distanceTo(p.b) + p.travel
+    }
+    if (rows.runnerArms) {
+      if (frame.tick) rows.runnerArms.ticks++
+      for (const a of pumping) for (const b of rising) check(rows.runnerArms, a, b, frame, previous)
     }
     if (reaching) {
       if (frame.tick) rows.forearm.ticks++
@@ -111,6 +125,16 @@ export function raceGaps(r, model) {
       p.prevB.copy(p.b)
     }
     previous = frame.t
+  }
+  // Classify by the bounce the ball actually took. A catch can hide
+  // an arm passing through the leg well before the ball hits dirt.
+  if (r.hop != null && rows.forearm) {
+    const caught = r.control != null
+    const { worst } = rows.forearm
+    rows.forearmOnHop = {
+      ...rows.forearm, hop: r.hop, caught,
+      caughtWithOverlap: caught && !!worst, peakBeforeHop: worst?.t < r.hop,
+    }
   }
   return rows
 }
@@ -136,12 +160,18 @@ function report(files) {
         total.ticks += row.ticks
         total.overlapTicks += row.overlapTicks
         if (row.overlapTicks) total.playsOnTicks++
+        if (row.hop != null) {
+          total.catches = (total.catches ?? 0) + Number(row.caught)
+          total.catchesWithOverlap = (total.catchesWithOverlap ?? 0) + Number(row.caughtWithOverlap)
+          total.peakBeforeHop = (total.peakBeforeHop ?? 0) + Number(row.peakBeforeHop)
+        }
         if (!row.worst) continue
         const { t, depth, parts } = row.worst
         total.overlapPlays++
         if (depth > 0.05) total.over5cm++
         total.worst.push({
           game: seed, pitch: r.pitch + 1, parts, t: +t.toFixed(6), depthMm: +(depth * 1000).toFixed(3),
+          ...(row.hop == null ? {} : { msFromHop: +((t - row.hop) * 1000).toFixed(3), caught: row.caught }),
         })
         total.worst.sort((a, b) => b.depthMm - a.depthMm)
         total.worst.length = Math.min(5, total.worst.length)

@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { raceGaps } from './first-base-gaps.js'
 
-// Synthetic vertical segments. Only the first baseman's glove forearm
-// and the runner's torso move. The two legs can overlap the same arm.
+// Synthetic vertical segments. The runner's torso and forearm can move
+// independently. The first baseman's two legs can overlap the same arm.
 function measure(frames, events) {
-  const runner = { throws: 'Left', capsules: [['Torso', 0.18]] }
+  const runner = { throws: 'Left', capsules: [['Torso', 0.18], ['Thigh', 0.08], ['Forearm', 0.04]] }
   const receiver = { throws: 'Right', capsules: [['Torso', 0.13], ['Thigh', 0.07], ['Thigh', 0.08],
     ['Forearm', 0.1], ['Forearm', 0.04]] }
   function body(player) {
@@ -20,8 +20,8 @@ function measure(frames, events) {
   }
   return raceGaps({
     runner, receiver, release: 0, ...events,
-    frames: frames.map(([t, x, arm, tick = true]) =>
-      ({ t, tick, runner: [x], receiver: [0, 4, 4, 4, arm] })),
+    frames: frames.map(([t, x, arm, tick = true, swing = 8]) =>
+      ({ t, tick, runner: [x, 7, swing], receiver: [0, 4, 4, 4, arm] })),
   }, { runner: body(runner), receiver: body(receiver) })
 }
 
@@ -56,4 +56,28 @@ test('the deciding tick belongs to the race and a later throw ends the check', (
   assert.equal(rows.playersAfterOut.ticks, 1)
   assert.equal(rows.playersAfterOut.overlapTicks, 0)
   assert.equal(rows.playersAfterOut.worst.t, 0.025)
+})
+
+test('a hop can end in a catch even when the arm crossed a leg before the bounce', () => {
+  const frames = [[0, 1, 3], [0.01, 1, 5], [0.02, 1, 5]]
+  const caught = measure(frames, { hop: 0.01, control: 0.02 }).forearmOnHop
+  assert.equal(caught.overlapTicks, 0)
+  assert.equal(caught.peakBeforeHop, true)
+  assert.equal(caught.caughtWithOverlap, true)
+  const lost = measure(frames, { hop: 0, missed: 0.02 }).forearmOnHop
+  assert.equal(lost.peakBeforeHop, false)
+  assert.equal(lost.caughtWithOverlap, false)
+  assert.equal(measure(frames, { control: 0.02 }).forearmOnHop, undefined)
+})
+
+test('after a safe touch, keep a close pass and a brushing arm separate from the race', () => {
+  const rows = measure([[0, 1, 3], [0.01, 1, 3], [0.02, -1, 3, true, 7]], {
+    call: 'Safe at first', runnerTouch: 0.01, missed: 0.01,
+  })
+  assert.equal(rows.playersAfterOut, undefined)
+  assert.equal(rows.playersThroughCall.worst, undefined)
+  assert.equal(rows.torsosAfterSafe.worst.t, 0.015)
+  assert.equal(rows.playersAfterSafe.overlapTicks, 0)
+  assert.equal(rows.runnerArms.overlapTicks, 1)
+  assert.equal(rows.runnerArms.worst.depth, 0.12)
 })
