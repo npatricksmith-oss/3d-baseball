@@ -361,9 +361,9 @@ This is how it goes on those balls:
 
 1. The ball comes back to the middle. The nearer middle infielder goes for it (`Role::Chase`). The far man is told to cover second.
 2. The pitcher gets the ball at about 0.7 s. The near man is then about 7 m from second and runs toward it. The far man is about 12.5 m away.
-3. The jobs stay as they are (`cover_after_chasers` keeps “the covers already taken”). The near man stops or backs up. The far man arrives at about 2.7 s.
+3. The jobs stay as they are (`cover_after_chasers` keeps “the covers already taken”). The near man stops or backs up. The far man arrives at about 2.7 s, and by then the force is often over.
 
-Sometimes the near man does take second. That gives a comparison inside the game. The report now prints it. These are balls that the near man had gone for and that the pitcher had within 1.1 s of contact, with a runner on first only and fewer than two out:
+Sometimes the near man does take second. That gives a comparison inside the game. The report now prints it. These are balls that the near man had gone for and that the pitcher had before 1.1 s after contact (fewer than 66 ticks), with a runner on first only and fewer than two out:
 
 | Medians | Near man ended with second | Far man ended with second |
 | --- | ---: | ---: |
@@ -372,10 +372,12 @@ Sometimes the near man does take second. That gives a comparison inside the game
 | Near man from second: start, then at the gather | 8.05 m, 6.51 m | 8.02 m, 6.85 m |
 | Far man from second: start, then at the gather | 13.55 m, 12.96 m | 13.54 m, 12.91 m |
 | Pitcher gets the ball | 0.77 s | 0.70 s |
-| The man at second can take a throw | 1.70 s | 2.70 s |
+| The man at second can take a throw while the force is on | 13 of 13, at 1.70 s | 18 of 44, at 2.53 s |
 | Pitcher's caution said no | 0 | 33 |
 
-With all base states it is 19 of 25 against 13 of 73. In average-team games it is 13 of 14 against 0 of 37.
+With all base states it is 19 of 25 against 13 of 73. In average-team games it is 13 of 14 against 0 of 36.
+
+The count of 18 is not proof that the far man was too late on the others. On those 26 balls the pitcher threw to first, and that out ended the force. So the count also shows what the pitcher chose. With no end at that out, the far man got near enough to take a throw on 43 of the 44 balls, at 2.70 s (median).
 
 “Ended with second” is the man that the throw would go to in the pitcher's table. `--chances` gives the start, the place at the gather, each job with its time, and the time at second for **both** men. On 72 of the 73 balls and 24 of the 25, the same man also had the job at second at the end.
 
@@ -469,10 +471,10 @@ The 80 two-out feeds from shortstop to second baseman stay the starting group fo
 
 ### Checks and limits
 
-- All 600 exhibitions (160,639 pitches) and all 300 average-team games (84,146 pitches) were played again with recording and traces off, with the report at `a0a98cd9`. Every fact, event, call, log and digest was the same. The game code has not changed since. The report after the second review gives the same lines for every feed in all 900 games, and 40 exhibitions and 20 average-team games were checked again with recording and traces off.
-- The fielders' tables have 6,616 rows with a chosen play, exhibitions and average teams together. The report works out the choice from the trace and only then compares it. It gives the game's play on **6,601**. On **15** the trace cannot say. It gives another play on none. On 6,032 of the 6,601 the two-out rule made no difference. On 566 it did and a `decide` row names it. On 3 it is inferred.
+- All 600 exhibitions (160,639 pitches) and all 300 average-team games (84,146 pitches) were played again with recording and traces off, with the report at `a0a98cd9`. Every fact, event, call, log and digest was the same. The game code has not changed since. The present report gives the same lines for every feed in all 900 games, and 40 exhibitions and 20 average-team games were checked again with recording and traces off.
+- The fielders' tables have 6,616 rows with a chosen play, exhibitions and average teams together. The report works out the choice from the trace and only then compares it. It gives the game's play on **6,601**. On **15** it is unresolved. It gives another play on none. On 6,032 of the 6,601 the two-out rule made no difference. On 566 it did and a `decide` row names it. On 3 it is inferred.
 - **How strong is that?** On a `decide` row the settled base comes from the game's own record, so it is not an independent check. But the rule can also be worked out without that name on 856 of the 957 such rows. It gives the named base on all 856. On the other 101 a soft toss can change the sum, and the trace does not hold its cost.
-- Nineteen [tests](../sim/crates/bb_game/tests/second_base_chances.rs) cover the labels, with controlled inputs. One plays three games with and without the traces.
+- Twenty-four [tests](../sim/crates/bb_game/tests/second_base_chances.rs) cover the labels, with controlled inputs. One plays three games with and without the traces. Another follows the force through the rules in three games and checks what ended it each time.
 - The tables at the moment he gets the ball come from a changed copy that only writes more lines. It is not in this branch. Each ball ended the same way as in the real game.
 - MLB counts are from [Retrosheet](https://www.retrosheet.org/game.htm) play files ([Chadwick copy](https://github.com/chadwickbureau/retrosheet)) with the repository's [parser](../analysis/retrosheet/runners_on_bip.py). The information used here was obtained free of charge from and is copyrighted by Retrosheet. The cover man on the 396 pitcher balls is from the [MLB Stats API](https://statsapi.mlb.com/api/v1/schedule?sportId=1&season=2026&gameType=R).
 
@@ -498,15 +500,30 @@ In the average-team games one label changed. A second baseman ran for second and
 
 | | Before | After |
 | --- | ---: | ---: |
-| Two-out rule changed the play, 600 exhibitions | 4 to first, 195 to second | 4 and **194** with a row that names it, **11 unknown** |
-| The same, 300 average-team games | 0 and 87 | 0 and **83** with a row, **3 inferred**, **2 unknown** |
-| Rows where the report gives the game's play | 6,616 of 6,616, fitted | **6,601** worked out first, **15 unknown** |
+| Two-out rule changed the play, 600 exhibitions | 4 to first, 195 to second | 4 and **194** with a row that names it, **11 unresolved** |
+| The same, 300 average-team games | 0 and 87 | 0 and **83** with a row, **3 inferred**, **2 unresolved** |
+| Rows where the report gives the game's play | 6,616 of 6,616, fitted | **6,601** worked out first, **15 unresolved** |
 | More than 0.02 s to wait for the cover man | 187 | **189** |
 | Throws in the 95–99% group, commits and lets go | 337 and 412 | **349 and 419** |
 | Average teams, far man covers for the pitcher | 0 of 36 | 0 of **37** |
 | Balls with a cover man but no throw for this force | 7 in 900 games | **0** |
 
 No other count in this study moved. The feeds, the outs and the reasons he passed up second are the same.
+
+**The third review.** [Codex's review](https://github.com/npatricksmith-oss/3d-baseball/pull/1134#issuecomment-8288994774) of `37a4bf65` found two wrong labels. Both were real.
+
+- **The 1.1 s line.** 66 ticks are 1.1 s, but the difference of the two clock times was 1.0999999999999994. So a ball on the line counted as “before 1.1 s”. The report now counts ticks.
+- **The end of the force.** When the batter is out first, the runner from first is forced no more. The report looked only at the runner. It now reads the force from the rules after each fact, in order. Within a tick, the man with the ball tags and throws before the runners move.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Average teams, far man covers for the pitcher | 0 of 37 | 0 of **36** |
+| Exhibitions, far man can take a throw while the force is on, same kind of ball | 43 of 44 | **18** of 44 |
+| Average teams, the same | 37 of 37 | **6** of 36 |
+| Balls with a new label, 900 games | | **4** of 5,714 |
+| Average teams, throws to second for the force, no bunts | 731 | **730** |
+
+The four balls are exhibitions 113 (pitch 92), 286 (383) and 503 (130), and average-team game 62 (230). On each one the force was already over. In the last one the catcher had tagged the batter out and then threw to second. That throw was not for the force. No rate of forces, outs or reasons in this study moved.
 
 ## Run it again
 
