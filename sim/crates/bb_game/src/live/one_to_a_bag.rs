@@ -44,7 +44,7 @@ impl Sim<'_> {
 
     /// How much sooner fielder `j` is on base `b` than fielder `i`, s, as both work it out from
     /// where they are and how they move.
-    fn sooner_there(&self, j: usize, i: usize, b: u8) -> f64 {
+    pub(super) fn sooner_there(&self, j: usize, i: usize, b: u8) -> f64 {
         let there = |k: usize| self.cover_reach(k, b, self.t, RECEIVE_REACH).0;
         there(i) - there(j)
     }

@@ -61,6 +61,7 @@ mod round_path;
 mod rounding;
 mod rundown_behind;
 mod run_from_third;
+mod second_hand_over;
 mod short_of_first;
 mod step_to_cut;
 mod sun_glare;
@@ -10443,9 +10444,12 @@ impl<'a> Sim<'a> {
         let two_to_second = o == 3 && relay(2) && (relay(5) || (ss_busy && out_of_infield)) && matches!(self.f[3].role, Role::Idle | Role::Backup | Role::Cover(1));
         // Reserve kept non-chasing covers first so base 1's fallback never steals Cover(2).
         let mut filled = [false; 5];
+        let keeps_second = self.keeps_second(o);
         for base in 1..=4u8 {
             let cands: Vec<usize> = order.iter().filter(|e| e.0 == base).flat_map(|e| e.1.iter().copied()).collect();
-            let rank = |i: usize| cands.iter().position(|&c| c == i).unwrap_or(cands.len());
+            // With both middle infielders on their way to second and the ball in a teammate's
+            // glove, the one who is there first keeps it (`second_hand_over.rs`).
+            let rank = |i: usize| if base == 2 && keeps_second == Some(i) { 0 } else { cands.iter().position(|&c| c == i).map_or(cands.len() + 1, |p| p + 1) };
             // On a deep ball by the convention, a corner man not counted out on a cutoff is back at
             // his base, whatever he was last known doing (out on a single's cutoff home): the
             // standard assignment gives it to him (`deep_cut_by_convention`).
@@ -16538,6 +16542,7 @@ impl<'a> Sim<'a> {
             "recall" => self.recall(),
             "expire_peels" => self.expire_peels(),
             "chasers_see_the_ball_secured" => self.chasers_see_the_ball_secured(),
+            "nearer_man_takes_second" => self.nearer_man_takes_second(),
             "outfielders_give_way" => self.outfielders_give_way(),
             "holder_act" => self.holder_act(),
             "heed_requests" => self.heed_requests(),
@@ -16683,6 +16688,9 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
             #[cfg(test)]
             iso_check(&sim, "chasers_see_the_ball_secured");
             sim.chasers_see_the_ball_secured();
+            #[cfg(test)]
+            iso_check(&sim, "nearer_man_takes_second");
+            sim.nearer_man_takes_second();
             #[cfg(test)]
             iso_check(&sim, "outfielders_give_way");
             sim.outfielders_give_way();
@@ -16964,6 +16972,7 @@ mod tests {
     mod roll_edge_tests;
     mod rounding_tests;
     mod rundown_behind_tests;
+    mod second_hand_over_tests;
     mod short_of_first_tests;
     mod shuffle_stop_tests;
     mod step_to_cut_tests;
