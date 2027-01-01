@@ -24,7 +24,7 @@ function game(seed) {
 }
 
 test('actual games retain exact contacts, clearances and discontinuities in both viewers', t => {
-  let attempts = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
+  let attempts = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
   const kinds = new Set()
   const world = new Group(), base = new Mesh(), ball = new Mesh()
   const original = ball.geometry
@@ -66,7 +66,24 @@ test('actual games retain exact contacts, clearances and discontinuities in both
         assert.deepEqual(m.ball, physicalAt(blind, at).ball)
         assert.deepEqual([...f.ball], m.physical.frame.ball)
         assert.deepEqual([...f.glove], m.physical.frame.pocket)
-        for (const view of ['side', 'feet', 'mitt']) assert.ok(inspectionCamera(m.physical, view))
+        for (const view of ['feet', 'mitt']) assert.ok(inspectionCamera(m.physical, view))
+        const side = inspectionCamera(m.physical, 'side')
+        const infield = inspectionCamera(m.physical, 'infield')
+        assert.deepEqual(side.target, infield.target)
+        assert.ok(side.position.x > side.target.x && infield.position.x < infield.target.x)
+      }
+      if (r.hop != null) {
+        hops++
+        assert.ok(r.events.some(([at, name]) => at === r.hop && name === 'Ball bounces'), label)
+        const knots = r.flight.filter(k => k[0] === r.hop)
+        assert.ok(knots.length >= 2, label)
+        const atDirt = new Vector3(...knots[0][1])
+        assert.ok(atDirt.distanceTo(new Vector3(...knots[1][1])) < 1e-7, label)
+        assert.ok(knots[0][2][2] < 0 && knots[1][2][2] > 0, label)
+        assert.ok(atDirt.distanceTo(new Vector3(...physicalAt(blind, r.hop).frame.ball)) < 1e-7, label)
+        const flight = r.flight.filter(k => k !== knots[0])
+        assert.equal(evidence({ ...raw, physicalFirst: { ...r, flight } }), null)
+        if (r.hit) assert.ok(r.hop <= r.hit.t, label)
       }
       if (r.hit) {
         kinds.add(r.hit.kind)
@@ -159,6 +176,6 @@ test('actual games retain exact contacts, clearances and discontinuities in both
       }
     }
   }
-  t.diagnostic(JSON.stringify({ attempts, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
+  t.diagnostic(JSON.stringify({ attempts, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
   assert.ok(attempts && events && probes && flightChecks && touches && clear)
 })

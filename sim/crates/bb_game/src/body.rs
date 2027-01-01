@@ -190,7 +190,7 @@ impl Skeleton {
     ) -> Option<Pose> {
         let h = self.height;
         let y = self.lateral();
-        let tilt = lean.clamp(0.0, geometry::LEAN_DEG * DEG);
+        let tilt = lean.clamp(-geometry::LEAN_DEG * DEG, geometry::LEAN_DEG * DEG);
         // Pitch the trunk toward the thrower before leaning sideways.
         // Rotate both axes together so shoulder spacing stays constant.
         let pitch = forward.clamp(0.0, geometry::PITCH_DEG * DEG);

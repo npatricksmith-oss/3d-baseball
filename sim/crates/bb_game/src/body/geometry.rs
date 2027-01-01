@@ -26,7 +26,8 @@ pub const HEAD_OFFSET: f64 = 0.075;
 pub const ELBOW_DEG: [f64; 2] = [4., 145.];
 pub const KNEE_DEG: [f64; 2] = [5., 135.];
 pub const LEAN_DEG: f64 = 30.;
-pub const PITCH_DEG: f64 = 25.;
+/// Maximum inclination of the whole trunk, including hip flexion on a scoop [E].
+pub const PITCH_DEG: f64 = 55.;
 pub const WRIST_DEG: f64 = 105.;
 pub const WRIST_TO_POCKET: f64 = 0.105;
 pub const POCKET: f64 = 0.06;

@@ -89,6 +89,7 @@ pub fn recording(step: &PitchStep) -> Option<Value> {
         ));
     }
     for (t, label) in [
+        (race.hop, "Ball bounces"),
         (race.control, "Control"),
         (race.receiver_touch, "Held touch"),
         (race.runner_touch, "Runner touches first"),
@@ -163,7 +164,7 @@ pub fn recording(step: &PitchStep) -> Option<Value> {
     Some(
         json!({"version":1,"geometry":geometry::spec(track.ball_radius),"origin":track.origin.to_array(),
         "receiver":profile(track.receiver),"runner":profile(track.runner),"thrower":thrower,"pitch":step.play,
-        "release":release,"nextRelease":next,"hit":hit,"control":race.control,
+        "release":release,"nextRelease":next,"hit":hit,"hop":race.hop,"control":race.control,
         "receiverTouch":race.receiver_touch,"runnerTouch":race.runner_touch,"tag":race.tag,"missed":race.missed,
         "recovery":race.recovery,"call":call,"flight":flight,"events":events,"frames":frames}),
     )

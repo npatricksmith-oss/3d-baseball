@@ -10625,7 +10625,13 @@ impl<'a> Sim<'a> {
                 }
             };
         }
-        for fd in self.f.iter_mut() {
+        let jumping = self.bodies.as_ref().is_some_and(|pair| pair.jump.is_some());
+        for (i, fd) in self.f.iter_mut().enumerate() {
+            // A two-foot jump starts at rest. No horizontal acceleration
+            // until the receiver has absorbed the landing.
+            if i == 2 && jumping {
+                continue;
+            }
             if fd.dove && t >= fd.ready_at {
                 fd.dove = false; // recovered
             }
@@ -11482,6 +11488,7 @@ impl<'a> Sim<'a> {
                 }
             }
         }
+        let first_read = self.first_base_read();
         let Ball::Thrown {
             catch_at,
             read_at,
@@ -11497,7 +11504,7 @@ impl<'a> Sim<'a> {
         let distance = |p: &Vec3| m::hypot(p.x - bag.x, p.y - bag.y);
         // Holding the bag for a force at first, he goes by where it passes the bag, and watches
         // it all the way.
-        if let Some(read) = self.first_base_read() {
+        if let Some(read) = first_read {
             first_base_trace::estimated(self, &read);
             if *receiver == 2
                 && let Some(pair) = &mut self.bodies

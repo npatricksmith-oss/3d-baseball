@@ -10,6 +10,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Evidence {
     pub ordinal: usize,
+    /// First dirt contact if the receiver continued playing the hop.
+    pub hop: Option<f64>,
     pub hit: Option<Hit>,
     /// First control from this pocket entry, distinct from any subsequent pickup.
     pub control: Option<f64>,
@@ -36,6 +38,8 @@ pub(super) struct Race {
     release: f64,
     pickup_after: f64,
     phase: Phase,
+    /// Recent perceived positions, only for the current uninterrupted flight.
+    pub(super) looks: std::collections::VecDeque<(f64, BallState)>,
     runner_on: bool,
     follow_runner: bool,
 }
@@ -45,6 +49,7 @@ pub(super) struct Race {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Action {
     Arrive,
+    Ground,
     Contact,
     EndFlight,
     Secure,
@@ -59,6 +64,7 @@ impl Race {
             evidence: Evidence {
                 ordinal: 1,
                 hit: None,
+                hop: None,
                 control: None,
                 receiver_touch: None,
                 runner_touch: None,
@@ -67,6 +73,7 @@ impl Race {
                 recovery: None,
             },
             phase: Phase::Air,
+            looks: Default::default(),
             pickup_after: release,
             release,
             runner_on: false,
@@ -306,6 +313,36 @@ impl Sim<'_> {
         }
     }
 
+    /// Keep a short hop in the same attempt. Use the actual surface at
+    /// impact, including the same keyed roughness as a loose ball. Rolls,
+    /// long skips and second bounces go to the usual loose-ball model.
+    fn first_hop(&self, s: BallState, at: f64) -> Option<Trajectory> {
+        use bb_physics::ground::{ROLL_VZ, bounce_on, grade_at};
+        let to = (base_pos(1) - s.r).reject(Vec3::Z);
+        if to.norm() > bag_throw::HOP_M || to.dot(s.v) <= 0. {
+            return None;
+        }
+        let field = self.inp.field;
+        let surf = field.surface_at(s.r.x, s.r.y);
+        let mut random = rng(
+            self.inp.seed,
+            self.inp.play,
+            0x0200,
+            Purpose::SurfaceBounce,
+            self.bounce_k,
+        );
+        let tilt = (
+            surf.roughness * random.truncated_normal(4.),
+            surf.roughness * random.truncated_normal(4.),
+        );
+        let grade = grade_at(field, s);
+        let up = bounce_on(self.inp.env, s, &surf, tilt, grade);
+        if up.v.z - grade.dot(up.v) < ROLL_VZ {
+            return None;
+        }
+        Some(fly_throw_in(self.inp.env, field, up, at, 15.))
+    }
+
     /// Integrate contacts over the elapsed tick, then expose exactly this
     /// state to the recorder. Recording and the legacy call never steer it.
     pub(super) fn resolve_first(
@@ -340,14 +377,44 @@ impl Sim<'_> {
             race.shoe_changes(a, b, runner, &mut actions);
         }
         let mut incoming = None;
-
+        let mut ground = None;
         if race.phase == Phase::Air
             && let Ball::Thrown { path, .. } = &self.ball
         {
             incoming = contact::sweep(a, b, path, origin, self.inp.env.ball.radius);
+            let end = *path.last();
+            if incoming.is_none()
+                && end.t <= b.t
+                && race.evidence.hop.is_none()
+                && path.stop == Some(0)
+                && let Some(hop) = self.first_hop(end.s, end.t)
+            {
+                ground = Some(end.s.r);
+                actions.push((end.t, Action::Ground));
+                race.evidence.hop = Some(end.t);
+                race.looks.clear();
+                self.bounce_k += 1;
+                // Sweep each side of the impulse separately, even if
+                // dirt and leather touch the ball in the same body tick.
+                incoming = contact::sweep(a, b, &hop, origin, self.inp.env.ball.radius);
+                if self.inp.record
+                    && let Some(pair) = self.bodies.as_mut()
+                {
+                    pair.track.flight.extend_from_slice(&hop.knots);
+                }
+                let Ball::Thrown { path, .. } = &mut self.ball else {
+                    unreachable!()
+                };
+                // Keep both velocities at the bounce and the original
+                // release for the receiver's elapsed observation time.
+                path.knots.extend(hop.knots);
+                path.stop = hop.stop;
+            }
             if let Some(h) = incoming {
                 actions.push((h.t, Action::Contact));
-            } else if path.last().t <= b.t {
+            } else if let Ball::Thrown { path, .. } = &self.ball
+                && path.last().t <= b.t
+            {
                 actions.push((path.last().t, Action::EndFlight));
             }
         }
@@ -394,6 +461,13 @@ impl Sim<'_> {
                         t,
                         agent: runner.id,
                         base: 1,
+                    });
+                }
+                Action::Ground => {
+                    let p = ground.unwrap();
+                    self.emit(Input::BallTouched {
+                        t,
+                        what: Touch::Ground { x: p.x, y: p.y },
                     });
                 }
                 Action::Contact => self.meet_throw(&mut race, incoming.unwrap(), a, b),

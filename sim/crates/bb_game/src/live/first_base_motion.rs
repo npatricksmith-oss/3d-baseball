@@ -12,9 +12,9 @@ pub use crate::body::receiver::Aim;
 use crate::body::{
     Pose, Skeleton, geometry,
     locomotion::{Locomotion, Stance},
-    receiver::Reach,
+    receiver::{Jump, Reach},
 };
-use bb_math::Vec3;
+use bb_math::{Vec3, units::G};
 use bb_observe::Hand;
 use bb_rules::AgentId;
 
@@ -35,6 +35,7 @@ pub struct Look {
     /// The player's weighted estimate at the bag, before motor error.
     pub estimate: Vec3,
     pub aim: Aim,
+    pub seconds_to_mitt: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -87,6 +88,7 @@ pub(super) struct Pair {
     runner: Locomotion,
     body: Skeleton,
     reach: Reach,
+    pub(super) jump: Option<Jump>,
     seed: u64,
     play: u32,
     placement: Option<(usize, (f64, f64))>,
@@ -139,6 +141,7 @@ impl Pair {
             fielder: Locomotion::new(body, fd.pos - origin, -fd.pos),
             runner: Locomotion::new(running, sim.runner_pos(batter) - origin, geometry::BAG_AXIS),
             reach: Reach::default(),
+            jump: None,
             seed: sim.inp.seed,
             play: sim.inp.play,
             placement: None,
@@ -157,8 +160,34 @@ impl Pair {
         // The arm solver may fall short. Never move the ball to this point.
         let offset = (fd.pos - self.track.origin - estimate).dot(across);
         let (step, depth) = self.body.receive_plan(estimate, across);
+        // A ball about to strike the dirt at the usual reach is
+        // difficult to pick. Meet it sooner, or let it come up to him.
+        let depth = if let Some((landing, _)) = read.bounce {
+            let to_hop = (landing - fd.pos + self.track.origin).dot(across);
+            let h = fd.a.height;
+            if to_hop < 0.32 * h {
+                0.39 * h
+            } else {
+                0.26 * h
+            }
+        } else {
+            depth
+        };
         let ahead = (offset + depth).max(0.);
-        let intercept = estimate + face * (ahead / face.dot(across).max(0.5));
+        let mut intercept = estimate + face * (ahead / face.dot(across).max(0.5));
+        let mut face = face;
+        if let Some((landing, up)) = read.bounce {
+            let distance = (landing - intercept).dot(across);
+            if distance > 0. {
+                let dt = distance / (-up.dot(across)).max(1.);
+                // See the ball up on the hop [E]. The feet are still
+                // travelling to his read of the incoming line.
+                intercept.z = landing.z + dt * (up.z - 0.5 * G * dt);
+                face = -(up - Vec3::Z * (G * dt)).normalized();
+            }
+        }
+        // Set the bottom of the open mitt near the dirt.
+        intercept.z = intercept.z.max(geometry::RIM);
         // One keyed placement per throw, held across all revisions of the
         // estimate. A new look never rolls a new pair of motor errors.
         let (ex, ez) = match self.placement {
@@ -177,6 +206,7 @@ impl Pair {
             ordinal,
             estimate,
             aim: Aim { target, face },
+            seconds_to_mitt: read.seconds_to_bag - ahead / (-read.velocity.dot(across)).max(1.),
         });
         self.track.reads += 1;
         self.track.origin + step
@@ -258,7 +288,30 @@ impl Sim<'_> {
         pair.runner.set_stride_target(
             (r.s < super::BASE_L && !r.out).then_some(geometry::BAG_AXIS.cross(Vec3::Z) * 0.11),
         );
-        let receiver = pair.fielder.advance(dt, receiver_root, fd.vel, facing);
+        let planted = if pair.jump.is_some() {
+            pair.fielder.stance()
+        } else {
+            pair.fielder.advance(dt, receiver_root, fd.vel, facing)
+        };
+        if pair.jump.is_none()
+            && self.race.is_some()
+            && fd.vel == Vec3::ZERO
+            && let Some(read) = steering
+        {
+            pair.jump = Jump::plan(
+                &pair.body,
+                planted,
+                read.aim.target.z,
+                read.seconds_to_mitt - dt,
+                t,
+            );
+        }
+        let receiver = if let Some(stance) = pair.jump.and_then(|jump| jump.stance(t)) {
+            stance
+        } else {
+            pair.jump = None;
+            planted
+        };
         let runner = pair
             .runner
             .advance(dt, runner_root, runner_velocity, runner_velocity);

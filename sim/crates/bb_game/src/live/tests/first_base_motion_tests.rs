@@ -131,11 +131,24 @@ fn approach(record: bool, change_future: bool, hands: f64, reaction: f64) -> Vec
     let mut sim = new_sim(&inp, &mut st);
     let bag = base_pos(1);
     sim.t = 2.5;
-    held_at(&mut sim, 5, bag - Vec3::X * 30.);
+    sim.physical_first_base = true;
+    sim.emit(Input::BallTouched {
+        t: 1.,
+        what: Touch::Ground { x: 0., y: 30. },
+    });
+    let from = bag - Vec3::X * 30.;
+    held_at(&mut sim, 5, from);
+    sim.emit(Input::GloveSecured {
+        t: 1.9,
+        fielder: sim.f[5].id,
+        x: from.x,
+        y: from.y,
+    });
     sim.f[2].pos = bag;
     sim.r[0].s = BASE_L - 12.;
     sim.bodies = Pair::start(&sim);
     sim.throw_to(5, bag, 1, 2, false, 1.);
+    assert!(sim.physical_flight());
     if change_future && let Ball::Thrown { path, .. } = &mut sim.ball {
         let mut changed = false;
         for knot in &mut path.knots {

@@ -325,7 +325,9 @@ fn a_ground_contact_is_sent_before_the_runner_sample_on_the_same_tick() {
         false,
     );
     let b = tick(&mut sim, a, DT, |_| {});
-    let landing = sim.race.as_ref().unwrap().evidence.missed.unwrap();
+    let evidence = sim.race.as_ref().unwrap().evidence;
+    let landing = evidence.hop.unwrap();
+    assert!(evidence.missed.is_none() && evidence.control.is_none());
     assert!(landing > a.t && landing < b.t);
     assert!(!b.held && !sim.r[0].out);
     assert!(sim.out.scorer_muffs.is_empty());
@@ -340,6 +342,88 @@ fn a_ground_contact_is_sent_before_the_runner_sample_on_the_same_tick() {
             .events
             .iter()
             .any(|ev| matches!(ev, Event::RulesWarning { .. }))
+    );
+}
+
+#[test]
+fn a_short_hop_can_enter_the_mitt_on_the_same_tick_and_still_needs_closure() {
+    use crate::body::{
+        Skeleton,
+        locomotion::Locomotion,
+        receiver::{Aim, Reach},
+    };
+    let fx = fixture(&[]);
+    let mut inp = input(&fx, vec![d24_batter(&fx)]);
+    inp.record = true;
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    let mut a = receive(&mut sim, 0.);
+    let profile = sim.bodies.as_ref().unwrap().track.receiver;
+    let body = Skeleton::new(profile.height, profile.arm_scale, profile.throws).unwrap();
+    let mut feet = Locomotion::new(body, Vec3::ZERO, -Vec3::X);
+    let mut reach = Reach::default();
+    let target = -Vec3::X * 0.52 + body.lateral() * 0.20 + Vec3::Z * geometry::RIM;
+    feet.set_reach_target(Some(target));
+    for _ in 0..60 {
+        a.receiver = feet.advance(DT, Vec3::ZERO, Vec3::ZERO, -Vec3::X);
+        (a.receiver_pose, a.glove_normal) = reach
+            .advance(
+                &body,
+                a.receiver,
+                Some(Aim {
+                    target,
+                    face: -Vec3::X,
+                }),
+                DT,
+            )
+            .unzip();
+    }
+    let bag = base_pos(1);
+    let mitt = a.receiver_pose.unwrap().pocket;
+    let start = BallState {
+        r: bag + Vec3::new(mitt.x - 0.22, mitt.y, 0.045),
+        v: Vec3::new(32., 0., -18.),
+        w: Vec3::ZERO,
+    };
+    sim.launch_throw(start, bag, 1, 2, false);
+    let Ball::Thrown { path, .. } = &sim.ball else {
+        unreachable!()
+    };
+    sim.bodies
+        .as_mut()
+        .unwrap()
+        .track
+        .flight
+        .clone_from(&path.knots);
+    let b = tick(&mut sim, a, DT, |_| {});
+    let race = sim.race.as_ref().unwrap().evidence;
+    let hop = race.hop.unwrap();
+    let hit = race
+        .hit
+        .unwrap_or_else(|| panic!("miss at {mitt:?}, ball at {:?}", b.ball));
+    assert_eq!(hit.kind, Kind::Pocket);
+    assert!(a.t < hop && hop < hit.t && hit.t < b.t);
+    assert!(b.in_pocket && !b.held && race.control.is_none());
+    let knots: Vec<_> = sim
+        .bodies
+        .as_ref()
+        .unwrap()
+        .track
+        .flight
+        .iter()
+        .filter(|k| k.t == hop)
+        .collect();
+    assert_eq!(knots.len(), 2);
+    // Ground time is a numerical root. The rebound starts exactly one
+    // radius above the dirt. Use the same tolerance as the mesh test.
+    assert!((knots[0].s.r - knots[1].s.r).norm() < 1e-7);
+    assert!(knots[0].s.v.z < 0. && knots[1].s.v.z > 0.);
+    let c = tick(&mut sim, b, DT, |_| {});
+    let d = tick(&mut sim, c, DT, |_| {});
+    assert!(d.held);
+    assert_eq!(
+        sim.race.as_ref().unwrap().evidence.control,
+        Some(hit.t + CLOSE_S)
     );
 }
 

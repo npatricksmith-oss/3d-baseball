@@ -17,7 +17,7 @@ pub(crate) const JUMP_CATCH_Z: f64 = 2.75;
 /// spare for his misread [E].
 const OFF_BAG_REACH: f64 = 0.7;
 /// A throw that comes down farther than this from the bag he goes to meet, m [E].
-const HOP_M: f64 = 6.0;
+pub(super) const HOP_M: f64 = 6.0;
 /// ... or, a long throw for a tag, which is meant to come in on a hop, farther than this, m [E].
 const LONG_HOP_M: f64 = 15.0;
 /// ... and so he does one that is slower than this off the ground, m/s [E].
@@ -44,6 +44,10 @@ pub(super) struct BagRead {
     pub z: f64,
     /// Predicted velocity at first, from his noisy observation and expected spin.
     pub velocity: Vec3,
+    /// Predicted point and outgoing velocity on the dirt. The player
+    /// cannot see the actual slope error in a future rebound.
+    pub bounce: Option<(Vec3, Vec3)>,
+    pub seconds_to_bag: f64,
 }
 
 /// The first baseman's mitt is longer than an infielder's glove: 12.5 to 13 in. against 11.25 to
@@ -83,7 +87,7 @@ pub(crate) fn glove_on_throw(hands: f64, view: f64, side: f64, r: &mut KeyedRng)
 
 impl Sim<'_> {
     /// The read of the man who holds first for a force, once he has seen the throw's way.
-    pub(super) fn first_base_read(&self) -> Option<BagRead> {
+    pub(super) fn first_base_read(&mut self) -> Option<BagRead> {
         let Ball::Thrown {
             path,
             read_err,
@@ -99,8 +103,32 @@ impl Sim<'_> {
         if self.t < hand.t + self.f[*receiver].a.reaction || !self.wants_bag_stretch(1) {
             return None;
         }
-        let (seen, errors) = self.throw_look(*receiver, *read_err, hand.t);
-        Some(self.bag_read(base_pos(1), hand.s.r, seen, errors))
+        let from = hand.s.r;
+        let ((p, mut v), (sp, mut sv)) = self.throw_look(*receiver, *read_err, hand.t);
+        if self.physical_flight() {
+            // Compare the last tenth of a second of noisy positions to
+            // the flight the player expected from his earlier look. A
+            // consistent miss in direction shows up as drift [E].
+            let w = self.expected_spin(v);
+            let reads = &mut self.race.as_mut().unwrap().looks;
+            while reads.front().is_some_and(|(t, _)| self.t - t > 0.10 + 1e-9) {
+                reads.pop_front();
+            }
+            reads.push_back((self.t, BallState { r: p, v, w }));
+            let (at, earlier) = reads[0];
+            let age = self.t - at;
+            if age >= 0.05 {
+                let projected = fly_throw(self.inp.env, earlier, at, age + 0.01);
+                if projected.last().t >= self.t {
+                    let (expected, velocity) = projected.at(self.t);
+                    let tracked = velocity + (p - expected) / age;
+                    let gain = (age / 0.10).min(1.) * 0.85;
+                    v = v.lerp(tracked, gain);
+                    sv = m::hypot((1. - gain) * sv, gain * sp / age);
+                }
+            }
+        }
+        Some(self.bag_read(base_pos(1), from, (p, v), (sp, sv)))
     }
 
     /// Where the man at `bag` believes the throw he sees at `p`, moving at `v`, will pass it.
@@ -134,10 +162,35 @@ impl Sim<'_> {
             along / vh + 0.5,
         );
         let at = pred.knots.iter().find(|k| (k.s.r - r).dot(u) >= along);
-        let z = at.map_or(0.0, |k| k.s.r.z);
+        // The legacy reach check takes the first sample beyond the
+        // bag. For the moving mitt use the plane itself. On a descending
+        // throw a full physics step can amount to several cm of height.
+        let mut z = at.map_or(0., |k| k.s.r.z);
+        let mut velocity = at.map_or(v, |k| k.s.v);
+        let mut bounce = None;
+        if self.physical_flight() {
+            let k = at.unwrap_or_else(|| pred.last());
+            let past = (k.s.r - r).dot(u) - along;
+            let time = k.t - past / k.s.v.dot(u).max(1.);
+            if at.is_some() {
+                let (point, vel) = pred.at(time);
+                z = point.z;
+                velocity = vel;
+            } else if pred.stop == Some(0) {
+                // Preserve the incoming line too. The glove might meet
+                // the ball out in front, before this predicted hop.
+                velocity = k.s.v;
+                z = k.s.r.z + velocity.z * (time - k.t);
+                let surface = self.inp.field.surface_at(k.s.r.x, k.s.r.y);
+                let up = bb_physics::ground::bounce(self.inp.env, k.s, &surface, (0., 0.));
+                bounce = Some((k.s.r - bag, up.v));
+            }
+        }
         BagRead {
             side,
-            velocity: at.map_or(v, |k| k.s.v),
+            velocity,
+            bounce,
+            seconds_to_bag: along / vh,
             z: FIRST_AIM_Z + (z - FIRST_AIM_Z) * weight(HEIGHT_MISS_FRAC, 0.5 * sd),
         }
     }

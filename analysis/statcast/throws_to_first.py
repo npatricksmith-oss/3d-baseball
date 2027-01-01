@@ -113,14 +113,60 @@ def games(path):
                 }
 
 
+def physical(season, cache, paths):
+    """Bases empty, all margins. Keep late throws, misses and recoveries."""
+    mlb = [
+        (x["throw_location_code_full"][3:], x["is_hit_into_play_field_out"])
+        for _, x in throws(season, cache)
+        if int(x["runners_on_cd"]) == 0 and x["throw_pos_id"] in POSITIONS
+    ]
+    sim = []
+    seen = set()
+    for path in paths:
+        with path.open() as f:
+            for row in csv.DictReader(f):
+                key = row["seed"], row["play"]
+                if key in seen:
+                    raise ValueError(f"duplicate game and play {key}")
+                seen.add(key)
+                if int(row["pos"]) in POSITIONS:
+                    sim.append((row["kind"], int(row["out"]), int(row["control"])))
+    if not sim or not mlb:
+        raise ValueError("no comparable throws")
+
+    def rate(records, index):
+        if not records:
+            return "—"
+        n = sum(x[index] for x in records)
+        return f"{n}/{len(records)} ({100 * n / len(records):.2f}%)"
+
+    print(f"{season} regular season, bases empty, throws by 2B, 3B and SS, all margins")
+    print("Game zones approximate Statcast. Beyond is outside the comparison.")
+    print(f"{'Throws':10} {'MLB outs':>24} {'Game outs':>24} {'Game direct catches':>24}")
+    for name in ["All", *KINDS, "Beyond"]:
+        kinds = KINDS if name == "All" else [name]
+        real = [x for x in mlb if x[0] in kinds]
+        game = [x for x in sim if x[0] in kinds]
+        print(f"{name:10} {rate(real, 1):>24} {rate(game, 1):>24} {rate(game, 2):>24}")
+
+
 def main():
     ask = argparse.ArgumentParser()
     ask.add_argument("season", type=int)
     ask.add_argument("--cache", type=pathlib.Path, required=True)
     ask.add_argument("--csv", type=pathlib.Path, help="write one row for each throw here")
     ask.add_argument("--sim", type=pathlib.Path, help="the CSV of bb_game's first_throw_probe")
+    ask.add_argument(
+        "--physical", nargs="+", type=pathlib.Path,
+        help="compare bases-empty outs with one or more games --first-base-csv reports",
+    )
     args = ask.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
+    if args.physical:
+        if args.csv or args.sim:
+            ask.error("--physical uses a separate bases-empty comparison")
+        physical(args.season, args.cache, args.physical)
+        return
     found = list(rows(args.season, args.cache))
     if args.csv:
         with args.csv.open("w", newline="") as f:

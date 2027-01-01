@@ -882,7 +882,7 @@ Coordination emerges from **calls**, not a central oracle [C]:
 
 ### 5.8 First base
 
-**Direct first throws with bases empty.** The `--physical-first-base` option covers the [initial race on a fair grounded ball](first-base.md#2-let-the-attempt-change-the-game). The first baseman reads the throw, steps or crouches as needed and reaches with his mitt. The moving pocket must receive the ball and close before possession. Rust measures the cleats of both players against first and a held glove against the runner. A miss stays live.
+**Direct first throws with bases empty.** The `--physical-first-base` option covers the [initial race on a fair grounded ball](first-base.md#2-let-the-attempt-change-the-game). After reacting, the first baseman checks the throw against his last 0.10 s of observations. He can step to either side, hinge at the hips for a low throw, try to pick a short hop or jump from a standstill. He must give up his foot on the bag if he jumps. The moving pocket must receive the ball and close before possession. Rust measures the cleats of both players against first and a held glove against the runner. A miss stays live.
 
 **Current default and other situations.** The approximations below remain for games without this option and for plays outside this scope. A holder within 0.60 m of the bag’s centre can receive credit for touching it. The original overrun description in §6 refers to these plays. In a measured race, both leaving first and coming back require actual changes in shoe contact.
 

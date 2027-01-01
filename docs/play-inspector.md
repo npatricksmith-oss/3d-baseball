@@ -25,16 +25,16 @@ From the repository root, with the [Three.js dependencies](../threejs/README.md#
 
 ```sh
 cd threejs
-npm run export -- 16 --physical-first-base --whole-game
+npm run export -- 3 --physical-first-base --whole-game
 npx vite
 ```
 
-Use the printed URL. Run Vite directly after exporting because `npm run dev` regenerates the default reel. Change the seed to inspect another game. Replace `--whole-game` with `--inning 3` for a shorter file. Put the physical option after the seed and before the game selection. It selects the Step 2 rules from the first pitch. No option changes the launcher or a saved league.
+Use the printed URL. Run Vite directly after exporting because `npm run dev` regenerates the default reel. Change the seed to inspect another game. Replace `--whole-game` with `--inning 7` for a shorter file. Put the physical option after the seed and before the game selection. It selects the Step 2 rules from the first pitch. No option changes the launcher or a saved league.
 
-1. Open **Playback → Inspect first base…**. Choose an inning and pitch. The viewer pauses at the first impact, pass or release. The call starts hidden. In **Side**, green is the receiver and red is the batter-runner. This camera follows the receiver when he comes off the bag. Try **Held tag** in exhibition 0, top of the 13th, pitch 364 on this build. **Game camera** keeps the ordinary camera controls.
-2. Jump between the recorded events, including separate pocket entry, control, held touch, runner touch and tag when present. The **shoe on** and **shoe off** times bound a closed contact interval. The latter is its last touching instant. Use **−1 ms**, **+1 ms** and **Jump** to compare each side. In **Cleats** inspect the first-base edges. In **Glove** look down the recorded face normal. Try **Wireframe** to see through a player.
+1. Open **Playback → Inspect first base…**. Choose an inning and pitch. The viewer pauses at the first impact, pass or release. The call starts hidden. In **Side**, green is the receiver and red is the batter-runner. Both **Side** and **Infield** follow the receiver when he comes off the bag. **Infield** looks from the mound toward first when the receiver’s back blocks the view. Try **Held touch** in exhibition 3, bottom of the seventh, pitch 207. For a short hop and **Held tag**, export exhibition 18, bottom of the fourth, pitch 86. **Game camera** keeps the ordinary camera controls.
+2. Jump between the recorded events, including **Ball bounces** on a short hop, pocket entry, control, held touch, runner touch and tag when present. The **shoe on** and **shoe off** times bound a closed contact interval. The latter is its last touching instant. Use **−1 ms**, **+1 ms** and **Jump** to compare each side. In **Cleats** inspect the first-base edges. In **Glove** look down the recorded face normal. Try **Wireframe** to see through a player.
 3. At a paused sample the gap table identifies the player, surfaces and distances in millimetres. **Rust** comes from the recording. **Mesh** uses the transformed cleat and bag vertices, fits round surfaces to their mesh radii and measures the ball centre against the moving glove plane and centre. Plane depth is signed. A difference over 0.0001 mm is highlighted. Between samples the table clears. **Show call** reveals the recorded race result separately. Close the panel to follow the rest of the pitch.
-4. Open the same `threejs/public/replay.json` in the offline inspector for an independent view. To make a portable copy from the repository root run `python3 bin/play_inspector.py --input threejs/public/replay.json --output /tmp/game.html`. The builder retains the eligible pitches. Both readers use the same exact event samples and pitch clock. Try the [between-tick example](first-base.md#3-verify-the-live-play-and-its-recording).
+4. Open the same `threejs/public/replay.json` in the offline inspector for an independent view. To make a portable copy from the repository root run `python3 bin/play_inspector.py --input threejs/public/replay.json --output /tmp/game.html`. The builder retains the eligible pitches. Both readers use the same exact event samples and pitch clock. Try the [three examples](first-base.md#three-plays-to-watch).
 
 ## Compare a game throw
 

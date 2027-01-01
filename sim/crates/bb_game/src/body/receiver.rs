@@ -3,7 +3,10 @@
 use super::geometry::{LEAN_DEG, PITCH_DEG, WRIST_DEG};
 use super::locomotion::Stance;
 use super::{Pose, Side, Skeleton};
-use bb_math::{Vec3, m, units::DEG};
+use bb_math::{
+    Vec3, m,
+    units::{DEG, G},
+};
 
 /// Estimated maximum joint speeds [E]. A new target never resets these.
 const TRUNK_RATE: f64 = 155.0 * DEG;
@@ -111,19 +114,89 @@ impl Skeleton {
         let lateral = facing.cross(Vec3::Z) * self.side;
         let h = self.height;
         let side = estimate.dot(lateral);
-        let high = (estimate.z - 0.78 * h).max(0.);
-        let low = (0.56 * h - estimate.z).max(0.);
+        let high = (estimate.z - 0.76 * h).max(0.);
+        let low = (0.52 * h - estimate.z).max(0.);
         let arm = self.gloved_arm.max;
         let vertical = high.max(low).min(arm);
         let room = m::sqrt((arm * arm - vertical * vertical).max(0.));
         let shoulder = super::geometry::SHOULDER_HALF * h;
-        let width = 0.66 * room;
-        let reach = (shoulder + 0.10 * h + width).min(0.50 * h);
-        let backhand = (width - shoulder).max(0.);
-        let step = side - side.clamp(-backhand, reach);
-        let ahead =
-            (0.30 * h - 0.25 * vertical - 0.15 * (side - shoulder).abs()).clamp(0.17 * h, 0.30 * h);
+        // Move early enough to get the gloved shoulder behind a wide
+        // ball. Allow a lean either way, including across the body.
+        let width = 0.56 * room + 0.095 * h;
+        // With a low glove there is little arm left to spend across the
+        // body. Bring the shoulder nearer the line before bending over.
+        let sink = ((low / h - 0.15) / 0.30).clamp(0., 1.);
+        let width = width * (1. - sink) + 0.05 * h * sink;
+        let step = side - side.clamp(shoulder - width, shoulder + width);
+        let across = (side - step - shoulder).abs();
+        let ahead = (0.36 * h - 0.62 * high - 0.28 * across).clamp(0.08 * h, 0.36 * h);
+        let ahead = ahead * (1. - sink) + 0.305 * h * sink;
         (lateral * step, ahead)
+    }
+}
+
+/// A two-foot vertical jump from rest [E]. Commit to a takeoff speed
+/// from the estimated height and arrival time. Later looks can move
+/// the arm, never the apex or the landing.
+#[derive(Clone, Copy)]
+pub(crate) struct Jump {
+    feet: Stance,
+    takeoff: f64,
+    rise: f64,
+}
+
+impl Jump {
+    const LOAD: f64 = 0.18;
+
+    pub(crate) fn plan(
+        body: &Skeleton,
+        feet: Stance,
+        height: f64,
+        remaining: f64,
+        now: f64,
+    ) -> Option<Self> {
+        if !feet.left.planted || !feet.right.planted || feet.pelvis.z < 0.4 * body.height {
+            return None;
+        }
+        let shoulder = feet.pelvis.z + body.spine - super::geometry::SHOULDER_DROP * body.height;
+        let need = height - shoulder - body.gloved_arm.max;
+        if need <= 0. {
+            return None;
+        }
+        let lift = (need + 0.03 * body.height).min(0.20 * body.height);
+        let rise = m::sqrt(2. * lift / G);
+        if remaining > Self::LOAD + rise || remaining <= Self::LOAD {
+            return None;
+        }
+        Some(Self {
+            feet,
+            takeoff: now + Self::LOAD,
+            rise,
+        })
+    }
+
+    pub(crate) fn stance(self, now: f64) -> Option<Stance> {
+        let t = now - self.takeoff;
+        let after = t - 2. * self.rise;
+        if after >= Self::LOAD {
+            return None;
+        }
+        let mut feet = self.feet;
+        if t > 0. && after < 0. {
+            let z = 0.5 * G * t * (-after);
+            feet.pelvis.z += z;
+            for foot in [&mut feet.left, &mut feet.right] {
+                foot.sole.z += z;
+                foot.planted = false;
+                foot.load = 0.;
+            }
+        } else {
+            // Dip before pushing off and absorb the same vertical
+            // impulse on landing. Match vertical velocity at both ends.
+            let u = (after.max(-t) / Self::LOAD).clamp(0., 1.);
+            feet.pelvis.z -= G * self.rise * Self::LOAD * u * (1. - u).powi(2);
+        }
+        Some(feet)
     }
 }
 
@@ -154,9 +227,13 @@ impl Reach {
         } else {
             0.4
         };
-        let pitch = (0.14 + (offset.dot(forward) - 0.30) * 0.8 - (offset.z - 0.16) * 0.9)
+        // Hinge over the hips to keep the mitt ahead of a bent knee.
+        // Use height above the dirt here. Sinking the hips must not
+        // cancel the bend just as the hand is going down for the pick.
+        let pitch = (0.14 + (offset.dot(forward) - 0.30) * 0.8 + (0.64 - request.z / h) * 1.65)
             .clamp(0., PITCH_DEG * DEG);
-        let lean = (offset.dot(right) * body.side * 0.85).clamp(0., LEAN_DEG * DEG);
+        let lean = ((offset.dot(right) * body.side - super::geometry::SHOULDER_HALF) * 1.45)
+            .clamp(-LEAN_DEG * DEG, LEAN_DEG * DEG);
         let step = TRUNK_RATE * balance * dt;
         self.pitch += (pitch - self.pitch).clamp(-step, step);
         self.lean += (lean - self.lean).clamp(-step, step);
@@ -189,6 +266,19 @@ impl Reach {
         let up = (pose.neck - feet.pelvis).normalized();
         let lateral = (pose.receiving.shoulder - pose.throwing.shoulder).normalized() * body.side;
         let ahead = up.cross(lateral);
+        // Carry the bare arm low and outside the throwing shoulder.
+        // Keep this bend in the torso frame as he turns into a backhand.
+        let bare = &mut pose.throwing;
+        let outside = -lateral * body.side;
+        let rest = bare.shoulder + (outside * 0.11 + ahead * 0.06 - up * 0.25) * h;
+        (bare.elbow, bare.wrist) = body.arm.bend(bare.shoulder, rest, outside - ahead);
+        // Keep the receiving elbow behind the mitt on an overhand
+        // reach. The forearm can otherwise get to a high throw first.
+        let glove = &mut pose.receiving;
+        let pole = outside * -0.35 - Vec3::Z * 0.55 - aim.map_or(forward, |a| a.face);
+        let (elbow, pocket) = body.gloved_arm.bend(glove.shoulder, request, pole);
+        glove.elbow = elbow;
+        glove.wrist = elbow + (pocket - elbow).normalized() * body.arm.lower;
         let goal = Arm::desired(&pose, aim.map_or(forward, |a| a.face))
             .transform(|v| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up)));
         let arm = self.arm.map_or(goal, |old| old.follow(goal, dt));
@@ -207,6 +297,34 @@ mod tests {
     use super::*;
     use crate::body::locomotion::Locomotion;
     use bb_observe::Hand;
+
+    #[test]
+    fn a_jump_requires_support_and_costs_the_touch_until_landing() {
+        let body = Skeleton::new(1.9, 1., Hand::Left).unwrap();
+        let set = Locomotion::new(body, Vec3::ZERO, -Vec3::X).stance();
+        let mut moving = set;
+        moving.left.planted = false;
+        assert!(Jump::plan(&body, moving, 2.5, 0.4, 0.).is_none());
+        assert!(Jump::plan(&body, set, 1.5, 0.4, 0.).is_none());
+        assert!(Jump::plan(&body, set, 2.5, 0.1, 0.).is_none());
+        let jump = Jump::plan(&body, set, 2.5, 0.4, 0.).unwrap();
+        let top = jump.takeoff + jump.rise;
+        let apex = jump.stance(top).unwrap();
+        let landed = jump.stance(top + jump.rise + 0.01).unwrap();
+        assert!(jump.stance(jump.takeoff / 2.).unwrap().pelvis.z < set.pelvis.z);
+        for (f, g) in [(apex.left, landed.left), (apex.right, landed.right)] {
+            assert!(!f.planted && f.load == 0. && g.planted);
+            assert!(super::super::geometry::bag_gap(f.sole, f.forward, body.sole_length) > 0.);
+            assert_eq!(
+                super::super::geometry::bag_gap(g.sole, g.forward, body.sole_length),
+                0.
+            );
+        }
+        let z = |t| jump.stance(t).unwrap().pelvis.z;
+        let dt = 1. / 60.;
+        let accel = (z(top + dt) - 2. * z(top) + z(top - dt)) / (dt * dt);
+        assert!((accel + G).abs() < 1e-8);
+    }
 
     #[test]
     fn a_reversal_takes_time_and_cannot_lengthen_the_mitt_or_break_a_joint() {

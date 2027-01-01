@@ -26,7 +26,7 @@ function prepare(r) {
   const samples = r.frames.map(f => [f.t, f])
   const times = new Set(samples.map(([t]) => t))
   const events = new Set(r.events.map(([t]) => t))
-  const required = [r.release, r.hit?.t, r.control, r.receiverTouch, r.runnerTouch, r.tag, r.missed, r.recovery?.[0]]
+  const required = [r.release, r.hop, r.hit?.t, r.control, r.receiverTouch, r.runnerTouch, r.tag, r.missed, r.recovery?.[0]]
   if (r.receiver.id === r.runner.id || r.flight[0][0] !== r.release ||
       required.some(t => t != null && !events.has(t))) return null
   if (samples.some(([t, f], i) => !Number.isFinite(t) || i && t <= samples[i - 1][0] ||
@@ -35,6 +35,10 @@ function prepare(r) {
         !['receiver', 'runner', 'depth', 'offset', 'tag'].every(k => Number.isFinite(f.measure?.[k]))) ||
       r.flight.some(([t, p, v, w], i) => !Number.isFinite(t) || i && t < r.flight[i - 1][0] || !vec(p) || !vec(v) || !vec(w)) ||
       r.events.some(([t, label]) => !times.has(t) || typeof label !== 'string') || !times.has(r.release)) return null
+  // A hop is one instant with two velocities. Without both samples
+  // a smoothed flight would erase the bounce.
+  if (r.hop != null && !r.flight.some(([t], i) =>
+    t === r.hop && i > 0 && r.flight[i - 1][0] === t)) return null
   const spin = []
   for (let i = 1; i < r.flight.length; i++) {
     const a = r.flight[i - 1], b = r.flight[i]
@@ -102,7 +106,10 @@ export function inspectionCamera(physical, view) {
     const u = Math.min(1, Math.max(0, (Math.hypot(hips.x, hips.y) - 0.5) / 0.8))
     const focus = hips.lerp(new Vector3(...frame.pocket), 0.75).setZ(0)
     target.addScaledVector(focus, u * u * (3 - 2 * u))
-    position.copy(target).add(new Vector3(3.6, -3.6, 1.32))
+    // Look back across the bag from the mound when the receiver's
+    // torso hides the ball from the first-base seats.
+    const side = view === 'infield' ? -1 : 1
+    position.copy(target).add(new Vector3(3.6 * side, -3.6 * side, 1.32))
     target.z += 0.88
   }
   return { target, position, fov: 32, near: 0.015, far: 500 }

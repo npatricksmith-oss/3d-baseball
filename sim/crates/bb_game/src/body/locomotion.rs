@@ -182,7 +182,18 @@ impl Locomotion {
             };
             let hip = root + right * (sign * geometry::HIP_HALF * h);
             let lane = right * (sign * (0.09 - 0.036 * sprint) * h);
-            let target = if sign == -self.body.side {
+            // On a backhand the throwing foot may have to stride away.
+            // Try to leave the nearer shoe at first.
+            let pivot = if self.reach_target.is_some()
+                && self
+                    .plant_target
+                    .is_some_and(|p| (p - root).dot(right) * self.body.side > 0.07 * h)
+            {
+                self.body.side
+            } else {
+                -self.body.side
+            };
+            let target = if sign == pivot {
                 self.plant_target
             } else {
                 None
@@ -190,7 +201,7 @@ impl Locomotion {
             let destination = |ahead: Vec3| {
                 let center = root + ahead;
                 let natural = center + lane;
-                if sign == self.body.side
+                if sign != pivot
                     && speed < 2.
                     && let Some(aim) = self.reach_target
                 {
@@ -199,7 +210,10 @@ impl Locomotion {
                     // A backhand must not pull this shoe across the pivot.
                     let to = (aim - natural).reject(Vec3::Z);
                     let open = (to.dot(right) * sign).max(0.);
-                    let lead = forward * to.dot(forward).max(0.) + right * (open * sign);
+                    // Open the knee to give the low pocket a lane.
+                    let low = (0.45 - aim.z / h).clamp(0., 0.30);
+                    let lead = forward * to.dot(forward).max(0.) * (1. - 2. * low)
+                        + right * (open.max(low * h) * sign);
                     let under_hip = center + right * (sign * geometry::HIP_HALF * h);
                     return under_hip + bounded(natural + lead - under_hip, 0.20 * h);
                 }
@@ -223,7 +237,14 @@ impl Locomotion {
                 || foot.forward.dot(forward) < 0.86;
             active |= reset || !foot.planted;
             if foot.planted {
-                let due = phase >= duty && (moving || reset);
+                // A shuffle can finish with the pivot already on first.
+                // Keep its load while the lead shoe steps to the throw.
+                let holding = target.is_some()
+                    && speed < 2.
+                    && foot.forward.dot(forward) >= 0.86
+                    && geometry::bag_gap(foot.sole, foot.forward, self.body.sole_length) <= 1e-9;
+                let setting = target.is_some() && speed < 2. && supported && reset;
+                let due = (setting || phase >= duty && (moving || reset)) && !holding;
                 // Wait for the support shoe on a shuffle. Sprinting and
                 // a root already leaving leg reach can require flight.
                 if within_reach && (!due || (speed < 2. && !supported)) {
@@ -232,7 +253,11 @@ impl Locomotion {
                 self.swings[i] = Some(Swing {
                     from_z: foot.sole.z,
                     elapsed: 0.0,
-                    duration: (1.0 - phase).max(0.24),
+                    duration: if setting {
+                        0.26
+                    } else {
+                        (1.0 - phase).max(0.24)
+                    },
                 });
                 foot.planted = false;
             }
@@ -295,7 +320,9 @@ impl Locomotion {
         // squat into a sprint. Knee limits still bound both legs below.
         // Maximum sink and speed of a controlled squat are estimates [E].
         let depth = self.reach_target.map_or(0., |aim| {
-            (0.54 * h - aim.z).clamp(0., 0.23 * h) * (1. - sprint)
+            // Bend the knees without dropping into the shoulder's
+            // workspace on a belt-high catch.
+            (0.49 * h - aim.z).clamp(0., 0.24 * h) * (1. - sprint)
         });
         let step = 0.85 * h * dt;
         self.crouch += (depth - self.crouch).clamp(-step, step);
@@ -479,7 +506,8 @@ mod tests {
                 }
             };
             let (pivot, lead) = feet(gait.stance());
-            gait.set_reach_target(Some(-Vec3::X * 0.65));
+            // A waist-high throw calls for a stride straight ahead.
+            gait.set_reach_target(Some(-Vec3::X * 0.65 + Vec3::Z * 0.95));
             let mut lifted = false;
             for _ in 0..90 {
                 let (rear, front) = feet(measure(&mut gait, root, Vec3::ZERO, -Vec3::X));
@@ -495,6 +523,37 @@ mod tests {
             let (_, front) = feet(gait.stance());
             assert!(lifted && front.planted);
             assert!(front.sole.x < lead.sole.x - 0.2);
+            assert!(geometry::bag_gap(front.sole, front.forward, body.sole_length) > 0.);
+        }
+    }
+
+    #[test]
+    fn a_low_reach_steps_forward_and_outside_the_glove_lane() {
+        for hand in [Hand::Right, Hand::Left] {
+            let body = Skeleton::new(1.87, 1., hand).unwrap();
+            let root = Vec3::ZERO;
+            let mut gait = Locomotion::new(body, root, -Vec3::X);
+            gait.set_plant_target(Some(root));
+            let feet = |s: Stance| {
+                if body.side < 0. {
+                    (s.right, s.left)
+                } else {
+                    (s.left, s.right)
+                }
+            };
+            let (pivot, lead) = feet(gait.stance());
+            gait.set_reach_target(Some(-Vec3::X * 0.65 + Vec3::Z * geometry::RIM));
+            let mut lifted = false;
+            for _ in 0..90 {
+                let (rear, front) = feet(measure(&mut gait, root, Vec3::ZERO, -Vec3::X));
+                assert!(rear.planted);
+                assert_eq!(rear.sole, pivot.sole);
+                lifted |= !front.planted;
+            }
+            let (_, front) = feet(gait.stance());
+            let step = front.sole - lead.sole;
+            assert!(lifted && front.planted);
+            assert!(step.x < 0. && step.y * body.side > 0.2);
             assert!(geometry::bag_gap(front.sole, front.forward, body.sole_length) > 0.);
         }
     }

@@ -69,7 +69,7 @@ fn evidence(track: &Track, race: &Evidence) -> Value {
             "incoming":h.incoming.to_array(),"velocity":h.velocity.to_array()
         })
     });
-    json!({"ordinal":race.ordinal,"hit":hit,"control":race.control,
+    json!({"ordinal":race.ordinal,"hit":hit,"hop":race.hop,"control":race.control,
         "receiverTouch":race.receiver_touch,"runnerTouch":race.runner_touch,
         "tag":race.tag,"missed":race.missed,
         "recovery":race.recovery.map(|(t,id)|json!({"t":t,"fielder":id}))})
