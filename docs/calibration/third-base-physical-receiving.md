@@ -149,7 +149,7 @@ The six shared design points documented for the post-#1133 extraction:
 5. **Observation-driven return vs. tag and time-ordered scoring:** Choose return or tag from player observations. Score time-ordered possession plus cleat overlap or a held tag (respecting runner priority on ties, a trailing out removing the force, and an overslide tag).
 6. **Continuous moving-body separation and clearance:** Measure moving body separation continuously through the play. Resolve blocked steps/reaches before scoring and count any physical delay once (replacing preset `pivot_slide` cost on measured plays). Continue retired bodies for clearance only without further scoring facts.
 
-**Planned first opt-in 3B physical slice (after shared primitives land):** All **46 genuine `SS -> 3B` (`25`) and `P -> 3B` (`21`) force feeds** starting at throw release, including misses and LF backup (`1000003049/91`), with rotated 3B fixtures matching the shared 2B matrix (clean/short/overslide/upright stop, foot lifting during closure, continuous foot-to-hand transfer vs. gap-and-tag, **continuous shin-contact transfer so bag contact does not stop**, blocked step, trailing out just before/after contact, and retired runner continuing to slide). Save 3B carries for Case #2, and deliver before/after 300-game comparisons plus quarter-speed Three.js clips when motion changes begin.
+**Planned first opt-in 3B physical slice (after shared primitives land):** All **46 genuine `SS -> 3B` (`25`) and `P -> 3B` (`21`) force feeds** starting at throw release, including misses and LF backup (`1000003049/91`), with rotated 3B fixtures matching the shared 2B matrix (clean/short/overslide/upright stop, foot lifting during closure, continuous foot-to-hand transfer vs. gap-and-tag, **continuous shin-contact transfer so bag contact does not stop**, blocked step, trailing out just before/after contact, and retired runner continuing to slide), plus one shared throw-zone interval-crossing test coordinated with PR #1133 for grazing throws whose adjacent 10 ms samples straddle the `2.4384 m` circle (`Beyond` vs. `Wide`; zero effect observed on this sample, throw tuning unchanged). Save 3B carries for Case #2, and deliver before/after 300-game comparisons plus quarter-speed Three.js clips when motion changes begin.
 
 ---
 
@@ -188,7 +188,7 @@ cargo build --release --locked -p bb_game --example third_base_physical
   --inspect 1000003015 159 --inspect 1000003278 20 \
   --inspect 1000003049 91 --inspect 260 230 --inspect 1000003166 214
 
-# Reproduce every row of third-base-force.md §4.3 from one source
+# Reproduce the Group A/B kinematic estimates in third-base-force.md §4.3
 ./target/release/examples/third_base_physical \
   --inspect 11 182 --inspect 174 59 --inspect 260 230 --inspect 1085 214 \
   --inspect 1180 154 --inspect 1177 128 --inspect 1104 237 --inspect 1263 153
