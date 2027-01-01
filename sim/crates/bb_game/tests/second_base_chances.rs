@@ -8,7 +8,9 @@ use bb_game::live::choice_trace::{self, Choice, OptionEstimate};
 use bb_game::live::job_trace::{self, Tick};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
-use chances::{Act, BAG_TOUCH_M, DT, Explained, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, View, Why};
+use chances::{
+    Act, BAG_TOUCH_M, Basis, DT, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, Replay, Settled, View, Why,
+};
 
 const SHORTSTOP: u16 = 0x86;
 const PITCHER: u16 = 0x81;
@@ -188,7 +190,7 @@ fn a_play_he_rejected_is_not_one_he_never_weighed() {
 
 /// A rule is the reason only where second was worth more: by value it would have won.
 #[test]
-fn the_two_rules_that_turn_down_a_likely_out() {
+fn the_pitchers_caution_turns_down_a_likely_out() {
     let view = |holder: u16, outs: u8, second_taken: bool, hand: f64, first: f64| {
         let options = vec![play(2, "throw", 0.99, hand), play(1, "throw", first, 0.6)];
         let mut c = row("throw", 1, 2.8, options);
@@ -199,14 +201,12 @@ fn the_two_rules_that_turn_down_a_likely_out() {
         chances::decide(&h).view
     };
     let caution = View::Rejected(Why::PitcherCaution);
-    let routine = View::Rejected(Why::TwoOutRoutine);
     let unknown = View::Rejected(Why::Unexplained);
     assert_eq!(view(PITCHER, 1, false, 0.69, 0.8), caution);
     assert_eq!(view(PITCHER, 1, false, 0.71, 0.8), unknown);
     assert_eq!(view(PITCHER, 1, true, 0.69, 0.8), unknown);
     assert_eq!(view(SHORTSTOP, 1, false, 0.69, 0.8), unknown);
     for who in [PITCHER, SHORTSTOP] {
-        assert_eq!(view(who, 2, false, 0.5, 0.8), routine);
         // As good as first: the time in hand decides, and no rule has to.
         for outs in [1, 2] {
             let tie = View::Rejected(Why::NearTie);
@@ -323,9 +323,12 @@ fn only_a_release_to_another_base_is_a_throw_elsewhere() {
     }
 }
 
-fn by_rule(h: &Hold<'_>) -> Vec<Explained> {
-    chances::explained(h).into_iter().map(|e| e.1).collect()
+fn replays(h: &Hold<'_>) -> Vec<Replay> {
+    chances::played(h).into_iter().map(|e| e.replay).collect()
 }
+
+const SAME: Replay = Replay::Same(Basis::Table);
+const DIFFERS: Replay = Replay::Differs(Basis::Table);
 
 fn worth(mut o: OptionEstimate, weight: f64, value: f64) -> OptionEstimate {
     (o.weight, o.value) = (Some(weight), Some(value));
@@ -342,14 +345,14 @@ fn a_near_tie_is_measured_as_the_live_rule_does() {
         c.selected_option = (c.options.iter()).position(|o| o.base == base && o.kind == kind);
         let c = [c];
         let h = hold(&c, Some((2.8, base)));
-        (chances::decide(&h).view, by_rule(&h))
+        (chances::decide(&h).view, replays(&h))
     };
     // 0.015 behind is outside 0.02 times a weight of 0.5.
     let first = worth(play(1, "throw", 0.99, 0.5), 0.5, 0.5);
     let run = worth(play(2, "carry", 0.97, 0.9), 0.5, 0.485);
     let (why, same) = view(run, vec![first.clone()], 1, "throw");
     assert_eq!(why, View::Rejected(Why::WorthLess));
-    assert_eq!(same, [Explained::ByValue]);
+    assert_eq!(same, [SAME]);
     // 0.005 behind is inside it, and the time in hand decides.
     let throw = worth(play(2, "throw", 0.99, 0.4), 0.5, 0.495);
     let (why, _) = view(throw, vec![first], 1, "throw");
@@ -382,16 +385,18 @@ fn a_reason_is_named_only_if_that_rule_gives_the_play_he_took() {
         let c = [set_off, row("carry", 1, 2.5, options(second))];
         let h = hold(if before { &c } else { &c[1..] }, None);
         let d = chances::decide(&h);
-        (d.act, d.view, by_rule(&h).last().copied())
+        (d.act, d.view, replays(&h).last().copied())
     };
     let run = |why, by| (Act::CarryFirst, View::Rejected(why), Some(by));
-    let kept = run(Why::KeptCarry, Explained::KeptCarry);
-    let unknown = run(Why::Unexplained, Explained::No);
+    let kept = run(Why::KeptCarry, SAME);
+    let unknown = run(Why::Unexplained, DIFFERS);
     assert_eq!(view(0.98, true, 2.5 - DT), kept);
-    // Too much to gain, no run before this row, or a run that had stopped.
+    // Too much to gain, or no run before this row.
     assert_eq!(view(1.05, true, 2.5 - DT), unknown);
     assert_eq!(view(0.98, false, 2.5 - DT), unknown);
-    assert_eq!(view(0.98, true, 2.3), unknown);
+    // With a gap after the run the trace does not say if he was still on his way.
+    let gap = run(Why::Unexplained, Replay::Unknown);
+    assert_eq!(view(0.98, true, 2.3), gap);
 
     // The pitcher's caution needs another play to take instead, and it is about a throw.
     let why = |second: OptionEstimate, first: OptionEstimate| {
@@ -406,24 +411,124 @@ fn a_reason_is_named_only_if_that_rule_gives_the_play_he_took() {
     assert_eq!(why(throw.clone(), first.clone()), caution);
     assert_eq!(why(throw, play(1, "throw", 0.2, 0.0)), unknown);
     assert_eq!(why(play(2, "carry", 0.99, 0.5), first.clone()), unknown);
+}
 
-    // The same rule can send him to second, where first has a little more time in hand.
-    let options = vec![play(2, "throw", 0.99, 0.5), play(1, "throw", 0.99, 0.6)];
-    let mut c = [row("throw", 2, 2.8, options)];
-    c[0].outs = 2;
-    let h = hold(&c, Some((2.8, 2)));
-    assert_eq!(chances::decide(&h).view, View::Chose);
-    assert_eq!(by_rule(&h), [Explained::TwoOut(2)]);
+/// A table with two out: the throw to second, and the throw to first `first` s ahead of the
+/// batter. Both are too far for a soft toss.
+fn two_out(action: &'static str, base: u8, t: f64, second: f64, first: f64) -> Choice {
+    let mut options = vec![
+        play(2, "throw", 0.99, second),
+        worth(play(1, "throw", 0.8, first), 1.0, 0.64),
+    ];
+    for o in &mut options {
+        o.distance = 30.0;
+    }
+    let mut c = row(action, base, t, options);
+    c.outs = 2;
+    c
+}
 
-    // With two out he settles on first only if that out is routine.
-    let why = |hand: f64| {
-        let options = vec![play(2, "throw", 0.99, 0.5), play(1, "throw", 0.8, hand)];
-        let mut c = [row("throw", 1, 2.8, options)];
-        c[0].outs = 2;
-        chances::decide(&hold(&c, Some((2.8, 1)))).view
+/// The two-out choice is worked out before looking at the play he took, and carried forward.
+#[test]
+fn the_two_out_choice_comes_from_the_trace_and_not_from_the_play() {
+    let seen = |c: &[Choice]| {
+        let sent = c.last().map(|c| (c.t, c.base));
+        let h = hold(c, sent);
+        (chances::decide(&h).view, replays(&h))
     };
-    assert_eq!(why(0.26), View::Rejected(Why::TwoOutRoutine));
-    assert_eq!(why(0.24), unknown);
+    let unknown = View::Rejected(Why::Unexplained);
+    // First is worth less and he throws there. A row that names the choice explains it, also on
+    // a later row where first is no longer routine.
+    let named = |later| {
+        [
+            two_out("decide", 1, 2.1, 0.5, 0.3),
+            two_out("throw", 1, 2.8, 0.5, later),
+        ]
+    };
+    let first = Replay::Same(Basis::Recorded(1));
+    let routine = View::Rejected(Why::TwoOutRoutine);
+    assert_eq!(seen(&named(0.3)), (routine, vec![first, first]));
+    assert_eq!(seen(&named(0.24)), (routine, vec![first, first]));
+    // With no such row he settled nothing: neither at 0.24 s, where the rule cannot, nor above
+    // it, where the game would have written one. Both functions say so.
+    for hand in [0.24, 0.26] {
+        let c = [two_out("throw", 1, 2.8, 0.5, hand)];
+        assert_eq!(seen(&c), (unknown, vec![DIFFERS]), "{hand}");
+    }
+    // Neither force is routine, and he throws to second against the values: no credit.
+    let mut c = [two_out("throw", 2, 2.8, 0.1, 0.2)];
+    for (o, value) in c[0].options.iter_mut().zip([0.5, 0.9]) {
+        o.value = Some(value);
+    }
+    assert_eq!(seen(&c).1, [DIFFERS]);
+    // A pitcher can settle while he holds the ball, and no row says so.
+    let mut c = [two_out("throw", 1, 2.8, 0.5, 0.3)];
+    c[0].holder = PITCHER;
+    assert_eq!(seen(&c), (unknown, vec![Replay::Unknown]));
+    // Where the values alone give the play, no choice is needed or named.
+    let c = [two_out("throw", 2, 2.8, 0.5, 0.3)];
+    assert_eq!(seen(&c).1, [SAME]);
+    // With a row that names second, a throw to first is not explained.
+    let c = [
+        two_out("decide", 2, 2.1, 0.5, 0.3),
+        two_out("throw", 1, 2.8, 0.5, 0.3),
+    ];
+    assert_eq!(seen(&c).1, [SAME, DIFFERS]);
+}
+
+/// The rule itself: first if it is routine, unless second is routine and half a second sooner.
+#[test]
+fn the_open_two_out_choice_is_the_live_rule() {
+    let open =
+        |second: f64, first: f64| chances::open_choice(&two_out("decide", 1, 2.1, second, first));
+    assert_eq!(open(0.5, 0.24), Some(None));
+    assert_eq!(open(0.24, 0.3), Some(Some(1)));
+    assert_eq!(open(0.79, 0.3), Some(Some(1)));
+    assert_eq!(open(0.81, 0.3), Some(Some(2)));
+    let mut c = two_out("decide", 1, 2.1, 0.81, 0.3);
+    // One of the two is no play, or there are fewer outs: no such choice.
+    c.options[0].p_out = Some(0.3);
+    assert_eq!(chances::open_choice(&c), Some(None));
+    let mut c = two_out("decide", 1, 2.1, 0.81, 0.3);
+    c.outs = 1;
+    assert_eq!(chances::open_choice(&c), Some(None));
+    // In range of a soft toss its cost is not in the trace. It can only bring that out nearer.
+    let near = |base: u8, second: f64| {
+        let mut c = two_out("decide", 1, 2.1, second, 0.3);
+        for o in c.options.iter_mut().filter(|o| o.base == base) {
+            o.distance = 8.0;
+        }
+        chances::open_choice(&c)
+    };
+    assert_eq!(near(2, 0.81), Some(Some(2)));
+    assert_eq!(near(2, 0.79), None);
+    assert_eq!(near(1, 0.79), Some(Some(1)));
+    assert_eq!(near(1, 0.81), None);
+}
+
+/// Setting off with the ball settles the choice too, and the game writes no row that names it.
+#[test]
+fn a_choice_settled_on_the_run_is_inferred() {
+    let run = |base: u8, hand: [f64; 2]| {
+        let mut c = two_out("carry", base, 2.1, hand[0], hand[1]);
+        c.options[usize::from(base == 1)].kind = "carry";
+        c.selected_option = Some(usize::from(base == 1));
+        c
+    };
+    let replay = |c: &[Choice]| replays(&hold(c, None));
+    // He runs to first, and second is worth more.
+    let c = [run(1, [0.5, 0.3])];
+    assert_eq!(replay(&c), [Replay::Same(Basis::Inferred(1))]);
+    let h = hold(&c, None);
+    let d = chances::decide(&h);
+    assert_eq!(d.view, View::Rejected(Why::TwoOutInferred));
+    // First is not routine: the rule settles nothing, and the run is not explained.
+    assert_eq!(replay(&[run(1, [0.5, 0.24])]), [DIFFERS]);
+    // He settled nothing then, so a later table does not change that.
+    let mut throw = two_out("throw", 1, 2.8, 0.5, 0.3);
+    throw.holder = SHORTSTOP;
+    let c = [run(2, [0.5, 0.24]), throw];
+    assert_eq!(chances::settled(&[&c[0], &c[1]], &c[1]), Settled::No);
 }
 
 fn standing(t: f64) -> Tick {
@@ -533,7 +638,7 @@ fn the_way_of_the_cover_man() {
 /// is the one he threw to. And the copy of the live choice takes the play that the game took.
 #[test]
 fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
-    let mut throws = [0; 2];
+    let (mut throws, mut named) = ([0; 2], 0);
     for seed in 0..3 {
         let (mut plain, mut seen) = (Game::new(seed, false), Game::new(seed, false));
         loop {
@@ -557,11 +662,16 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
                     choices: &rows,
                     ..hold(&[], Some((c.t, o.base)))
                 };
-                let same = by_rule(&h);
-                assert!(
-                    !same.is_empty() && !same.contains(&Explained::No),
-                    "{same:?}"
-                );
+                let same = replays(&h);
+                let differs = |r: &Replay| matches!(r, Replay::Differs(_));
+                assert!(!same.is_empty() && !same.iter().any(differs), "{same:?}");
+                for x in chances::played(&h) {
+                    // Where the rule can be worked out, it gives the base that the row names.
+                    if let Some((Settled::Recorded(b), Some(rule))) = x.decided {
+                        assert_eq!(rule, Some(b));
+                        named += 1;
+                    }
+                }
                 let d = chances::decide(&h);
                 assert_eq!(d.release.map(|r| r.t), Some(c.t));
                 let second = o.base == 2;
@@ -589,4 +699,5 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
         throws.iter().all(|n| *n > 0),
         "throws to first and second: {throws:?}"
     );
+    assert!(named > 0, "no row names a two-out choice");
 }

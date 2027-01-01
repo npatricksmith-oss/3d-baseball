@@ -4,6 +4,7 @@
 //! The choice trace writes a row when he sets off with the ball, when he settles a two-out
 //! choice and when he lets the ball go. It writes nothing while he only holds it. So a chance
 //! with no row is `NoRecord`, never "not considered".
+use bb_agents::throwing::ChoiceParams;
 use bb_game::live::{choice_trace, job_trace};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
@@ -18,6 +19,11 @@ const P_FORCE_SECOND_SURE_S: f64 = 0.7;
 const SAFE_MARGIN_S: f64 = 0.25;
 const NEAR_TIE_VALUE: f64 = 0.02;
 const KEEP_CARRY_VALUE: f64 = 0.1;
+/// Up to this far he can toss the ball softly to a bag, m: to second, and a first baseman to
+/// first (with the lead he gives a pitcher on the run); or to another bag. The two-out choice
+/// takes off what the soft toss costs, and the trace does not hold that.
+const LONG_TOSS_M: f64 = 21.0;
+const TOSS_M: f64 = 12.0;
 pub const RECEIVE_REACH_M: f64 = 1.5;
 pub const BAG_TOUCH_M: f64 = 0.6;
 /// What the table adds to a throw's arrival before it calls the out made, s.
@@ -65,13 +71,17 @@ pub enum Why {
     WorthLess,
     /// As good as another play, which had more time in hand or needed no throw.
     NearTie,
-    /// Worth the most, but with two out he takes the routine throw to first.
+    /// Worth the most, but with two out he settled on the routine out at first. The trace has a
+    /// row for that.
     TwoOutRoutine,
+    /// The same, but he settled it as he set off with the ball. The table gives it, no row does.
+    TwoOutInferred,
     /// Worth the most, but a pitcher wants 0.7 s in hand there.
     PitcherCaution,
     /// Worth the most, but he was already running to another bag and the gain was small.
     KeptCarry,
-    /// It would have won by the rules this report can replay. The reason is uncertain.
+    /// It would have won by what the trace shows, or the trace does not show enough. The reason
+    /// is uncertain.
     Unexplained,
 }
 
@@ -212,7 +222,7 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
         (None, _) => View::NoRecord,
         (Some(c), None) if over(c.t) => View::ForceOver,
         (Some(_), None) => View::NotWeighed,
-        (Some(c), Some(_)) => View::Rejected(why(h, c, running_to(&rows, c))),
+        (Some(c), Some(_)) => View::Rejected(why(h, &rows, c)),
     };
     Decision {
         act,
@@ -227,10 +237,99 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     }
 }
 
-/// The bag he was already running to with the ball at row `c`, as the earlier rows show it.
-fn running_to(rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Option<u8> {
-    let was = rows.iter().rev().find(|x| x.until < c.t)?;
-    (was.action == "carry" && c.t - was.until < 1.5 * DT).then_some(was.base)
+/// The bag he was on his way to with the ball at row `c` (`carry_to`). A run on the tick before
+/// sets it and any other play clears it. With a gap after a run the trace does not say.
+fn running_to(rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Vec<Option<u8>> {
+    let was = rows.iter().rev().find(|x| x.until < c.t);
+    match was {
+        Some(x) if x.action == "carry" && c.t - x.until < 1.5 * DT => vec![Some(x.base)],
+        Some(x) if x.action == "carry" => vec![None, Some(x.base)],
+        _ => vec![None],
+    }
+}
+
+/// With two out, the force that a fielder has settled on (`two_out_base`), worked out from the
+/// rows up to one of them and never from the play that this row says he took, but for `decide`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Settled {
+    /// No such choice is in force: he lacks one of the two outs, the one at first is not routine,
+    /// or he let the ball go with no `decide` row.
+    No,
+    /// A `decide` row names it. The game writes one when he is ready to throw and settles it.
+    Recorded(u8),
+    /// He settled as he set off with the ball, which writes no `decide` row. This is what the
+    /// rule gives on that row, if he had settled nothing before.
+    Inferred(u8),
+    /// A soft toss can change the sum, or a pitcher can have settled while he held the ball.
+    Unknown,
+}
+
+fn forces(c: &choice_trace::Choice, b: u8) -> impl Iterator<Item = &choice_trace::OptionEstimate> {
+    c.options.iter().filter(move |o| o.force && o.base == b)
+}
+
+/// What the live rule settles on in this table while the choice is open: first, unless the force
+/// at second is routine too and half a second sooner. `Some(None)`: no such choice. `None`: a
+/// soft toss is possible and can change the answer.
+pub fn open_choice(c: &choice_trace::Choice) -> Option<Option<u8>> {
+    let sooner = ChoiceParams::default().two_out_force_sooner_s;
+    // The earliest routine out at a base: what the table gives, and the least it can be.
+    let soonest = |b: u8| {
+        let longest = if b == 2 || c.holder & 0x7f == 3 {
+            LONG_TOSS_M
+        } else {
+            TOSS_M
+        };
+        let sure = || forces(c, b).filter(|o| hand(o) >= SAFE_MARGIN_S);
+        let at = sure().map(|o| o.ball_at).min_by(f64::total_cmp)?;
+        let soft = sure().any(|o| o.kind == "throw" && o.distance <= longest);
+        Some((if soft { f64::NEG_INFINITY } else { at }, at))
+    };
+    if c.outs != 2 || ![1, 2].iter().all(|b| forces(c, *b).any(playable)) {
+        return Some(None);
+    }
+    let Some(first) = soonest(1) else {
+        return Some(None);
+    };
+    let Some(second) = soonest(2) else {
+        return Some(Some(1));
+    };
+    if second.1 + sooner <= first.0 {
+        Some(Some(2))
+    } else if second.0 + sooner > first.1 {
+        Some(Some(1))
+    } else {
+        None
+    }
+}
+
+/// Carries the two-out choice forward from the gather to row `c`.
+pub fn settled(rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Settled {
+    // He settles once in a possession. A pitcher who holds a ball hit back to him settles too,
+    // and no row says so.
+    let silent = c.holder & 0x7f == 1;
+    let mut kept: Option<Settled> = None;
+    for x in rows {
+        let both = x.outs == 2 && [1, 2].iter().all(|b| forces(x, *b).any(playable));
+        let new = match x.action {
+            "decide" => match x.selected_option.and_then(|i| x.options.get(i)) {
+                Some(o) if o.force && matches!(o.base, 1 | 2) => Settled::Recorded(o.base),
+                _ => Settled::Unknown,
+            },
+            _ if silent => Settled::Unknown,
+            "carry" => match open_choice(x) {
+                Some(None) => Settled::No,
+                Some(Some(b)) => Settled::Inferred(b),
+                None => Settled::Unknown,
+            },
+            _ => Settled::No,
+        };
+        let now = *kept.get_or_insert(new);
+        if core::ptr::eq(*x, c) {
+            return if both { now } else { Settled::No };
+        }
+    }
+    Settled::Unknown
 }
 
 /// The filters of the live choice (`holder_act`) that the trace does not record as such.
@@ -302,62 +401,81 @@ fn select(h: &Hold<'_>, c: &choice_trace::Choice, f: Filters) -> Option<usize> {
     Some(left.iter().find(on).unwrap_or(&won).0)
 }
 
-/// With two out, whether he can have settled on the throw or run to first: both forces are plays,
-/// and first is routine now.
-fn first_can_settle(c: &choice_trace::Choice) -> bool {
-    let force = |b: u8| c.options.iter().filter(move |o| o.force && o.base == b);
-    c.outs == 2
-        && force(1).any(playable)
-        && force(2).any(playable)
-        && force(1).any(|o| hand(o) >= SAFE_MARGIN_S)
-}
-
-/// How the replayed rules explain the play that a row records.
+/// What the result of playing the live choice again rests on.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Explained {
-    /// By value, near ties and the pitcher's caution.
-    ByValue,
-    /// Only if he settled on this base with two out, which the row does not say.
-    TwoOut(u8),
-    /// Only if he kept a run that the earlier rows show.
-    KeptCarry,
-    No,
+pub enum Basis {
+    /// The table and the runs before it. A two-out choice made no difference.
+    Table,
+    /// A two-out choice that a `decide` row names made the difference.
+    Recorded(u8),
+    /// A two-out choice that only the table gives made the difference.
+    Inferred(u8),
 }
 
-/// Whether the live rule, played again on each row of this possession, takes the play that the row
-/// says he took, with the time of the row. This checks the copy of the rule above against the game.
-pub fn explained(h: &Hold<'_>) -> Vec<(f64, Explained)> {
-    let rows = rows(h, h.sent.map_or(f64::INFINITY, |s| s.0));
-    let one = |c: &choice_trace::Choice| {
-        let running = running_to(&rows, c);
-        let won = |settled, running| {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Replay {
+    /// The live choice, played again, takes the play that the row says he took.
+    Same(Basis),
+    Differs(Basis),
+    /// The trace does not hold enough to say what the rule gives.
+    Unknown,
+}
+
+/// Plays the live choice again on row `c`: first what he had settled, then the selection, and
+/// only then a look at what he took.
+pub fn replay(h: &Hold<'_>, rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Replay {
+    let runs = running_to(rows, c);
+    let pick = |settled: Option<u8>| {
+        let mut all = runs.iter().map(|&running| {
             let f = Filters {
                 caution: true,
                 settled,
                 running,
             };
-            select(h, c, f) == c.selected_option
-        };
-        if won(None, None) {
-            Explained::ByValue
-        } else if c.outs == 2 && won(Some(1), None) {
-            Explained::TwoOut(1)
-        } else if c.outs == 2 && won(Some(2), None) {
-            Explained::TwoOut(2)
-        } else if running.is_some() && won(None, running) {
-            Explained::KeptCarry
-        } else {
-            Explained::No
-        }
+            select(h, c, f)
+        });
+        let one = all.next()?;
+        all.all(|x| x == one).then_some(one)
     };
+    let (plain, first, second) = (pick(None), pick(Some(1)), pick(Some(2)));
+    let by = |b: u8| if b == 1 { first } else { second };
+    let (won, basis) = match settled(rows, c) {
+        Settled::No => (plain, Basis::Table),
+        Settled::Recorded(b) | Settled::Inferred(b) if by(b) == plain => (plain, Basis::Table),
+        Settled::Recorded(b) => (by(b), Basis::Recorded(b)),
+        Settled::Inferred(b) => (by(b), Basis::Inferred(b)),
+        Settled::Unknown if first == plain && second == plain => (plain, Basis::Table),
+        Settled::Unknown => (None, Basis::Table),
+    };
+    match won {
+        None => Replay::Unknown,
+        Some(i) if i == c.selected_option => Replay::Same(basis),
+        Some(_) => Replay::Differs(basis),
+    }
+}
+
+/// One row of this possession in which he took a play: when, what playing it again gives, and on
+/// a `decide` row the base it names with what `open_choice` gives there.
+pub struct Played {
+    pub t: f64,
+    pub replay: Replay,
+    pub decided: Option<(Settled, Option<Option<u8>>)>,
+}
+
+pub fn played(h: &Hold<'_>) -> Vec<Played> {
+    let rows = rows(h, h.sent.map_or(f64::INFINITY, |s| s.0));
     rows.iter()
         .filter(|c| c.selected_option.is_some())
-        .map(|c| (c.t, one(c)))
+        .map(|c| Played {
+            t: c.t,
+            replay: replay(h, &rows, c),
+            decided: (c.action == "decide").then(|| (settled(&rows, c), open_choice(c))),
+        })
         .collect()
 }
 
 /// Why his play at second lost, by playing the live selection again with and without each rule.
-fn why(h: &Hold<'_>, c: &choice_trace::Choice, running: Option<u8>) -> Why {
+fn why(h: &Hold<'_>, rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Why {
     let here = |o: &choice_trace::OptionEstimate| o.runner == h.runner && o.base == 2 && o.force;
     if !c.options.iter().any(|o| here(o) && playable(o)) {
         return Why::NoChance;
@@ -384,18 +502,22 @@ fn why(h: &Hold<'_>, c: &choice_trace::Choice, running: Option<u8>) -> Why {
         caution: true,
         ..free
     };
-    let settled = Filters {
+    let first = Filters {
         settled: Some(1),
         ..caution
     };
     if took(caution) {
-        Why::PitcherCaution
-    } else if first_can_settle(c) && took(settled) {
-        Why::TwoOutRoutine
-    } else if running.is_some() && took(Filters { running, ..caution }) {
-        Why::KeptCarry
-    } else {
-        Why::Unexplained
+        return Why::PitcherCaution;
+    }
+    match settled(rows, c) {
+        Settled::Recorded(1) if took(first) => return Why::TwoOutRoutine,
+        Settled::Inferred(1) if took(first) => return Why::TwoOutInferred,
+        Settled::Unknown => return Why::Unexplained,
+        _ => {}
+    }
+    match running_to(rows, c)[..] {
+        [running] if running.is_some() && took(Filters { running, ..caution }) => Why::KeptCarry,
+        _ => Why::Unexplained,
     }
 }
 

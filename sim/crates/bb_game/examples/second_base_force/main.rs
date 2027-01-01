@@ -25,7 +25,7 @@ use std::error::Error;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chances::{Act, BAG_TOUCH_M, DT, Explained, Hold, View, Why};
+use chances::{Act, BAG_TOUCH_M, Basis, DT, Hold, Played, Replay, Settled, View, Why};
 
 const POS: [&str; 10] = ["?", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"];
 /// A glove error up to this holds the ball, m (`live.rs`; private there, so repeated).
@@ -503,6 +503,21 @@ fn own_out(p: &Play<'_>, first: usize, fielder: u16) -> bool {
 }
 
 /// One ground ball that an infielder fielded with a runner on first (#769's chance).
+#[derive(Clone, Copy)]
+struct Plan {
+    chance: Option<f64>,
+    wait: Option<f64>,
+}
+
+impl Plan {
+    fn of(o: &choice_trace::OptionEstimate) -> Plan {
+        Plan {
+            chance: o.p_out,
+            wait: chances::wait_for_cover(o),
+        }
+    }
+}
+
 struct Chance {
     /// Who fielded it (1 to 6), and the outs.
     who: usize,
@@ -520,10 +535,16 @@ struct Chance {
     elsewhere: bool,
     /// The middle infielder who stood nearer second had gone for the ball by the gather.
     near_chased: Option<bool>,
-    /// For each row of his table, how the live rule played again explains what he took.
-    explained: Vec<Explained>,
-    /// The same for the row of his commitment.
-    committed: Option<Explained>,
+    /// When he had the ball, after contact, s, and his own numbers for the throw on two clocks.
+    /// The cutoffs use these. The JSON is rounded for display.
+    gather: f64,
+    commits: Option<Plan>,
+    lets_go: Option<Plan>,
+    /// He let the ball go later than the row of his commitment.
+    waited: bool,
+    /// The live choice played again on each row of his table, and on the row of his commitment.
+    played: Vec<Played>,
+    committed: Option<Replay>,
     json: Value,
 }
 
@@ -602,7 +623,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         choices: p.choices,
     };
     let d = chances::decide(&hold);
-    let explained = chances::explained(&hold);
+    let played = chances::played(&hold);
     let sent_to = hold.sent.map(|s| s.1);
     let mut result = "held";
     for e in &p.pitch.rules_events {
@@ -650,17 +671,9 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
             "secondOut": o.second_out_p.map(round), "basis": "estimated by the player",
         })
     };
-    // The man the throw would go to, in his own table. With no row there is none.
-    let man = d
-        .second
-        .filter(|o| o.kind == "throw")
-        .and_then(|o| o.receiver)
-        .or_else(|| {
-            let all = d.at?.options.iter();
-            all.filter(|o| o.kind == "throw" && o.base == 2)
-                .find_map(|o| o.receiver)
-        })
-        .map(|id| pos(id) - 1);
+    // The man the throw for this force would go to, in his own table. With no such throw there
+    // is none.
+    let man = d.throw.and_then(|o| o.receiver).map(|id| pos(id) - 1);
     let cover = man.and_then(|i| chances::cover(p.ticks, i, until));
     let far_man = man.and_then(|i| chances::farther_man(p.ticks, i));
     let batted = p.pitch.record.batted;
@@ -716,10 +729,17 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         far_man,
         elsewhere: chances::sent_elsewhere(hold.sent),
         near_chased: middle.map(|m| m[0].chased),
+        gather: t - c0,
+        commits: d.throw.map(Plan::of),
+        lets_go: d.release_throw.map(Plan::of),
+        waited: d
+            .at
+            .zip(d.release)
+            .is_some_and(|(a, b)| b.t - a.t > DT / 2.0),
         committed: d
             .at
-            .and_then(|c| explained.iter().find(|e| e.0 == c.t).map(|e| e.1)),
-        explained: explained.into_iter().map(|e| e.1).collect(),
+            .and_then(|c| played.iter().find(|e| e.t == c.t).map(|e| e.replay)),
+        played,
         json,
     })
 }
@@ -1194,14 +1214,17 @@ fn chance_tables(all: &[Chance]) {
             );
         }
         if name == "2 out" {
-            let by = |b| {
-                let rule = |c: &&&Chance| c.committed == Some(Explained::TwoOut(b));
-                of.iter().filter(rule).count()
-            };
+            let n = |r: Replay| of.iter().filter(|c| c.committed == Some(r)).count();
+            for (b, to) in [(1, "first"), (2, "second")] {
+                println!(
+                    "  sent to {to} by the two-out choice and not by the values: {} with a row that names it, {} inferred",
+                    n(Replay::Same(Basis::Recorded(b))),
+                    n(Replay::Same(Basis::Inferred(b)))
+                );
+            }
             println!(
-                "  the two-out choice, and not the values, sent him to first {}, to second {}",
-                by(1),
-                by(2)
+                "  the trace cannot say if the two-out choice did it: {}",
+                n(Replay::Unknown)
             );
         }
         let gave = of.iter().filter(|c| c.gave_up).count();
@@ -1209,11 +1232,8 @@ fn chance_tables(all: &[Chance]) {
     }
     let early = pick(&|c| c.outs < 2 && !c.bunt);
     let num = |c: &Chance, a: &str, b: &str| c.json[a][b].as_f64();
-    let of = early.iter().filter(|c| c.json["throwSecond"].is_object());
-    let waits: Vec<f64> = of
-        .clone()
-        .filter_map(|c| num(c, "throwSecond", "waitForCover"))
-        .collect();
+    let of = early.iter().filter(|c| c.commits.is_some());
+    let waits: Vec<f64> = of.clone().filter_map(|c| c.commits?.wait).collect();
     println!(
         "\n0-1 out, a throw to second in his table at the commitment, taken or not: {} of {}. The ball would still get there before the cover man can take it: {}; by {}",
         of.clone().count(),
@@ -1248,12 +1268,27 @@ fn chance_tables(all: &[Chance]) {
         let of = pick(&|c| !c.bunt && c.outs < keep);
         timing(name, &of, &line);
     }
-    let mut rows: BTreeMap<Explained, usize> = BTreeMap::new();
-    for e in all.iter().flat_map(|c| &c.explained) {
-        *rows.entry(*e).or_default() += 1;
+    replays(all);
+}
+
+/// Whether the live choice, worked out from the trace, takes the play that he took.
+fn replays(all: &[Chance]) {
+    let mut rows: BTreeMap<Replay, usize> = BTreeMap::new();
+    let mut decided = [0; 3];
+    for x in all.iter().flat_map(|c| &c.played) {
+        *rows.entry(x.replay).or_default() += 1;
+        if let Some((Settled::Recorded(b), rule)) = x.decided {
+            decided[match rule {
+                Some(Some(r)) if r == b => 0,
+                Some(_) => 1,
+                None => 2,
+            }] += 1;
+        }
     }
+    println!("\nThe live choice played again on every row of these tables: {rows:?}");
     println!(
-        "\nThe live choice played again on every row of these tables. Does it take the same play? {rows:?}"
+        "Rows that name a two-out choice. The rule, worked out without that name, gives the same base on {}, another on {}, and the trace cannot say on {}",
+        decided[0], decided[1], decided[2]
     );
 }
 
@@ -1273,10 +1308,7 @@ fn near_and_far(early: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
                 .iter()
                 .copied()
                 .filter(|c| c.who == 1 && c.near_chased == Some(true) && c.far_man == Some(far))
-                .filter(|c| {
-                    !first_only
-                        || c.first_only && c.json["gather"].as_f64().is_some_and(|t| t < 1.1)
-                })
+                .filter(|c| !first_only || c.first_only && c.gather < 1.1)
                 .collect();
             line(
                 if far {
@@ -1338,22 +1370,28 @@ fn timing(name: &str, of: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
         .filter(|c| c.act == Act::ThrowSecond)
         .collect();
     type Table = fn(&Chance) -> &Value;
-    let clocks: [(&str, Table); 2] = [
-        ("when he committed", |c| &c.json["throwSecond"]),
-        ("when he let go", |c| &c.json["atRelease"]["throwSecond"]),
+    type Raw = fn(&Chance) -> Option<Plan>;
+    let clocks: [(&str, Table, Raw); 2] = [
+        (
+            "when he committed",
+            |c| &c.json["throwSecond"],
+            |c| c.commits,
+        ),
+        (
+            "when he let go",
+            |c| &c.json["atRelease"]["throwSecond"],
+            |c| c.lets_go,
+        ),
     ];
     println!(
         "\nThrows to second, {name}, no bunts: {}. He had committed before the tick of the release on {}",
         threw.len(),
-        threw
-            .iter()
-            .filter(|c| c.json["tableAt"] != c.json["atRelease"]["tableAt"])
-            .count()
+        threw.iter().filter(|c| c.waited).count()
     );
-    for (clock, table) in clocks {
+    for (clock, table, raw) in clocks {
         println!(
             "  His estimates {clock} ({} tables)",
-            threw.iter().filter(|c| table(c).is_object()).count()
+            threw.iter().filter(|c| raw(c).is_some()).count()
         );
         let bins = [0.0, 0.3, 0.8, 0.95, 0.99, 1.01];
         for w in bins.windows(2) {
@@ -1361,7 +1399,7 @@ fn timing(name: &str, of: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
                 .iter()
                 .copied()
                 .filter(|c| {
-                    let p = table(c)["chance"].as_f64();
+                    let p = raw(c).and_then(|o| o.chance);
                     p.is_some_and(|p| p >= w[0] && p < w[1])
                 })
                 .collect();
@@ -1418,8 +1456,11 @@ fn view_name(v: View) -> String {
         View::Rejected(Why::NoChance) => "rejected, no more than a 30% chance".into(),
         View::Rejected(Why::WorthLess) => "rejected, another play worth more".into(),
         View::Rejected(Why::NearTie) => "rejected, a near tie".into(),
+        View::Rejected(Why::TwoOutInferred) => {
+            "rejected, the routine out at first (inferred)".into()
+        }
         View::Rejected(Why::KeptCarry) => "rejected, he kept his run to another bag".into(),
-        View::Rejected(Why::Unexplained) => "rejected, the table does not say why".into(),
+        View::Rejected(Why::Unexplained) => "rejected, the trace does not say why".into(),
         View::Rejected(Why::TwoOutRoutine) => "rejected, the routine out at first".into(),
         View::Rejected(Why::PitcherCaution) => "rejected, a pitcher under 0.7 s in hand".into(),
         View::ForceOver => "the force was over by then".into(),
