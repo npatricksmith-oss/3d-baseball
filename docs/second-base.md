@@ -310,7 +310,17 @@ The rows by fielder are for fewer than two out. MLB was 66.1% in 2024 and about 
 
 **When is it lost?** In the same 300 games, second had already no more than a 30% chance when he got the ball on 192 balls. That is most of the plays with no throw there. These are slow or wide balls, and going to first is right.
 
-With two out, he takes second on 17.3% of balls. MLB does it on 19.9%. He goes to first because the out there is as good or better. The special two-out rule changed the choice on 199 of 1,368 plays: 4 to first and 195 to second. So it is behind most of the 236 plays where he takes second with two out. On those 195, his values alone would have sent him to first.
+With two out, he takes second on 17.3% of balls. MLB does it on 19.9%. He goes to first because the out there is as good or better.
+
+**The special two-out rule** makes him choose early between the two force outs. The report works out what he had settled from the trace, before it looks at the play he took. Then it asks if that settlement changed the play. Of the 1,368 plays:
+
+| Did the two-out rule change the play? | To first | To second |
+| --- | ---: | ---: |
+| Yes. A `decide` row in the trace names the settled base | 4 | 194 |
+| Yes, but inferred: no row names it | 0 | 0 |
+| Unknown: a soft toss can change the sum, or a pitcher can settle with no row | 11 in all | |
+
+So the rule is behind most of the 236 plays where he takes second with two out. On the 194, his values alone would have sent him to another play. Average teams: 0 to first and 83 to second with a row, 3 to second inferred, 2 unknown.
 
 ### Who is late: the runner, the ball or the man who covers?
 
@@ -324,7 +334,7 @@ At the moment he gets the ball, the fielder estimates three times. These are his
 | Third baseman | 37 of 222 (17%) | 0.47 s |
 | Shortstop | 60 of 288 (21%) | 0.50 s |
 
-When he commits, a throw to second is in his table on 1,876 of 2,061 balls in the 600 games. On 187 of the 1,876 (10%) he would still have to wait more than 0.02 s for the cover man. The median of those waits is 0.53 s. On 165 of the 1,876 he ran there himself.
+When he commits, a throw to second is in his table on 1,876 of 2,061 balls in the 600 games. On 189 of the 1,876 (10%) he would still have to wait more than 0.02 s for the cover man. The median of those waits is 0.53 s. On 165 of the 1,876 he ran there himself.
 
 **The delay is his starting place.** On 235 of these 238 plays with a known cover man, he started 10 m or more from the bag.
 
@@ -362,7 +372,7 @@ Sometimes the near man does take second. That gives a comparison inside the game
 | The man at second can take a throw | 1.70 s | 2.70 s |
 | Pitcher's caution said no | 0 | 33 |
 
-With all base states it is 19 of 25 against 13 of 73. In average-team games it is 13 of 14 against 0 of 36.
+With all base states it is 19 of 25 against 13 of 73. In average-team games it is 13 of 14 against 0 of 37.
 
 “Ended with second” is the man that the throw would go to in the pitcher's table. `--chances` gives the start, the place at the gather, each job with its time, and the time at second for **both** men. On 72 of the 73 balls and 24 of the 25, the same man also had the job at second at the end.
 
@@ -392,8 +402,8 @@ He estimates on **two clocks**. He **commits** when he settles his choice. He **
 | --- | ---: | ---: | ---: | ---: |
 | Less than 80% | 6 | 6 | 6 | 6 |
 | 80–95% | 41 | 40 | 41 | 40 |
-| 95–99% | 337 | 320 | 412 | 394 |
-| More than 99% | 969 | 954 | 894 | 880 |
+| 95–99% | 349 | 332 | 419 | 401 |
+| More than 99% | 957 | 942 | 887 | 873 |
 
 With fewer than two out the two clocks differ on one of 1,152 throws.
 
@@ -456,15 +466,16 @@ The 80 two-out feeds from shortstop to second baseman stay the starting group fo
 
 ### Checks and limits
 
-- All 600 exhibitions (160,639 pitches) and all 300 average-team games (84,146 pitches) were played again with recording and traces off. Every fact, event, call, log and digest was the same.
-- The report plays the live choice again on each row that the fielder's table has. It takes the same play as the game on all 6,616 rows, exhibitions and average teams together.
-- Sixteen [tests](../sim/crates/bb_game/tests/second_base_chances.rs) cover the labels, with controlled inputs. One plays three games with and without the traces.
+- All 600 exhibitions (160,639 pitches) and all 300 average-team games (84,146 pitches) were played again with recording and traces off, with the report at `a0a98cd9`. Every fact, event, call, log and digest was the same. The game code has not changed since. The report after the second review gives the same lines for every feed in all 900 games, and 40 exhibitions and 20 average-team games were checked again with recording and traces off.
+- The fielders' tables have 6,616 rows with a chosen play, exhibitions and average teams together. The report works out the choice from the trace and only then compares it. It gives the game's play on **6,601**. On **15** the trace cannot say. It gives another play on none. On 6,032 of the 6,601 the two-out rule made no difference. On 566 it did and a `decide` row names it. On 3 it is inferred.
+- **How strong is that?** On a `decide` row the settled base comes from the game's own record, so it is not an independent check. But the rule can also be worked out without that name on 856 of the 957 such rows. It gives the named base on all 856. On the other 101 a soft toss can change the sum, and the trace does not hold its cost.
+- Nineteen [tests](../sim/crates/bb_game/tests/second_base_chances.rs) cover the labels, with controlled inputs. One plays three games with and without the traces.
 - The tables at the moment he gets the ball come from a changed copy that only writes more lines. It is not in this branch. Each ball ended the same way as in the real game.
 - MLB counts are from [Retrosheet](https://www.retrosheet.org/game.htm) play files ([Chadwick copy](https://github.com/chadwickbureau/retrosheet)) with the repository's [parser](../analysis/retrosheet/runners_on_bip.py). The information used here was obtained free of charge from and is copyrighted by Retrosheet. The cover man on the 396 pitcher balls is from the [MLB Stats API](https://statsapi.mlb.com/api/v1/schedule?sportId=1&season=2026&gameType=R).
 
-### What the review changed
+### What the reviews changed
 
-[Codex's review](https://github.com/npatricksmith-oss/3d-baseball/pull/1134#issuecomment-8286939277) of `5b6a6835` found four errors in this report. All four were real. The plays, the forces and the outs are the same as before. 600 exhibitions, no bunts:
+**The first review.** [Codex's review](https://github.com/npatricksmith-oss/3d-baseball/pull/1134#issuecomment-8286939277) of `5b6a6835` found four errors in this report. All four were real. The plays, the forces and the outs are the same as before. 600 exhibitions, no bunts, as counted at `a0a98cd9`:
 
 | | Before | After |
 | --- | ---: | ---: |
@@ -479,6 +490,20 @@ The 80 two-out feeds from shortstop to second baseman stay the starting group fo
 | Other times of the cover man | | 0.017 s later |
 
 In the average-team games one label changed. A second baseman ran for second and tagged the runner on the way. He did not pass up second.
+
+**The second review.** [Codex's re-review](https://github.com/npatricksmith-oss/3d-baseball/pull/1134#issuecomment-8288021311) of `a0a98cd9` found that the report tried one explanation after another until one fitted. With 0.24 s in hand at first, it credited a two-out choice that the live rule cannot make. That was real. A test now has that case. The cover man now comes only from a throw for this force, and each cutoff uses the number before rounding.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Two-out rule changed the play, 600 exhibitions | 4 to first, 195 to second | 4 and **194** with a row that names it, **11 unknown** |
+| The same, 300 average-team games | 0 and 87 | 0 and **83** with a row, **3 inferred**, **2 unknown** |
+| Rows where the report gives the game's play | 6,616 of 6,616, fitted | **6,601** worked out first, **15 unknown** |
+| More than 0.02 s to wait for the cover man | 187 | **189** |
+| Throws in the 95–99% group, commits and lets go | 337 and 412 | **349 and 419** |
+| Average teams, far man covers for the pitcher | 0 of 36 | 0 of **37** |
+| Balls with a cover man but no throw for this force | 7 in 900 games | **0** |
+
+No other count in this study moved. The feeds, the outs and the reasons he passed up second are the same.
 
 ## Run it again
 
@@ -500,6 +525,6 @@ cargo run --locked --release -p bb_game --example second_base_force -- --seed 0 
 
 `--rows` writes one line for each try. `--chances` writes one line for each ground ball with a runner on first, with his choice and his estimates. Each time has its `basis` and its source. An unknown time is `null`. Pitch numbers start at 1, as in the viewer. To watch a game, run `npm run export -- 102 --whole-game` and then `npx vite` in `threejs/`, and choose “Pitch 216”.
 
-**Watching does not change the games.** All 600 games were played again with recording and traces off. Every fact, event, call, log and digest was the same. The report also judges each play's facts again on a copy of the rules state, and the outs were the same in all of them. (The base named for a later tag is not compared, because the rules also use path samples that `facts` leaves out.)
+**Watching does not change the games.** All 600 games were played again with recording and traces off, as [the checks](#checks-and-limits) say. Every fact, event, call, log and digest was the same. The report also judges each play's facts again on a copy of the rules state, and the outs were the same in all of them. (The base named for a later tag is not compared, because the rules also use path samples that `facts` leaves out.)
 
 **Limits of the counts.** These are simulated exhibition teams, except where the text says average teams. The MLB numbers are for context and use a different definition of a try. The report repeats some private numbers from `live.rs`, such as the tick, the 60 cm circle and the 0.7 s rule. If those change, change the report.
