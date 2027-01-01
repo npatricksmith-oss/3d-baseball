@@ -16807,6 +16807,7 @@ fn simulate_live_inner(
         #[cfg(test)]
         iso_check(&sim, "rundown_jobs");
         sim.rundown_jobs();
+        sim.first_contact_step();
         sim.move_fielders();
         if tick == 0 {
             // The contact position is a real track sample. The first elapsed tick

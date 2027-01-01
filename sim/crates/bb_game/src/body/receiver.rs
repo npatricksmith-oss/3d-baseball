@@ -11,6 +11,7 @@ use bb_math::{
 /// Estimated maximum joint speeds [E]. A new target never resets these.
 const TRUNK_RATE: f64 = 155.0 * DEG;
 const KNEE_TURN_RATE: f64 = 300. * DEG;
+const HIP_ROLL_RATE: f64 = 240. * DEG;
 const SHOULDER_RATE: f64 = 540.0 * DEG;
 const ELBOW_RATE: f64 = 1000.0 * DEG;
 const WRIST_RATE: f64 = 540.0 * DEG;
@@ -36,6 +37,8 @@ pub(crate) struct Reach {
     pitch: f64,
     arm: Option<Arm>,
     knee_turn: [f64; 2],
+    swivel: f64,
+    knee_room: [f64; 2],
 }
 
 // Axis of the shortest turn, including a deterministic bend direction for
@@ -64,6 +67,17 @@ impl Arm {
             upper: rotate(self.upper),
             forearm: rotate(self.forearm),
             face: rotate(self.face),
+        }
+    }
+
+    fn swivel(s: Side, pocket: Vec3, face: Vec3, angle: f64) -> Self {
+        let axis = (pocket - s.shoulder).normalized();
+        let upper = (s.elbow - s.shoulder).rotate(axis, angle);
+        let forearm = (pocket - (s.shoulder + upper)).normalized();
+        Self {
+            upper: upper.normalized(),
+            forearm,
+            face: toward(forearm, face, WRIST_DEG * DEG),
         }
     }
 
@@ -107,68 +121,100 @@ impl Arm {
     }
 }
 
+// Rotate the bent leg about its two fixed endpoints. A nearly
+// straight leg has very little scope to move the knee this way.
+fn turn_knee(leg: Side, angle: f64) -> Vec3 {
+    let axis = (leg.hip - leg.ankle).normalized();
+    leg.ankle + (leg.knee - leg.ankle).rotate(axis, angle)
+}
+
 impl Skeleton {
-    // A bent arm can reach the same pocket with different positions
-    // of the elbow. Choose a lane from the current stance and intended
-    // reach. The rate-limited arm follows this goal over the next tick.
-    fn clear_knees(&self, pose: &Pose, pocket: Vec3, mut goal: Arm, face: Vec3) -> Arm {
-        let room = 0.015 * self.height; // margin for the moving knee [E]
-        let mut best = self.leg_clearance(pose, goal);
+    // Allow a small rotation at the hip over the supported foot [E].
+    // Prefer the smallest correction. Do not ask the knee to cross
+    // the midline to make room for the arm.
+    fn make_room(&self, leg: Side, shoulder: Vec3, arm: Arm, outside: Vec3, pelvis: Vec3) -> f64 {
+        let room = 0.020 * self.height;
+        let mut best = self.leg_gap(shoulder, arm, leg);
         if best >= room {
-            return goal;
+            return 0.;
         }
-        let s = pose.receiving;
-        let axis = (pocket - s.shoulder).normalized();
-        // Try small changes first. This swivel preserves the shoulder,
-        // pocket and elbow flexion. The usable range is estimated [E].
-        for degrees in [15., -15., 30., -30., 45., -45., 60., -60.] {
-            let upper = (s.elbow - s.shoulder).rotate(axis, self.side * degrees * DEG);
-            let forearm = (pocket - (s.shoulder + upper)).normalized();
-            let other = Arm {
-                upper: upper.normalized(),
-                forearm,
-                face: toward(forearm, face, WRIST_DEG * DEG),
-            };
-            let gap = self.leg_clearance(pose, other);
-            if gap > best {
+        let mut chosen = 0.;
+        let inside = ((leg.knee - pelvis).dot(outside)).min(geometry::THIGH_RADIUS * self.height);
+        for degrees in [5., -5., 10., -10., 15., -15., 20., -20.] {
+            let angle = degrees * DEG * self.side;
+            let knee = turn_knee(leg, angle);
+            if (knee - pelvis).dot(outside) < inside {
+                continue;
+            }
+            let gap = self.leg_gap(shoulder, arm, Side { knee, ..leg });
+            if gap > best + 1e-8 {
+                chosen = angle;
                 best = gap;
-                goal = other;
                 if best >= room {
                     break;
                 }
             }
         }
-        goal
+        chosen
+    }
+
+    // A bent arm can reach the same pocket with different positions
+    // of the elbow. Choose a lane from the current stance and intended
+    // reach. The rate-limited arm follows this goal over the next tick.
+    fn clear_knees(&self, pose: &Pose, pocket: Vec3, goal: Arm, face: Vec3) -> f64 {
+        let mut chosen = 0.;
+        let room = 0.015 * self.height; // margin for the moving knee [E]
+        let mut best = self.leg_clearance(pose, goal);
+        if best >= room {
+            return chosen;
+        }
+        let s = pose.receiving;
+
+        // Try small changes first. This swivel preserves the shoulder,
+        // pocket and elbow flexion. The usable range is estimated [E].
+        for degrees in [15., -15., 30., -30., 45., -45., 60., -60.] {
+            let angle = self.side * degrees * DEG;
+            let other = Arm::swivel(s, pocket, face, angle);
+            let gap = self.leg_clearance(pose, other);
+            if gap > best {
+                best = gap;
+                chosen = angle;
+                if best >= room {
+                    break;
+                }
+            }
+        }
+        chosen
     }
 
     // Both legs matter on a backhand. Clearing the lead knee alone
     // can put the forearm through the opposite thigh.
     fn leg_clearance(&self, pose: &Pose, arm: Arm) -> f64 {
-        let shoulder = pose.receiving.shoulder;
+        self.leg_gap(pose.receiving.shoulder, arm, pose.receiving)
+            .min(self.leg_gap(pose.receiving.shoulder, arm, pose.throwing))
+    }
+    fn leg_gap(&self, shoulder: Vec3, arm: Arm, s: Side) -> f64 {
         let elbow = shoulder + arm.upper * self.arm.upper;
         let wrist = elbow + arm.forearm * self.arm.lower;
         let gap = |a, b, r: f64, c, d, s: f64| {
             let (p, q) = geometry::closest_on_limbs(a, b, c, d);
             (q - p).norm() - (r + s) * self.height
         };
-        let leg = |s: Side| {
-            let distance = |a, b, r| {
-                gap(a, b, r, s.knee, s.hip, geometry::THIGH_RADIUS).min(gap(
-                    a,
-                    b,
-                    r,
-                    s.ankle,
-                    s.knee,
-                    geometry::SHIN_RADIUS,
-                ))
-            };
-            distance(elbow, wrist, geometry::FOREARM_RADIUS).min(distance(
-                shoulder,
-                elbow,
-                geometry::UPPER_ARM_RADIUS,
+        let distance = |a, b, r| {
+            gap(a, b, r, s.knee, s.hip, geometry::THIGH_RADIUS).min(gap(
+                a,
+                b,
+                r,
+                s.ankle,
+                s.knee,
+                geometry::SHIN_RADIUS,
             ))
         };
-        leg(pose.receiving).min(leg(pose.throwing))
+        distance(elbow, wrist, geometry::FOREARM_RADIUS).min(distance(
+            shoulder,
+            elbow,
+            geometry::UPPER_ARM_RADIUS,
+        ))
     }
 
     /// With the hips bent at this angle, turn the gloved shoulder
@@ -425,8 +471,37 @@ impl Reach {
         glove.wrist = elbow + (pocket - elbow).normalized() * body.arm.lower;
         let face = aim.map_or(forward, |a| a.face);
         let mut goal = Arm::desired(&pose, face);
-        if aim.is_some() && request.z < 0.60 * h {
-            goal = body.clear_knees(&pose, pocket, goal, face);
+        let low = aim.is_some() && request.z < 0.60 * h;
+        // First open the space under the glove, then bend the arm
+        // around the knees as they actually are on this tick.
+        let shoulder = pose.receiving.shoulder;
+        let [rear_room, lead_room] = &mut self.knee_room;
+        for (leg, angle, sign) in [
+            (&mut pose.throwing, rear_room, -body.side),
+            (&mut pose.receiving, lead_room, body.side),
+        ] {
+            let wanted = if low {
+                body.make_room(*leg, shoulder, goal, right * sign, feet.pelvis)
+            } else {
+                0.
+            };
+            let limit = HIP_ROLL_RATE * dt;
+            *angle += (wanted - *angle).clamp(-limit, limit);
+            if *angle != 0. {
+                leg.knee = turn_knee(*leg, *angle);
+            }
+        }
+        // Do not change the requested bend from one side of the knee
+        // to the other in a single tick on a small revision of the read.
+        let wanted = if low {
+            body.clear_knees(&pose, pocket, goal, face)
+        } else {
+            0.
+        };
+        let limit = SHOULDER_RATE * dt;
+        self.swivel += (wanted - self.swivel).clamp(-limit, limit);
+        if self.swivel != 0. {
+            goal = Arm::swivel(pose.receiving, pocket, face, self.swivel);
         }
         let goal = goal.transform(|v| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up)));
         let arm = self.arm.map_or(goal, |old| old.follow(goal, dt));
@@ -562,14 +637,64 @@ mod tests {
                     forearm: (pocket - elbow).normalized(),
                     face: forward,
                 };
-                let gap = body.leg_clearance(&p, natural);
+                // Compare with the knee positions before he made
+                // space. The legs alone can clear the original reach.
+                let mut unadjusted = p;
+                for leg in [&mut unadjusted.receiving, &mut unadjusted.throwing] {
+                    leg.knee = body.leg.bend(leg.hip, leg.ankle, forward).0;
+                }
+                let gap = body.leg_clearance(&unadjusted, natural);
                 let actual = body.leg_clearance(&p, Arm::desired(&p, forward));
-                assert!(actual + 1e-8 >= gap);
+                assert!(actual + 1e-8 >= body.leg_clearance(&p, natural));
+                assert!(actual + 1e-8 >= gap.min(0.));
                 if gap < 0. && actual > 0. {
                     cleared = true;
                 }
             }
             assert!(cleared);
+        }
+    }
+
+    #[test]
+    fn a_change_of_line_unwinds_the_knee_and_elbow_without_skipping_a_step() {
+        let dt = 1. / 60.;
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.95, 1., hand).unwrap();
+            let mut feet = Locomotion::new(body, Vec3::ZERO, -Vec3::X).stance();
+            feet.pelvis.z = 0.31 * body.height;
+            let mut reach = Reach::default();
+            let mut moved = false;
+            let mut swivelled = false;
+            for depth in [0.2, 0.3] {
+                for offset in -6..=6 {
+                    let aim = Aim {
+                        target: Vec3::new(-depth, offset as f64 * 0.04, 0.13) * body.height,
+                        face: -Vec3::X,
+                    };
+                    for tick in 0..42 {
+                        let prior = reach.knee_room;
+                        let elbow = reach.swivel;
+                        let (p, _) = reach
+                            .advance(&body, feet, (tick < 24).then_some(aim), dt)
+                            .unwrap();
+                        for (old, new) in prior.into_iter().zip(reach.knee_room) {
+                            assert!((new - old).abs() <= HIP_ROLL_RATE * dt + 1e-9);
+                            assert!(new.abs() <= 20. * DEG + 1e-9);
+                            moved |= new.abs() > 1e-6;
+                        }
+                        assert!((reach.swivel - elbow).abs() <= SHOULDER_RATE * dt + 1e-9);
+                        swivelled |= reach.swivel.abs() > 1e-6;
+                        for leg in [p.receiving, p.throwing] {
+                            assert!(((leg.hip - leg.knee).norm() - body.leg.upper).abs() < 1e-9);
+                            assert!(((leg.ankle - leg.knee).norm() - body.leg.lower).abs() < 1e-9);
+                            assert!(leg.sole == feet.left.sole || leg.sole == feet.right.sole);
+                        }
+                    }
+                    assert_eq!(reach.knee_room, [0.; 2]);
+                    assert_eq!(reach.swivel, 0.);
+                }
+            }
+            assert!(moved && swivelled);
         }
     }
 

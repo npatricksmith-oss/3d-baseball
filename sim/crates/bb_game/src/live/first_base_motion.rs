@@ -3,6 +3,7 @@
 //! Only the history is optional. Neither player sees the recorded ball.
 pub mod playback;
 mod run_through;
+mod traffic;
 
 use super::{
     Fielder, Role, Sim, Take,
@@ -88,6 +89,8 @@ pub(super) struct Pair {
     fielder: Locomotion,
     runner: Locomotion,
     lane: Option<run_through::Lane>,
+    saw_runner: Option<f64>,
+    traffic: traffic::Traffic,
     run_through: Option<run_through::Finish>,
     body: Skeleton,
     reach: Reach,
@@ -148,7 +151,16 @@ fn pick_target(
         // The longer reach goes out in front of the lead knee. The
         // shorter one keeps the hand under the bent shoulder [E].
         let long = (offset + 0.39 * height).max(0.);
-        let short = (offset + 0.24 * height).max(0.);
+        // On a clear rising hop keep reaching out in front of the
+        // knee. Shorten only if the predicted rebound has not climbed
+        // high enough to get the whole rim off the dirt.
+        let rise_speed = up.z.max(0.);
+        let rise = (2. * G * (geometry::RIM - landing.z).max(0.)).min(rise_speed * rise_speed);
+        let wait = (rise_speed - bb_math::m::sqrt(rise_speed * rise_speed - rise)) / G;
+        let ready = at - (-up.dot(toward)).max(1.) * wait;
+        let short = ready
+            .clamp(offset + 0.24 * height, offset + 0.305 * height)
+            .max(0.);
         let before = incoming(long);
         let dt = (at - short) / (-up.dot(toward)).max(1.);
         let rise = up * dt - Vec3::Z * (0.5 * G * dt * dt);
@@ -216,6 +228,8 @@ impl Pair {
             fielder: Locomotion::new(body, fd.pos - origin, -fd.pos),
             runner: Locomotion::new(running, sim.runner_pos(batter) - origin, geometry::BAG_AXIS),
             lane: None,
+            saw_runner: None,
+            traffic: traffic::Traffic::default(),
             run_through: None,
             reach: Reach::default(),
             jump: None,
@@ -269,6 +283,7 @@ impl Pair {
             seconds_to_mitt,
         });
         self.track.reads += 1;
+        let step = self.leave_room(step, intercept, seconds_to_mitt);
         let spot = self.track.origin + step;
         if intercept.z > 1.08 * fd.a.height {
             // Make small corrections with the glove and stay balanced
@@ -421,6 +436,11 @@ impl Sim<'_> {
             .advance(dt, runner_root, runner_velocity, runner_velocity);
         let (receiver_pose, glove_normal) =
             pair.reach.advance(&pair.body, receiver, aim, dt).unzip();
+        let mut runner_pose = pair.runner.runner_pose();
+        let pass = last
+            .as_ref()
+            .filter(|f| (racing || pair.run_through.is_some()) && pair.bracing(f));
+        pair.traffic.brace(&mut runner_pose, pass, dt);
         let mut frame = Frame {
             in_pocket: false,
             t,
@@ -432,7 +452,7 @@ impl Sim<'_> {
             runner,
             receiver_pose,
             glove_normal,
-            runner_pose: pair.runner.runner_pose(),
+            runner_pose,
             look,
             steering,
             ball,
@@ -460,11 +480,14 @@ impl Sim<'_> {
                     e.receiver_touch.or(e.tag)
                 })
             {
-                self.bodies.as_mut().unwrap().run_through = Some(run_through::Finish::new(
+                let pair = self.bodies.as_mut().unwrap();
+                pair.run_through = Some(run_through::Finish::new(
                     at,
                     self.r[0].v,
                     &self.f[2],
-                    origin,
+                    &frame,
+                    &pair.track,
+                    pair.saw_runner,
                 ));
             }
         }
@@ -505,6 +528,25 @@ mod tests {
                 assert!(step.dot(geometry::BAG_AXIS) * side > 0.);
             }
         }
+    }
+
+    #[test]
+    fn he_reaches_in_front_on_a_rise_that_clears_the_rim() {
+        let h = 1.85;
+        let read = |up| BagRead {
+            side: Vec3::ZERO,
+            z: -0.26,
+            velocity: Vec3::new(26., 0., -5.),
+            bounce: Some((Vec3::new(-1.1, 0., 0.036), Vec3::new(16., 0., up))),
+            seconds_to_bag: 0.20,
+        };
+        let (high, face, earlier) = pick_target(read(4.), -Vec3::X, 0., h, 0.5);
+        let (low, _, later) = pick_target(read(1.), -Vec3::X, 0., h, 0.5);
+        assert!(earlier < later && high.x < low.x);
+        assert!(high.z > geometry::RIM && face.z < 0.);
+        assert_eq!(low.z, geometry::RIM);
+        let elapsed = (high.x + 1.1) / 16.;
+        assert!((high.z - (0.036 + 4. * elapsed - 0.5 * G * elapsed * elapsed)).abs() < 1e-10);
     }
 
     #[test]

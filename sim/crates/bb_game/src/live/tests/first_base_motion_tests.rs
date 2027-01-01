@@ -268,7 +268,11 @@ fn retired_sprinters_finish_their_strides_without_new_rules_touches() {
                 assert!((b.t - a.t - DT).abs() < 1e-9);
                 assert!(along(b) >= along(a) - 1e-8);
                 let speed = a.runner_velocity.norm();
-                assert!(speed - b.runner_velocity.norm() <= OVERRUN_DECEL * DT + 1e-7);
+                // Separate the measured change of momentum on contact
+                // from what the runner can do under his own power.
+                let hit = track.body_impulse(a);
+                let stride = b.runner_velocity - hit / track.runner.mass;
+                assert!(speed - stride.norm() <= OVERRUN_DECEL * DT + 1e-7);
                 assert!(b.held && b.in_pocket);
                 assert_eq!(b.ball, b.receiver_pose.unwrap().pocket);
                 check_body(

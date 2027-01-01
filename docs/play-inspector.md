@@ -110,6 +110,19 @@ The [shared trace exporter](../sim/crates/bb_game/examples/first_base/trace.rs) 
 
 The regular viewer loads all pitches and indexes measured races by inning and pitch. The inspector lists only the measured pitches. Other plays, ordinary league saves, unsupported versions and incomplete tracks use reconstructed poses in Three.js. **Playback → Picture & sound** labels missing evidence. Neither reader can establish a missing contact from the call. Physical coverage still stops at the initial direct race. Later throws use ordinary playback.
 
+## Measure body clearance
+
+Export whole games with physical first base enabled. With one file per seed in a folder, run the following from `threejs/` in Bash. Use separate folders for each build.
+
+```sh
+node first-base-gaps.js /path/to/games/{0..23}.json
+node --test first-base-gaps.test.js
+```
+
+The [report](../threejs/first-base-gaps.js) measures the viewer’s joint positions with the radii in each Rust recording. It compares the receiver’s glove forearm with both legs from release to control, impact or a miss. It also checks every pair of body parts between the two players, including a separate count for the two torsos. The deciding sample belongs to the race. Later motion after an out is counted separately, up to any subsequent release. Cleats and mitts have their own geometry and are excluded here.
+
+`overlapTicks` counts each recorded game tick once per category, even if several body parts overlap. `overlapPlays` also includes exact event frames and checks at most 0.2 ms apart inside intervals where the bodies could meet. A shorter crossing can still escape detection. `worst` lists the game, one-based pitch, players, body parts, seconds on the pitch clock and depth in millimetres. These are distances between rounded surfaces. The [triangle check](first-base.md#runner-and-fielder-clearance-at-09c49e40) can differ slightly. These measurements have no effect on the game.
+
 ## Check the tool
 
 ```sh
