@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Mesh, Triangle, Vector3 } from 'three'
+import { BoxGeometry, Mesh, Triangle, Vector3 } from 'three'
 import { physicalGeometry, placeCleat } from './physical-geometry.js'
+import { prismGap } from './physical-measure.js'
 
 const fixture = new URL('../sim/crates/bb_game/tests/fixtures/physical-geometry.json', import.meta.url)
 const { geometry: spec, probes } = JSON.parse(readFileSync(fixture, 'utf8'))
@@ -95,6 +96,18 @@ test('visible toe, heel and side agree with Rust for touches and near misses at 
   assert.ok(touches > 0 && misses > 0)
 })
 
+test('a shoe crossing an edge in midair can be closest between vertices', () => {
+  // Two thin, perpendicular footprints. No corner projects inside
+  // the other solid, but the crossing edges are only 10 mm apart.
+  const a = new Mesh(new BoxGeometry(0.3, 0.1, 0.08))
+  const b = new Mesh(new BoxGeometry(0.1, 0.3, 0.08))
+  a.position.z = 0.09
+  assert.ok(Math.min(vertexGap(a, b), vertexGap(b, a)) > 0.09)
+  assert.ok(Math.abs(prismGap(a, b) - 0.01) < epsilon)
+  a.position.z = 0.08
+  assert.ok(prismGap(a, b) < epsilon)
+})
+
 // Supply the first_base_live --recording file to check actual game ticks.
 // No game, fixed play number or ruling is required for the fixture tests.
 const recording = process.env.BB_FIRST_BASE_LIVE
@@ -113,7 +126,7 @@ if (recording) {
           for (const side of ['left', 'right']) {
             const { sole, forward, gap } = frame[role][side]
             placeCleat(shoe, sole, forward)
-            const measured = Math.min(vertexGap(shoe, bag), vertexGap(bag, shoe))
+            const measured = prismGap(shoe, bag)
             const context = `seed ${clip.seed}, play ${clip.play}, ${role} ${playerId}, t=${frame.t}, ${side} cleat vs first`
             assert.ok(Math.abs(measured - gap) < epsilon, `${context}, Rust ${gap} m, Three.js ${measured} m`)
             if (gap === 0) touches++

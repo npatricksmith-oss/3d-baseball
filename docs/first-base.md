@@ -171,6 +171,77 @@ Of 404 throws, 208 qualified. The first baseman was still moving at release on 1
 
 In the regular viewer the two coloured figures are the actual collision surfaces. Both are in the park with the other players and the same game ball. The viewer skips its usual reach, base fitting and ball placement for those surfaces. It switches back at the next release or end of the measured track. This change in appearance can be abrupt. The detailed player model, initial swing, other players and pickup transfers remain outside the measured receiving motion.
 
+#### Picking a low throw and getting back
+
+**Judge the hop.** Previously a distance cutoff picked the reach. It could also send the feet toward the height of the incoming line *under the ground*, even on a ball bouncing up to the knee. Now the first baseman compares two places along his estimate of the throw. He tries to meet it out in front (39% of his height ahead of his hips) or play it on the rise under the bent shoulder (24%) [E]. He prefers the air ball if the mitt fits above the dirt, otherwise he looks for the higher of the two reachable lines. Both choices can be poor. The rebound estimate includes the predicted change of direction and speed. He steps for the height at the glove and can change the read after the bounce. Dirt roughness can still fool him. See [Doug Bernier on picking throws](https://probaseballinsider.com/baseball-instruction/first-base/picking-balls-in-the-dirt/) for clearing a lane beside the body and working up from the dirt.
+
+**Move the shoulder.** Bending at the waist still takes time. For a low pick he also turns the gloved shoulder down toward the ball. On a high reach he lines up that shoulder with the estimated target. His shoulders have width, so leaning straight toward the glove can actually cost height. When judging whether to jump he allows for the arm length spent reaching forward and sideways. He still needs a stationary start and two planted feet. He cannot initiate a jump during closure. If the force ends and he stops getting new reads, the estimated time to the mitt keeps counting down. Glove placement error now scales with how far across his body he still needs to reach after moving, using the same two errors for the whole throw.
+
+**Recover from a wide throw.** The game skips new flight reads while the pocket closes, so the old instruction to turn back in the read routine never ran. The receiver now starts back at the next movement step after entry. He can use the supported stop described [below](#what-informed-the-movement). While stretching he reserves the lead leg for the throw. Once the ball enters the pocket, either foot can step back. For each free shoe he aims at the nearest part of the raised square, leaving half a shoe width inside the edge [E]. This keeps the recovery step independent of which way he turns for a swipe. As in [Bernier’s footwork lesson](https://probaseballinsider.com/baseball-instruction/first-base/first-base-footwork/), a step can move the pivot toward a corner. A planted foot cannot slide to the target. Every return still needs a measured touch or tag with control.
+
+**Run through the play.** [The running references](../threejs/MOTION-REFERENCES.md#through-first-and-round-a-base-246) show runners still moving past first even on clear outs. On a routine throw the receiver sets up toward the fair edge of first to leave a lane. A high throw may require him to stay put for a jump. A throw across the runner’s path can still pull him into the lane. When the runner sees the fielder covering inside, he allows time to react, then can move his line up to 17.61 cm toward the foul edge [E]. A late look allows a smaller adjustment. The route charges him for the extra distance and limits his sideways acceleration. After a measured out the batter keeps his speed and stride in Rust. With time to react he eases toward a jog and bears toward foul ground. Past first he slows at the existing overrun rate. After reacting, the receiver can step away while carrying the ball. The two players finish on the same pitch clock even on the third out. The regular actor tracks and both viewers use that motion. A later shoe contact is visible as **Runner shoe on**. It cannot add a rules touch, change the inning or make the batter safe. Close plays may still put the players through one another. There is no live collision response yet.
+
+#### Four throws before and after
+
+[Watch the 26-second comparison](media/motion/1133-first-base-comparison.mp4). The regular Three.js viewer shows `4c9c1deb` above `09c49e40` at quarter speed with labelled pauses. The opening Broadcast camera chooses its own framing in each game. Use the later paired views for distances. The same 505 shared flight samples match across the four throws up to the earlier impact. Pitch numbers are one-based.
+
+| Video | Exhibition | What to watch |
+| --- | --- | --- |
+| 0:00 | 66, bottom 4, pitch 131 | The old first baseman had to return to first at 4.720794 s. At 4.443526 s he was still 430.561 mm clear. Now he is on the bag as the glove closes at that instant, 277 ms ahead of the old out. The runner’s shoe brushes first at 4.750692 s in both recordings. Previously his hips stopped 0.514 m short. He now runs through at 7.84 m/s and stops 7.24 m beyond first. |
+| 0:09 | 6, bottom 9, pitch 239 | The ball bounces at 4.208599 s. Control moves from 4.336519 to 4.328727 s. The first held touch moves from 5.068507 to 4.851841 s. The runner steps on first at 5.035174 s. The old return was 33 ms late. The new one beats him by 183 ms. |
+| 0:19 | 1, bottom 2, pitch 47 | Watch the glove drop in front of the knee. Control moves from 4.224595 to 4.216455 s. Both are outs. |
+| 0:22 | 1, top 7, pitch 157 | An out becomes a miss. At the old pocket entry of 4.001422 s the new pocket is 231 mm from the ball. A foot on first cannot make up for missing the throw. |
+
+**A problem visible on the short hop.** The glove forearm goes through the first baseman’s own thigh. At the bounce the largest overlap between that forearm and either thigh is 31 mm before and 111 mm after. The deepest overlaps at recorded samples during the approach are about 114 mm and 118 mm respectively. A real player has to keep the arm clear of his leg throughout the pick. Treat the faster return as a result from this model with that limitation.
+
+The four clips covered 176 recorded samples. All 1,584 measured surface distances agreed within 0.0001 mm. None of the 197 pairs of consecutive planted positions moved. These checks compare the viewer with the recording. They do not establish whether the recorded motion is physically possible.
+
+#### What changes with the fielder
+
+The [roster conversion](../sim/crates/bb_league/src/game_spec.rs) supplies speed, acceleration, agility, reaction, hand, height and handling. The [read](../sim/crates/bb_game/src/play.rs) affects the error in the observed position and velocity and how it shrinks as he watches. A quicker reaction gives him more time to move. His feet still have to get there. Hands affects the error between his intended and attempted glove placement. He keeps one placement error for this attempt. Looking again can revise his estimate of the throw.
+
+For a first baseman standing behind the throw with no sideways reach, the per-axis glove-placement standard deviation is 16.4 mm at Hands 30, 14.6 mm at 50 and 13.0 mm at 70. These are the model parameters, computed from the 16.5 mm baseline, the [hands scale](../sim/crates/bb_agents/src/throwing.rs) and the [mitt factor](../sim/crates/bb_game/src/live/bag_throw.rs). They describe the spread of errors. A player can accurately reach for the wrong place. No rating decides whether the ball enters the glove. All players need the same 25 ms for control in this version.
+
+The 600-game comparison uses average fielders. The exhibitions use roster attributes. Neither measures the effect of substituting one first baseman for another on identical throws.
+
+#### How the body fits the recording
+
+Each recording supplies the player’s height, mass, arm scale, throwing side and [13 rounded body parts](../sim/crates/bb_game/src/live/first_base/impact.rs). Each part has a radius and two endpoints. For example, the torso runs from the midpoint of the hips to the midpoint of the shoulders. Its radius is 8.5% of height [E]. Two players of the same height currently have the same torso radius. Live arm scale is 1.0 for every player. Changing mass alone does not change the outline.
+
+The [viewer test](../threejs/physical-play.test.js) transforms the visible vertices into field coordinates and checks them against those endpoints and radii. It samples both players at release, near their closest approach and between recorded poses. It also widens one torso deliberately to verify the check detects the mismatch. This covers the measured players, whose clothes and bodies currently share the same simple surfaces. The detailed uniforms outside the measured race have no such guarantee.
+
+For a future fitted model, an artist can measure a rig once and export a versioned body profile. Include limb lengths, shoulder and hip widths, trunk depth, joint centres and equipment offsets. Let Rust load each player's measurements without starting a renderer. Keep the profile with the recording so a later model revision cannot change an old play. Check the posed mesh against the profile through a deep pick, twist, sprint and full extension. Flag visible intersections when the contact shapes are clear, and visible gaps when Rust reports contact. A mismatch needs a geometry fix. If the body shapes themselves overlap, the players need better avoidance or contact response in Rust.
+
+#### Runner and fielder clearance at `09c49e40`
+
+In the previous exhibitions all 214 retired runners ended with their hip centres short of first, by a median of 5.02 m. In the new games **212 of 212 passed first and stopped**, including 51 third outs and three tags. None reversed. At the first tick past the bag the median speed was 7.04 m/s. The median stopping point was 5.89 m beyond first (range 1.45–9.59 m). There were 190 later shoe contacts with first. These may be brief brushes with the bag after the out.
+
+At each recorded tick from the out onward, compare all 13 × 13 pairs of player body parts. Subtract both radii from the minimum segment distance. A negative result indicates overlap. This excludes the mitt, shoes and intersections between parts of the same player. **27 of 212** plays had overlap, including seven between torsos. Of 22 runners passing first within a quarter second of the out, 11 had overlap. For eight more plays where the smallest nonnegative gap was below 4 cm, sampling every 0.2 ms within 40 ms of that tick found three more intersections. The count of at least 30 is a lower bound. The earlier recordings often stopped at the out, so comparing total overlap counts would be misleading.
+
+- **Game 66, pitch 67.** The out came at 4.320506 s. At 4.503839 s the torso axes were 304.896 mm apart and the two radii summed to 322.879 mm. The recorded shapes overlapped by 17.984 mm. Rays from the closest points on the axes through the actual Three.js triangles measured 17.550 mm of overlap on the same line. The small difference is the gap between a rounded surface and the flat triangles connecting its vertices.
+- **Game 6, pitch 239.** After the out, the shoulders were 13.282 mm clear at 5.085174 s and 5.616 mm clear at 5.101841 s. At 5.094560 s, between those ticks, the interpolated shoulder shapes overlapped by 6.425 mm. Rays through the rendered triangles gave 5.829 mm. Checking only recorded ticks misses this crossing. Neither case is a false ruling. The live race still lacks player collision response.
+
+#### Exhibition results at `09c49e40`
+
+The 24 roster exhibitions (seeds 0–23) produced 394 throws to first. Of these, 125 had other runners, 24 were subsequent throws and 13 went to another covering player. That leaves 232 measured races. The first baseman was moving at release in 190.
+
+| Measure | `4c9c1deb` | `09c49e40` |
+| --- | ---: | ---: |
+| Outs | 214/231 | 212/232 |
+| Direct control | 218 | 216 |
+| On first at control | 181 | 163 |
+| Safe after a direct catch | 6 | 6 |
+| Direct catches on a hop | 8/10 | 8/10 |
+| Outs on a hop | 5/10 | 5/10 |
+| Retired runners finishing past first | 0/214 | 212/212 |
+| Torso overlap before the deciding touch | 6/231 | 3/232 |
+
+Earlier changes in a game can replace later throws. These counts compare the resulting games. Overlap counts use sampled poses from release to the deciding touch. They exclude the later steps discussed above. The [separate 600-game study](calibration/2027-01-01-first-base-receiving.md) uses average fielders and limits the throwers by position.
+
+All 24 games matched with recording on and off, including event logs, digests and final poses. Across 2,198 plays with bodies, all 742,979 ticks had poses. There were no rules warnings on the reported throws. The whole-game exports agreed with the independent first-base reports on all 232 races. Both viewers read the same 2,616 events. The tests checked 18,096 body surfaces, 99,864 distances, 18,178 free-ball samples and 4,630 interpolated frames.
+
+**An edge crossing in the test.** The first all-tick check reported a 0.0037 mm discrepancy for a lifted cleat in exhibition 14, pitch 2, at 3.510912 s. It measured only vertex-to-triangle distances. A corner need not be the closest point when two edges cross in projection. The check now uses the viewer’s upright solids built from the transformed vertices. A separate crossing test exercises that case. The original triangle probes remain. All 16,288 touching and 352,052 clear cleat samples agreed with Rust at the original tolerance of 0.0001 mm.
+
 #### Three plays to watch
 
 Use the game number as the export seed at `5e8ae93b`. Pitch numbers here match the viewer. Keep the call hidden until you decide which touch counts.
@@ -187,9 +258,11 @@ Use the game number as the export seed at `5e8ae93b`. Pitch numbers here match t
 
 #### Turning back to first
 
+These timings and the linked footage are from the earlier build at `5e8ae93b`.
+
 **Try exhibition 66, bottom of the fourth, pitch 131.** [Watch both returns at quarter speed](media/motion/1133-first-base-receiving.mp4). With the call hidden, use **Cleats** and **Held touch**. The first baseman has the ball. One millisecond before contact his left shoe is 2.234 mm clear. At 4.720794 s it touches and the runner is still 11.607 mm short. The shoe comes off at 4.726790 s. Both ordinary frames miss the whole 5.996 ms touch, with gaps of 7.674 mm and 46.426 mm.
 
-At `3a28ebed` the same throw reached the pocket at 4.426369 s and the glove closed at 4.451369 s. The runner reached first at 4.750692 s, ahead of the fielder at 4.803625 s. At `5e8ae93b` the flight and catch times match exactly. The earlier stop gets the fielder back 82.831 ms sooner. He gets the out. The runner stops abruptly after the out. The viewer preserves that motion. A natural run through the bag after the ruling is still missing here. This exhibition is separate from the 24-game check below.
+At `3a28ebed` the same throw reached the pocket at 4.426369 s and the glove closed at 4.451369 s. The runner reached first at 4.750692 s, ahead of the fielder at 4.803625 s. At `5e8ae93b` the flight and catch times match exactly. The earlier stop gets the fielder back 82.831 ms sooner. He gets the out. The runner stopped abruptly after this out in that version. The [new finish](#picking-a-low-throw-and-getting-back) carries the stride on in Rust. This exhibition is separate from the 24-game check below.
 
 **A late return.** In exhibition 6, pitch 239, the fielder controls a hop at 4.336519 s. When the runner touches at 5.035174 s the right cleat is still 4.383 mm short. The first held touch comes 33 ms late. A quicker stop can also alter which foot comes down next. In exhibition 14 it delayed the held touch by about 18 ms.
 
@@ -197,7 +270,7 @@ At `3a28ebed` the same throw reached the pocket at 4.426369 s and the glove clos
 
 The [footwork lessons](#phase-2--footwork-and-recovery) and [infield coaching notes](https://mason.web.unc.edu/2018/10/first-base/) describe reading the line of the throw and stepping toward it. Check the [Miami double play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/05/df5396b3-c69d8bc9-7b1550c2-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 11.2–11.7 s for the high glove and free arm, the [Isbel play](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/09/d0e00099-5d99dcc7-659e22cf-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 23.1–24.4 s for the lead leg and late reach, and [Bohm’s throw](https://mlb-cuts-diamond.mlb.com/FORGE/2024/2024-06/04/5870acc6-a3a747ae-7c0347ac-csvm-diamondx64-asset_1280x720_59_4000K.mp4) at 14.5–15.1 s for the stretch. These clips show the sequence. The movement limits marked [E] are estimates. Perspective and slow motion make the clips unsuitable for measuring joint angles or reaction times.
 
-On a wide throw the nearer shoe can be the pivot, even on a backhand. When stepping toward the bag he aims to leave at least 6.5% of his height between that shoe and his midline [E]. A small weight shift can then leave his foot planted. The minimum clearance is still 4%. The player can keep that foot planted until it is 29% of his height from the hip in the horizontal plane [E]. When he comes back, he aims the next reachable plant at first. He can begin returning as the ball enters the pocket. To try a swipe after control, he leads the runner’s hip by at most his reaction time, using the last observed velocity. The glove still has to get there.
+On a wide throw the nearer shoe can be the pivot, even on a backhand. When stepping toward the bag he aims to leave at least 6.5% of his height between that shoe and his midline [E]. A small weight shift can then leave his foot planted. The minimum clearance is still 4%. The player can keep that foot planted until it is 29% of his height from the hip in the horizontal plane [E]. When he comes back, he aims the next reachable plant at first. To try a swipe after control, he leads the runner’s hip by at most his reaction time, using the last observed velocity. The glove still has to get there.
 
 After control the first baseman was skipping the [stop used by other infielders](calibration/2026-12-26-first-then-second.md). The [holder’s decision](../sim/crates/bb_game/src/live.rs) now checks the previous live stance for a planted foot. With support he can brake out of a slow shuffle to reverse toward first on a pending force. The existing limit is 3 m/s with the target more than about 135° behind him. The [measurement](calibration/2026-12-23-stop-out-of-the-shuffle.md) gives 10.2 m/s² on dry footing at 1.84 m/s. Using that rate up to 3 m/s is an estimate. Without support he gets ordinary braking. A fast run or a shallower turn also uses the usual movement limits. The rules still need a measured touch or tag.
 
@@ -272,7 +345,7 @@ The viewer test matched 2,023 event entries and 18,323 ball positions. All 75,27
 
 #### Earlier measurements
 
-**A touch between ticks.** At `68320637`, export exhibition 16 and choose **Bottom 3 · Pitch 99** (zero-based pitch 98). Jump to **Pocket entry** at 4.049663 s, then **Control** at 4.074663 s. In **Cleats**, **Held touch** places the receiver’s left shoe on the bag at 4.103304 s. It clears again just after 4.117689 s. At the bracketing ticks the gaps are 7.930 and 0.659 mm. The jump uses the full Rust timestamp even though the display rounds to six decimals. Compare the [earlier Broadcast](media/motion/1133-first-base-before.mp4), [measured Broadcast](media/motion/1133-first-base-after.mp4) and [side view](media/motion/1133-first-base-side.mp4) at quarter speed. This example locates the observation in this sample. Tests search across games.
+**A touch between ticks.** At `68320637`, export exhibition 16 and choose **Bottom 3 · Pitch 99** (zero-based pitch 98). Jump to **Pocket entry** at 4.049663 s, then **Control** at 4.074663 s. In **Cleats**, **Held touch** places the receiver’s left shoe on the bag at 4.103304 s. It clears again just after 4.117689 s. At the bracketing ticks the gaps are 7.930 and 0.659 mm. The jump uses the full Rust timestamp even though the display rounds to six decimals. Compare the [earlier Broadcast](https://github.com/npatricksmith-oss/3d-baseball/blob/4c9c1deb3a4f99f36473af5e0b15c913769e4051/docs/media/motion/1133-first-base-before.mp4), [measured Broadcast](https://github.com/npatricksmith-oss/3d-baseball/blob/4c9c1deb3a4f99f36473af5e0b15c913769e4051/docs/media/motion/1133-first-base-after.mp4) and [side view](https://github.com/npatricksmith-oss/3d-baseball/blob/4c9c1deb3a4f99f36473af5e0b15c913769e4051/docs/media/motion/1133-first-base-side.mp4) at quarter speed. This example locates the observation in this sample. Tests search across games.
 
 **Original viewer check at `68320637`.** Across seeds 0–23, both viewers indexed the same 208 races and 1,943 event entries. Relative to Step 2 (`c7c94d83`), all 404 throw reports matched, including the 196 exclusions. No new throws were made eligible. The [viewer test](../threejs/physical-play.test.js) found no mismatch across 71,703 distance checks near events, including 4,207 touching and 27,661 clear shoe samples. The free-ball curve matched 23,656 Rust positions within 0.001 mm. Removing the extra samples and interpolating at their times reproduced 3,355 checks of joints, shoes, glove, ball and possession before the next release.
 

@@ -40,6 +40,11 @@ function gap(a, b) {
   return Math.hypot(horizontal(a.outline, b.outline), Math.max(0, a.bottom - b.top, b.bottom - a.top))
 }
 
+// Both meshes are upright and expressed in the same parent frame.
+export function prismGap(a, b) {
+  return gap(prism(a), prism(b))
+}
+
 // Fit the analytic round surfaces to their meshes. Each pole and ring
 // vertex lies on the surface; do not count triangle sag as a clearance.
 function radius(mesh) {

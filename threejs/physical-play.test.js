@@ -23,8 +23,46 @@ function game(seed) {
   return JSON.parse(json)
 }
 
+// Compare the visible surfaces in world coordinates with the joints
+// and radii from the recording. Correct joint centres alone would miss
+// an enlarged cap or a skin that pokes through an adjacent player.
+// The middle links use the midpoints in Rust's impact::bones.
+function checkBodySurfaces(model, { r, frame }, label) {
+  model.group.updateMatrixWorld(true)
+  const origin = new Vector3(...r.origin)
+  const v = new Vector3()
+  let checked = 0
+  for (const role of ['runner', 'receiver']) {
+    const j = frame[role].joints.map(p => new Vector3(...p).add(origin))
+    const hips = j[2].clone().lerp(j[5], 0.5), shoulders = j[6].clone().lerp(j[9], 0.5)
+    const segments = [
+      [j[13], j[12]], [j[6], j[9]], [hips, shoulders], [j[2], j[5]],
+      [j[2], j[1]], [j[5], j[4]], [j[1], j[0]], [j[4], j[3]],
+      [j[6], j[7]], [j[9], j[10]], [j[7], j[8]], [j[10], j[11]], [j[12], shoulders],
+    ]
+    for (const [i, [start, end]] of segments.entries()) {
+      const [name, radius] = r[role].capsules[i]
+      const { a, b, axis } = model[role].limbs[i]
+      let worst = 0
+      for (const mesh of [a, b, axis]) {
+        const pts = mesh.geometry.getAttribute('position')
+        for (let n = 0; n < pts.count; n++) {
+          v.fromBufferAttribute(pts, n).applyMatrix4(mesh.matrixWorld)
+          // The cylinder has one ring at each end. Triangle interiors
+          // can sit slightly inside the analytic surface between vertices.
+          const center = mesh === a || (mesh === axis && pts.getY(n) < 0) ? start : end
+          worst = Math.max(worst, Math.abs(v.distanceTo(center) - radius))
+        }
+      }
+      assert.ok(worst < 1e-7, label + ' ' + role + ' ' + name + ' at ' + frame.t + ' off by ' + worst + ' m')
+      checked++
+    }
+  }
+  return checked
+}
+
 test('actual games retain exact contacts, clearances and discontinuities in both viewers', t => {
-  let attempts = 0, runThroughs = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
+  let attempts = 0, bodyChecks = 0, runThroughs = 0, hops = 0, probes = 0, flightChecks = 0, clear = 0, touches = 0, between = 0, checks = 0, events = 0, bytes = 0
   const kinds = new Set()
   const world = new Group(), base = new Mesh(), ball = new Mesh()
   const original = ball.geometry
@@ -180,9 +218,29 @@ test('actual games retain exact contacts, clearances and discontinuities in both
           }
         }
       }
+      // Inspect the closest approach, plus an interpolated pose.
+      // No expected outcome or specific game is needed.
+      const approach = ticks.filter(f => f.t >= r.release && (r.nextRelease == null || f.t < r.nextRelease))
+      const separation = f => new Vector3(...f.runner.joints[2]).distanceToSquared(new Vector3(...f.receiver.joints[2]))
+      const closest = approach.reduce((a, b) => separation(a) < separation(b) ? a : b, approach[0])
+      if (closest) {
+        const prev = ticks[ticks.indexOf(closest) - 1]
+        for (const t of [closest.t, prev && (prev.t + closest.t) / 2]) {
+          if (t == null) continue
+          const sample = physicalAt(play, t)
+          bodyChecks += checkBodySurfaces(draw(sample), sample, label)
+        }
+      }
       const shoe = physicalAt(play, r.release)
       ball.position.copy(shoe.ball)
       const model = draw(shoe, true)
+      bodyChecks += checkBodySurfaces(model, shoe, label)
+      if (attempts === 1) {
+        const torso = model.runner.limbs[r.runner.capsules.findIndex(([name]) => name === 'Torso')]
+        torso.axis.scale.x *= 1.1
+        assert.throws(() => checkBodySurfaces(model, shoe, label), /runner Torso/)
+        torso.axis.scale.x = 1
+      }
       model.receiver.feet.left.position.x += 100
       assert.ok(measure(model, ball, shoe).some(row => row.mismatch))
       draw(null)
@@ -193,6 +251,6 @@ test('actual games retain exact contacts, clearances and discontinuities in both
       }
     }
   }
-  t.diagnostic(JSON.stringify({ attempts, runThroughs, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
+  t.diagnostic(JSON.stringify({ attempts, bodyChecks, runThroughs, hops, events, flightChecks, probes, checks, touches, clear, between, bytes, kinds: [...kinds] }))
   assert.ok(attempts && runThroughs && events && probes && flightChecks && touches && clear)
 })
