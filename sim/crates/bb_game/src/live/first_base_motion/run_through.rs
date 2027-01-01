@@ -102,16 +102,16 @@ impl Pair {
     // He chose to go on only at first. Use the same open-field
     // turn as a runner who changes his mind after overrunning
     // the bag. Preserve the actual position, heading and speed.
-    pub(in crate::live) fn carry_into_turn(&self, runner: &mut Runner) {
-        let from = self.track.origin + self.lane_offset(BASE_L);
-        let direction = self.track.last.map_or(BAG_AXIS, |f| {
-            if f.runner_velocity.dot(BAG_AXIS) > 0. {
-                f.runner_velocity.normalized()
-            } else {
-                BAG_AXIS
-            }
-        });
-        runner.off_line = Some((from, direction * runner.v));
+    pub(in crate::live) fn carry_into_turn(&self, runner: &mut Runner, past: f64) {
+        // Keep the rest of the crossing step. Coming to the centre
+        // and no farther would lose part of a tick at sprint speed.
+        // Include the sideways movement from any contact on this step.
+        let end = self.lane_offset(BASE_L) + BAG_AXIS * past;
+        let velocity = self
+            .track
+            .last
+            .map_or(BAG_AXIS * runner.v, |f| (end - f.runner_root) / DT);
+        runner.off_line = Some((self.track.origin + end, velocity));
     }
 
     pub(super) fn stride_target(&self, root: Vec3) -> Vec3 {

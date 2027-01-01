@@ -13900,10 +13900,10 @@ impl<'a> Sim<'a> {
                     if mdir > 0.0 && r.goal > b && r.round.is_none_or(|p| p.bag != b) {
                         // A measured sprint straight through first still carries
                         // forward speed when a loose throw changes his decision.
-                        if measured && b == 1 && r.last_base == 1
+                        if measured && !stopping && b == 1 && r.last_base == 1
                             && let Some(pair) = &self.bodies
                         {
-                            pair.carry_into_turn(r);
+                            pair.carry_into_turn(r, (nxt - BASE_L).max(0.0));
                         } else {
                             r.v = r.v.min(tight_turn_speed());
                         }
@@ -13927,7 +13927,9 @@ impl<'a> Sim<'a> {
                             r.waiting = false;
                         } else {
                             r.overrun = OverrunPhase::Out;
-                            r.over_m = 0.0;
+                            // The step can finish beyond the centre. The shoe
+                            // sweep will still measure the whole crossing.
+                            r.over_m = if measured { (nxt - BASE_L).max(0.0) } else { 0.0 };
                         }
                     }
                 }

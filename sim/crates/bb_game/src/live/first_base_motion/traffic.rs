@@ -171,16 +171,21 @@ impl Sim<'_> {
             && let Some(r) = self.r.iter_mut().find(|r| {
                 r.start == 0
                     && !r.out
-                    && r.goal == 1
-                    && (r.s < BASE_L || r.overrun == OverrunPhase::Out)
+                    && ((r.goal == 1 && (r.s < BASE_L || r.overrun == OverrunPhase::Out))
+                        || (r.goal == 2 && r.off_line.is_some()))
             })
         {
             let hit = pair.track.body_impulse(last);
             if hit != Vec3::ZERO {
                 self.f[2].vel -= hit / pair.track.receiver.mass;
                 let dv = hit / pair.track.runner.mass;
-                r.v = (r.v + dv.dot(BAG_AXIS)).max(0.);
-                across = dv.dot(BAG_AXIS.cross(Vec3::Z));
+                if let Some((_, velocity)) = &mut r.off_line {
+                    // The open-field turn already carries both components.
+                    *velocity += dv;
+                } else {
+                    r.v = (r.v + dv.dot(BAG_AXIS)).max(0.);
+                    across = dv.dot(BAG_AXIS.cross(Vec3::Z));
+                }
             }
         }
         pair.traffic.recover(across);
