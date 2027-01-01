@@ -510,21 +510,27 @@ impl Sim<'_> {
                 }
                 Action::Force if !self.r[0].out => {
                     race.evidence.receiver_touch = Some(t);
-                    self.emit(Input::BaseTouched {
-                        t,
-                        agent: receiver.id,
-                        base: 1,
-                        holding_ball: true,
-                    });
+                    self.emit_with_pair(
+                        Input::BaseTouched {
+                            t,
+                            agent: receiver.id,
+                            base: 1,
+                            holding_ball: true,
+                        },
+                        Some((a, b)),
+                    );
                 }
                 Action::Tag if !self.r[0].out && race.evidence.runner_touch.is_none() => {
                     race.evidence.tag = Some(t);
-                    self.emit(Input::TagContact {
-                        t,
-                        fielder: receiver.id,
-                        runner: runner.id,
-                        holding_ball: true,
-                    });
+                    self.emit_with_pair(
+                        Input::TagContact {
+                            t,
+                            fielder: receiver.id,
+                            runner: runner.id,
+                            holding_ball: true,
+                        },
+                        Some((a, b)),
+                    );
                 }
                 _ => {}
             }

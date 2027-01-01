@@ -10,6 +10,7 @@ pub(super) struct Traffic {
     tilt: f64,
     displacement: f64,
     speed: f64,
+    pub(super) checked_on_return: bool,
 }
 
 impl Traffic {
@@ -68,6 +69,14 @@ impl Traffic {
 }
 
 impl Pair {
+    // The free turn carries the entire world-space offset. Once he
+    // stops at bag centre neither the old lane nor a check applies.
+    pub(in crate::live) fn finish_turn_back(&mut self) {
+        self.lane = None;
+        self.traffic.displacement = 0.;
+        self.traffic.speed = 0.;
+    }
+
     // A wide pick can bring the hips across the chalk even when the
     // ball is still in fair ground. If a runner is closing on the same
     // spot, take that step parallel to the line and reach across it.
@@ -171,19 +180,29 @@ impl Sim<'_> {
             && let Some(r) = self.r.iter_mut().find(|r| {
                 r.start == 0
                     && !r.out
-                    && ((r.goal == 1 && (r.s < BASE_L || r.overrun == OverrunPhase::Out))
+                    && ((r.goal == 1 && (r.s < BASE_L || r.overrun != OverrunPhase::None))
                         || (r.goal == 2 && r.off_line.is_some()))
             })
         {
             let hit = pair.track.body_impulse(last);
             if hit != Vec3::ZERO {
                 self.f[2].vel -= hit / pair.track.receiver.mass;
+                if r.overrun == OverrunPhase::Back {
+                    pair.traffic.checked_on_return = true;
+                }
                 let dv = hit / pair.track.runner.mass;
                 if let Some((_, velocity)) = &mut r.off_line {
                     // The open-field turn already carries both components.
                     *velocity += dv;
                 } else {
-                    r.v = (r.v + dv.dot(BAG_AXIS)).max(0.);
+                    // Speed is positive in both phases. On the walk
+                    // back it reduces the distance beyond the bag.
+                    let heading = if r.overrun == OverrunPhase::Back {
+                        -BAG_AXIS
+                    } else {
+                        BAG_AXIS
+                    };
+                    r.v = (r.v + dv.dot(heading)).max(0.);
                     across = dv.dot(BAG_AXIS.cross(Vec3::Z));
                 }
             }

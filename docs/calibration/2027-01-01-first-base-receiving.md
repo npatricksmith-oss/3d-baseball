@@ -185,6 +185,8 @@ Earlier outs can change the rest of an inning. As a cross-check, 4,700 releases 
 
 [Statcast's explanation](https://tangotiger.com/index.php/site/article/statcast-1b-scoops-and-more) describes circles at 5 and 8 feet. The [game report](../../sim/crates/bb_cli/src/game_lab/first_base.rs) uses the flight before the first impact. At the 8 ft perimeter, measure ball height and project the lateral miss from the release point. Above 7 ft counts as high, below 1 ft as low, and a lateral miss over 5 ft in between as wide. A ball still in the air here may bounce later. Its class stays the same.
 
+**A throw can enter and leave the circle between two samples.** The report now checks closest approach along each interpolated flight segment, stopping at the first impact or miss. It finds the first entry on the way in. A tangent counts. For example, at 30 m/s, samples 10 ms apart can be 150 mm either side of the closest point and both outside. With a lateral offset of 2.436 m and height of 1.2 m, this is a wide throw even without a sample at the midpoint. At 2.438401 m the same flight stays outside. The regression runs at first and third. This changes reporting only.
+
 For a throw that hits the ground before this circle, use the distance from first at ground contact. A first bounce closer than 15 ft counts as a scoop, a more distant one as a bounce, provided the incoming throw is headed within 8 ft. In the 2024 data with release coordinates, the 435 scoops landed 8.00–14.99 ft from first and the 609 bounces landed 15.02 ft or farther away. Savant's exact handling of combinations like high and wide can differ. Treat game classes as estimates. The 15 m limit on playing a hop with the moving glove is a separate gameplay decision.
 
 ## Reproduce

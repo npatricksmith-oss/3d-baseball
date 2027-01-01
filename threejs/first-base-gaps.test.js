@@ -6,9 +6,11 @@ import { raceGaps } from './first-base-gaps.js'
 // Synthetic vertical segments. The runner's torso and forearm can move
 // independently. The first baseman's two legs can overlap the same arm.
 function measure(frames, events) {
-  const runner = { throws: 'Left', capsules: [['Torso', 0.18], ['Thigh', 0.08], ['Forearm', 0.04]] }
+  const runner = { throws: 'Left', capsules: [['Torso', 0.18], ['Thigh', 0.08], ['Forearm', 0.04],
+    ['Lower leg', 0.06], ['Lower leg', 0.06]] }
   const receiver = { throws: 'Right', capsules: [['Torso', 0.13], ['Thigh', 0.07], ['Thigh', 0.08],
-    ['Forearm', 0.1], ['Forearm', 0.04]] }
+    ['Forearm', 0.1], ['Forearm', 0.04],
+    ['Lower leg', 0.06], ['Lower leg', 0.06]] }
   function body(player) {
     const limbs = player.capsules.map(() => ({ a: { position: new Vector3() }, b: { position: new Vector3() } }))
     return { limbs, move(xs) {
@@ -20,8 +22,8 @@ function measure(frames, events) {
   }
   return raceGaps({
     runner, receiver, release: 0, ...events,
-    frames: frames.map(([t, x, arm, tick = true, swing = 8]) =>
-      ({ t, tick, runner: [x, 7, swing], receiver: [0, 4, 4, 4, arm] })),
+    frames: frames.map(([t, x, arm, tick = true, swing = 8, shin = 11]) =>
+      ({ t, tick, runner: [x, 7, swing, 10, shin], receiver: [0, 4, 4, 4, arm, 13, 12] })),
   }, { runner: body(runner), receiver: body(receiver) })
 }
 
@@ -80,4 +82,16 @@ test('after a safe touch, keep a close pass and a brushing arm separate from the
   assert.equal(rows.playersAfterSafe.overlapTicks, 0)
   assert.equal(rows.runnerArms.overlapTicks, 1)
   assert.equal(rows.runnerArms.worst.depth, 0.12)
+})
+
+test('a returning shin crosses the covering leg between ticks after a safe touch', () => {
+  const rows = measure([
+    [0, 1, 3], [0.01, 1, 3], [0.02, 1, 3, true, 8, 11.8], [0.03, 1, 3, true, 8, 12.2],
+  ], { call: 'Safe at first', runnerTouch: 0.01, missed: 0.01 })
+  assert.equal(rows.playersThroughCall.worst, undefined)
+  assert.equal(rows.playersAfterSafe.overlapTicks, 0)
+  const hit = rows.playersAfterSafe.worst
+  assert.deepEqual(hit.parts, ['runner right lower leg', 'receiver left lower leg'])
+  assert.equal(hit.t, 0.025)
+  assert.equal(hit.depth, 0.12)
 })

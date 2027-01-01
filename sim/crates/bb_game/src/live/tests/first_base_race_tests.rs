@@ -7,7 +7,7 @@ use first_base_trace::capture;
 
 // A real live possession and release. Vary the subsequent throw and
 // plant independently. The rules engine never gets a preselected call.
-fn receive(sim: &mut Sim<'_>, height: f64) -> Frame {
+pub(super) fn receive(sim: &mut Sim<'_>, height: f64) -> Frame {
     let bag = base_pos(1);
     sim.physical_first_base = true;
     sim.t = 2.5;
@@ -64,26 +64,51 @@ fn tick(sim: &mut Sim<'_>, a: Frame, dt: f64, setup: impl FnOnce(&mut Frame)) ->
 fn a_late_decision_to_take_second_carries_the_sprint_through_first() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);
-    for speed in [6.5, 8., 9.5] {
+    for (speed, prior) in [(6.5, 0), (8., 0), (8., 1), (9.5, 1)] {
         let mut st = fx.st.clone();
         let mut sim = new_sim(&inp, &mut st);
         receive(&mut sim, 0.);
-        let mut runner = sim.r[0].clone();
-        runner.s = BASE_L;
-        runner.last_base = 1;
-        runner.goal = 2;
-        runner.vmax = speed;
-        runner.v = speed;
-        let pair = sim.bodies.as_mut().unwrap();
-        let past = speed * DT * 0.4;
         let line = geometry::BAG_AXIS;
-        let start = line * (past - speed * DT);
-        pair.track.last.as_mut().unwrap().runner_root = start;
-        pair.carry_into_turn(&mut runner, past);
-        sim.r[0] = runner;
-        let before = sim.runner_pos(&sim.r[0]);
         let toward_second = Vec3::Z.cross(line);
-        let step = before - base_pos(1) - start;
+        sim.set_free(BallState {
+            r: base_pos(1) - toward_second * 1.5 + Vec3::Z * sim.inp.env.ball.radius,
+            v: -toward_second * 25.,
+            w: Vec3::ZERO,
+        });
+        for f in &mut sim.f {
+            f.pos = Vec3::new(-60., 60., 0.);
+        }
+        let r = &mut sim.r[0];
+        r.s = BASE_L - 0.04;
+        r.last_base = prior;
+        r.goal = 1;
+        r.vmax = speed;
+        r.v = speed;
+        r.looked = (sim.out.secured.len(), sim.out.released.len());
+        let start = sim.runner_pos(&sim.r[0]);
+        sim.bodies
+            .as_mut()
+            .unwrap()
+            .track
+            .last
+            .as_mut()
+            .unwrap()
+            .runner_root = start - base_pos(1);
+        sim.t += DT;
+        sim.move_runners();
+        assert_eq!(sim.r[0].goal, 2);
+        assert_eq!(sim.r[0].last_base, prior);
+        assert!(sim.race.as_ref().unwrap().evidence.runner_touch.is_none());
+        assert!(!sim.out.facts.iter().any(|f| matches!(
+            f,
+            Input::BaseTouched {
+                base: 1,
+                holding_ball: false,
+                ..
+            }
+        )));
+        let before = sim.runner_pos(&sim.r[0]);
+        let step = before - start;
         assert!((step - line * speed * DT).norm() < 1e-8);
         assert!((sim.r[0].off_line.unwrap().1 - line * speed).norm() < 1e-8);
         sim.step_off_line(0);
@@ -98,6 +123,96 @@ fn a_late_decision_to_take_second_carries_the_sprint_through_first() {
             sim.step_off_line(0);
         }
         assert!(sim.r[0].off_line.is_none() && sim.r[0].s > BASE_L);
+    }
+}
+
+#[test]
+fn a_shin_check_on_the_walk_back_only_transfers_momentum_when_closing() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    let line = geometry::BAG_AXIS;
+    for closing in [false, true] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let mut f = receive(&mut sim, 0.);
+        let r = &mut sim.r[0];
+        r.s = BASE_L;
+        r.overrun = OverrunPhase::Back;
+        r.over_m = 0.8;
+        r.goal = 1;
+        r.v = 2.5;
+        f.runner_root = line * r.over_m;
+        f.runner_velocity = -line * r.v;
+        // Isolate the two lower legs. Move the receiver faster in
+        // the same direction in the separating trial.
+        use crate::body::{Skeleton, locomotion::Locomotion};
+        let body = Skeleton::new(1.8, 1., bb_observe::Hand::Right).unwrap();
+        f.runner_pose = Locomotion::new(body, f.runner_root, -line).runner_pose();
+        let mut receiver = Locomotion::new(body, Vec3::ZERO, line).runner_pose();
+        // Keep the knees apart and bring only the ankles within
+        // the sum of the two shin radii.
+        let ankle = line * 0.365 + Vec3::Z * 0.1;
+        receiver.receiving.ankle = ankle;
+        f.runner_pose.throwing.ankle = ankle + line * 0.07;
+        f.receiver_pose = Some(receiver);
+        f.receiver_velocity = if closing { Vec3::ZERO } else { -line * 3. };
+        let track = &mut sim.bodies.as_mut().unwrap().track;
+        track.last = Some(f);
+        let (mr, mf) = (track.runner.mass, track.receiver.mass);
+        let hit = track.body_impulse(&f);
+        assert_eq!(hit.dot(line) > 0., closing);
+        sim.f[2].vel = f.receiver_velocity;
+        let pos = sim.f[2].pos;
+        sim.first_contact_step();
+        let push = sim.f[2].vel - f.receiver_velocity;
+        assert!((push * mf + hit).norm() < 1e-9);
+        if closing {
+            sim.f[2].target = pos;
+            let (next, velocity) = sim.first_step_clear(sim.t).unwrap();
+            assert!((next - pos).dot(push) > 0.);
+            assert!((velocity - push).norm() <= no_hurry::EASE_MPS2 * DT + 1e-9);
+        } else {
+            assert_eq!(push, Vec3::ZERO);
+        }
+        assert!(((2.5 - sim.r[0].v) * mr - hit.dot(line)).abs() < 1e-9);
+        sim.step_overrun(0);
+        assert_eq!(sim.r[0].over_m > 0.8 - 2.5 * DT, closing);
+        assert_eq!(sim.r[0].last_base, 0);
+    }
+}
+
+#[test]
+fn force_and_tag_positions_use_the_deciding_instant_even_without_recording() {
+    let fx = fixture(&[]);
+    for record in [false, true] {
+        for tag in [false, true] {
+            let mut inp = input(&fx, vec![d24_batter(&fx)]);
+            inp.record = record;
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            let a = receive(&mut sim, 0.);
+            let mut b = tick(&mut sim, a, DT, |_| {});
+            if tag {
+                b = tick(&mut sim, b, DT, |f| {
+                    f.receiver.left.sole.z += 0.04;
+                    f.receiver.right.sole.z += 0.04;
+                });
+            }
+            let c = tick(&mut sim, b, DT, |f| {
+                f.runner_root += geometry::BAG_AXIS * 0.135;
+                f.receiver_root += Vec3::X * 0.04;
+                if tag {
+                    f.runner_pose.throwing.wrist = f.receiver_pose.unwrap().pocket;
+                }
+            });
+            let call = sim.out.calls.last().unwrap();
+            let u = (call.t_out - b.t) / DT;
+            assert!(u > 0. && u < 1.);
+            let at = |a: Vec3, b| base_pos(1) + a.lerp(b, u);
+            assert!((call.at - at(b.runner_root, c.runner_root)).norm() < 1e-9);
+            let receiver = sim.out.fielders_at_calls.last().unwrap()[2].1;
+            assert!((receiver - at(b.receiver_root, c.receiver_root)).norm() < 1e-9);
+        }
     }
 }
 
@@ -597,6 +712,16 @@ fn the_game_selects_the_rules_before_play_independently_of_recording() {
             opportunities += usize::from(eligible);
             assert_eq!(race(&pitch).is_some(), physical && eligible);
             assert_eq!(race(&pitch), race(&other));
+            assert_eq!(pitch.calls, other.calls);
+            if let Some(e) = race(&pitch) {
+                let track = pitch.first_base_motion.as_ref().unwrap();
+                for call in &pitch.calls {
+                    if e.receiver_touch == Some(call.t_out) || e.tag == Some(call.t_out) {
+                        let frame = track.sample(call.t_out).unwrap();
+                        assert!((call.at - track.origin - frame.runner_root).norm() < 1e-9);
+                    }
+                }
+            }
         }
         assert!(opportunities > 0);
         assert!(plain.step_pitch().is_none());

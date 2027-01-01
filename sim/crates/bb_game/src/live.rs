@@ -6039,6 +6039,10 @@ struct Sim<'a> {
 
 impl<'a> Sim<'a> {
     fn emit(&mut self, fact: Input) {
+        self.emit_with_pair(fact, None);
+    }
+
+    fn emit_with_pair(&mut self, fact: Input, pair: Option<(&first_base_motion::Frame, &first_base_motion::Frame)>) {
         if let Input::GloveSecured { t, fielder, .. } = fact {
             self.note_recovery(t, fielder);
         }
@@ -6056,7 +6060,7 @@ impl<'a> Sim<'a> {
             self.flight_secured_at.get_or_insert(t_fact);
         }
         self.out.facts.push(fact);
-        self.absorb(evs, t_fact);
+        self.absorb(evs, t_fact, pair);
     }
 
     /// Send every runner still on the base paths to the rules engine as a position sample
@@ -6070,7 +6074,7 @@ impl<'a> Sim<'a> {
             let p = self.runner_pos(r);
             let sample = RunnerPosition { t: self.t, runner: r.id, x: p.x, y: p.y };
             let evs = step(self.st, &sample);
-            self.absorb(evs, self.t);
+            self.absorb(evs, self.t, None);
             if self.done {
                 return;
             }
@@ -6079,7 +6083,7 @@ impl<'a> Sim<'a> {
 
     /// Book the rules engine's events for a fact at `t_fact`: outs (with the umpire's call),
     /// the catch, the end of the play.
-    fn absorb(&mut self, evs: Vec<Event>, t_fact: f64) {
+    fn absorb(&mut self, evs: Vec<Event>, t_fact: f64, pair: Option<(&first_base_motion::Frame, &first_base_motion::Frame)>) {
         for e in &evs {
             if let Event::RunnerOut { runner, base, kind } = e {
                 if let Some(k) = self.r.iter().position(|r| r.id == *runner) {
@@ -6097,9 +6101,19 @@ impl<'a> Sim<'a> {
                         OutKind::Force | OutKind::Appeal => (*base as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                         OutKind::Tag => (r.goal as f64 * BASE_L - r.s).abs() / r.vmax.max(1.0),
                     };
-                    let at = self.runner_pos(r);
+                    // The deciding touch can fall between ticks. Use the
+                    // live roots even when no frames are being recorded.
+                    let (at, receiver) = pair.map_or_else(
+                        || (self.runner_pos(r), self.f[2].pos),
+                        |(a, b)| {
+                            let u = ((t_fact - a.t) / (b.t - a.t)).clamp(0., 1.);
+                            let bag = base_pos(1);
+                            (bag + a.runner_root.lerp(b.runner_root, u),
+                             bag + a.receiver_root.lerp(b.receiver_root, u))
+                        },
+                    );
                     self.out.calls.push(crate::umpire::OutCall { t_out: t_fact, runner: *runner, base: *base, margin_s, at });
-                    let places = self.f.iter().map(|fd| fd.pos);
+                    let places = self.f.iter().enumerate().map(|(i, fd)| if i == 2 { receiver } else { fd.pos });
                     let fielders = self.inp.fielders.iter().copied().zip(places);
                     self.out.fielders_at_calls.push(fielders.collect());
                     if *base == 2 && *kind == OutKind::Force {
@@ -13900,7 +13914,7 @@ impl<'a> Sim<'a> {
                     if mdir > 0.0 && r.goal > b && r.round.is_none_or(|p| p.bag != b) {
                         // A measured sprint straight through first still carries
                         // forward speed when a loose throw changes his decision.
-                        if measured && !stopping && b == 1 && r.last_base == 1
+                        if measured && !stopping && b == 1
                             && let Some(pair) = &self.bodies
                         {
                             pair.carry_into_turn(r, (nxt - BASE_L).max(0.0));

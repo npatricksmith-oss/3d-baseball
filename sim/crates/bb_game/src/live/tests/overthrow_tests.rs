@@ -302,3 +302,37 @@ fn he_can_be_tagged_once_he_has_turned_for_second_wherever_he_is_past_first() {
         "still protected on his run through the bag: no play"
     );
 }
+
+#[test]
+fn returning_from_an_outside_turn_stops_without_an_extra_side_step_or_touch() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, batter(&fx));
+    let mut st = fx.st.clone();
+    let mut sim = new_sim(&inp, &mut st);
+    super::first_base_race_tests::receive(&mut sim, 0.);
+    sim.r[0].goal = 1;
+    sim.t += DT;
+    sim.advance_bodies();
+    let lane = sim.bodies.as_ref().unwrap().lane_offset(BASE_L);
+    assert!(lane.norm() > 0.15);
+    let bag = base_pos(1);
+    let r = &mut sim.r[0];
+    r.s = BASE_L + 0.01;
+    r.goal = 1;
+    let line = bag / BASE_L;
+    r.off_line = Some((bag + line + lane, -line * 2.));
+    let predicted = sim.open_time_to(0, 1).unwrap();
+    let start = sim.t;
+    while let Some((pos, v)) = sim.r[0].off_line {
+        sim.t += DT;
+        sim.step_off_line(0);
+        let step = (sim.runner_pos(&sim.r[0]) - pos).norm();
+        assert!(step <= (v.norm() + 0.3) * DT);
+        assert!(sim.t - start < 2.);
+    }
+    assert!((sim.t - start - predicted).abs() < 1e-8);
+    assert!((sim.runner_pos(&sim.r[0]) - bag).norm() < 1e-9);
+    assert_eq!(sim.r[0].v, 0.);
+    assert!(bases_touched(&sim).is_empty());
+    assert_eq!(sim.r[0].last_base, 0);
+}

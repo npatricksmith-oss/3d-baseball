@@ -225,8 +225,18 @@ impl Sim<'_> {
         let (pos, vel) = open_run_step(pos, vel, target, (r.vmax, r.tau), a_lat, brake, back);
         if back && (pos - target).norm() < 1e-6 {
             r.off_line = None;
-            (r.s, r.v, r.direction, r.last_base) = (BASE_L, 0.0, -1.0, 1);
+            (r.s, r.v, r.direction) = (BASE_L, 0.0, -1.0);
             let id = r.id;
+            if r.start == 0
+                && let Some(pair) = &mut self.bodies
+            {
+                pair.finish_turn_back();
+                if self.measuring_runner() {
+                    // Only the next shoe sweep can award the return.
+                    return;
+                }
+            }
+            self.r[k].last_base = 1;
             self.emit(Input::BaseTouched {
                 t: self.t,
                 agent: id,
