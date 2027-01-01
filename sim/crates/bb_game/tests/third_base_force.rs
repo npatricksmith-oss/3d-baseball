@@ -24,11 +24,12 @@ mod classify;
 mod physical_model;
 
 use classify::{
-    FeedCategory, PitcherMlbOutcome, RunnerFate3B, SlideTimingAtControl, ThirdRejectionReason,
-    best_third_option, chosen_option, classify_feed_category, classify_feed_reception,
-    classify_holder_decisions, classify_pitcher_mlb_throw, classify_receiver_post_control,
-    classify_runner_fate_3b, classify_slide_timing_at_control, classify_third_rejection,
-    classify_throw_zone_aligned, cli_first_seed, find_control_snap, is_no_play_action,
+    FeedCategory, PitcherMlbOutcome, PostControlBounds, RunnerFate3B, SlideTimingAtControl,
+    ThirdRejectionReason, best_third_option, chosen_option, classify_feed_category,
+    classify_feed_reception, classify_holder_decisions, classify_pitcher_mlb_throw,
+    classify_receiver_post_control, classify_runner_fate_3b, classify_slide_timing_at_control,
+    classify_third_rejection, classify_throw_zone_aligned, cli_first_seed, find_control_snap,
+    is_no_play_action,
 };
 use physical_model::{
     BAG_AXIS_TO_2B, SlideStyle, ThrowClass3B, audit_off_bag_return_3b, classify_throw_3b,
@@ -748,52 +749,154 @@ fn classify_receiver_post_control_detects_abandoned_jog_in_vs_carry_return() {
     rejected_carry.runner_at = 3.60;
     rejected_carry.ball_at = 3.83;
 
-    // 1. Immediate abandon to jog_in on control tick (same possession, bounded by R2 arrival).
+    // 1. Genuine abandonment to jog_in on control tick before runner arrival (260/230 order).
     let mut jog = synthetic_choice(3.415, id_3b, "jog_in", 0, vec![rejected_carry], None);
     jog.possession = 3.415;
-    let p1 = classify_receiver_post_control(&[jog.clone()], id_3b, 3.415, Some(3.548));
+    let p1 = classify_receiver_post_control(
+        &[jog.clone()],
+        id_3b,
+        3.415,
+        PostControlBounds {
+            target_out_at: None,
+            target_touch_at: Some(3.548),
+            receiver_release_at: None,
+        },
+    );
     assert!(p1.trace_observed);
     assert!(p1.abandoned_to_jog_in);
     assert!(!p1.temp_jog_then_return);
+    assert!(!p1.retired_before_choice);
     assert_eq!(p1.first_action, Some("jog_in"));
+    assert_eq!(p1.raw_first_action, Some("jog_in"));
     assert_eq!(p1.jog_in_at, Some(3.415));
     assert!(!p1.carry_to_3b);
     let (m, p_out) = p1.rejected_3b_carry.expect("rejected carry:3B captured");
     assert!((m - (-0.23)).abs() < 1e-6);
     assert_eq!(p_out, Some(0.03));
 
-    // 2. Active carry return to 3B followed later (after the out bound) by run_on and jog_in.
+    // 2. Same-tick force out BEFORE holder_options (54/11 order): control, force out, and jog_in
+    //    all share the same timestamp. The jog_in is post-out movement, NOT abandonment, while
+    //    raw_first_action remains preserved for inspection.
+    let mut same_tick_jog = synthetic_choice(3.370369, id_3b, "jog_in", 0, Vec::new(), None);
+    same_tick_jog.possession = 3.370369;
+    let p_same_out = classify_receiver_post_control(
+        &[same_tick_jog],
+        id_3b,
+        3.370369,
+        PostControlBounds {
+            target_out_at: Some(3.370369),
+            target_touch_at: None,
+            receiver_release_at: None,
+        },
+    );
+    assert!(!p_same_out.trace_observed);
+    assert!(p_same_out.retired_before_choice);
+    assert!(!p_same_out.abandoned_to_jog_in);
+    assert_eq!(p_same_out.first_action, None);
+    assert_eq!(p_same_out.raw_first_action, Some("jog_in"));
+    assert_eq!(p_same_out.jog_in_at, None);
+
+    // 3. Same-tick runner arrival in move_runners AFTER holder_act: a valid choice on the same
+    //    tick as target_touch_at precedes the runner touch and MUST be retained (inclusive).
+    let mut same_tick_arrival_jog = synthetic_choice(3.500, id_3b, "jog_in", 0, Vec::new(), None);
+    same_tick_arrival_jog.possession = 3.500;
+    let p_same_arrival = classify_receiver_post_control(
+        &[same_tick_arrival_jog],
+        id_3b,
+        3.500,
+        PostControlBounds {
+            target_out_at: None,
+            target_touch_at: Some(3.500),
+            receiver_release_at: None,
+        },
+    );
+    assert!(p_same_arrival.trace_observed);
+    assert!(p_same_arrival.abandoned_to_jog_in);
+    assert_eq!(p_same_arrival.first_action, Some("jog_in"));
+
+    // 4. Same-tick throw release AFTER trace_choice("throw", ...): a throw choice on the exact
+    //    release timestamp triggered the throw and MUST be retained (inclusive).
+    let mut same_tick_throw = synthetic_choice(3.300, id_3b, "throw", 1, Vec::new(), None);
+    same_tick_throw.possession = 3.200;
+    let p_same_release = classify_receiver_post_control(
+        &[same_tick_throw],
+        id_3b,
+        3.200,
+        PostControlBounds {
+            target_out_at: None,
+            target_touch_at: Some(3.600),
+            receiver_release_at: Some(3.300),
+        },
+    );
+    assert!(p_same_release.trace_observed);
+    assert!(!p_same_release.abandoned_to_jog_in);
+    assert_eq!(p_same_release.first_action, Some("throw"));
+    assert_eq!(p_same_release.threw_base, Some(1));
+
+    // 5. Active carry return to 3B followed at target_out_at by run_on and later jog_in:
+    //    post-out run_on/jog_in are excluded, carry is kept.
     let mut carry = synthetic_choice(3.114, id_3b, "carry", 3, Vec::new(), None);
     carry.possession = 3.114;
     let mut run_on = synthetic_choice(3.631, id_3b, "run_on", 0, Vec::new(), None);
     run_on.possession = 3.114;
     let mut late_jog = synthetic_choice(4.664, id_3b, "jog_in", 0, Vec::new(), None);
     late_jog.possession = 3.114;
-    let p2 = classify_receiver_post_control(&[carry, run_on, late_jog], id_3b, 3.114, Some(3.631));
+    let p2 = classify_receiver_post_control(
+        &[carry, run_on, late_jog],
+        id_3b,
+        3.114,
+        PostControlBounds {
+            target_out_at: Some(3.631),
+            target_touch_at: None,
+            receiver_release_at: None,
+        },
+    );
     assert!(p2.trace_observed);
     assert!(!p2.abandoned_to_jog_in);
     assert!(!p2.temp_jog_then_return);
+    assert!(!p2.retired_before_choice);
     assert_eq!(p2.first_action, Some("carry"));
+    assert_eq!(p2.raw_first_action, Some("carry"));
     assert!(p2.carry_to_3b);
     assert_eq!(p2.jog_in_at, None);
 
-    // 3. Temporary jog followed by a carry return BEFORE the bound is NOT abandonment.
+    // 6. Temporary jog followed by a carry return BEFORE the bound is NOT abandonment.
     let mut temp_jog = synthetic_choice(3.200, id_3b, "jog_in", 0, Vec::new(), None);
     temp_jog.possession = 3.200;
     let mut resumed_carry = synthetic_choice(3.250, id_3b, "carry", 3, Vec::new(), None);
     resumed_carry.possession = 3.200;
-    let p3 = classify_receiver_post_control(&[temp_jog, resumed_carry], id_3b, 3.200, Some(3.500));
+    let p3 = classify_receiver_post_control(
+        &[temp_jog, resumed_carry],
+        id_3b,
+        3.200,
+        PostControlBounds {
+            target_out_at: Some(3.500),
+            target_touch_at: None,
+            receiver_release_at: None,
+        },
+    );
     assert!(p3.trace_observed);
     assert!(!p3.abandoned_to_jog_in);
     assert!(p3.temp_jog_then_return);
     assert!(p3.carry_to_3b);
 
-    // 4. Different possession must be ignored, leaving missing trace explicitly unknown.
+    // 7. Different possession must be ignored, leaving missing trace explicitly unknown.
     let mut other_poss = synthetic_choice(3.415, id_3b, "jog_in", 0, Vec::new(), None);
     other_poss.possession = 2.000;
-    let p4 = classify_receiver_post_control(&[other_poss], id_3b, 3.415, Some(3.600));
+    let p4 = classify_receiver_post_control(
+        &[other_poss],
+        id_3b,
+        3.415,
+        PostControlBounds {
+            target_out_at: None,
+            target_touch_at: Some(3.600),
+            receiver_release_at: None,
+        },
+    );
     assert!(!p4.trace_observed);
+    assert!(!p4.retired_before_choice);
     assert_eq!(p4.first_action, None);
+    assert_eq!(p4.raw_first_action, None);
     assert!(!p4.abandoned_to_jog_in);
 }
 
@@ -870,6 +973,24 @@ fn third_base_physical_model_separates_feasible_borderline_impossible_and_oversl
     assert_eq!(
         missing_r2.physical_verdict,
         "r2_arrival_missing_estimate_only"
+    );
+
+    // 4b. Ball projecting inside the 45°-rotated bag footprint square gives 0.0 m footprint distance.
+    let inside_bag_ball = audit_off_bag_return_3b(
+        1.85,
+        bag3,
+        bag3 + Vec3::new(0.80, 0.0, 0.0),
+        Vec3::new(1.45, 0.0, 0.0),
+        bag3 + Vec3::new(0.10, -0.05, 1.15),
+        None,
+        None,
+        Some(0.366),
+        "recorded_touch",
+    );
+    assert!(
+        inside_bag_ball.ball_dist_from_bag_footprint_m.abs() < 1e-9,
+        "ball inside bag square must have 0.0m distance to bag footprint, got {}",
+        inside_bag_ball.ball_dist_from_bag_footprint_m
     );
 
     // 5. Stay-on-base slide physics: clean stop vs short slide vs overslide pop-off.
@@ -1077,6 +1198,7 @@ fn capture_detailed_matches_choice_from_and_preserves_parity_and_default_capture
     let mut controls_without_choice = 0usize;
     let mut throw_flights_seen = 0usize;
     let mut tag_gates_seen = 0usize;
+    let mut same_tick_force_outs_checked = 0usize;
 
     for seed in 0..5u64 {
         let mut g_det = Game::new(seed, true);
@@ -1109,6 +1231,27 @@ fn capture_detailed_matches_choice_from_and_preserves_parity_and_default_capture
                     } else {
                         controls_without_choice += 1;
                     }
+
+                    // Live event-order check: whenever control and a force out happen on the exact
+                    // same tick, post-out jog_in must never be classified as abandonment.
+                    if let Some(call) = step.calls.iter().find(|cl| (cl.t_out - t).abs() <= 1e-6) {
+                        let pc = classify_receiver_post_control(
+                            &trace.choices,
+                            fielder,
+                            t,
+                            PostControlBounds {
+                                target_out_at: Some(call.t_out),
+                                target_touch_at: None,
+                                receiver_release_at: None,
+                            },
+                        );
+                        assert!(
+                            !pc.abandoned_to_jog_in && pc.retired_before_choice,
+                            "seed {seed} play {}: same-tick out at t={t} misclassified as abandoned ({pc:?})",
+                            step.play
+                        );
+                        same_tick_force_outs_checked += 1;
+                    }
                 }
             }
         }
@@ -1138,5 +1281,9 @@ fn capture_detailed_matches_choice_from_and_preserves_parity_and_default_capture
     assert!(
         tag_gates_seen >= 20,
         "expected >= 20 captured per-runner tag gates"
+    );
+    assert!(
+        same_tick_force_outs_checked >= 10,
+        "expected >= 10 same-tick force outs checked, got {same_tick_force_outs_checked}"
     );
 }

@@ -64,7 +64,9 @@ pub fn bag_edge_radius_along(dir: Vec3) -> f64 {
     HALF_BAG_M / m
 }
 
-/// Closest point on the 45°-rotated third-base square (in bag-local XY, `z = 0`) to `local_xy`.
+/// Closest point on the 45°-rotated third-base footprint square (`[-HALF_BAG_M, +HALF_BAG_M]^2`
+/// in bag-local XY, `z = 0`) to `local_xy`. Points projecting inside the square clamp to themselves
+/// (giving `0.0 m` distance to the bag footprint; a specific corner is a distinct point).
 pub fn closest_point_on_bag_xy(local_xy: Vec3) -> Vec3 {
     let u = local_xy.dot(BAG_AXIS_TO_2B).clamp(-HALF_BAG_M, HALF_BAG_M);
     let v = local_xy
@@ -73,7 +75,8 @@ pub fn closest_point_on_bag_xy(local_xy: Vec3) -> Vec3 {
     BAG_AXIS_TO_2B * u + BAG_AXIS_TO_HOME * v
 }
 
-/// Horizontal distance from a point (in bag-local XY) to the nearest point on the bag solid.
+/// Horizontal distance from a point (in bag-local XY) to the 45°-rotated bag footprint square
+/// (`0.0` when the point projects inside the bag footprint).
 pub fn dist_to_bag_solid_xy(local_xy: Vec3) -> f64 {
     let c = closest_point_on_bag_xy(local_xy);
     (local_xy.x - c.x).hypot(local_xy.y - c.y)
@@ -213,8 +216,9 @@ pub struct ReturnAudit3B {
     pub min_shoe_touch_time_s: f64,
     /// True if a single reach-back step estimate reaches the bag solid from the stopped hip position.
     pub within_single_step_reach: bool,
-    /// Horizontal distance from the nearest bag corner to the actual ball catch point (m).
-    pub ball_dist_from_nearest_corner_m: f64,
+    /// Horizontal distance from the 45°-rotated bag footprint square (`[-HALF_BAG_M, +HALF_BAG_M]^2`)
+    /// to the actual ball catch point (m; `0.0` when the ball projects inside the bag footprint).
+    pub ball_dist_from_bag_footprint_m: f64,
     /// Estimated maximum anchored foot-to-pocket reach for this stature & ball height (m).
     pub anchored_stretch_limit_m: f64,
     /// True if the ball's catch coordinates lay inside the anchored-stretch envelope estimate.
@@ -273,8 +277,8 @@ pub fn brake_and_return_time(
     (t_stop + t_back, d_overshoot)
 }
 
-/// Approximate anchored foot-to-pocket horizontal reach limit (m) from the nearest bag corner
-/// as a function of stature `height_m` and ball height `ball_z_m`.
+/// Approximate anchored foot-to-pocket horizontal reach limit (m) from the 45°-rotated bag
+/// footprint square as a function of stature `height_m` and ball height `ball_z_m`.
 /// Derived directly from Codex `body/geometry.rs` segment proportions (not a competing IK solver).
 pub fn anchored_stretch_envelope_m(height_m: f64, ball_z_m: f64) -> f64 {
     let s = height_m / STATURE_MM;
@@ -353,14 +357,13 @@ pub fn audit_off_bag_return_3b(
         t_stop + t_back + 0.08
     };
 
-    // 3. Anchored stretch envelope estimate from nearest bag corner to actual ball coordinates.
+    // 3. Anchored stretch envelope estimate from the 45°-rotated bag footprint square
+    //    (`[-HALF_BAG_M, +HALF_BAG_M]^2`) to actual ball catch coordinates (`0.0` when inside square).
     let local_ball = Vec3::new(ball_pos.x - bag3.x, ball_pos.y - bag3.y, ball_pos.z);
-    let nearest_corner = closest_point_on_bag_xy(local_ball);
-    let ball_from_corner_horiz =
-        (local_ball.x - nearest_corner.x).hypot(local_ball.y - nearest_corner.y);
+    let ball_from_footprint_horiz = dist_to_bag_solid_xy(local_ball);
     let stretch_limit = anchored_stretch_envelope_m(height_m, ball_pos.z.max(0.0));
     let catch_within_anchored_stretch =
-        ball_from_corner_horiz <= stretch_limit && ball_pos.z <= 1.25 * height_m;
+        ball_from_footprint_horiz <= stretch_limit && ball_pos.z <= 1.25 * height_m;
 
     // 4. Proximity estimate after 25 ms closure.
     let r2_dist_after_closure = match (r2_pos_at_ctrl, r2_vel_at_ctrl) {
@@ -401,7 +404,7 @@ pub fn audit_off_bag_return_3b(
         min_hip_return_time_s: min_hip_t,
         min_shoe_touch_time_s: min_shoe_t,
         within_single_step_reach,
-        ball_dist_from_nearest_corner_m: ball_from_corner_horiz,
+        ball_dist_from_bag_footprint_m: ball_from_footprint_horiz,
         anchored_stretch_limit_m: stretch_limit,
         catch_within_anchored_stretch,
         r2_dist_after_closure_m: r2_dist_after_closure,

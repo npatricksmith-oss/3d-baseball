@@ -25,10 +25,10 @@ mod classify;
 mod model;
 
 use classify::{
-    BAG_TOUCH_M, FeedCategory, SlideTimingAtControl, chosen_option, classify_feed_category,
-    classify_feed_reception, classify_holder_decisions, classify_receiver_post_control,
-    classify_slide_timing_at_control, classify_throw_zone_aligned, cli_first_seed,
-    find_control_snap, horiz_dist, is_no_play_action,
+    BAG_TOUCH_M, FeedCategory, PostControlBounds, SlideTimingAtControl, chosen_option,
+    classify_feed_category, classify_feed_reception, classify_holder_decisions,
+    classify_receiver_post_control, classify_slide_timing_at_control, classify_throw_zone_aligned,
+    cli_first_seed, find_control_snap, horiz_dist, is_no_play_action,
 };
 use model::{
     BAG_AXIS_TO_2B, GLOVE_CLOSE_S, HALF_BAG_M, SlideStyle, analyze_sightline_3b,
@@ -280,7 +280,11 @@ fn inspect_step_physical(
         return;
     };
     let thrower_pos_num = fielder_pos_num(fid);
-    if !matches!(thrower_pos_num, 1 | 6) {
+    if verbose {
+        if !(1..=6).contains(&thrower_pos_num) {
+            return;
+        }
+    } else if !matches!(thrower_pos_num, 1 | 6) {
         return;
     }
 
@@ -421,8 +425,8 @@ fn inspect_step_physical(
         .iter()
         .find(|s| s.agent == r2_id && s.base == 3);
 
-    // Bound post-control decision trace to the SAME possession and earliest of R2 arrival,
-    // receiver next release, or R2 retirement.
+    // Bound post-control decision trace to the SAME possession using exact simulation event order:
+    // strict `<` on R2 retirement (`target_out_at`) and inclusive `<=` on R2 arrival / receiver release.
     let receiver_next_release = match (reception.actual_receiver_at_bag, t_ctrl) {
         (Some(rid), Some(tc)) => step.facts.iter().find_map(|f| match *f {
             Input::BallReleasedFromGlove { t, fielder, .. } if fielder == rid && t >= tc - 1e-6 => {
@@ -432,20 +436,17 @@ fn inspect_step_physical(
         }),
         _ => None,
     };
-    let post_ctrl_bound = [
-        r2_touch_3,
-        receiver_next_release,
-        r2_out_call.map(|cl| cl.t_out),
-    ]
-    .into_iter()
-    .flatten()
-    .min_by(f64::total_cmp);
+    let post_ctrl_bounds = PostControlBounds {
+        target_out_at: r2_out_call.map(|cl| cl.t_out),
+        target_touch_at: r2_touch_3,
+        receiver_release_at: receiver_next_release,
+    };
     let post_ctrl = match (reception.actual_receiver_at_bag, t_ctrl) {
         (Some(rid), Some(tc)) => Some(classify_receiver_post_control(
             choices,
             rid,
             tc,
-            post_ctrl_bound,
+            post_ctrl_bounds,
         )),
         _ => None,
     };
@@ -574,7 +575,7 @@ fn inspect_step_physical(
         lf_backed_up: reception.lf_backed_up,
         off_bag,
         out_at_3b,
-        abandoned_jog_in: !out_at_3b && post_ctrl.is_some_and(|pc| pc.abandoned_to_jog_in),
+        abandoned_jog_in: post_ctrl.is_some_and(|pc| pc.abandoned_to_jog_in),
         corridor_clearance_m: corridor_clearance,
         slide_timing,
         r2_slid: r2_slide.is_some(),
@@ -604,12 +605,13 @@ fn inspect_step_physical(
             sight.angle_to_runner_lane_deg, sight.corner_label
         );
         println!(
-            "  Receiver (pre-move ControlSnap): d_rel={:?} d_ctrl={:?} spd_ctrl={:?} v_to3={:?} off_bag={off_bag} post={:?} static_corridor={:?} slide_timing={:?}",
+            "  Receiver (pre-move ControlSnap): d_rel={:?} d_ctrl={:?} spd_ctrl={:?} v_to3={:?} off_bag={off_bag} post={:?} raw_post={:?} static_corridor={:?} slide_timing={:?}",
             rec_dist_rel.map(|d| format!("{d:.3}m")),
             rec_dist_ctrl.map(|d| format!("{d:.6}m")),
             rec_spd_ctrl.map(|s| format!("{s:.3}m/s")),
             rec_v_to3.map(|v| format!("{v:+.3}m/s")),
             post_ctrl.and_then(|pc| pc.first_action),
+            post_ctrl.and_then(|pc| pc.raw_first_action),
             corridor_clearance.map(|c| format!("{c:+.4}m")),
             slide_timing.map(|st| st.as_str()),
         );
@@ -638,8 +640,8 @@ fn inspect_step_physical(
                 au.within_single_step_reach
             );
             println!(
-                "    ball_from_nearest_corner={:.3}m vs est_anchored_envelope={:.3}m (in_envelope={})",
-                au.ball_dist_from_nearest_corner_m,
+                "    ball_from_bag_footprint={:.3}m vs est_anchored_envelope={:.3}m (in_envelope={})",
+                au.ball_dist_from_bag_footprint_m,
                 au.anchored_stretch_limit_m,
                 au.catch_within_anchored_stretch
             );

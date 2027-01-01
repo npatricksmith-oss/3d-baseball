@@ -93,19 +93,19 @@ From `third_base_physical --games 300 --seed 0` (`0..299`) and `third_base_physi
 *(Investigation examples only; no test hardcodes their seeds or outcomes.)*
 
 1. **Seed 260, Play 230 (`SS -> 3B`, safe on `main`):**
-   - **1B-aligned throw zone:** `On Target` (`z_zone = 1.262 m`, `wide = -1.204 m`, `flight = 0.883 s`). Ball at control (separate from receiver): `z = 0.769 m`, `ball_d3 = 1.194 m` (`0.872 m` from nearest corner).
+   - **1B-aligned throw zone:** `On Target` (`z_zone = 1.262 m`, `wide = -1.204 m`, `flight = 0.883 s`). Ball at control (separate from receiver): `z = 0.769 m`, `ball_d3 = 1.194 m` (`0.872 m` from the 45°-rotated bag footprint square).
    - **Pre-move `ControlSnap`:** `d_ctrl = 1.022061 m`, `spd = 1.007 m/s`, `v_to3 = -0.969 m/s`, `post = jog_in`, `static_corridor = +0.251 m`, `slide_timing = strictly_spanning_control`.
-   - **Live `tag_throw.rs` gate at control:** `on_base = false`, `catch_to_tag_s = 0.419 s`, `tag_ready_at = 3.834 s` (vs. `R2` recorded touch `3.548 s` → locked out by `+0.286 s`), `tag_dist = 0.806 m < 1.20 m` reach.
+   - **Live `tag_throw.rs` gate at control:** `on_base = false`, `catch_to_tag_s = 0.419 s`, `tag_ready_at = 3.834 s` (vs. `R2` recorded touch `3.548 s` → `+0.286 s` after arrival at control-instant geometry; on later ticks `live.rs:14365-14383` recalculates `catch_to_tag_s` and `tag_distance` with current geometry), `tag_dist = 0.806 m < 1.20 m` reach.
    - **Kinematic estimate (`r2_arrival = recorded_touch`, `raw_rem = +0.133 s`, `post_25ms = +0.108 s`):** `est_hip_return = 0.718 s`, `est_shoe_touch = 0.180 s` (`est_step_exceeds_window_ball_in_stretch_envelope`). Does not prove cleat contact or impossibility; shows why an anchored stretch vs. off-bag return must be tested on the shared physical body.
 2. **Seed 67, Play 93 (`P -> 3B`, force out + 1-5-3 DP on `main`):**
    - **Pre-move `ControlSnap`:** `d_ctrl = 0.720547 m` (matches `Choice.from` exactly; replay interpolation gave `0.645 m`), `spd = 4.875 m/s`, `v_to3 = +4.875 m/s`, `ball_z = 1.17 m`, `ball_d3 = 0.40 m`, `post = carry`, `slide_timing = no_slide`.
-   - **Live `tag_throw.rs` gate:** `catch_to_tag_s = 0.418 s`, `tag_dist = 7.087 m`.
+   - **Live `tag_throw.rs` gate at control:** `catch_to_tag_s = 0.418 s`, `tag_dist = 7.087 m`.
 3. **Seed 76, Play 155 & Seed 1000003290, Play 100 (`P -> 3B`, force outs on `main`):**
    - Both had `0.564198 m` from replay interpolation (falsely classifying them on-bag `< 0.60 m`), whereas pre-move `ControlSnap` proves both were **`0.640613 m`** off-bag at control (`spd = 4.796 m/s`, `v_to3 = +4.796 m/s`), touching third one tick later.
 4. **Seed 1000003015, Play 159 & Seed 1000003278, Play 20 (`P -> 3B`, force outs on `main`):**
    - Pre-move `ControlSnap` gives `d_ctrl = 0.936923 m`, `spd = 5.086 m/s`, flipping `static_corridor` from `-0.024 m` (interpolated) to **`+0.0172 m`** (`+17 mm` outside the static corridor).
 5. **Seed 1000003166, Play 214 (`P -> 3B`, pulled off & returned for force out on `main`):**
-   - **Pre-move `ControlSnap`:** `d_ctrl = 0.799920 m`, `spd = 2.13 m/s`, `v_to3 = -2.13 m/s`, `ball_z = 1.31 m`, `ball_d3 = 0.19 m` (directly over the bag!), `post = carry`, `slide_timing = starts_after_control`.
+   - **Pre-move `ControlSnap`:** `d_ctrl = 0.799920 m`, `spd = 2.13 m/s`, `v_to3 = -2.13 m/s`, `ball_z = 1.31 m`, `ball_d3 = 0.19 m` (`0.000 m` from the bag footprint square because the ball projects inside the square), `post = carry`, `slide_timing = starts_after_control`.
 6. **Seed 1000003049, Play 91 (`P -> 3B`, missed catch, LF recovery on `main`):**
    - **1B-aligned throw zone:** `On Target` (`z_zone = 1.311 m`, `wide = -0.516 m`). No bag control (`controlled = false`, `lf_backup = true`); all control-only fields remain explicitly `None` / unknown.
 
@@ -145,11 +145,11 @@ The six shared design points documented for the post-#1133 extraction:
 1. **Base-neutral `body::contact` and `live::bag_receive`:** Generalize with actual player IDs, bag pose (centre and orientation), approach direction, and a common clock. Preserve first-base facts, calls, poses, and replay identically before adding shared 2B/3B pieces.
 2. **Configurable `GloveSpec`:** Parameterize pocket, rim, and wrist geometry (`GloveSpec`) while keeping `FIRST_MITT` error scaling separate. Close `25 ms` after measured pocket contact.
 3. **Inside-corner setup from throw read & approach:** Aim for the inside corner using the throw read, handedness, support foot, and approach velocity carried through release. A fielder can miss the plant.
-4. **One shared `RunnerSlideBody` for 2B and 3B:** Treat staying on the base as an intention, not an automatic clamp. Sweep tilted shoes and hands (including fingertips), combine overlapping contact intervals so a foot-to-hand transfer stays continuous, and allow upright stops, short arrivals, overslide loss (`BaseLeft`), and retouch.
+4. **One shared `RunnerSlideBody` for 2B and 3B:** Treat staying on the base as an intention, not an automatic clamp. Sweep tilted shoes, shins, and hands (including fingertips) between ticks too, combine overlapping contact intervals so a foot-to-hand transfer (or a transfer while a shin still touches the bag) stays continuous, and allow upright stops, short arrivals, overslide loss (`BaseLeft`), and retouch.
 5. **Observation-driven return vs. tag and time-ordered scoring:** Choose return or tag from player observations. Score time-ordered possession plus cleat overlap or a held tag (respecting runner priority on ties, a trailing out removing the force, and an overslide tag).
 6. **Continuous moving-body separation and clearance:** Measure moving body separation continuously through the play. Resolve blocked steps/reaches before scoring and count any physical delay once (replacing preset `pivot_slide` cost on measured plays). Continue retired bodies for clearance only without further scoring facts.
 
-**Planned first opt-in 3B physical slice (after shared primitives land):** All **46 genuine `SS -> 3B` (`25`) and `P -> 3B` (`21`) force feeds** starting at throw release, including misses and LF backup (`1000003049/91`), with rotated 3B fixtures covering foot lifting during closure, continuous handover vs. gap-and-tag, blocked step, overslide, and trailing out just before/after contact. Save 3B carries for Case #2, and deliver before/after 300-game comparisons plus quarter-speed Three.js clips when motion changes begin.
+**Planned first opt-in 3B physical slice (after shared primitives land):** All **46 genuine `SS -> 3B` (`25`) and `P -> 3B` (`21`) force feeds** starting at throw release, including misses and LF backup (`1000003049/91`), with rotated 3B fixtures matching the shared 2B matrix (clean/short/overslide/upright stop, foot lifting during closure, continuous foot-to-hand transfer vs. gap-and-tag, **continuous shin-contact transfer so bag contact does not stop**, blocked step, trailing out just before/after contact, and retired runner continuing to slide). Save 3B carries for Case #2, and deliver before/after 300-game comparisons plus quarter-speed Three.js clips when motion changes begin.
 
 ---
 
@@ -181,11 +181,17 @@ cargo build --release --locked -p bb_game --example third_base_physical
 # Standalone physical sliding & kinematic estimate scenarios
 ./target/release/examples/third_base_physical --scenarios
 
-# Inspect key diagnostic plays with pre-move ControlSnap & live tag_throw.rs gates
+# Inspect key diagnostic plays (explicit --inspect covers all genuine infield force feeds;
+# aggregate --games scans preserve the 46-attempt SS/P cohort)
 ./target/release/examples/third_base_physical \
   --inspect 67 93 --inspect 76 155 --inspect 1000003290 100 \
   --inspect 1000003015 159 --inspect 1000003278 20 \
   --inspect 1000003049 91 --inspect 260 230 --inspect 1000003166 214
+
+# Reproduce every row of third-base-force.md §4.3 from one source
+./target/release/examples/third_base_physical \
+  --inspect 11 182 --inspect 174 59 --inspect 260 230 --inspect 1085 214 \
+  --inspect 1180 154 --inspect 1177 128 --inspect 1104 237 --inspect 1263 153
 
 # Full 600-game official SS->3B & P->3B scan (Official Sets 1 & 2)
 ./target/release/examples/third_base_physical --games 300 --seed 0 --threads 4

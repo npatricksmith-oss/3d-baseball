@@ -274,22 +274,53 @@ pub fn is_no_play_action(action: &str) -> bool {
     matches!(action, "jog_in" | "clear_slide" | "wait_ready" | "run_on")
 }
 
-/// Bounded summary of what a feed receiver did in `holder_act` during the SAME possession
-/// (`c.possession == possession_t` within 1 µs) up through `end_bound_t` (earliest of targeted
-/// runner arrival at third, receiver throw release, or retirement).
+/// Event-ordered cutoff bounds for `classify_receiver_post_control`.
 ///
-/// Missing traces remain explicitly unknown (`trace_observed == false`, `first_action == None`).
+/// Within one simulation tick (`live.rs` `Sim::step`), events run in this exact order:
+/// 1. `try_captures()` (`GloveSecured`)
+/// 2. `holder_act()` tag check (`TagContact`) & bag-touch check (`BaseTouched`) -> `target_out_at`
+/// 3. `holder_act()` option evaluation (`holder_options`) -> `Choice` emitted
+/// 4. `holder_act()` throw launch (`BallReleasedFromGlove(Throw)`) -> `receiver_release_at`
+/// 5. `move_runners()` runner bag arrival (`BaseTouched { holding_ball: false }`) -> `target_touch_at`
+///
+/// Therefore:
+/// - `target_out_at` is **strict** (`c.t < target_out_at - 1e-6`): any `Choice` at or after the
+///   targeted runner's retirement is post-out movement (e.g., `54/11` on-bag force out followed
+///   in the same tick by `jog_in`) and is excluded from decisions about that runner.
+/// - `target_touch_at` and `receiver_release_at` are **inclusive** (`c.t <= bound + 1e-6`):
+///   a `Choice` on the same tick precedes runner arrival in `move_runners` or triggers the throw
+///   release immediately after `trace_choice`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PostControlBounds {
+    pub target_out_at: Option<f64>,
+    pub target_touch_at: Option<f64>,
+    pub receiver_release_at: Option<f64>,
+}
+
+/// Bounded summary of what a feed receiver did in `holder_act` during the SAME possession
+/// (`c.possession == possession_t` within 1 µs) under exact simulation event ordering (`bounds`).
+///
+/// Post-out movement is excluded from decisions about the retired runner while keeping the first
+/// raw same-possession action (`raw_first_action`) available for inspection. Missing traces remain
+/// explicitly unknown (`trace_observed == false && !retired_before_choice`).
 /// Holder `options` only contain `"carry"` and `"throw"` kinds (`holder.rs:710-719`); per-runner
 /// tag gates are captured separately on `ControlSnap.tag_gates`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReceiverPostControl {
     pub trace_observed: bool,
+    /// First decision about the targeted runner within `bounds` (post-out movement excluded).
     pub first_action: Option<&'static str>,
-    /// True only when `jog_in` occurred with no prior active action AND no subsequent
-    /// carry/throw recovery before `end_bound_t`.
+    /// First raw same-possession choice (including post-out movement such as `54/11` `jog_in`),
+    /// preserved for `--inspect` and audit trails.
+    pub raw_first_action: Option<&'static str>,
+    /// True when the targeted runner was retired before any decision about that runner occurred
+    /// (e.g. an on-bag catch retiring the runner via force/tag on `t_ctrl`, before `holder_options`).
+    pub retired_before_choice: bool,
+    /// True only when `jog_in` occurred before `bounds` with no prior active action AND no
+    /// subsequent carry/throw recovery before `bounds`.
     pub abandoned_to_jog_in: bool,
-    /// True when `jog_in` occurred first, then the receiver resumed a `carry` or `throw`
-    /// before `end_bound_t`.
+    /// True when `jog_in` occurred first before `bounds`, then the receiver resumed a `carry` or
+    /// `throw` before `bounds`.
     pub temp_jog_then_return: bool,
     pub jog_in_at: Option<f64>,
     pub carry_to_3b: bool,
@@ -301,22 +332,42 @@ pub fn classify_receiver_post_control(
     choices: &[Choice],
     receiver_id: u16,
     possession_t: f64,
-    end_bound_t: Option<f64>,
+    bounds: PostControlBounds,
 ) -> ReceiverPostControl {
-    let bounded: Vec<&Choice> = choices
+    let same_possession: Vec<&Choice> = choices
         .iter()
         .filter(|c| {
             c.action != "decide"
                 && c.holder == receiver_id
                 && (c.possession - possession_t).abs() <= 1e-6
                 && c.t >= possession_t - 1e-6
-                && end_bound_t.is_none_or(|b| c.t <= b + 1e-6)
         })
         .collect();
+    let raw_first_action = same_possession.first().map(|c| action_label(c.action));
+
+    let inclusive_bound = [bounds.target_touch_at, bounds.receiver_release_at]
+        .into_iter()
+        .flatten()
+        .min_by(f64::total_cmp);
+
+    let bounded: Vec<&Choice> = same_possession
+        .iter()
+        .copied()
+        .filter(|c| {
+            bounds.target_out_at.is_none_or(|t_out| c.t < t_out - 1e-6)
+                && inclusive_bound.is_none_or(|b| c.t <= b + 1e-6)
+        })
+        .collect();
+
     if bounded.is_empty() {
+        let retired_before_choice = bounds.target_out_at.is_some_and(|t_out| {
+            t_out <= possession_t + 1e-6 || same_possession.iter().any(|c| c.t >= t_out - 1e-6)
+        });
         return ReceiverPostControl {
             trace_observed: false,
             first_action: None,
+            raw_first_action,
+            retired_before_choice,
             abandoned_to_jog_in: false,
             temp_jog_then_return: false,
             jog_in_at: None,
@@ -363,6 +414,8 @@ pub fn classify_receiver_post_control(
     ReceiverPostControl {
         trace_observed: true,
         first_action,
+        raw_first_action,
+        retired_before_choice: false,
         abandoned_to_jog_in,
         temp_jog_then_return,
         jog_in_at: jog_in_choice.map(|c| c.t),

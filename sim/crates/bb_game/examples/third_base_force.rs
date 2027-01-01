@@ -27,11 +27,11 @@ use std::io::{BufWriter, Write};
 mod classify;
 
 use classify::{
-    BAG_SET_MPS, BAG_TOUCH_M, DP_SECOND_OUT_MIN_P, FeedCategory, PitcherMlbOutcome, RunnerFate3B,
-    ThirdRejectionReason, best_third_option, chosen_option, classify_feed_category,
-    classify_feed_reception, classify_holder_decisions, classify_pitcher_mlb_throw,
-    classify_receiver_post_control, classify_runner_fate_3b, classify_third_rejection,
-    cli_first_seed, find_control_snap, horiz_dist, is_no_play_action,
+    BAG_SET_MPS, BAG_TOUCH_M, DP_SECOND_OUT_MIN_P, FeedCategory, PitcherMlbOutcome,
+    PostControlBounds, RunnerFate3B, ThirdRejectionReason, best_third_option, chosen_option,
+    classify_feed_category, classify_feed_reception, classify_holder_decisions,
+    classify_pitcher_mlb_throw, classify_receiver_post_control, classify_runner_fate_3b,
+    classify_third_rejection, cli_first_seed, find_control_snap, horiz_dist, is_no_play_action,
 };
 
 /// Standard ground-ball launch angle cutoff matching `dp_probe.rs` and `gb_hit_probe.rs`.
@@ -312,6 +312,7 @@ struct FeedBucketStats {
     abandoned_to_jog_in: u64,
     abandoned_off_bag_to_jog_in: u64,
     temp_jog_then_return: u64,
+    retired_before_choice: u64,
     post_ctrl_unknown: u64,
     lf_backed_up: u64,
     r2_scored: u64,
@@ -349,6 +350,7 @@ impl FeedBucketStats {
         self.abandoned_to_jog_in += other.abandoned_to_jog_in;
         self.abandoned_off_bag_to_jog_in += other.abandoned_off_bag_to_jog_in;
         self.temp_jog_then_return += other.temp_jog_then_return;
+        self.retired_before_choice += other.retired_before_choice;
         self.post_ctrl_unknown += other.post_ctrl_unknown;
         self.lf_backed_up += other.lf_backed_up;
         self.r2_scored += other.r2_scored;
@@ -1008,7 +1010,11 @@ fn analyze_eligible(
                 ctrl_snap.and_then(|s| s.tag_gates.iter().find(|g| g.runner == target_id).cloned());
 
             // Bound post-control decision trace to the SAME possession (`possession == t_ctrl`)
-            // and stop at the earliest of targeted runner arrival, receiver throw release, or retirement.
+            // using exact simulation event order:
+            // - strict `<` on targeted runner retirement (`target_out_at`, which runs before
+            //   `holder_options` in `holder_act`)
+            // - inclusive `<=` on targeted runner arrival (`move_runners`) and receiver throw release
+            //   (`launch_throw`, both running after `holder_options`).
             let receiver_next_release = match (actual_receiver, rec_control) {
                 (Some(rid), Some((tc, _))) => releases
                     .iter()
@@ -1016,21 +1022,18 @@ fn analyze_eligible(
                     .map(|x| x.0),
                 _ => None,
             };
-            let post_ctrl_bound = [
-                target_touch_3,
-                receiver_next_release,
-                target_out_call.map(|cl| cl.t_out),
-            ]
-            .into_iter()
-            .flatten()
-            .min_by(f64::total_cmp);
+            let post_ctrl_bounds = PostControlBounds {
+                target_out_at: target_out_call.map(|cl| cl.t_out),
+                target_touch_at: target_touch_3,
+                receiver_release_at: receiver_next_release,
+            };
 
             let post_ctrl = match (actual_receiver, rec_control) {
                 (Some(rid), Some((tc, _))) => Some(classify_receiver_post_control(
                     choices,
                     rid,
                     tc,
-                    post_ctrl_bound,
+                    post_ctrl_bounds,
                 )),
                 _ => None,
             };
@@ -1066,8 +1069,9 @@ fn analyze_eligible(
                     bucket.receiver_moving_at_control += 1;
                 }
                 match post_ctrl {
+                    Some(pc) if pc.retired_before_choice => bucket.retired_before_choice += 1,
                     Some(pc) if !pc.trace_observed => bucket.post_ctrl_unknown += 1,
-                    Some(pc) if !target_out_at_3b && pc.abandoned_to_jog_in => {
+                    Some(pc) if pc.abandoned_to_jog_in => {
                         bucket.abandoned_to_jog_in += 1;
                         if off_bag_at_control {
                             bucket.abandoned_off_bag_to_jog_in += 1;
@@ -1121,7 +1125,7 @@ fn analyze_eligible(
             }
 
             let tag_str = format!(
-                "seed {} play {} ({} {}, {} out): {}->{} [{} target={}] est_margin={:+.3}s, rec_dist_rel={:?}, rec_dist_ctrl={:?}, rec_spd_ctrl={:?}, v_to3={:?}, pulled={}, post={:?}, ctrl={:?}, touch3={:?}, target_touch3={:?}, target_out={:?}, r2_out={:?}, lf_backup={}",
+                "seed {} play {} ({} {}, {} out): {}->{} [{} target={}] est_margin={:+.3}s, rec_dist_rel={:?}, rec_dist_ctrl={:?}, rec_spd_ctrl={:?}, v_to3={:?}, pulled={}, post={:?}, raw_post={:?}, ctrl={:?}, touch3={:?}, target_touch3={:?}, target_out={:?}, r2_out={:?}, lf_backup={}",
                 seed,
                 step.play,
                 half_str(half),
@@ -1138,6 +1142,7 @@ fn analyze_eligible(
                 rec_vel_toward_3b_at_control.map(|v| format!("{v:+.2}m/s")),
                 pulled_off,
                 post_ctrl.and_then(|pc| pc.first_action),
+                post_ctrl.and_then(|pc| pc.raw_first_action),
                 rec_control.map(|(t, _)| format!("{t:.3}s")),
                 touch_3b.map(|t| format!("{t:.3}s")),
                 target_touch_3.map(|t| format!("{t:.3}s")),
@@ -1200,10 +1205,16 @@ fn analyze_eligible(
                     "tag_reach_m": g.tag_reach_m,
                     "tag_dist_m": g.tag_dist_m,
                 })),
-                "post_control_bound_s": post_ctrl_bound,
+                "post_control_bounds": json!({
+                    "target_out_at_s": post_ctrl_bounds.target_out_at,
+                    "target_touch_at_s": post_ctrl_bounds.target_touch_at,
+                    "receiver_release_at_s": post_ctrl_bounds.receiver_release_at,
+                }),
                 "post_control": post_ctrl.map(|pc| json!({
                     "trace_observed": pc.trace_observed,
                     "first_action": pc.first_action,
+                    "raw_first_action": pc.raw_first_action,
+                    "retired_before_choice": pc.retired_before_choice,
                     "abandoned_to_jog_in": pc.abandoned_to_jog_in,
                     "temp_jog_then_return": pc.temp_jog_then_return,
                     "jog_in_at_s": pc.jog_in_at,
@@ -1784,7 +1795,7 @@ fn print_feed_bucket(title: &str, b: &mut FeedBucketStats) {
         b.r2_scored
     );
     println!(
-        "    Receiver at control (pre-move snap): set_on_bag={}, moving_on_bag={}, off_bag={}, missing_snap={}; pulled_off_bag={} (returned={}); abandoned_to_jog_in={} (off_bag={}), temp_jog_then_return={}, post_ctrl_unknown={}",
+        "    Receiver at control (pre-move snap): set_on_bag={}, moving_on_bag={}, off_bag={}, missing_snap={}; pulled_off_bag={} (returned={}); abandoned_to_jog_in={} (off_bag={}), temp_jog_then_return={}, retired_before_choice={}, post_ctrl_unknown={}",
         b.receiver_set_at_control,
         b.receiver_moving_at_control,
         b.receiver_off_bag_at_control,
@@ -1794,6 +1805,7 @@ fn print_feed_bucket(title: &str, b: &mut FeedBucketStats) {
         b.abandoned_to_jog_in,
         b.abandoned_off_bag_to_jog_in,
         b.temp_jog_then_return,
+        b.retired_before_choice,
         b.post_ctrl_unknown
     );
     if let Some((min, q25, med, q75, max)) = quantiles(&mut b.est_margins) {
