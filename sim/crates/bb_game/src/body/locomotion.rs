@@ -7,6 +7,9 @@ use super::{Pose, Side, Skeleton, geometry};
 use bb_math::{Vec3, m, units::DEG};
 use std::f64::consts::TAU;
 
+// Maximum toe-out on the lead step into a low pick [E].
+pub(super) const OPEN_STEP: f64 = 35. * DEG;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Foot {
     pub sole: Vec3,
@@ -265,8 +268,24 @@ impl Locomotion {
             let excursion = if target.is_some() { 0.29 } else { 0.22 };
             let within_reach = lag.norm() <= excursion * h + 1e-9
                 && (foot.sole - root).dot(right) * sign + 1e-9 >= 0.04 * h;
+            // When the low mitt is coming down inside the lead shoe,
+            // open the toe to give the bent knee room to turn out.
+            // A glove outside the shoe needs the opposite lane clear.
+            let toe = if sign != pivot
+                && !self.recovering
+                && let Some(aim) = self.reach_target
+                && aim.z < 0.30 * h
+                && (aim - root).dot(forward) > 0.
+            {
+                let low = ((0.30 - aim.z / h) / 0.125).min(1.);
+                let across = (foot.sole - aim).dot(right) * sign;
+                let inside = (0.5 + across / geometry::SHOE_WIDTH).clamp(0., 1.);
+                forward.rotate(Vec3::Z, -sign * OPEN_STEP * low * inside)
+            } else {
+                forward
+            };
             let reset = (foot.sole - destination(Vec3::ZERO)).reject(Vec3::Z).norm() > 0.075 * h
-                || foot.forward.dot(forward) < 0.86;
+                || foot.forward.dot(toe) < 0.86;
             active |= reset || !foot.planted;
             if foot.planted {
                 // A shuffle can finish with the pivot already on first.
@@ -320,9 +339,9 @@ impl Locomotion {
             // support leg, even if the player abruptly changes direction.
             let side = (sole - root).dot(right) * sign;
             sole += right * (sign * (0.04 * h - side).max(0.0));
-            let heading = turn(foot.forward, forward, 720.0 * DEG * dt);
+            let heading = turn(foot.forward, toe, 720.0 * DEG * dt);
             let floor = geometry::support_height(sole, heading, self.body.sole_length);
-            let landing = geometry::support_height(goal, forward, self.body.sole_length);
+            let landing = geometry::support_height(goal, toe, self.body.sole_length);
             let arch = 4.0 * u * (1.0 - u);
             let lift = h * (0.05 + 0.10 * sprint) * arch * arch;
             let grade = swing.from_z + (landing - swing.from_z) * progress;
@@ -591,6 +610,32 @@ mod tests {
             assert!(lifted && front.planted);
             assert!(step.x < 0. && step.y * body.side > 0.2);
             assert!(geometry::bag_gap(front.sole, front.forward, body.sole_length) > 0.);
+        }
+    }
+
+    #[test]
+    fn a_low_pick_opens_only_the_free_toe_and_the_step_back_closes_it() {
+        for hand in [Hand::Right, Hand::Left] {
+            let body = Skeleton::new(1.87, 1., hand).unwrap();
+            let root = Vec3::Y * 2.;
+            let forward = -Vec3::X;
+            let mut gait = Locomotion::new(body, root, forward);
+            let lead = |s: Stance| if body.side < 0. { s.left } else { s.right };
+            let mut last = forward;
+            for low in [true, false] {
+                gait.set_reach_target(
+                    low.then_some(root + forward * 0.5 + Vec3::Z * geometry::RIM),
+                );
+                for _ in 0..90 {
+                    let s = measure(&mut gait, root, Vec3::ZERO, forward);
+                    let toe = lead(s).forward;
+                    assert!(last.dot(toe) >= m::cos(720. * DEG * DT) - 1e-9);
+                    last = toe;
+                }
+                assert!(lead(gait.stance()).planted);
+                let target = if low { OPEN_STEP } else { 0. };
+                assert!(last.dot(forward.rotate(Vec3::Z, -body.side * target)) > 1. - 1e-9);
+            }
         }
     }
 

@@ -99,6 +99,29 @@ pub(super) struct Pair {
     steering: Option<Look>,
 }
 
+// A braking step can leave a rounding residue after subtracting
+// the last velocity increment. Even a slow shuffle is still movement.
+fn at_rest(v: Vec3) -> bool {
+    v.norm_sq() < 1e-20
+}
+
+/// Set up on the infield edge for an ordinary throw. When the read
+/// requires a lateral shuffle, spend the step on that correction
+/// instead of also pulling him forward into the flight. A throw
+/// overhead needs room to set both feet under the ball [E].
+fn receive_spot(body: &Skeleton, estimate: Vec3, facing: Vec3, h: f64) -> (Vec3, f64) {
+    let (lateral, depth) = body.receive_plan(estimate, facing);
+    let reach = 0.29 * h; // maximum horizontal excursion of the pivot
+    let shift = (1. - lateral.norm() / reach).max(0.);
+    let rise = ((h - estimate.z) / (0.25 * h)).clamp(0., 1.);
+    let ready = Vec3::Z.cross(geometry::BAG_AXIS) * (geometry::HALF_BAG * shift * rise);
+    if ready == Vec3::ZERO {
+        return (lateral, depth);
+    }
+    let (step, depth) = body.receive_plan(estimate - ready, facing);
+    (ready + step, depth)
+}
+
 /// Choose a point on the *perceived* line. On a ball in the dirt
 /// compare a long reach in front of the bounce with a shorter pick on
 /// the rise. Prefer the air ball when the full opening fits above the
@@ -211,18 +234,14 @@ impl Pair {
         let across = -read.velocity.reject(Vec3::Z).normalized();
         let root = fd.pos - self.track.origin;
         let offset = (root - estimate).dot(across);
-        // Set up on the infield edge to give the runner a lane [E].
-        // Recompute the step from there so a throw across the body
-        // can still draw him out into the lane or pull him off first.
-        let ready = Vec3::Z.cross(geometry::BAG_AXIS) * geometry::HALF_BAG;
-        let (step, depth) = self.body.receive_plan(estimate - ready, across);
+        let (step, depth) = receive_spot(&self.body, estimate, across, fd.a.height);
         let (intercept, face, seconds_to_mitt) =
             pick_target(read, across, offset, fd.a.height, depth);
         // A low throw can arrive well above his knees after a skip.
         // Step to the expected height and line at the hand, not to the
         // continuation of the incoming path under the dirt.
         let step = if read.bounce.is_some() {
-            self.body.receive_plan(intercept - ready, across).0
+            receive_spot(&self.body, intercept, across, fd.a.height).0
         } else {
             step
         };
@@ -250,15 +269,15 @@ impl Pair {
             seconds_to_mitt,
         });
         self.track.reads += 1;
-        let spot = self.track.origin + ready + step;
+        let spot = self.track.origin + step;
         if intercept.z > 1.08 * fd.a.height {
             // Make small corrections with the glove and stay balanced
             // for a jump. Don't chase minor changes of the high read.
-            if (ready + step).norm() < 0.17 * fd.a.height {
-                return self.track.origin;
-            }
-            if (spot - fd.pos).norm() < 0.12 * fd.a.height && fd.vel == Vec3::ZERO {
+            if (spot - fd.pos).norm() < 0.12 * fd.a.height && at_rest(fd.vel) {
                 return fd.pos;
+            }
+            if step.norm() < 0.17 * fd.a.height {
+                return self.track.origin;
             }
         }
         spot
@@ -380,7 +399,7 @@ impl Sim<'_> {
         };
         if pair.jump.is_none()
             && approaching
-            && fd.vel == Vec3::ZERO
+            && at_rest(fd.vel)
             && let Some(read) = steering
         {
             pair.jump = Jump::plan(
@@ -462,6 +481,31 @@ impl Sim<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finishing_a_stop_can_leave_roundoff_but_a_shuffle_prevents_lift() {
+        assert!(at_rest(Vec3::ZERO));
+        assert!(at_rest(Vec3::new(f64::EPSILON, -f64::EPSILON, 0.)));
+        assert!(!at_rest(Vec3::X * 0.001));
+    }
+
+    #[test]
+    fn a_full_shuffle_goes_across_the_throw_without_a_step_into_it() {
+        for hand in [Hand::Left, Hand::Right] {
+            let h = 1.9;
+            let body = Skeleton::new(h, 1., hand).unwrap();
+            let toward = Vec3::Z.cross(geometry::BAG_AXIS);
+            let ordinary = Vec3::Z * 1.1;
+            let (ready, _) = receive_spot(&body, ordinary, toward, h);
+            assert!((ready.dot(toward) - geometry::HALF_BAG).abs() < 1e-9);
+            for side in [1., -1.] {
+                let wide = ordinary + geometry::BAG_AXIS * (side * 1.8);
+                let (step, _) = receive_spot(&body, wide, toward, h);
+                assert!(step.dot(toward).abs() < 1e-9);
+                assert!(step.dot(geometry::BAG_AXIS) * side > 0.);
+            }
+        }
+    }
 
     #[test]
     fn the_pick_depends_on_the_seen_bounce_and_the_receivers_depth() {

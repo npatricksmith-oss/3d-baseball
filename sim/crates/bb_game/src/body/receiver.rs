@@ -1,7 +1,7 @@
 //! Drive the existing fixed-length chains from the live feet and a perceived
 //! target. Coordinates are in the field axes relative to first, metres.
 use super::geometry::{LEAN_DEG, PITCH_DEG, WRIST_DEG};
-use super::locomotion::Stance;
+use super::locomotion::{OPEN_STEP, Stance};
 use super::{Pose, Side, Skeleton};
 use bb_math::{
     Vec3, m,
@@ -10,6 +10,7 @@ use bb_math::{
 
 /// Estimated maximum joint speeds [E]. A new target never resets these.
 const TRUNK_RATE: f64 = 155.0 * DEG;
+const KNEE_TURN_RATE: f64 = 300. * DEG;
 const SHOULDER_RATE: f64 = 540.0 * DEG;
 const ELBOW_RATE: f64 = 1000.0 * DEG;
 const WRIST_RATE: f64 = 540.0 * DEG;
@@ -34,6 +35,7 @@ pub(crate) struct Reach {
     lean: f64,
     pitch: f64,
     arm: Option<Arm>,
+    knee_turn: [f64; 2],
 }
 
 // Axis of the shortest turn, including a deterministic bend direction for
@@ -315,6 +317,31 @@ impl Reach {
             head: world(p.head),
             pocket: world(p.pocket),
         };
+        // The hip turns the knee toward the actual toe, even when the
+        // shoe fell short of the intended angle. Keep both chain ends
+        // fixed and unwind over several ticks on the return to first.
+        for (i, (leg, foot, sign)) in [
+            (&mut pose.throwing, rear, -body.side),
+            (&mut pose.receiving, lead, body.side),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let angle = &mut self.knee_turn[i];
+            let low = aim.is_some_and(|a| a.target.z < 0.30 * h);
+            let wanted = if low || (*angle > 0. && foot.planted) {
+                m::atan2(foot.forward.dot(right) * sign, foot.forward.dot(forward))
+                    .clamp(0., OPEN_STEP)
+            } else {
+                0.
+            };
+            let step = KNEE_TURN_RATE * dt;
+            *angle += (wanted - *angle).clamp(-step, step);
+            if *angle > 0. {
+                let pole = forward.rotate(Vec3::Z, -sign * *angle);
+                leg.knee = body.leg.bend(leg.hip, leg.ankle, pole).0;
+            }
+        }
         // Keep the previous arm in the torso frame. Turning and leaning
         // carry it with the shoulders before any new joint rotation.
         let up = (pose.neck - feet.pelvis).normalized();
@@ -422,6 +449,54 @@ mod tests {
                     }
                 }
                 assert!(aligned);
+            }
+        }
+    }
+
+    #[test]
+    fn a_backhand_opens_the_knee_without_moving_the_ankle_or_popping_on_recovery() {
+        let dt = 1. / 60.;
+        for hand in [Hand::Right, Hand::Left] {
+            let h = 1.9;
+            let body = Skeleton::new(h, 1., hand).unwrap();
+            let forward = -Vec3::X;
+            let outside = -body.lateral();
+            let mut s = Locomotion::new(body, Vec3::ZERO, forward).stance();
+            s.pelvis = Vec3::Z * (0.29 * h);
+            let aim = Aim {
+                target: (forward * 0.28 + outside * 0.13 + Vec3::Z * 0.14) * h,
+                face: forward,
+            };
+            let mut reach = Reach::default();
+            let mut last = None;
+            for tick in 0..24 {
+                let foot = if body.side < 0. {
+                    &mut s.right
+                } else {
+                    &mut s.left
+                };
+                foot.planted = false;
+                foot.sole = (forward * 0.055 + outside * 0.23 + Vec3::Z * 0.065) * h;
+                let low = tick < 12;
+                let wanted = if low { OPEN_STEP } else { 0. };
+                let heading = forward.rotate(Vec3::Z, body.side * wanted);
+                foot.forward = toward(foot.forward, heading, 720. * DEG * dt);
+                let ankle = foot.sole + Vec3::Z * (super::super::geometry::ANKLE_HEIGHT * h);
+                let prior = reach.knee_turn[0];
+                let (pose, _) = reach.advance(&body, s, low.then_some(aim), dt).unwrap();
+                let angle = reach.knee_turn[0];
+                assert!((angle - prior).abs() <= KNEE_TURN_RATE * dt + 1e-9);
+                let leg = pose.throwing;
+                assert!((leg.ankle - ankle).norm() < 1e-9);
+                assert!(((leg.hip - leg.knee).norm() - body.leg.upper).abs() < 1e-9);
+                assert!(((leg.ankle - leg.knee).norm() - body.leg.lower).abs() < 1e-9);
+                if let Some(knee) = last {
+                    assert!((leg.knee - knee).norm() < 0.05 * h);
+                }
+                last = Some(leg.knee);
+                if tick == 11 || tick == 23 {
+                    assert!((angle - wanted).abs() < 1e-9);
+                }
             }
         }
     }

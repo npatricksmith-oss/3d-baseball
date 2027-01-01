@@ -113,6 +113,37 @@ fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
 }
 
 #[test]
+fn a_read_can_reverse_a_supported_shuffle_without_changing_the_next_chase() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for (reads, planted) in [(0, true), (1, true), (1, false)] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        receive(&mut sim, 0.);
+        let track = &mut sim.bodies.as_mut().unwrap().track;
+        track.reads = reads;
+        let stance = &mut track.last.as_mut().unwrap().receiver;
+        stance.left.planted = planted;
+        stance.right.planted = false;
+        let fd = &mut sim.f[2];
+        fd.role = Role::Cover(1);
+        fd.pos = base_pos(1) + Vec3::Y;
+        fd.vel = Vec3::Y * 1.8;
+        fd.target = base_pos(1) - Vec3::Y * 0.2;
+        sim.move_fielders();
+        let fd = &sim.f[2];
+        let expected = if reads > 0 && planted {
+            sim.plant_mps2()
+        } else {
+            BRAKE
+        };
+        assert!(((1.8 - fd.vel.y) / DT - expected).abs() < 1e-8);
+        assert_eq!(fd.turn_back_mps2, BRAKE);
+        assert!(sim.physical_flight() && !sim.closing_mitt());
+    }
+}
+
+#[test]
 fn on_pocket_entry_a_planted_receiver_can_brake_before_he_has_control() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);

@@ -10588,11 +10588,18 @@ impl<'a> Sim<'a> {
         self.back_to_first();
         self.one_to_a_bag();
         self.cover_feeds();
+        let previous_brake = self.f[2].turn_back_mps2;
         if self.closing_mitt() && self.owes_first() {
             // The ball has reached the pocket. No incoming feed to time
             // and no new flight read. He can brake while the glove closes.
             self.f[2].feed_at = f64::INFINITY;
             self.return_to_first();
+        } else if self.physical_flight() && self.owes_first()
+            && self.bodies.as_ref().is_some_and(|p| p.track.reads > 0)
+        {
+            // A read can reverse his shuffle before the catch. Apply the
+            // supported stop to this step only, never a subsequent chase.
+            self.f[2].turn_back_mps2 = self.first_shuffle_brake();
         }
         // Once the ball is down he sees where it is and runs flat out to it.
         if !self.ball_still_up() {
@@ -10685,6 +10692,7 @@ impl<'a> Sim<'a> {
             }
             round_reached(fd);
         }
+        self.f[2].turn_back_mps2 = previous_brake;
     }
 
     /// At close range a chaser re-reads the ball (perception error scales with distance),
