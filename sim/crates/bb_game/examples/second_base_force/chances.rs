@@ -322,9 +322,16 @@ pub fn settled(rows: &[&choice_trace::Choice], c: &choice_trace::Choice) -> Sett
                 Some(Some(b)) => Settled::Inferred(b),
                 None => Settled::Unknown,
             },
-            _ => Settled::No,
+            "throw" | "return" => Settled::No,
+            // Another kind of row settles nothing.
+            _ => Settled::Unknown,
         };
-        let now = *kept.get_or_insert(new);
+        let settles = matches!(x.action, "decide" | "carry" | "throw" | "return");
+        let now = if settles {
+            *kept.get_or_insert(new)
+        } else {
+            kept.unwrap_or(new)
+        };
         if core::ptr::eq(*x, c) {
             return if both { now } else { Settled::No };
         }

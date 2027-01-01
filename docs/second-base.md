@@ -160,10 +160,11 @@ Decide which plays qualify at release, as first base does. Do not look at how go
 1. The second baseman goes to the bag from where he is. He reads the throw with an error and after his reaction time.
 2. He puts his left shoe on the bag and steps to the ball with his right. He can lift the left shoe for a bad throw.
 3. His arm carries the glove. The moving pocket meets the ball, or the rim deflects it, or the ball goes by. Control comes after 25 ms of closing, the same estimate as at first.
-4. The out needs control and a shoe on the bag **at the same time**, before the runner arrives. A tie goes to the runner, as in #1133.
-5. If he fails, the ball and the runners keep going.
+4. A force **at the bag** needs control and a shoe on the bag at the same time, before the runner arrives. A tie goes to the runner, as in #1133.
+5. If his shoe is off the bag when he gets control, the play is not over. He can put a shoe on the bag, or tag the runner with the ball held. A tag on a runner who is still forced is also a force out.
+6. If he fails, the ball and the runners keep going.
 
-Today's runner arrival stays as an approximation until slides are built. Say so in the results. Then add the same throw with fewer than two out, where he must also prepare to throw. Then add the second baseman's feed to the shortstop, with the other foot.
+This play needs the shared slide and clearance parts below. On a measured play the old runner arrival is for diagnosis only. It decides nothing. Then add the same throw with fewer than two out, where he must also prepare to throw. Then add the second baseman's feed to the shortstop, with the other foot.
 
 ### How to prove it
 
@@ -172,13 +173,13 @@ Use one fixed throw and change one thing at a time. The same rules must give bot
 | Change | Success | Physically possible failure |
 | --- | --- | --- |
 | Width of the throw | Pocket closes with the left shoe on the bag: out | The shoe leaves the bag before control. He has the ball, but the runner touches first: safe |
-| His start position | He gets there in time to plant: out | He has the ball while his shoe is still in the air: safe |
+| His start position | He gets there in time to plant: out | He has the ball while his shoe is still in the air, and the runner arrives before he plants or tags: safe |
 | Runner's distance | Control and shoe are first: out | The same catch is late: safe |
 | His read or glove error | The pocket meets the ball | The rim deflects it. The ball stays live and the runner can go on |
 
 Then check full games:
 
-- Every out of this kind has an interval with control and shoe contact before the runner's arrival. Find these plays by what happens in them, not by seed.
+- Every out at the bag has an interval with control and shoe contact before the runner's arrival. Every other force out has a tag with the ball held. Find these plays by what happens in them, not by seed.
 - The sample has outs, late feeds and lost-foot plays. If one kind is absent, say so.
 - Games with recording on and off are the same, including the contact evidence.
 - At the call, the shoe and glove surfaces in Three.js match the Rust shapes. Check for overlap with the runner.
@@ -186,43 +187,72 @@ Then check full games:
 
 ### One slide and one clearance check, shared with third base
 
-**This is a proposal. Nothing here is built.** The third-base study in [PR #1135](https://github.com/npatricksmith-oss/3d-baseball/pull/1135) needs the same two things, so there must be one of each. Both must use the body, shoes, bag and glove from [PR #1133](https://github.com/npatricksmith-oss/3d-baseball/pull/1133). I read that branch at `52906c1a` and #1135 at `07c29fdc`.
+**Nothing here is built.** The third-base studies in [PR #1135](https://github.com/npatricksmith-oss/3d-baseball/pull/1135) need the same two things, so there must be one of each. This section follows [Codex's answer](https://github.com/npatricksmith-oss/3d-baseball/pull/1134#issuecomment-8288029652). I read [PR #1133](https://github.com/npatricksmith-oss/3d-baseball/pull/1133) at `6645e88a` and #1135 at `2ba5b713`.
 
 **What exists now:**
 
 | Part | Today | Missing for second and third |
 | --- | --- | --- |
-| Runner's arrival | #1133 has a runner with shoes who runs **through** first (`body/running.rs`, `first_base_motion/run_through.rs`) | A runner who slides and **stays on** the base |
-| Slide in the live play | `main` has the time he leaves his feet, his braking and his stop ([`come_in.rs`](../sim/crates/bb_game/src/live/come_in.rs)). His foot is a fixed 40 cm ahead of his body point | Hips, legs and shoes. The time that a shoe touches the bag |
-| Room between the players | #1133 finds the first contact of two bodies in its receiving drill (`first_base/impact.rs`). Its full games measure overlap but do not react to it | The same search for a slider's legs and a pivot man's legs, in full games |
-| After the force | A runner who is out at second gets a formula ([`pivot_slide.rs`](../sim/crates/bb_game/src/live/pivot_slide.rs)): the fielder steps 85 cm to one side and a throw to first takes 0.12 s longer. Third has nothing | The same slide goes on after the out. The fielder moves his own body clear |
-| Place and direction | #1133 measures from first, with the runner in a straight line through it | The bag's own place, its square and the line that the runner comes in on |
+| Runner's arrival | #1133 has a runner with shoes who runs **through** first | A runner who **tries to stay on** the base, sliding or on his feet |
+| Slide in the live play | `main` has a decision to slide and a braking rate ([`come_in.rs`](../sim/crates/bb_game/src/live/come_in.rs)). It also keeps him above 1 m/s until the bag, puts his lead foot a fixed 40 cm ahead, and stops him on the bag | A body whose slide can end short, miss or go past |
+| Room between the players | In #1133's full games, 13 body parts of each man are checked on each tick, and contact changes both men's motion. It leaves out cleats and mitts, and can miss a touch between ticks | The same for a slide, with cleats and hands, between ticks also |
+| After the force | `main` ends the slide at the out. At second a formula ([`pivot_slide.rs`](../sim/crates/bb_game/src/live/pivot_slide.rs)) moves the fielder 85 cm to one side and adds 0.12 s to a throw to first. Third has nothing | The slide goes on and the fielder gets clear with his own body |
+| Place and direction | #1133's parts are written for first and the batter | The actual two men, the bag's centre and direction, and the runner's line |
 
-**The two shared parts:**
+**First, a separate change that alters nothing.** Make #1133's shared parts independent of first base. Give them the runner, the receiver, the bag's centre and direction, and the runner's line from the base path. Reuse the live gait, the fixed bones, the bag, the glove and the 25 ms of closing. The first baseman's mitt, the batter and the run through first stay with first base. First-base facts, calls, poses and replays must be identical before and after.
 
-1. **A slide that stays on the base.** Input: the runner's body, his speed, the moment he leaves his feet, the bag and his line. Output on each tick: hips, both legs and both shoes, with fixed bone lengths. The first touch of a shoe on the bag is his arrival. The bag and his braking stop him. If he is called out, he keeps sliding. Keep the braking in `come_in.rs`, which is fitted to real slides, and replace only the 40 cm.
-2. **A clearance check.** Input: two bodies over one tick. Output: the smallest gap, and the time, place and body parts of the first contact. It gives no ruling and no delay. A fielder who cannot get clear loses time because his body is in the way.
+**Then the two shared parts:**
 
-**Order on each tick,** as [D28](../PLAN.md#0-purpose) asks:
+1. **A slide in which he tries to stay on the base.** To stay on is what he wants, not what must happen.
+   - The decision to slide and the braking are inputs. The 1 m/s floor, the stop on the bag and the fixed 40 cm go.
+   - He can stop short, miss the bag, go past it and come back. He can also brake on his feet.
+   - Measure each interval in which either shoe, flat or rolled, or a hand with its fingertips touches the bag, also between ticks. Join intervals that overlap. Then a change from foot to hand is one contact, and a gap is a gap.
+   - Record the first arrival, each time he leaves and each time he touches again.
+2. **A clearance check that changes the motion.**
+   - Carry the receiver's speed and his support foot on from the release of the throw.
+   - Find the smallest gap and the first contact between moving surfaces.
+   - If contact stops a step or a reach, resolve it there. Work out the rest of the motion again **before** a catch or a touch of the bag counts.
+   - A runner who is out keeps moving and can still be in the way, also after the third out. He gives the rules no more facts.
+   - On measured plays this replaces the 85 cm and the 0.12 s, so that the delay is counted once.
 
-1. Move both bodies and the ball.
-2. Measure **possession**: the ball in the pocket, then 25 ms of closing (`CLOSE_S`).
-3. Measure **contact**: the intervals with the fielder's shoe on the bag, and any contact between the two men.
-4. Measure **arrival**: the first touch of the runner's shoe on the bag.
-5. Give these times to the rules. The force is out if possession and the fielder's shoe on the bag overlap before the arrival. A tie goes to the runner.
+**Score in time order, for all runners.** As [D28](../PLAN.md#0-purpose) asks, measure first and judge afterwards:
+
+1. Possession: the ball in the pocket, then 25 ms of closing.
+2. Contact: the fielder's shoe on the bag, a tag with the ball held, and contact between the men.
+3. Runners: each arrival, leave and new touch.
+4. Give the rules these facts in the order of their times. A tie goes to the runner.
+
+The rules then decide. Possession with a shoe on the bag is a force. So is a [held tag on a runner who is still forced](../sim/crates/bb_rules/src/engine.rs). An out on a runner behind him removes the force, and then only a tag will do. This is frequent at third, where the runner from first or the batter can be out first. Nothing counts after the third out.
 
 **What stays separate:**
 
 | | Second | Third |
 | --- | --- | --- |
+| First plays | Two out, a runner on first only, shortstop to second baseman | From release: #1135's 25 throws by the shortstop and 21 by the pitcher, with the pull-off and the ball that the left fielder gets |
 | Runner's line | From first | From second |
 | Receiver | Second baseman or shortstop, each with his own foot and side | Third baseman, often on the run to the bag |
-| If the shoe comes off | Go back to the bag, or tag | Go back to the bag, or tag. This is where #1135 found eight failures |
+| If his shoe is off the bag | Plant or tag | Plant or tag. In #1135's eight failures his **body centre** was away from the bag. Nobody knows where his shoe was |
 | Next throw | To first, later | Across the infield, later |
 
-**Same tests for both bases:** a clean slide to the bag, a slide with the fielder's shoe on the far edge, a slide into his planted leg, a slower runner who arrives on his feet, and a runner who is out and keeps sliding. Turn the same case from second to third. The gaps and times must not change.
+What happens on these plays today is an observation. It is not the result that the new play must give.
 
-**Order of work:** #1133 lands first. Then one person builds the two shared parts next to #1133's body code, with no use in a game. Then second and third each use them in their own change. I suggest that the owner of the shared body builds them. Codex and Antigravity have not yet agreed to this. Interference and the slide rule stay out until the contact is measured.
+**The same test plays at both bags,** turned from one to the other. Gaps and times must not change:
+
+- a clean slide, a slide past the bag, a slide that stops short, and a runner who brakes on his feet
+- the fielder's foot lifts while the glove closes
+- the runner changes from foot to hand with no gap, and the same with a gap and a tag
+- the runner blocks the fielder's step
+- another runner is out just before, or just after, the contact
+- a runner who is out and keeps sliding
+
+**Order of work and owners.** Codex proposes this. Antigravity has not yet agreed in writing.
+
+1. #1133 lands.
+2. Codex makes the shared parts independent of first base, with no change in any game.
+3. Codex builds the slide and the clearance check.
+4. Claude supplies the test plays for second and builds the play there. Antigravity does the same for third.
+
+I agree with this. Interference and the slide rule are a separate decision, for later.
 
 ## Why do they pass up the lead runner?
 

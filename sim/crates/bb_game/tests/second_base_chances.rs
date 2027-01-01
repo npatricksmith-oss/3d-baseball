@@ -468,6 +468,13 @@ fn the_two_out_choice_comes_from_the_trace_and_not_from_the_play() {
     // Where the values alone give the play, no choice is needed or named.
     let c = [two_out("throw", 2, 2.8, 0.5, 0.3)];
     assert_eq!(seen(&c).1, [SAME]);
+    // A row of another kind, such as a man who only holds the ball, settles nothing.
+    let [named, throw] = named(0.3);
+    let held = Choice {
+        selected_option: None,
+        ..two_out("hold", 0, 2.0, 0.5, 0.3)
+    };
+    assert_eq!(seen(&[held, named, throw]), (routine, vec![first, first]));
     // With a row that names second, a throw to first is not explained.
     let c = [
         two_out("decide", 2, 2.1, 0.5, 0.3),
@@ -666,6 +673,7 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
                 let differs = |r: &Replay| matches!(r, Replay::Differs(_));
                 assert!(!same.is_empty() && !same.iter().any(differs), "{same:?}");
                 for x in chances::played(&h) {
+                    assert!(rows.iter().any(|r| r.t == x.t));
                     // Where the rule can be worked out, it gives the base that the row names.
                     if let Some((Settled::Recorded(b), Some(rule))) = x.decided {
                         assert_eq!(rule, Some(b));
