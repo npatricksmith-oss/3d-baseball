@@ -3,6 +3,7 @@
 mod shin;
 
 use super::{Motion, Pose, SHOE_WIDTH, first_true};
+use crate::body::geometry;
 use bb_math::Vec3;
 use std::f64::consts::FRAC_1_SQRT_2 as K;
 
@@ -122,30 +123,30 @@ pub(in crate::live) fn bones(p: &Pose, h: f64) -> [Bone; 13] {
         Bone(a.shoulder, b.shoulder, 0.054 * h, "Shoulder"),
         Bone(hips, shoulders, 0.085 * h, "Torso"),
         Bone(a.hip, b.hip, 0.064 * h, "Hip"),
-        Bone(a.hip, a.knee, 0.046 * h, "Thigh"),
-        Bone(b.hip, b.knee, 0.046 * h, "Thigh"),
-        Bone(a.knee, a.ankle, 0.033 * h, "Lower leg"),
-        Bone(b.knee, b.ankle, 0.033 * h, "Lower leg"),
-        Bone(a.shoulder, a.elbow, 0.028 * h, "Upper arm"),
-        Bone(b.shoulder, b.elbow, 0.028 * h, "Upper arm"),
-        Bone(a.elbow, a.wrist, 0.023 * h, "Forearm"),
-        Bone(b.elbow, b.wrist, 0.023 * h, "Forearm"),
+        Bone(a.hip, a.knee, geometry::THIGH_RADIUS * h, "Thigh"),
+        Bone(b.hip, b.knee, geometry::THIGH_RADIUS * h, "Thigh"),
+        Bone(a.knee, a.ankle, geometry::SHIN_RADIUS * h, "Lower leg"),
+        Bone(b.knee, b.ankle, geometry::SHIN_RADIUS * h, "Lower leg"),
+        Bone(
+            a.shoulder,
+            a.elbow,
+            geometry::UPPER_ARM_RADIUS * h,
+            "Upper arm",
+        ),
+        Bone(
+            b.shoulder,
+            b.elbow,
+            geometry::UPPER_ARM_RADIUS * h,
+            "Upper arm",
+        ),
+        Bone(a.elbow, a.wrist, geometry::FOREARM_RADIUS * h, "Forearm"),
+        Bone(b.elbow, b.wrist, geometry::FOREARM_RADIUS * h, "Forearm"),
         Bone(p.neck, shoulders, 0.045 * h, "Neck"),
     ]
 }
 
 fn between(a: Bone, b: Bone) -> Surface {
-    let (u, v, w) = (a.1 - a.0, b.1 - b.0, a.0 - b.0);
-    let (uu, vv, uv, uw, vw) = (u.norm_sq(), v.norm_sq(), u.dot(v), u.dot(w), v.dot(w));
-    let det = uu * vv - uv * uv;
-    let s = if det > 1e-14 {
-        ((uv * vw - vv * uw) / det).clamp(0., 1.)
-    } else {
-        0.
-    };
-    let t = ((uv * s + vw) / vv).clamp(0., 1.);
-    let s = ((uv * t - uw) / uu).clamp(0., 1.);
-    let (p, q) = (a.0 + u * s, b.0 + v * t);
+    let (p, q) = geometry::closest_on_limbs(a.0, a.1, b.0, b.1);
     let normal = (q - p).normalized();
     Surface {
         gap: (q - p).norm() - (a.2 + b.2),

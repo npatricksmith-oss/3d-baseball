@@ -33,6 +33,28 @@ pub const WRIST_TO_POCKET: f64 = 0.105;
 pub const POCKET: f64 = 0.06;
 pub const RIM: f64 = 0.12;
 
+// Capsule radii as fractions of height [E], shared by the pose
+// planner and the contact sweep.
+pub(crate) const THIGH_RADIUS: f64 = 0.046;
+pub(crate) const SHIN_RADIUS: f64 = 0.033;
+pub(crate) const UPPER_ARM_RADIUS: f64 = 0.028;
+pub(crate) const FOREARM_RADIUS: f64 = 0.023;
+
+/// Closest points on the nonzero axes of two limb capsules.
+pub(crate) fn closest_on_limbs(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> (Vec3, Vec3) {
+    let (u, v, w) = (a1 - a0, b1 - b0, a0 - b0);
+    let (uu, vv, uv, uw, vw) = (u.norm_sq(), v.norm_sq(), u.dot(v), u.dot(w), v.dot(w));
+    let det = uu * vv - uv * uv;
+    let s = if det > 1e-14 {
+        ((uv * vw - vv * uw) / det).clamp(0., 1.)
+    } else {
+        0.
+    };
+    let t = ((uv * s + vw) / vv).clamp(0., 1.);
+    let s = ((uv * t - uw) / uu).clamp(0., 1.);
+    (a0 + u * s, b0 + v * t)
+}
+
 pub const SHOE_WIDTH: f64 = 0.105;
 pub const SHOE_HEIGHT: f64 = 0.094;
 /// Flat cleat prism [E], counterclockwise from the right edge of the heel.

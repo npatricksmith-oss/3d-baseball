@@ -1,6 +1,6 @@
 //! Drive the existing fixed-length chains from the live feet and a perceived
 //! target. Coordinates are in the field axes relative to first, metres.
-use super::geometry::{LEAN_DEG, PITCH_DEG, WRIST_DEG};
+use super::geometry::{self, LEAN_DEG, PITCH_DEG, WRIST_DEG};
 use super::locomotion::{OPEN_STEP, Stance};
 use super::{Pose, Side, Skeleton};
 use bb_math::{
@@ -108,6 +108,69 @@ impl Arm {
 }
 
 impl Skeleton {
+    // A bent arm can reach the same pocket with different positions
+    // of the elbow. Choose a lane from the current stance and intended
+    // reach. The rate-limited arm follows this goal over the next tick.
+    fn clear_knees(&self, pose: &Pose, pocket: Vec3, mut goal: Arm, face: Vec3) -> Arm {
+        let room = 0.015 * self.height; // margin for the moving knee [E]
+        let mut best = self.leg_clearance(pose, goal);
+        if best >= room {
+            return goal;
+        }
+        let s = pose.receiving;
+        let axis = (pocket - s.shoulder).normalized();
+        // Try small changes first. This swivel preserves the shoulder,
+        // pocket and elbow flexion. The usable range is estimated [E].
+        for degrees in [15., -15., 30., -30., 45., -45., 60., -60.] {
+            let upper = (s.elbow - s.shoulder).rotate(axis, self.side * degrees * DEG);
+            let forearm = (pocket - (s.shoulder + upper)).normalized();
+            let other = Arm {
+                upper: upper.normalized(),
+                forearm,
+                face: toward(forearm, face, WRIST_DEG * DEG),
+            };
+            let gap = self.leg_clearance(pose, other);
+            if gap > best {
+                best = gap;
+                goal = other;
+                if best >= room {
+                    break;
+                }
+            }
+        }
+        goal
+    }
+
+    // Both legs matter on a backhand. Clearing the lead knee alone
+    // can put the forearm through the opposite thigh.
+    fn leg_clearance(&self, pose: &Pose, arm: Arm) -> f64 {
+        let shoulder = pose.receiving.shoulder;
+        let elbow = shoulder + arm.upper * self.arm.upper;
+        let wrist = elbow + arm.forearm * self.arm.lower;
+        let gap = |a, b, r: f64, c, d, s: f64| {
+            let (p, q) = geometry::closest_on_limbs(a, b, c, d);
+            (q - p).norm() - (r + s) * self.height
+        };
+        let leg = |s: Side| {
+            let distance = |a, b, r| {
+                gap(a, b, r, s.knee, s.hip, geometry::THIGH_RADIUS).min(gap(
+                    a,
+                    b,
+                    r,
+                    s.ankle,
+                    s.knee,
+                    geometry::SHIN_RADIUS,
+                ))
+            };
+            distance(elbow, wrist, geometry::FOREARM_RADIUS).min(distance(
+                shoulder,
+                elbow,
+                geometry::UPPER_ARM_RADIUS,
+            ))
+        };
+        leg(pose.receiving).min(leg(pose.throwing))
+    }
+
     /// With the hips bent at this angle, turn the gloved shoulder
     /// toward the target. The shoulder starts to one side of the spine.
     /// Use the same axes as receive_at. Only the actual pose can touch.
@@ -360,8 +423,12 @@ impl Reach {
         let (elbow, pocket) = body.gloved_arm.bend(glove.shoulder, request, pole);
         glove.elbow = elbow;
         glove.wrist = elbow + (pocket - elbow).normalized() * body.arm.lower;
-        let goal = Arm::desired(&pose, aim.map_or(forward, |a| a.face))
-            .transform(|v| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up)));
+        let face = aim.map_or(forward, |a| a.face);
+        let mut goal = Arm::desired(&pose, face);
+        if aim.is_some() && request.z < 0.60 * h {
+            goal = body.clear_knees(&pose, pocket, goal, face);
+        }
+        let goal = goal.transform(|v| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up)));
         let arm = self.arm.map_or(goal, |old| old.follow(goal, dt));
         self.arm = Some(arm);
         let arm = arm.transform(|v| lateral * v.x + ahead * v.y + up * v.z);
@@ -450,6 +517,59 @@ mod tests {
                 }
                 assert!(aligned);
             }
+        }
+    }
+
+    #[test]
+    fn a_low_reach_can_clear_a_thigh_without_moving_the_desired_pocket() {
+        for hand in [Hand::Right, Hand::Left] {
+            let h = 1.88;
+            let body = Skeleton::new(h, 1., hand).unwrap();
+            let forward = -Vec3::X;
+            let mut feet = Locomotion::new(body, Vec3::ZERO, forward).stance();
+            feet.pelvis = Vec3::Z * (0.31 * h);
+            let mut cleared = false;
+            for (depth, lateral) in (4..=8).flat_map(|d| (-6..=6).map(move |l| (d, l))) {
+                let target = (forward * (depth as f64 * 0.04)
+                    + Vec3::Y * (lateral as f64 * 0.04)
+                    + Vec3::Z * 0.13)
+                    * h;
+                let aim = Aim {
+                    target,
+                    face: forward,
+                };
+                let mut reach = Reach::default();
+                let mut last = None;
+                for _ in 0..60 {
+                    let (p, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                    if let Some(old) = last {
+                        let arm = reach.arm.unwrap();
+                        assert!(arm.upper.dot(old) >= m::cos(SHOULDER_RATE / 60.) - 1e-10);
+                    }
+                    last = Some(reach.arm.unwrap().upper);
+                    let s = p.receiving;
+                    assert!(((s.shoulder - s.elbow).norm() - body.arm.upper).abs() < 1e-9);
+                    assert!(((s.elbow - s.wrist).norm() - body.arm.lower).abs() < 1e-9);
+                }
+                let (p, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                let s = p.receiving;
+                let outside = (p.throwing.shoulder - s.shoulder).normalized();
+                let pole = outside * -0.35 - Vec3::Z * 0.55 - forward;
+                let (elbow, pocket) = body.gloved_arm.bend(s.shoulder, target, pole);
+                assert!((p.pocket - pocket).norm() < 1e-8);
+                let natural = Arm {
+                    upper: (elbow - s.shoulder).normalized(),
+                    forearm: (pocket - elbow).normalized(),
+                    face: forward,
+                };
+                let gap = body.leg_clearance(&p, natural);
+                let actual = body.leg_clearance(&p, Arm::desired(&p, forward));
+                assert!(actual + 1e-8 >= gap);
+                if gap < 0. && actual > 0. {
+                    cleared = true;
+                }
+            }
+            assert!(cleared);
         }
     }
 
