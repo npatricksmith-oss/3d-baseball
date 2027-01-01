@@ -2,38 +2,46 @@
 
 The question is how often a throw becomes an out, including when a runner beats a clean catch. No out rate or throw class goes into a player's decisions. The game records the movement first. A separate report compares the results.
 
-## Results at `f54d8787`
+## Results at `5e8ae93b`
 
-The game got **4,535 outs on 4,898 throws (92.59%)**. MLB got **15,725 on 16,626 (94.58%)**. That leaves a gap of 1.99 percentage points. The receiver made 4,674 direct catches. Of those, 163 still left the runner safe. After a miss the defense recovered 24 outs.
+The defense got **4,565 outs on 4,902 throws (93.13%)**. MLB got **15,725 on 16,626 (94.58%)**. The gap is about 1.5 percentage points. The first baseman caught 4,678 directly, but 141 runners still beat the play. The defense recovered 28 outs after misses.
 
 | Throw | MLB outs | Game outs | Game direct catches |
 | --- | ---: | ---: | ---: |
-| All | 15,725/16,626 (94.58%) | 4,535/4,898 (92.59%) | 4,674/4,898 (95.43%) |
-| On Target | 13,307/13,550 (98.21%) | 4,104/4,259 (96.36%) | 4,144/4,259 (97.30%) |
-| High | 765/849 (90.11%) | 223/292 (76.37%) | 232/292 (79.45%) |
-| Low | 417/479 (87.06%) | 67/92 (72.83%) | 77/92 (83.70%) |
-| Wide | 719/909 (79.10%) | 79/145 (54.48%) | 131/145 (90.34%) |
-| Scoop | 226/350 (64.57%) | 43/59 (72.88%) | 56/59 (94.92%) |
-| Bounce | 291/489 (59.51%) | 19/51 (37.25%) | 34/51 (66.67%) |
-| Beyond | — | 5/49 (10.20%) | 21/49 (42.86%) |
+| All | 15,725/16,626 (94.58%) | 4,565/4,902 (93.13%) | 4,678/4,902 (95.43%) |
+| On Target | 13,307/13,550 (98.21%) | 4,127/4,272 (96.61%) | 4,156/4,272 (97.28%) |
+| High | 765/849 (90.11%) | 224/290 (77.24%) | 229/290 (78.97%) |
+| Low | 417/479 (87.06%) | 69/89 (77.53%) | 75/89 (84.27%) |
+| Wide | 719/909 (79.10%) | 84/144 (58.33%) | 130/144 (90.28%) |
+| Scoop | 226/350 (64.57%) | 42/57 (73.68%) | 54/57 (94.74%) |
+| Bounce | 291/489 (59.51%) | 19/50 (38.00%) | 34/50 (68.00%) |
+| Beyond | — | 6/50 (12.00%) | 21/50 (42.00%) |
 
-Keeping the game’s mix of throws and applying the MLB out rate for each class gives 96.14%. Applying the game’s rates to the MLB mix gives 90.14%. This comparison does not adjust for how much time the runner had left.
+Keeping the game’s mix of throws and applying the MLB out rate for each class gives 96.18%. Applying the game’s rates to the MLB mix gives 90.77%. This comparison does not adjust for how much time the runner had left.
 
-The game counted 5,747 physical attempts from all positions. Of those, 800 came from other positions. The table lists 49 throws outside the area separately. The All row covers the other six rows.
+The game counted 5,760 physical attempts from all positions. Of those, 808 came from other positions. The table lists 50 throws outside the area separately. The All row covers the other six rows.
+
+## Stopping a shuffle
+
+While trying to beat the batter to first, the holder used to skip the [stop used by other infielders](2026-12-26-first-then-second.md). The [shuffle study](2026-12-23-stop-out-of-the-shuffle.md) describes the measurement and its limits. The first baseman now checks for a support foot in the most recent live stance. On a slow reversal he can plant and turn back with the ball. This affects the next step. It awards no touch. [Watch both returns](../first-base.md#turning-back-to-first).
+
+The previous 600 games (`3a28ebed`) repeated the earlier 4,535 outs on 4,898 throws exactly, including the times on all 5,464 controlled throws across all positions. On 31 wide catches where the runner was safe, the first baseman had at least 0.2 s after control. I replayed each game with recording on and checked that control and runner contact times matched the report. On 30 of those 31 he was still moving away from first at the tick nearest control. The measure was the horizontal component of his velocity away from the bag, counting speeds over 0.05 m/s. The median gap between his nearest shoe and first at the tick nearest runner contact was 52 cm.
+
+After the change, 4,814 rows matched on seed, pitch, throwing position, class, height and lateral miss at the report’s precision. The first impact type and time matched in all of them. All 4,596 direct catches in those rows had identical control times. The defense **gained 24 outs and lost one**. Twenty gains followed direct catches and four followed recoveries. The loss followed a rim strike. The return after pickup took 50 ms longer and the runner beat it by 17 ms. A different stop can change which foot reaches the bag first. Earlier outs change later innings, so these paired counts and the change in totals answer different questions.
 
 ## What still costs outs
 
-On 30 of the 163 catches where the runner was safe, he reached first by pocket entry. On another 17 he arrived during the 25 ms of closure. On 50 he arrived less than 0.2 s after control. On 66 he arrived at least 0.2 s after control. These times use the runner’s first measured shoe contact. The split at 0.2 s is for diagnosis. It has no effect on the play.
+Of 141 runners who beat a direct catch, 30 reached first by pocket entry, 18 during closure, 48 under 0.2 s after control and 45 at least 0.2 s after control. The split at 0.2 s is for diagnosis only.
 
-**Wide throws.** Of the 66 safe plays, 52 followed direct catches. On 31 of those, the first baseman had at least 0.2 s to get back or make a tag. That may still be too little time for the distance and direction he was moving. Watch these returns before changing how far the glove can reach.
+**Wide throws.** The first baseman caught 130 of 144. He had a foot on the bag at control on just two. Of the 46 catches with the runner safe, 25 left him at least 0.2 s. Distance, momentum and the available tag path still matter. The game also produces relatively few wide throws compared with MLB.
 
-**High throws.** The receiver failed to control 60 of 292 direct throws. On the 69 safe plays, 38 balls missed, 20 hit the rim, one hit the receiver and ten were caught. A jump still needs two planted feet and a stationary start.
+**High throws.** On 66 safe plays, 40 balls missed, 19 hit the rim, one hit the receiver and six were caught. A jump still needs two planted feet and a stationary start.
 
-**Routine throws.** Even the on-target class includes balls descending toward the dirt after they enter the 8 ft circle. Of the 155 safe plays, 59 were direct catches and 55 were rim strikes. Compare the ball height at the circle with the height when the mitt gets there.
+**Routine throws.** Even the on-target class includes balls descending toward the dirt after they enter the 8 ft circle. Of 145 safe plays, 51 were direct catches and 55 were rim strikes. Compare the ball height at the circle with the height when the mitt gets there.
 
-## What changed
+## Earlier results
 
-The first revision using the live read, deeper bend and first bounce (`95ac4945`) got 4,449 outs on 4,937 throws (90.12%). The wider stretch, earlier return and jump preparation (`350e245c`) got 4,521 on 4,914 (92.00%). The latest change gives the pivot room for a small shift of the hips and lets the player straighten his knees to reach overhead. High throws went from 201 outs on 291 to 223 on 292. Wide throws remained difficult.
+The first revision using the live read, deeper bend and first bounce (`95ac4945`) got 4,449 outs on 4,937 throws (90.12%). The wider stretch, earlier return and jump preparation (`350e245c`) got 4,521 on 4,914 (92.00%). The next change gives the pivot room for a small shift of the hips and lets the player straighten his knees to reach overhead. High throws went from 201 outs on 291 to 223 on 292. Wide throws remained difficult.
 
 Earlier outs can change the rest of an inning. As a cross-check, 4,700 releases appeared in both of the last two sets with the same seed, pitch, throwing position, class, height and lateral miss at the report’s precision. On that subset the new footwork gained 37 outs and lost four. In 917 cases it put the shoe on first at control where it had previously been off or the catch had failed. In 27 the reverse happened. Matching these fields cannot guarantee identical motion or remove selection effects. Use the full samples for the rates.
 

@@ -173,17 +173,25 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 #### Three plays to watch
 
-Use the game number as the export seed at `f54d8787`. Pitch numbers here match the viewer. Keep the call hidden until you decide which touch counts.
+Use the game number as the export seed at `5e8ae93b`. Pitch numbers here match the viewer. Keep the call hidden until you decide which touch counts.
 
 | Exhibition | Jump to | What to check |
 | --- | --- | --- |
-| 14, bottom 1, pitch 16 | **1B shoe on · 3.291092 s** in **Cleats**, then **Control** and **Held touch** | The right shoe touches for 1.758 ms. It clears first by 73.238 and 2.064 mm at the surrounding ticks. The glove is empty. The shoe clears by 67.472 mm at control (3.437042 s). It gets back at 3.676937 s. |
+| 14, bottom 1, pitch 16 | **1B shoe on · 3.291092 s** in **Cleats**, then **Control** and **Held touch** | The right shoe touches for 1.758 ms. It clears first by 73.238 and 2.064 mm at the surrounding ticks. The glove is empty. The shoe clears by 67.472 mm at control (3.437042 s). It gets back at 3.694819 s. |
 | 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The shoe is still on first when the mitt closes at 4.187165 s. Pitch 137 in the sixth shows a short hop. |
 | 11, top 6, pitch 166 | **Held touch** in **Cleats** | The left shoe touches at 4.199130 s, 5.469 ms after the previous tick. It clears by 5.528 mm at that tick and by 0.962 mm one millisecond before contact. The fielder already has control. |
 
-[Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The left half uses the earlier recording from `68320637`. On the right, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
+[Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The second play uses the earlier recording from `68320637` above the new one. In the lower view, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
 
 **A tag between frames.** Outside the 24-game sample, try exhibition 40, bottom 8, pitch 167. The ball hits the runner. After a pickup, jump to **Held tag** at 4.976354 s. The mitt clears the runner by 1.129 mm and 17.702 mm at the surrounding ticks. The recorded gap at the tag is zero. This checks the timing and display of a tag. The pickup transfer is still approximate.
+
+#### Turning back to first
+
+**Try exhibition 66, bottom of the fourth, pitch 131.** [Watch both returns at quarter speed](media/motion/1133-first-base-receiving.mp4). With the call hidden, use **Cleats** and **Held touch**. The first baseman has the ball. One millisecond before contact his left shoe is 2.234 mm clear. At 4.720794 s it touches and the runner is still 11.607 mm short. The shoe comes off at 4.726790 s. Both ordinary frames miss the whole 5.996 ms touch, with gaps of 7.674 mm and 46.426 mm.
+
+At `3a28ebed` the same throw reached the pocket at 4.426369 s and the glove closed at 4.451369 s. The runner reached first at 4.750692 s, ahead of the fielder at 4.803625 s. At `5e8ae93b` the flight and catch times match exactly. The earlier stop gets the fielder back 82.831 ms sooner. He gets the out. The runner stops abruptly after the out. The viewer preserves that motion. A natural run through the bag after the ruling is still missing here. This exhibition is separate from the 24-game check below.
+
+**A late return.** In exhibition 6, pitch 239, the fielder controls a hop at 4.336519 s. When the runner touches at 5.035174 s the right cleat is still 4.383 mm short. The first held touch comes 33 ms late. A quicker stop can also alter which foot comes down next. In exhibition 14 it delayed the held touch by about 18 ms.
 
 #### What informed the movement
 
@@ -191,7 +199,15 @@ The [footwork lessons](#phase-2--footwork-and-recovery) and [infield coaching no
 
 On a wide throw the nearer shoe can be the pivot, even on a backhand. When stepping toward the bag he aims to leave at least 6.5% of his height between that shoe and his midline [E]. A small weight shift can then leave his foot planted. The minimum clearance is still 4%. The player can keep that foot planted until it is 29% of his height from the hip in the horizontal plane [E]. When he comes back, he aims the next reachable plant at first. He can begin returning as the ball enters the pocket. To try a swipe after control, he leads the runner’s hip by at most his reaction time, using the last observed velocity. The glove still has to get there.
 
+After control the first baseman was skipping the [stop used by other infielders](calibration/2026-12-26-first-then-second.md). The [holder’s decision](../sim/crates/bb_game/src/live.rs) now checks the previous live stance for a planted foot. With support he can brake out of a slow shuffle to reverse toward first on a pending force. The existing limit is 3 m/s with the target more than about 135° behind him. The [measurement](calibration/2026-12-23-stop-out-of-the-shuffle.md) gives 10.2 m/s² on dry footing at 1.84 m/s. Using that rate up to 3 m/s is an estimate. Without support he gets ordinary braking. A fast run or a shallower turn also uses the usual movement limits. The rules still need a measured touch or tag.
+
 For a high throw he can straighten his knees to raise his hips by up to 6% of his height [E], limited by both legs and the current stance. This takes time at the same speed as a crouch. He can stop shuffling and set both feet. He can wait up to 120 ms before his 180 ms load. He allows up to 9% of his height in spare lift for a sideways adjustment, within the 20% maximum rise [E]. An airborne player cannot move his feet to the bag until he lands.
+
+#### Exhibition results at `5e8ae93b`
+
+The 24 exhibitions on seeds 0–23 still had 379 throws to first, 231 eligible races, 191 moving starts, 218 direct catches and 214 outs. Of the 218 catches, 181 had a foot on the bag at control (179 outs). There were 32 returns to first (30 outs), three tags (three outs) and two with no held touch or tag. One step back now beats a swipe to the out. Two outs followed misses. Use the separate [600-game study](calibration/2027-01-01-first-base-receiving.md) to assess rates.
+
+All 24 matched with recording on and off. The bodies covered 2,145 plays and 701,432 ticks without a missing pose. No warnings on the reported throws. The regular exports and live reports matched on all 231 races. Both viewers agreed on 2,011 events, 75,348 surface checks (5,727 shoe contacts and 27,761 clearances), 17,407 ball positions and 3,508 interpolation checks. As before, one held touch coincided with an approximate pickup transfer. The six-millisecond held touch in exhibition 66 is outside these 24 games.
 
 #### Exhibition results at `f54d8787`
 

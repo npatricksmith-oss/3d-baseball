@@ -422,6 +422,28 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2027-01-01 (planting after a wide catch, PR #1133)
+
+`3a28ebed` → `5e8ae93b`, both standard 300-game sets with physical receiving enabled. The first baseman can use the existing infielder’s stop to reverse a short shuffle with a foot planted. The [MLB comparison](calibration/2027-01-01-first-base-receiving.md) went from 4,535 outs on 4,898 throws (92.59%) to 4,565 on 4,902 (93.13%). Wide throws went from 54.48% to 58.33%. On 4,814 comparable throws, the defense gained 24 outs and lost one. Earlier outs can change later innings. The small differences in scoring are not fully explained.
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | ---: | ---: |
+| Runs per team-game | 4.47 → 4.47 | 4.56 → 4.57 |
+| K% | 19.8 → 19.8 | 19.4 → 19.5 |
+| BB% | 10.0 → 10.0 | 9.8 → 9.8 |
+| HR/PA (%) | 2.64 → 2.65 | 2.59 → 2.60 |
+| Reached on BIP (%) | 33.2 → 33.2 | 33.2 → 33.1 |
+| GB hit | 0.252 → 0.252 | 0.248 → 0.249 |
+| LD hit | 0.652 → 0.652 | 0.670 → 0.669 |
+| FB hit | 0.102 → 0.102 | 0.106 → 0.104 |
+| PU hit | 0.002 → 0.002 | 0.001 → 0.001 |
+| PA per team-game | 39.2 → 39.3 | 39.1 → 39.1 |
+| Pitches per game | 282 → 283 | 281 → 281 |
+| Throws out of play per game | 0.043 → 0.043 | 0.060 → 0.057 |
+| Rules warnings | 0 → 0 | 1 → 1 |
+
+The same two-runners-on-base warning reproduced on the bunt described below. The first-base race was inactive on that pitch. The eight default digests and seed 0 whole-game replay matched the original viewer integration. The first 120 games also matched the pilot on every reported throw and result.
+
 ### 2027-01-01 (holding the pivot and reaching overhead, PR #1133)
 
 `350e245c` → `f54d8787`, two sets of 300 games with physical receiving. Leaving room for a weight shift reduced unnecessary steps. Straightening the knees let the player reach higher without leaving the ground. The [comparison](calibration/2027-01-01-first-base-receiving.md) found 4,535 outs on 4,898 eligible throws from second, third and short in the comparison area, up from 92.00% to 92.59%. On 4,700 matching rows there were 37 outs gained and four lost. The small scoring differences across the whole games are not fully explained.
