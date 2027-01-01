@@ -4,6 +4,22 @@ The question is how often a throw becomes an out, including when a runner beats 
 
 **How to use the comparison.** A large statistical gap is a reason to review the plays. First check that the two samples include similar throws, distances, fielders and runner margins. Then look for a repeated physical error in what the player could see, where he stepped, what the ball hit and when he had control. A plausible miss stands. An out with a forearm through a thigh still needs work. A difference of a point or two by itself is no reason to change a player’s movement, reach, decision or timing.
 
+## Three turns past first
+
+From `7d96ba84` to `7f053a88`, all 5,744 throws in the two 300-game sets matched by game seed and pitch. The [eight-foot check](#measuring-a-throw) changed no throw classes. The same 5,372 throws produced outs at first, including 4,598 of 4,885 in the comparison. The only CSV differences were three missing runner touches. These were late turns on loose balls. Preserving the full stride changed where the right shoe landed. A fourth play with neither an out nor a measured runner touch (seed 273, CSV play 96) was already present.
+
+**[Watch the three turns at quarter speed](../media/motion/1133-first-base-return.mp4)** after the walk back, starting about 7.5 seconds into the clip. These games use average players. The viewer counts pitches from one. The CSV counts from zero.
+
+| Game seed | Viewer pitch | CSV play | Previous touch (s) | New closest shoe gap | Ball and runner |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 231 | 53 | 52 | 4.847957 | 83.7 mm | High miss. Pickup 16.7 ms earlier. Slide into second. |
+| 1000003059 | 127 | 126 | 4.752599 | 21.1 mm | Miss. Pickup 16.7 ms earlier. Slide into second. |
+| 1000003256 | 234 | 233 | 4.754041 | 4.4 mm | Rim strike. The ball goes out of play and the runner is awarded second. |
+
+The inspector previously showed “Safe at first” on all three. It now shows no first-base ruling. Each runner finishes on second in both builds. Recording on and off gave identical facts, calls, logs and game digests on the revised build. The visible shoe gaps above are minima sampled every 0.1 ms from 4.2 to 5.2 s. Across both versions of the three plays, all 4,941 mesh measurements from 4.1 to 5.4 s agreed with Rust and the soles stayed fixed over 657 planted intervals.
+
+Player contact remains visible. Over the whole recorded first-base movement, the largest overlaps on those three plays changed from 219.3 to 95.8 mm, 123.3 to 104.7 mm and 255.6 to 105.2 mm respectively. The new peaks are arm contacts. Use the full movement for this comparison because there is no longer a safe call to split it in two.
+
 ## Low throws and body contact at `cdcfdcf6`
 
 **Start with the movement.** In the [24 roster games](../first-base.md#exhibition-results-at-cdcfdcf6) there were ten catches after a bounce. On seven, the glove forearm crossed the first baseman's leg before the bounce. On 200 plays that ended in outs in both builds, the two players overlapped after the call on 31 plays before and three after. The tag in game 10, pitch 208 shows why it is important to check the legs even when the torsos stay clear.

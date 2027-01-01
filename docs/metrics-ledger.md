@@ -426,6 +426,27 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2027-01-01 (walking back and turning past first, PR #1133)
+
+Both 300-game sets ran with `--physical-first-base` on `7d96ba84` and `7f053a88`. The runner responds to a check on the walk back, keeps his whole stride into a turn and stops at the bag on a return. Out positions use the instant of contact. All reported game rates below were identical before and after.
+
+| Measure | Seed 0, both builds | Seed 1000, both builds |
+| --- | ---: | ---: |
+| Runs per team-game | 4.41 | 4.48 |
+| K% | 19.9 | 19.6 |
+| BB% | 9.9 | 9.7 |
+| HR/PA (%) | 2.63 | 2.53 |
+| Reached on BIP (%) | 32.9 | 32.8 |
+| GB / LD / FB / PU hit | .250 / .651 / .103 / .002 | .249 / .664 / .106 / .001 |
+| PA per team-game | 39.2 | 39.2 |
+| Pitches per game | 283 | 281 |
+| Throws out of play per game | .053 | .067 |
+| Rules warnings | 0 | 0 |
+| Comparable outs | 2,263 / 2,404 | 2,335 / 2,481 |
+| Runner touches, all throws, before → after | 186 → 185 | 185 → 183 |
+
+All 5,744 matched throws kept their classification, impact or miss, control, held touches, tags and out result. [Three turns](calibration/2027-01-01-first-base-receiving.md#three-turns-past-first) lost their measured first-base touch and safe label. The runners still finished on second. In the separate [24 exhibitions](first-base.md#walking-back-to-first), all 222 out locations agreed with the event-time samples. The default seed 0 replay matched byte for byte (21,605,220 bytes).
+
 ### 2027-01-01 (low throws and close passes at first, PR #1133)
 
 Both 300-game sets with `--physical-first-base`, from `52906c1a` (game code `6338e1e7`) to `cdcfdcf6`. The receiver can reach into a rising hop and leave space on the return. The runner keeps his crossing stride and both players respond to a collision. See [movement and film](first-base.md#low-throws-and-close-passes-at-first) and [throw counts and limitations](calibration/2027-01-01-first-base-receiving.md#low-throws-and-body-contact-at-cdcfdcf6).
@@ -2571,6 +2592,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2027-01-01, a missing touch can disappear in the out rate (#1133).** Four of 372 throws without an out had no measured runner touch at first, up from one. [Three runners turned past the bag](calibration/2027-01-01-first-base-receiving.md#three-turns-past-first). Count measured touches separately when checking safe calls. In the exhibitions the [return collision](first-base.md#walking-back-to-first) now slows the runner, yet the shins still overlap by 121.5 mm.
 
 **2027-01-01, catches that hide collisions (#1133).** The [24 exhibition games](first-base.md#exhibition-results-at-cdcfdcf6) include seven catches after a bounce where the forearm crossed the leg. In both builds 14 attempts had forearm penetration over 5 cm. Torso intersections through the call fell from six to zero, but three still occurred after safe touches. In game 10, pitch 208 the torsos separated and thigh penetration increased. A different play at first can also change who tries for second and how many later throws qualify for the report.
 

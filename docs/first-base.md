@@ -217,6 +217,8 @@ If the runner commits to second as he crosses first, he carries the entire strid
 
 **Rechecking the exhibitions.** In all 240 matched races in exhibitions 0–23, the flight samples and event times matched `7d96ba84`. There were 222 outs and 18 safe calls in both builds. The only differing physical frames were on the walk back in 16/6. The thigh overlap in 10/208 remains 171.6 mm at 5.015398 s. Both viewers agreed on 2,569 events and the mesh check passed all 95,373 distance comparisons. The late decision and the return from a turn are covered separately by Rust fixtures. Keep the [closing and separating shin checks](../sim/crates/bb_game/src/live/tests/first_base_race_tests.rs) and the [between-tick viewer check](../threejs/first-base-gaps.test.js) when moving contact handling to other bases.
 
+The last part of the clip shows the [three changed touches in the 600 calibration games](calibration/2027-01-01-first-base-receiving.md#three-turns-past-first). In each case the runner turns toward second and misses first. The viewer reports “No call on this attempt” when the ruling is revealed. No out changed.
+
 #### Low throws and close passes at first
 
 [Watch the six plays](media/motion/1133-first-base-picks.mp4) at quarter speed. The top panel shows `52906c1a`. The lower panel shows `cdcfdcf6`. Both use the regular Three.js viewer with the ruling hidden. The captions identify the calls after the footage was checked. Pitch numbers start at one in the viewer.
