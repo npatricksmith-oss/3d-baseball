@@ -3,13 +3,16 @@
 //!
 //! `--seed 0 --games 24` chooses exhibitions, the games the viewer exports. `--average` plays the
 //! average teams of `sim-cli games` instead. `--rows FILE` writes one JSON object a play,
-//! `--show PITCH` prints the facts of one pitch (numbered from 1, as in the viewer), and
+//! `--chances FILE` writes one for each ground ball an infielder fielded, with a throw to second or
+//! not. `--show PITCH` prints the facts of one pitch (numbered from 1, as in the viewer), and
 //! `--verify` plays every game again with recording and every trace off and compares them.
 //!
 //! The report stops at the force decision. It feeds nothing back: the traces it reads are
 //! thread-local sinks, and the rules facts are replayed on a copy of the rules state.
+mod chances;
+
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::{choice_trace, job_trace, read_trace};
+use bb_game::live::{choice_trace, job_trace, read_trace, runner_trace};
 use bb_game::play::base_pos;
 use bb_game::running::Action;
 use bb_league::exhibition::exhibition;
@@ -21,13 +24,16 @@ use std::error::Error;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use chances::{Act, BAG_TOUCH_M, Hold, View, Why};
+
 const POS: [&str; 10] = ["?", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"];
 /// The live play's own numbers, repeated here to read its facts (`live.rs`; they are private):
-/// the tick, how near second's centre a holder's body counts as a touch, and the pocket.
+/// the tick and the pocket.
 const DT: f64 = 1.0 / 60.0;
-const BAG_TOUCH_M: f64 = 0.6;
 /// A glove error up to this holds the ball, m.
 const POCKET_M: f64 = 0.06;
+/// From base to base along the path, m (90 ft).
+const BASE_M: f64 = 27.432;
 /// Half the side of the bag, m (18 in.; the same bag as docs/first-base.md).
 const BAG_HALF_M: f64 = 0.2286;
 
@@ -161,9 +167,11 @@ struct Tally {
     games: u64,
     pitches: u64,
     bunts: u64,
-    /// Chances by first fielder and two out, and what he did first.
-    chances: BTreeMap<(usize, bool, &'static str), u64>,
+    /// Every ground ball that an infielder fielded with a runner on first.
+    chances: Vec<Chance>,
     rows: Vec<Row>,
+    /// Throws to second with no force left: the runner was out already, or was there already.
+    no_force: [u64; 2],
     replay_differs: u64,
     shown: Vec<String>,
 }
@@ -181,6 +189,7 @@ struct Play<'a> {
     ticks: &'a [job_trace::Tick],
     caps: &'a [read_trace::Cap],
     choices: &'a [choice_trace::Choice],
+    runs: &'a [runner_trace::Tick],
     names: &'a dyn Fn(u16) -> String,
 }
 
@@ -428,6 +437,12 @@ impl Play<'_> {
         }
     }
 
+    /// The base of the throw let go at `t`, the man it was for, and whether he was a relay man.
+    fn sent(&self, t: f64) -> Option<(u8, usize, bool)> {
+        let tick = self.ticks.iter().find(|x| (x.t - t).abs() < DT / 2.0)?;
+        tick.throw.map(|(base, to, relay, _)| (base, to, relay))
+    }
+
     fn fact_time(&self, f: impl Fn(&Input) -> bool) -> Option<f64> {
         self.ruled.iter().find(|r| f(&r.fact)).map(|r| r.t)
     }
@@ -442,33 +457,27 @@ fn read_play(p: &Play<'_>, tally: &mut Tally) {
     let Input::GloveSecured { fielder, .. } = p.ruled[first].fact else {
         return;
     };
-    let two_out = p.pitch.outs_before == 2;
     // Every throw to second while the runner from first was still forced there. The trace names
     // the base and the man it was for.
     let mut throws = 0;
-    let mut did = None;
     for (k, r) in p.ruled.iter().enumerate() {
         let Input::BallReleasedFromGlove { t, fielder: by, .. } = r.fact else {
             continue;
         };
         throws += 1;
-        let sent = p
-            .ticks
-            .iter()
-            .find(|x| (x.t - t).abs() < DT / 2.0)
-            .and_then(|x| x.throw);
-        let Some((base, to, relay, _)) = sent else {
-            continue;
-        };
-        if base == 2 && !relay && r.forced {
+        if let Some((2, to, false)) = p.sent(t)
+            && r.forced
+        {
             let to = (by & !0x7f) | (to as u16 + 1);
             tally.rows.push(p.attempt(k, by, Some(to), throws));
+        } else if matches!(p.sent(t), Some((2, _, false))) {
+            let out = p.ruled[..k].iter().any(|r| {
+                let of =
+                    |e: &Event| matches!(e, Event::RunnerOut { runner, .. } if *runner == p.runner);
+                r.events.iter().any(of)
+            });
+            tally.no_force[usize::from(!out)] += 1;
         }
-        did = did.or(Some(match base {
-            1 => "throw to first",
-            2 if r.forced => "throw to second",
-            _ => "other throw",
-        }));
     }
     // The man who fielded it ran it to second himself: by his choice, or he was there already.
     // A run that he gave up to throw is counted by the throw, so these rows give no success rate.
@@ -481,18 +490,7 @@ fn read_play(p: &Play<'_>, tally: &mut Tally) {
     });
     if throws == 0 && p.ruled[first].forced && (chose || touched) || own_out(p, first, fielder) {
         tally.rows.push(p.attempt(first, fielder, None, 0));
-        did = Some("carry to second");
     }
-    let forced = p.ruled[first].forced;
-    let did = if forced {
-        did.unwrap_or("held it or another base")
-    } else {
-        "no force left"
-    };
-    *tally
-        .chances
-        .entry((pos(fielder), two_out, did))
-        .or_default() += 1;
 }
 
 /// Whether he got the force at second himself before any throw.
@@ -501,6 +499,181 @@ fn own_out(p: &Play<'_>, first: usize, fielder: u16) -> bool {
     p.ruled[first..].iter().take_while(held).any(|r| {
         matches!(r.fact, Input::BaseTouched { agent, base: 2, holding_ball: true, .. } if agent == fielder)
             && r.events.iter().any(|e| matches!(e, Event::RunnerOut { kind: OutKind::Force, base: 2, .. }))
+    })
+}
+
+/// One ground ball that an infielder fielded with a runner on first (#769's chance).
+struct Chance {
+    /// Who fielded it (1 to 6), and the outs.
+    who: usize,
+    outs: u8,
+    first_only: bool,
+    bunt: bool,
+    /// What became of the runner, by the rules: `out_force`, `out_other`, `adv` or `held`.
+    result: &'static str,
+    act: Act,
+    gave_up: bool,
+    view: View,
+    /// The covering man stood farther from second than the other middle infielder at contact.
+    far_man: Option<bool>,
+    json: Value,
+}
+
+fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
+    let first = p
+        .ruled
+        .iter()
+        .position(|r| matches!(r.fact, Input::GloveSecured { .. }))?;
+    let Input::GloveSecured { fielder, t, .. } = p.ruled[first].fact else {
+        return None;
+    };
+    let who = pos(fielder);
+    if who > 6 {
+        return None;
+    }
+    let c0 = p.fact_time(|f| matches!(f, Input::BatContact { .. }))?;
+    let bag = base_pos(2);
+    // His own possession ends when he lets the ball go.
+    let rest = &p.ruled[first..];
+    let stop = rest
+        .iter()
+        .position(|r| matches!(r.fact, Input::BallReleasedFromGlove { .. }));
+    let own = &rest[..stop.unwrap_or(rest.len())];
+    let out_by_him = |base: u8, runner: Option<u16>| {
+        own.iter().any(|r| {
+            matches!(r.fact, Input::BaseTouched { agent, base: b, holding_ball: true, .. } if agent == fielder && b == base)
+                && r.events.iter().any(|e| matches!(e, Event::RunnerOut { runner: x, .. } if runner.is_none_or(|y| y == *x)))
+        })
+    };
+    let tagged = own.iter().any(|r| {
+        matches!(r.fact, Input::TagContact { fielder: f, runner, .. } if f == fielder && runner == p.runner)
+            && r.events.iter().any(|e| matches!(e, Event::RunnerOut { .. }))
+    });
+    let released = stop.map(|k| rest[k].t);
+    let hold = Hold {
+        holder: fielder,
+        runner: p.runner,
+        gather: t,
+        forced: p.ruled[first].forced,
+        own_second: out_by_him(2, Some(p.runner)),
+        tagged,
+        own_first: out_by_him(1, None),
+        sent: released.map(|t| (t, p.sent(t).map_or(0, |s| s.0))),
+        outs: p.pitch.outs_before,
+        second_taken: p.st.bases[1].is_some(),
+        choices: p.choices,
+    };
+    let d = chances::decide(&hold);
+    let mut result = "held";
+    for e in &p.pitch.rules_events {
+        match *e {
+            Event::RunnerAdvanced { runner, to, .. } if runner == p.runner && to > 1 => {
+                result = "adv"
+            }
+            Event::RunScored { runner } if runner == p.runner => result = "adv",
+            Event::RunnerOut { runner, kind, .. } if runner == p.runner => {
+                result = if kind == OutKind::Force {
+                    "out_force"
+                } else {
+                    "out_other"
+                };
+                break;
+            }
+            _ => {}
+        }
+    }
+    let round = |x: f64| (x * 1e3).round() / 1e3;
+    let since = |t: f64| round(t - c0);
+    let arrived = p.ruled.iter().find_map(|r| match r.fact {
+        Input::BaseTouched {
+            t,
+            agent,
+            base: 2,
+            holding_ball: false,
+        } if agent == p.runner => Some(t),
+        _ => None,
+    });
+    let call = p.pitch.calls.iter().find(|c| c.runner == p.runner);
+    let run = |t: f64| {
+        let k = p.runs.iter().filter(|x| x.runner == p.runner);
+        k.min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
+            .map(|x| json!({"toSecondM": round(2.0 * BASE_M - x.s), "mps": round(x.signed_mps)}))
+    };
+    // The umpire's margin is the distance left over the runner's top speed. Here it is against
+    // the time a runner who got there needed.
+    let five_out = arrived.and_then(|end| {
+        let of = || p.runs.iter().filter(|x| x.runner == p.runner && x.t <= end);
+        let best = of().map(|x| x.signed_mps).fold(0.0, f64::max);
+        let x = of().find(|x| 2.0 * BASE_M - x.s <= 5.0 && x.t >= c0)?;
+        Some(json!({"left": round(end - x.t), "atBest": round((2.0 * BASE_M - x.s) / best)}))
+    });
+    let option = |o: &choice_trace::OptionEstimate| {
+        json!({
+            "kind": o.kind, "base": o.base, "runner": since(o.runner_at), "out": since(o.ball_at),
+            "ball": o.direct_at.map(since), "coverReady": o.receiver_at.map(since),
+            "waitForCover": chances::wait_for_cover(o).map(round),
+            "cover": o.receiver.map(pos), "chance": o.p_out.map(round), "value": o.value.map(round),
+            "secondOut": o.second_out_p.map(round), "basis": "estimated by the player",
+        })
+    };
+    // The man the throw would go to, in his own table; else the one who has the job.
+    let man = d
+        .second
+        .filter(|o| o.kind == "throw")
+        .and_then(|o| o.receiver)
+        .or_else(|| {
+            let all = d.at?.options.iter();
+            all.filter(|o| o.kind == "throw" && o.base == 2)
+                .find_map(|o| o.receiver)
+        })
+        .map(|id| pos(id) - 1);
+    let after = p.ticks.last().map_or(0.0, |x| x.t);
+    let cover = man.and_then(|i| chances::cover(p.ticks, i, after));
+    // Where the two middle infielders stood when the ball was hit.
+    let from = |i: usize| p.at(i, c0).map(|x| flat(x, bag));
+    let partner = man.and_then(|i| match i {
+        3 => Some(5),
+        5 => Some(3),
+        _ => None,
+    });
+    let (own_m, partner_m) = (man.and_then(from), partner.and_then(from));
+    let far_man = own_m.zip(partner_m).map(|(a, b)| a > b);
+    let batted = p.pitch.record.batted;
+    let fd = p.at(who - 1, t);
+    let json = json!({
+        "seed": p.seed, "pitch": p.pitch.play + 1, "inning": p.st.inning,
+        "half": format!("{:?}", p.st.half), "outs": p.pitch.outs_before,
+        "runnersOn": (1..=3).filter(|b| p.st.bases[b - 1].is_some()).collect::<Vec<usize>>(),
+        "bunt": bunt, "who": POS[who], "fielder": (p.names)(fielder),
+        "exitMph": batted.map(|b| round(b.0 / 0.44704)), "launchDeg": batted.map(|b| round(b.1.to_degrees())),
+        "contact": c0, "gather": since(t), "gatherToSecondM": fd.map(|x| round(flat(x, bag))),
+        "release": released.map(since), "act": format!("{:?}", d.act), "gaveUpCarry": d.gave_up,
+        "view": format!("{:?}", d.view), "tableAt": d.at.map(|c| since(c.t)),
+        "second": d.second.map(option), "taken": d.taken.map(option),
+        "runnerAtContact": run(c0), "runnerAtGather": run(t),
+        "runnerAtTable": d.at.and_then(|c| run(c.t)),
+        "runnerArrived": arrived.map(since), "fiveOut": five_out,
+        "runnerWouldArrive": call.filter(|c| c.base == 2).map(|c| since(c.t_out + c.margin_s)),
+        "outAt": call.map(|c| since(c.t_out)),
+        "cover": cover.map(|c| json!({
+            "who": man.map(|i| POS[i + 1]), "partnerFromM": partner_m.map(round), "fromM": round(c.from_m), "job": c.job_at.map(since),
+            "moved": c.moved_at.map(since), "canTake": c.reach_at.map(since), "atBag": c.touch_at.map(since),
+            "chasedFirst": c.chased, "route": c.route.map(round), "bestMps": round(c.best_mps),
+            "basis": "approximated: his body centre each tick",
+        })),
+        "result": result,
+    });
+    Some(Chance {
+        who,
+        outs: p.pitch.outs_before,
+        first_only: p.st.bases[1].is_none() && p.st.bases[2].is_none(),
+        bunt,
+        result,
+        act: d.act,
+        gave_up: d.gave_up,
+        view: d.view,
+        far_man,
+        json,
     })
 }
 
@@ -572,6 +745,7 @@ struct Args {
     verify: bool,
     show: Option<u32>,
     rows: Option<String>,
+    chances: Option<String>,
 }
 
 fn start(a: &Args, seed: u64, record: bool) -> Result<Game, String> {
@@ -600,7 +774,8 @@ fn play_game(a: &Args, seed: u64) -> Result<Tally, String> {
         let before = g.st.clone();
         read_trace::ON.set(true);
         job_trace::ON.set(true);
-        let (action, choices) = choice_trace::capture(|| g.step_action());
+        let ((action, choices), runs) =
+            runner_trace::capture(|| choice_trace::capture(|| g.step_action()));
         read_trace::ON.set(false);
         job_trace::ON.set(false);
         read_trace::take();
@@ -645,6 +820,7 @@ fn play_game(a: &Args, seed: u64) -> Result<Tally, String> {
             ticks: &ticks,
             caps: &caps,
             choices: &choices,
+            runs: &runs,
             names: &names,
         };
         if a.show == Some(pitch.play + 1) {
@@ -657,7 +833,9 @@ fn play_game(a: &Args, seed: u64) -> Result<Tally, String> {
         if runner.is_none() || !ground || !fair || caught {
             continue;
         }
-        if pitch.record.bunt.is_some() {
+        let bunt = pitch.record.bunt.is_some();
+        tally.chances.extend(chance(&p, bunt));
+        if bunt {
             tally.bunts += 1;
             continue;
         }
@@ -693,6 +871,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "--games" => a.games = value()?.parse()?,
             "--show" => a.show = Some(value()?.parse()?),
             "--rows" => a.rows = Some(value()?),
+            "--chances" => a.chances = Some(value()?),
             "--average" => a.average = true,
             "--verify" => a.verify = true,
             _ => return Err(format!("unknown argument {flag}").into()),
@@ -726,19 +905,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         all.pitches += t.pitches;
         all.bunts += t.bunts;
         all.replay_differs += t.replay_differs;
-        for (k, n) in t.chances {
-            *all.chances.entry(k).or_default() += n;
+        for k in 0..2 {
+            all.no_force[k] += t.no_force[k];
         }
+        all.chances.extend(t.chances);
         all.rows.extend(t.rows);
         all.shown.extend(t.shown);
     }
     for s in &all.shown {
         println!("{s}");
     }
-    if let Some(path) = &a.rows {
+    let rows = all.rows.iter().map(|r| &r.json).collect::<Vec<_>>();
+    let chances = all.chances.iter().map(|c| &c.json).collect::<Vec<_>>();
+    for (path, lines) in [(&a.rows, rows), (&a.chances, chances)] {
+        let Some(path) = path else { continue };
         let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
-        for r in &all.rows {
-            writeln!(file, "{}", r.json)?;
+        for line in lines {
+            writeln!(file, "{line}")?;
         }
         file.flush()?;
     }
@@ -770,18 +953,14 @@ fn summary(a: &Args, all: &Tally) {
             "not checked (--verify)"
         }
     );
-    println!("\nFair ground balls with a runner on first, by the man who first had the ball");
-    // An outfielder picks the ball up after it is through: a hit, not a chance for the force.
-    for ((who, two, did), n) in all.chances.iter().filter(|(k, _)| k.0 <= 6) {
-        println!(
-            "  {:3} {:9} {did:24} {n:6}",
-            POS[*who],
-            if *two { "two out" } else { "0-1 out" }
-        );
-    }
+    chance_tables(&all.chances);
     let mut keys: BTreeMap<&str, Vec<&Row>> = BTreeMap::new();
     let back = all.rows.iter().filter(|r| !r.for_out).count();
     println!("\nThrows back to second with no out in mind, left out below: {back}");
+    println!(
+        "Throws to second with no force left, no tries for it: the runner from first was out {}, was past the force {}",
+        all.no_force[0], all.no_force[1]
+    );
     for r in all.rows.iter().filter(|r| r.for_out) {
         keys.entry(&r.key).or_default().push(r);
     }
@@ -840,5 +1019,182 @@ fn summary(a: &Args, all: &Tally) {
                 );
             }
         }
+    }
+}
+
+/// A share in per cent, with its count.
+fn share(k: usize, n: usize) -> String {
+    format!("{k:5} ({:5.1}%)", 100.0 * k as f64 / n.max(1) as f64)
+}
+
+/// The smallest, 10%, middle, 90% and largest value.
+fn spread(mut v: Vec<f64>) -> String {
+    v.sort_by(f64::total_cmp);
+    if v.is_empty() {
+        return "none".into();
+    }
+    let q = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+    format!(
+        "n {:5}  min {:6.2}  10% {:6.2}  50% {:6.2}  90% {:6.2}  max {:6.2}",
+        v.len(),
+        q(0.0),
+        q(0.1),
+        q(0.5),
+        q(0.9),
+        q(1.0)
+    )
+}
+
+fn count<K: Ord>(of: &[&Chance], key: impl Fn(&Chance) -> K) -> BTreeMap<K, usize> {
+    let mut m = BTreeMap::new();
+    for c in of {
+        *m.entry(key(c)).or_default() += 1;
+    }
+    m
+}
+
+fn chance_tables(all: &[Chance]) {
+    println!("\nGround balls an infielder fielded with a runner on first (#769)");
+    let results = ["out_force", "out_other", "adv", "held"];
+    println!(
+        "  {:34} {:>5}   {}",
+        "",
+        "n",
+        results.map(|r| format!("{r:>14}")).join(" ")
+    );
+    let line = |name: &str, of: &[&Chance]| {
+        let by = count(of, |c| c.result);
+        let cells = results.map(|r| share(by.get(r).copied().unwrap_or(0), of.len()));
+        println!("  {name:34} {:5}   {}", of.len(), cells.join(" "));
+    };
+    type Keep = fn(&Chance) -> bool;
+    let groups: [(&str, Keep); 7] = [
+        ("0-1 out, bunts in", |c| c.outs < 2),
+        ("0-1 out", |c| c.outs < 2 && !c.bunt),
+        ("2 out", |c| c.outs == 2 && !c.bunt),
+        ("first only, 0 out", |c| {
+            c.first_only && c.outs == 0 && !c.bunt
+        }),
+        ("first only, 1 out", |c| {
+            c.first_only && c.outs == 1 && !c.bunt
+        }),
+        ("first only, 2 out", |c| {
+            c.first_only && c.outs == 2 && !c.bunt
+        }),
+        ("others on too, 0-1 out", |c| {
+            !c.first_only && c.outs < 2 && !c.bunt
+        }),
+    ];
+    let pick = |keep: &dyn Fn(&Chance) -> bool| all.iter().filter(|c| keep(c)).collect::<Vec<_>>();
+    for (name, keep) in groups {
+        line(name, &pick(&keep));
+    }
+    for (who, name) in POS.iter().enumerate().take(7).skip(1) {
+        line(
+            &format!("0-1 out, fielded by {name}"),
+            &pick(&|c| c.outs < 2 && !c.bunt && c.who == who),
+        );
+    }
+    for (name, keep) in groups.into_iter().skip(1) {
+        let of = pick(&keep);
+        println!("\n{name}: what he did, and what his table said of second when he committed");
+        for (act, n) in count(&of, |c| c.act) {
+            let these: Vec<&Chance> = of.iter().copied().filter(|c| c.act == act).collect();
+            let views = count(&these, |c| c.view)
+                .into_iter()
+                .map(|(v, n)| format!("{} {n}", view_name(v)))
+                .collect::<Vec<_>>();
+            println!(
+                "  {:16} {}   {}",
+                format!("{act:?}"),
+                share(n, of.len()),
+                views.join(", ")
+            );
+        }
+        let gave = of.iter().filter(|c| c.gave_up).count();
+        println!("  set off for second with the ball and gave it up: {gave}");
+    }
+    let early = pick(&|c| c.outs < 2 && !c.bunt);
+    let num = |c: &Chance, a: &str, b: &str| c.json[a][b].as_f64();
+    let throws = |c: &&&Chance| c.json["second"]["kind"] == "throw";
+    let of: Vec<&Chance> = early.iter().filter(throws).copied().collect();
+    let waits: Vec<f64> = of
+        .iter()
+        .filter_map(|c| num(c, "second", "waitForCover"))
+        .collect();
+    println!(
+        "\n0-1 out, a throw to second in his table at the commitment: {} of {}. The cover man is the last to be ready by more than 0.05 s: {}; then the wait is {}",
+        of.len(),
+        early.len(),
+        share(waits.iter().filter(|w| **w > 0.05).count(), waits.len()),
+        spread(waits.into_iter().filter(|w| *w > 0.05).collect())
+    );
+    println!(
+        "\n0-1 out, who covers second: the middle infielder who stood nearer to it, or the other"
+    );
+    for who in [1, 3, 5] {
+        for far in [false, true] {
+            let of: Vec<&Chance> = early
+                .iter()
+                .copied()
+                .filter(|c| c.who == who && c.far_man == Some(far))
+                .collect();
+            let man = if far { "farther" } else { "nearer" };
+            line(&format!("fielded by {}, the {man} man", POS[who]), &of);
+            let could = of
+                .iter()
+                .filter_map(|c| num(c, "cover", "canTake"))
+                .collect();
+            println!("    he can take a throw {}", spread(could));
+        }
+    }
+    println!("\nThrows to second with 0-1 out: his chance of the out, and what came of it");
+    let bins = [0.0, 0.3, 0.8, 0.95, 0.99, 1.01];
+    for w in bins.windows(2) {
+        let of: Vec<&Chance> = early
+            .iter()
+            .copied()
+            .filter(|c| c.act == Act::ThrowSecond)
+            .filter(|c| num(c, "second", "chance").is_some_and(|p| p >= w[0] && p < w[1]))
+            .collect();
+        line(&format!("chance {:.2} to {:.2}", w[0], w[1].min(1.0)), &of);
+    }
+    let miss = |a: fn(&Chance) -> Option<f64>, b: fn(&Chance) -> Option<f64>| {
+        spread(all.iter().filter_map(|c| Some(a(c)? - b(c)?)).collect())
+    };
+    println!("\nWhat happened less what he estimated at the commitment, s (all outs)");
+    println!(
+        "  runner at second, where he got there            {}",
+        miss(
+            |c| c.json["runnerArrived"].as_f64(),
+            |c| c.json["second"]["runner"].as_f64()
+        )
+    );
+    println!(
+        "  the out at second, on his throws that made it   {}",
+        miss(
+            |c| (c.act == Act::ThrowSecond && c.result == "out_force")
+                .then(|| c.json["outAt"].as_f64())?,
+            |c| c.json["second"]["out"].as_f64()
+        )
+    );
+    println!(
+        "  a runner 5 m out: his time left less distance over his best speed   {}",
+        miss(
+            |c| c.json["fiveOut"]["left"].as_f64(),
+            |c| c.json["fiveOut"]["atBest"].as_f64()
+        )
+    );
+}
+
+fn view_name(v: View) -> String {
+    match v {
+        View::Chose => "chose second".into(),
+        View::Rejected(Why::NoChance) => "rejected, no more than a 30% chance".into(),
+        View::Rejected(Why::WorthLess) => "rejected, another play worth more".into(),
+        View::Rejected(Why::TwoOutRoutine) => "rejected, the routine out at first".into(),
+        View::Rejected(Why::PitcherCaution) => "rejected, a pitcher under 0.7 s in hand".into(),
+        View::NotWeighed => "never in the table".into(),
+        View::NoRecord => "no record".into(),
     }
 }

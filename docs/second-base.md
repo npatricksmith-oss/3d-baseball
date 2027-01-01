@@ -185,7 +185,7 @@ Then check full games:
 
 ## Run it again
 
-From `sim/`. The [report](../sim/crates/bb_game/examples/second_base_force.rs) changes nothing in the game.
+From `sim/`. The [report](../sim/crates/bb_game/examples/second_base_force/main.rs) changes nothing in the game.
 
 ```sh
 # All counts. About eight minutes on four cores; use --games 40 for a quick look.
