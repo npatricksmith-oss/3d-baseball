@@ -116,7 +116,11 @@ impl Race {
         from: f64,
         actions: &mut Vec<(f64, Action)>,
     ) {
-        if self.evidence.receiver_touch.is_none()
+        // Handing the runner to ordinary movement ends the tag sweep.
+        // If he missed first, the receiver can still put him out there
+        // during this possession. Only the held cleat contact is a fact.
+        if (self.follow_runner || self.evidence.runner_touch.is_none())
+            && self.evidence.receiver_touch.is_none()
             && let Some(t) = intervals(a, b, receiver, true)
                 .into_iter()
                 .find_map(|(start, end)| (end >= from).then_some(from.max(start)))
@@ -125,7 +129,8 @@ impl Race {
         }
         // A loose-ball pickup uses the ordinary fielding model. Never
         // sweep a tag across an unmeasured transfer into the mitt.
-        if (self.phase != Phase::Recovered || a.in_pocket)
+        if self.follow_runner
+            && (self.phase != Phase::Recovered || a.in_pocket)
             && self.evidence.tag.is_none()
             && self.evidence.runner_touch.is_none()
             && let Some(t) = tag(a, b, from)
@@ -453,7 +458,7 @@ impl Sim<'_> {
             if matches!(race.phase, Phase::Closing { .. }) {
                 actions.push((from, Action::Secure));
             }
-            if !self.r[0].out && !self.r[0].scored && race.follow_runner {
+            if !self.r[0].out && !self.r[0].scored {
                 race.defense(a, b, receiver, from, &mut actions);
             }
         }

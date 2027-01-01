@@ -1,7 +1,7 @@
 //! Approach, brace and recover on the line to first. Only the last
 //! physical frame is needed, whether the game is recorded or not.
 use super::{Frame, Pair, Pose, Sim, geometry, run_through};
-use crate::live::{BASE_L, DT, OverrunPhase, RUNNER_A_LAT, RUNNER_CATCH_CALL_REACT_S};
+use crate::live::{BASE_L, DT, OverrunPhase, RUNNER_A_LAT, RUNNER_CATCH_CALL_REACT_S, Runner};
 use bb_math::{Vec3, units::DEG};
 use geometry::BAG_AXIS;
 
@@ -132,6 +132,14 @@ fn return_line(spot: Vec3, runner: Vec3, velocity: Vec3, height: f64) -> Vec3 {
     beside_first(height) * ((0.90 - time) / 0.30).clamp(0., 1.)
 }
 
+impl Runner {
+    // A runner who reverses an open-field turn still has a world-space
+    // velocity. His path coordinate can stay beyond first until he stops.
+    pub(super) fn returning_to_first(&self) -> bool {
+        self.goal == 1 && (self.overrun == OverrunPhase::Back || self.off_line.is_some())
+    }
+}
+
 impl Sim<'_> {
     pub(in crate::live) fn first_return_line(&self) -> Vec3 {
         let Some(last) = self.bodies.as_ref().and_then(|pair| pair.track.last) else {
@@ -180,14 +188,15 @@ impl Sim<'_> {
             && let Some(r) = self.r.iter_mut().find(|r| {
                 r.start == 0
                     && !r.out
-                    && ((r.goal == 1 && (r.s < BASE_L || r.overrun != OverrunPhase::None))
+                    && (r.returning_to_first()
+                        || (r.goal == 1 && (r.s < BASE_L || r.overrun == OverrunPhase::Out))
                         || (r.goal == 2 && r.off_line.is_some()))
             })
         {
             let hit = pair.track.body_impulse(last);
             if hit != Vec3::ZERO {
                 self.f[2].vel -= hit / pair.track.receiver.mass;
-                if r.overrun == OverrunPhase::Back {
+                if r.returning_to_first() {
                     pair.traffic.checked_on_return = true;
                 }
                 let dv = hit / pair.track.runner.mass;

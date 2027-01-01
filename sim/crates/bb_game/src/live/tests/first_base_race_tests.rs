@@ -128,6 +128,15 @@ fn a_late_decision_to_take_second_carries_the_sprint_through_first() {
 
 #[test]
 fn a_shin_check_on_the_walk_back_only_transfers_momentum_when_closing() {
+    check_return_impulse(false);
+}
+
+#[test]
+fn a_shin_check_on_the_turn_back_only_transfers_momentum_when_closing() {
+    check_return_impulse(true);
+}
+
+fn check_return_impulse(turn_back: bool) {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);
     let line = geometry::BAG_AXIS;
@@ -136,13 +145,18 @@ fn a_shin_check_on_the_walk_back_only_transfers_momentum_when_closing() {
         let mut sim = new_sim(&inp, &mut st);
         let mut f = receive(&mut sim, 0.);
         let r = &mut sim.r[0];
-        r.s = BASE_L;
-        r.overrun = OverrunPhase::Back;
-        r.over_m = 0.8;
         r.goal = 1;
-        r.v = 2.5;
-        f.runner_root = line * r.over_m;
-        f.runner_velocity = -line * r.v;
+        f.runner_root = line * 0.8;
+        f.runner_velocity = -line * 2.5;
+        if turn_back {
+            r.s = BASE_L + 0.01;
+            r.off_line = Some((base_pos(1) + f.runner_root, f.runner_velocity));
+        } else {
+            r.s = BASE_L;
+            r.overrun = OverrunPhase::Back;
+            r.over_m = 0.8;
+            r.v = 2.5;
+        }
         // Isolate the two lower legs. Move the receiver faster in
         // the same direction in the separating trial.
         use crate::body::{Skeleton, locomotion::Locomotion};
@@ -174,9 +188,17 @@ fn a_shin_check_on_the_walk_back_only_transfers_momentum_when_closing() {
         } else {
             assert_eq!(push, Vec3::ZERO);
         }
-        assert!(((2.5 - sim.r[0].v) * mr - hit.dot(line)).abs() < 1e-9);
-        sim.step_overrun(0);
-        assert_eq!(sim.r[0].over_m > 0.8 - 2.5 * DT, closing);
+        if turn_back {
+            let (pos, velocity) = sim.r[0].off_line.unwrap();
+            assert_eq!(pos, base_pos(1) + f.runner_root);
+            assert!(((velocity - f.runner_velocity) * mr - hit).norm() < 1e-9);
+            sim.step_off_line(0);
+            assert!((sim.runner_pos(&sim.r[0]) - base_pos(1)).norm() < 0.8);
+        } else {
+            assert!(((2.5 - sim.r[0].v) * mr - hit.dot(line)).abs() < 1e-9);
+            sim.step_overrun(0);
+            assert_eq!(sim.r[0].over_m > 0.8 - 2.5 * DT, closing);
+        }
         assert_eq!(sim.r[0].last_base, 0);
     }
 }
@@ -265,6 +287,79 @@ fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
                 ..
             }
         )));
+    }
+}
+
+#[test]
+fn a_held_plant_after_a_missed_bag_survives_the_running_handoff() {
+    let fx = fixture(&[]);
+    for record in [false, true] {
+        for past in [0.79, 0.81] {
+            for (prior, lands) in [(false, true), (true, true), (false, false)] {
+                let mut inp = input(&fx, vec![d24_batter(&fx)]);
+                inp.record = record;
+                let mut st = fx.st.clone();
+                let mut sim = new_sim(&inp, &mut st);
+                let mut a = receive(&mut sim, 0.);
+                // Give the runner a real earlier touch in the control trial.
+                if prior {
+                    a.runner.right.sole = Vec3::Z * geometry::BAG_TOP;
+                }
+                let b = tick(&mut sim, a, DT, |f| {
+                    f.runner.right.sole = Vec3::Z * (geometry::BAG_TOP + 0.1);
+                });
+                sim.r[0].s = BASE_L + past;
+                sim.r[0].goal = 2;
+                let c = tick(&mut sim, b, DT, |f| {
+                    f.receiver.left.sole.z += 0.04;
+                    f.receiver.right.sole.z += 0.04;
+                });
+                assert!(c.held && !sim.r[0].out);
+                assert_eq!(sim.measuring_runner(), past < 0.8);
+                let d = tick(&mut sim, c, DT, |f| {
+                    if lands {
+                        f.receiver.left.sole.z = geometry::BAG_TOP;
+                    }
+                });
+                if !sim.done {
+                    tick(&mut sim, d, DT, |_| {});
+                }
+                let race = sim.race.as_ref().unwrap().evidence;
+                assert_eq!(race.runner_touch.is_some(), prior);
+                assert!(race.tag.is_none());
+                let touches: Vec<_> = sim
+                    .out
+                    .facts
+                    .iter()
+                    .filter_map(|fact| match fact {
+                        Input::BaseTouched {
+                            t,
+                            agent,
+                            base: 1,
+                            holding_ball: true,
+                        } if *agent == sim.f[2].id => Some(*t),
+                        _ => None,
+                    })
+                    .collect();
+                if lands && !prior {
+                    assert_eq!(touches, [d.t]);
+                    assert_eq!(race.receiver_touch, Some(d.t));
+                    assert!(race.control.unwrap() < d.t);
+                    assert!(sim.out.events.iter().any(|e| matches!(
+                        e,
+                        Event::RunnerOut {
+                            kind: OutKind::Force,
+                            base: 1,
+                            ..
+                        }
+                    )));
+                } else if !lands {
+                    assert!(touches.is_empty());
+                    assert_eq!(race.receiver_touch, None);
+                }
+                assert_eq!(sim.r[0].out, lands && !prior);
+            }
+        }
     }
 }
 

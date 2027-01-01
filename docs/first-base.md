@@ -219,6 +219,14 @@ If the runner commits to second as he crosses first, he carries the entire strid
 
 The last part of the clip shows the [three changed touches in the 600 calibration games](calibration/2027-01-01-first-base-receiving.md#three-turns-past-first). In each case the runner turns toward second and misses first. The viewer reports “No call on this attempt” when the ruling is revealed. No out changed.
 
+#### A missed bag and a turn back
+
+**The force at first.** Once a runner is more than 0.8 m along the path to second, ordinary running and tag checks take over. That handoff used to stop the first baseman’s shoe check too. If the runner missed first, Rust now keeps checking the receiver’s cleats while he holds the ball on the initial play. It sends the first held contact to the rules engine once. Missing the bag by itself produces no out. A later throw ends this check.
+
+In the [isolated catch test](../sim/crates/bb_game/src/live/tests/first_base_race_tests.rs) the receiver controls the ball at 2.533070 s with both shoes clear. His left shoe lands at 2.550000 s. With the runner 0.79 m past first and no runner touch, both builds record a force out. At 0.81 m, `94d821f1` lost the contact. The revised build records the same force at 2.550000 s. There is no force if the runner touched first earlier or the receiver stays clear. Both recording settings give the same results.
+
+**Turning back in open ground.** A runner who starts toward second and turns back has a position and velocity on the field even while his path coordinate stays beyond first. A closing shin contact now changes that velocity and the receiver’s before their next steps. The same test setup uses two 96 kg players. A 22.68 N·s impulse slows the returning runner from 2.500 to 2.264 m/s and moves the receiver from rest to 0.236 m/s. Previously both speeds stayed unchanged. When the players are separating the impulse is zero.
+
 #### Low throws and close passes at first
 
 [Watch the six plays](media/motion/1133-first-base-picks.mp4) at quarter speed. The top panel shows `52906c1a`. The lower panel shows `cdcfdcf6`. Both use the regular Three.js viewer with the ruling hidden. The captions identify the calls after the footage was checked. Pitch numbers start at one in the viewer.

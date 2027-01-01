@@ -301,13 +301,13 @@ impl Finish {
 impl Sim<'_> {
     pub(in crate::live) fn first_step_clear(&self, t: f64) -> Option<(Vec3, Vec3)> {
         let pair = self.bodies.as_ref()?;
-        // After a check on the walk back, let the receiver brake
+        // After a check on either return, let the receiver brake
         // where he is. The ordinary settle step would erase a small
         // impulse or snap him straight back to his covering mark.
         let fd = &self.f[2];
         if pair.traffic.checked_on_return
             && self.measuring_runner()
-            && self.r[0].overrun == crate::live::OverrunPhase::Back
+            && self.r[0].returning_to_first()
             && (fd.pos - fd.target).norm() < 0.05
             && fd.vel.norm() < crate::live::SETTLE_V
         {
