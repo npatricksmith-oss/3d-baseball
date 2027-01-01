@@ -89,6 +89,7 @@ fn hold(choices: &[Choice], sent: Option<(f64, u8)>) -> Hold<'_> {
         holder: choices.first().map_or(SHORTSTOP, |c| c.holder),
         runner: RUNNER,
         gather: GATHER,
+        forced: true,
         force: ON,
         own_second: false,
         tagged: None,
@@ -127,7 +128,7 @@ fn what_he_did_with_the_ball() {
         (|h| h.own_second = true, Act::CarrySecond),
         (|h| h.tagged = Some(2.5), Act::TagRunner),
         (|h| h.own_first = true, Act::CarryFirst),
-        (|h| h.force = &[], Act::ForceGone),
+        (|h| h.forced = false, Act::ForceGone),
     ];
     for (change, act) in facts {
         let mut h = hold(&run, Some((2.8, 1)));
@@ -167,6 +168,22 @@ fn a_batter_put_out_first_ends_the_force() {
     let mut h = hold(&c, None);
     (h.force, h.other_out) = (UNTIL_2_5, true);
     assert_eq!(chances::decide(&h).act, Act::OtherOut);
+}
+
+/// He gets the ball with a foot at a bag and makes the out on the same tick. The force was on when
+/// he got the ball, so it was his to make. It was not gone.
+#[test]
+fn an_out_on_the_tick_of_the_gather_is_his_own() {
+    let facts = [
+        force(0.0, true, false),
+        force(GATHER, true, false),
+        force(GATHER, false, false),
+    ];
+    for (second, act) in [(true, Act::CarrySecond), (false, Act::CarryFirst)] {
+        let mut h = hold(&[], None);
+        (h.force, h.own_second, h.own_first) = (&facts, second, !second);
+        assert_eq!(chances::decide(&h).act, act);
+    }
 }
 
 /// Facts of one tick count in their order. The man with the ball tags, then chooses and throws,

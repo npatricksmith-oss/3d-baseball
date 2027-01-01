@@ -165,6 +165,9 @@ pub struct Hold<'a> {
     /// The runner from first.
     pub runner: u16,
     pub gather: f64,
+    /// The force was on just after he secured the ball. He can end it himself on the same tick, if
+    /// he is at a bag.
+    pub forced: bool,
     /// The force on that runner after each fact of the play, in order.
     pub force: &'a [Force],
     /// Before he let the ball go: he made the force at second, tagged the runner from first, or
@@ -223,7 +226,7 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
             .find(|c| c.action == "carry" && c.base == b)
     };
     let last_carry = rows.iter().rev().find(|c| c.action == "carry");
-    let act = if over(h.gather) {
+    let act = if !h.forced {
         Act::ForceGone
     } else if h.own_second {
         Act::CarrySecond

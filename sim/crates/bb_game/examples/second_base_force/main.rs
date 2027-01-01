@@ -607,6 +607,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         holder: fielder,
         runner: p.runner,
         gather: t,
+        forced: p.ruled[first].force.on,
         force: &force,
         own_second: out_by_him(2, Some(p.runner)),
         tagged,
@@ -1344,7 +1345,7 @@ fn near_and_far(early: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
                 of_it(&|c| c.json["gather"].as_f64())
             );
             println!(
-                "    he could take a throw at, s   {}",
+                "    could take a throw in time, s {}",
                 of_middle(man, "canTake")
             );
             let caution = View::Rejected(Why::PitcherCaution);
