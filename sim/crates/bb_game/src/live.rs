@@ -14234,6 +14234,13 @@ impl<'a> Sim<'a> {
         // While he can still make the initial force, he closes on the bag.
         // Contact with his shoe or held mitt is judged after this step.
         if self.playing_first(by) {
+            // A wide catch can leave him shuffling away from first. Use the
+            // infielder's stop on a reversal only with a foot down at the
+            // start of this interval. A shoe needn't be on the bag to push.
+            let planted = self.bodies.as_ref().and_then(|b| b.track.last).is_some_and(|f| {
+                f.receiver.left.planted || f.receiver.right.planted
+            });
+            self.f[by].turn_back_mps2 = if planted { self.turn_back_mps2(by) } else { BRAKE };
             self.f[by].target = base_pos(1);
             return;
         }

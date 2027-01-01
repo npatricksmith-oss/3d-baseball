@@ -113,6 +113,45 @@ fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
 }
 
 #[test]
+fn stopping_a_shuffle_after_control_requires_a_support_foot() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for (left, right, speed) in [
+        (true, false, 1.8),
+        (false, true, 1.8),
+        (false, false, 1.8),
+        (true, true, STOP_REVERSE_MPS + 0.5),
+    ] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let a = receive(&mut sim, 0.);
+        let b = tick(&mut sim, a, DT, |_| {});
+        let c = tick(&mut sim, b, DT, |f| {
+            for (foot, planted) in [(&mut f.receiver.left, left), (&mut f.receiver.right, right)] {
+                foot.planted = planted;
+                foot.sole.x += 1.;
+                foot.sole.z = if planted { 0. } else { 0.1 };
+            }
+        });
+        assert!(c.held && sim.playing_first(2));
+        sim.f[2].pos = base_pos(1) + Vec3::X;
+        sim.f[2].vel = Vec3::X * speed;
+        sim.holder_act();
+        let fd = &sim.f[2];
+        assert_eq!(fd.target, base_pos(1));
+        let (_, v) = fielder_step(fd, sim.t, inp.t_contact);
+        let braking = (speed - v.x) / DT;
+        if (left || right) && speed <= STOP_REVERSE_MPS {
+            assert!(braking > BRAKE);
+            assert!((braking - sim.plant_mps2()).abs() < 1e-8);
+        } else {
+            assert!(braking <= BRAKE + 1e-8);
+        }
+        assert!(!sim.r[0].out);
+    }
+}
+
+#[test]
 fn runner_wins_a_tie_even_with_hips_short_of_first() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);
