@@ -18,14 +18,14 @@ use bb_game::running::Action;
 use bb_game::spec::GameSpec;
 use bb_league::exhibition::exhibition;
 use bb_math::Vec3;
-use bb_rules::{Event, Input, OutKind, PlayState, RulesState, step};
+use bb_rules::{Event, Input, OutKind, RulesState, step};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chances::{Act, BAG_TOUCH_M, Basis, DT, Hold, Played, Replay, Settled, View, Why};
+use chances::{Act, BAG_TOUCH_M, Basis, DT, Force, Hold, Played, Replay, Settled, View, Why};
 
 const POS: [&str; 10] = ["?", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"];
 /// A glove error up to this holds the ball, m (`live.rs`; private there, so repeated).
@@ -56,8 +56,8 @@ struct Ruled {
     t: f64,
     fact: Input,
     events: Vec<Event>,
-    /// The runner from first was still forced to second after this fact.
-    forced: bool,
+    /// Whether the runner from first was still forced to second after this fact.
+    force: Force,
 }
 
 /// Every fact of the pitch, judged again on a copy of the rules state before it. The force is
@@ -70,16 +70,15 @@ fn replay(before: &RulesState, pitch: &PitchStep) -> (Vec<Ruled>, Option<u16>, b
     for fact in &pitch.facts {
         let events = step(&mut st, fact);
         all.extend(events.iter().cloned());
-        let from_first = match &st.play {
-            PlayState::Live(lp) => lp.runners.iter().find(|r| r.start_base == 1),
-            _ => None,
-        };
-        runner = runner.or(from_first.map(|r| r.runner));
+        let from_first = chances::from_first(&st);
+        let t = time(fact).unwrap_or(0.0);
+        let force = Force::after(&st, fact, t);
+        runner = runner.or(from_first.map(|r| r.0));
         ruled.push(Ruled {
-            t: time(fact).unwrap_or(0.0),
+            t,
             fact: fact.clone(),
             events,
-            forced: from_first.is_some_and(|r| !r.out && r.forced_to == Some(2) && r.at < 2),
+            force,
         });
     }
     // The live play also samples each runner's path for the rules, which `facts` leaves out. The
@@ -338,8 +337,8 @@ impl Play<'_> {
         let took =
             |r: &&Ruled| matches!(r.fact, Input::GloveSecured { fielder, .. } if fielder == man);
         let forced_then = match receiver {
-            Some(_) => rest.iter().find(took).is_some_and(|r| r.forced),
-            None => self.ruled[f0].forced,
+            Some(_) => rest.iter().find(took).is_some_and(|r| r.force.on),
+            None => self.ruled[f0].force.on,
         };
         // The world's own extrapolation for a runner who was called out: his distance at his
         // top speed. He never gets there in the simulation.
@@ -404,7 +403,7 @@ impl Play<'_> {
             "runner": (self.names)(self.runner), "contact": contact,
             "fielded": fact_row(fielded, "approximated", "GloveSecured: a drawn glove error under 6 cm"),
             "released": fact_row(receiver.map(|_| t0), "approximated", "set-up clock; the ball starts at a formula point, not from a hand"),
-            "forceAtRelease": {"active": self.ruled[f0].forced, "basis": "rules", "from": "replayed rules state"},
+            "forceAtRelease": {"active": self.ruled[f0].force.on, "basis": "rules", "from": "replayed rules state"},
             "forceAtControl": control.map(|_| json!({"active": forced_then, "basis": "rules", "from": "replayed rules state after the fact"})),
             "ballNearestBag": pass.map(|p| json!({"t": p.0, "m": round(p.1), "z": round(p.2), "basis": "measured", "from": "simulated flight, sampled every 1/30 s; a catch can end it before the bag"})),
             "gloveTry": first_try.map(|c| json!({"t": c.t, "errorM": round(c.d), "bodyToBallM": round(c.horiz), "ball": point(c.ball), "ballVelocity": point(c.ball_v), "body": point(c.pos), "held": c.d <= POCKET_M, "basis": "approximated", "from": "body centre and a random glove error; no hand or glove"})),
@@ -466,7 +465,7 @@ fn read_play(p: &Play<'_>, tally: &mut Tally) {
         };
         throws += 1;
         if let Some((2, to, false)) = p.sent(t)
-            && r.forced
+            && r.force.on
         {
             let to = (by & !0x7f) | (to as u16 + 1);
             tally.rows.push(p.attempt(k, by, Some(to), throws));
@@ -488,7 +487,7 @@ fn read_play(p: &Play<'_>, tally: &mut Tally) {
     let touched = p.ruled[first..].iter().any(|r| {
         matches!(r.fact, Input::BaseTouched { agent, base: 2, holding_ball: true, .. } if agent == fielder)
     });
-    if throws == 0 && p.ruled[first].forced && (chose || touched) || own_out(p, first, fielder) {
+    if throws == 0 && p.ruled[first].force.on && (chose || touched) || own_out(p, first, fielder) {
         tally.rows.push(p.attempt(first, fielder, None, 0));
     }
 }
@@ -602,23 +601,18 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         } if agent == p.runner => Some(t),
         _ => None,
     });
-    let out = p.ruled.iter().find_map(|r| {
-        let his = |e: &Event| matches!(e, Event::RunnerOut { runner, .. } if *runner == p.runner);
-        r.events.iter().any(his).then_some(r.t)
-    });
-    let force_over = arrived.into_iter().chain(out).reduce(f64::min);
+    let force: Vec<Force> = p.ruled.iter().map(|r| r.force).collect();
     let released = stop.map(|k| rest[k].t);
     let hold = Hold {
         holder: fielder,
         runner: p.runner,
         gather: t,
-        forced: p.ruled[first].forced,
+        force: &force,
         own_second: out_by_him(2, Some(p.runner)),
         tagged,
         own_first: out_by_him(1, None),
         sent: released.map(|t| (t, p.sent(t).map_or(0, |s| s.0))),
         other_out,
-        force_over,
         second_taken: p.st.bases[1].is_some(),
         choices: p.choices,
     };
@@ -643,7 +637,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
             _ => {}
         }
     }
-    let until = force_over.unwrap_or(f64::INFINITY);
+    let until = chances::force_end(&force).unwrap_or(f64::INFINITY);
     let round = |x: f64| (x * 1e3).round() / 1e3;
     let since = |t: f64| round(t - c0);
     let call = p.pitch.calls.iter().find(|c| c.runner == p.runner);
@@ -769,7 +763,7 @@ fn show(p: &Play<'_>) -> String {
         p.pitch.outs_before
     );
     for r in p.ruled.iter().filter(|r| r.t >= c0) {
-        s += &format!("{:7.3}  forced {:5}  {:?}", r.t - c0, r.forced, r.fact);
+        s += &format!("{:7.3}  forced {:5}  {:?}", r.t - c0, r.force.on, r.fact);
         if let Input::GloveSecured { fielder, .. }
         | Input::BaseTouched {
             agent: fielder,
@@ -1223,7 +1217,7 @@ fn chance_tables(all: &[Chance]) {
                 );
             }
             println!(
-                "  the trace cannot say if the two-out choice did it: {}",
+                "  unresolved by this report if the two-out choice did it: {}",
                 n(Replay::Unknown)
             );
         }
@@ -1260,7 +1254,10 @@ fn chance_tables(all: &[Chance]) {
                 .iter()
                 .filter_map(|c| num(c, "cover", "canTake"))
                 .collect();
-            println!("    he can take a throw {}", spread(could));
+            println!(
+                "    he can take a throw before the force ends {}",
+                spread(could)
+            );
         }
     }
     near_and_far(&early, &line);
@@ -1287,7 +1284,7 @@ fn replays(all: &[Chance]) {
     }
     println!("\nThe live choice played again on every row of these tables: {rows:?}");
     println!(
-        "Rows that name a two-out choice. The rule, worked out without that name, gives the same base on {}, another on {}, and the trace cannot say on {}",
+        "Rows that name a two-out choice. The rule, worked out without that name, gives the same base on {}, another on {}, unresolved on {}",
         decided[0], decided[1], decided[2]
     );
 }
@@ -1308,7 +1305,7 @@ fn near_and_far(early: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
                 .iter()
                 .copied()
                 .filter(|c| c.who == 1 && c.near_chased == Some(true) && c.far_man == Some(far))
-                .filter(|c| !first_only || c.first_only && c.gather < 1.1)
+                .filter(|c| !first_only || c.first_only && chances::quick_gather(c.gather))
                 .collect();
             line(
                 if far {

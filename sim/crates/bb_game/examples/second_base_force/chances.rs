@@ -8,6 +8,7 @@ use bb_agents::throwing::ChoiceParams;
 use bb_game::live::{choice_trace, job_trace};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
+use bb_rules::{Input, PlayState, RulesState};
 
 /// The live play's own numbers, repeated to read its table (`live.rs` and `live/holder.rs`; they
 /// are private): the chance of an out below which he does not try, the time in hand a pitcher
@@ -32,6 +33,65 @@ pub const DT: f64 = 1.0 / 60.0;
 /// A man moves toward the bag from this speed, m/s (this report's own line).
 const MOVING_MPS: f64 = 0.5;
 
+/// A ball in hand before 1.1 s after contact. The game moves in ticks, and 66 of them make 1.1 s.
+/// The times are sums of ticks, so their difference can be a hair under 1.1. Hence the count.
+pub fn quick_gather(after_contact: f64) -> bool {
+    (after_contact / DT).round() < 66.0
+}
+
+/// The force on the runner from first after one fact, by the rules.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Force {
+    pub t: f64,
+    pub on: bool,
+    /// The fact is a runner's touch of a base. The live play moves the runners last on a tick,
+    /// after the man with the ball has tagged, touched a bag, chosen and let the ball go.
+    pub runner_moved: bool,
+}
+
+/// The runner who started on first, if he is still in the play, and whether he is forced.
+pub fn from_first(st: &RulesState) -> Option<(u16, bool)> {
+    let PlayState::Live(lp) = &st.play else {
+        return None;
+    };
+    let r = lp.runners.iter().find(|r| r.start_base == 1)?;
+    Some((r.runner, !r.out && r.forced_to == Some(2) && r.at < 2))
+}
+
+impl Force {
+    /// `st`: the rules state after `fact`. `t`: the time of the fact.
+    pub fn after(st: &RulesState, fact: &Input, t: f64) -> Force {
+        Force {
+            t,
+            on: from_first(st).is_some_and(|r| r.1),
+            runner_moved: matches!(
+                fact,
+                Input::BaseTouched {
+                    holding_ball: false,
+                    ..
+                }
+            ),
+        }
+    }
+}
+
+/// Whether the force was on when the man with the ball chose or threw on the tick of `t`. The
+/// facts are in the order in which the rules got them, also within a tick.
+pub fn force_on(facts: &[Force], t: f64) -> bool {
+    facts
+        .iter()
+        .take_while(|x| x.t < t - DT / 2.0 || x.t < t + DT / 2.0 && !x.runner_moved)
+        .last()
+        .is_some_and(|x| x.on)
+}
+
+/// When the force ended: the runner got to second, he was out, the batter was out behind him, or
+/// the play was over.
+pub fn force_end(facts: &[Force]) -> Option<f64> {
+    let on = facts.iter().position(|x| x.on)?;
+    facts[on..].iter().find(|x| !x.on).map(|x| x.t)
+}
+
 /// Whether he let the ball go for another base than second. A run there is no release, and a
 /// throw with no base on record is not counted.
 pub fn sent_elsewhere(sent: Option<(f64, u8)>) -> bool {
@@ -50,7 +110,7 @@ pub enum Act {
     TagRunner,
     ThrowFirst,
     CarryFirst,
-    /// A throw to second when the runner was there already, or was out.
+    /// A throw to second when the runner was there already, was out, or was forced no more.
     ThrowSecondAfter,
     /// A throw or a run to third or home.
     OtherBase,
@@ -90,7 +150,8 @@ pub enum Why {
 pub enum View {
     Chose,
     Rejected(Why),
-    /// The runner was at second already, or was out, when he committed.
+    /// The force had ended when he committed: the runner was at second or out, or the batter was
+    /// out behind him.
     ForceOver,
     /// His table at the commitment has no play on this runner at second.
     NotWeighed,
@@ -104,7 +165,8 @@ pub struct Hold<'a> {
     /// The runner from first.
     pub runner: u16,
     pub gather: f64,
-    pub forced: bool,
+    /// The force on that runner after each fact of the play, in order.
+    pub force: &'a [Force],
     /// Before he let the ball go: he made the force at second, tagged the runner from first, or
     /// put the batter out at first.
     pub own_second: bool,
@@ -112,8 +174,6 @@ pub struct Hold<'a> {
     pub own_first: bool,
     /// He put out another man.
     pub other_out: bool,
-    /// When the runner from first got to second or was out.
-    pub force_over: Option<f64>,
     /// When he let it go, and the base it was for.
     pub sent: Option<(f64, u8)>,
     /// A runner started on second.
@@ -155,7 +215,7 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     // A tag ends the choice about this runner, whatever he threw later.
     let sent = h.sent.map_or(f64::INFINITY, |s| s.0);
     let end = h.tagged.filter(|_| !h.own_second).unwrap_or(sent);
-    let over = |t: f64| h.force_over.is_some_and(|x| x <= t - DT / 2.0);
+    let over = |t: f64| !force_on(h.force, t);
     let rows = rows(h, end);
     let carried = |b: u8| {
         rows.iter()
@@ -163,7 +223,7 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
             .find(|c| c.action == "carry" && c.base == b)
     };
     let last_carry = rows.iter().rev().find(|c| c.action == "carry");
-    let act = if !h.forced {
+    let act = if over(h.gather) {
         Act::ForceGone
     } else if h.own_second {
         Act::CarrySecond
@@ -172,7 +232,9 @@ pub fn decide<'a>(h: &Hold<'a>) -> Decision<'a> {
     } else if h.own_first {
         Act::CarryFirst
     } else {
-        match (h.sent, last_carry.map(|c| c.base)) {
+        // A run to second after he put the batter out is a run to tag, not for the force.
+        let run = last_carry.filter(|c| !(c.base == 2 && h.other_out && over(c.t)));
+        match (h.sent, run.map(|c| c.base)) {
             (Some((t, 2)), _) if over(t) => Act::ThrowSecondAfter,
             (Some((_, 2)), _) => Act::ThrowSecond,
             (Some((_, 1)), _) => Act::ThrowFirst,
@@ -260,7 +322,8 @@ pub enum Settled {
     /// He settled as he set off with the ball, which writes no `decide` row. This is what the
     /// rule gives on that row, if he had settled nothing before.
     Inferred(u8),
-    /// A soft toss can change the sum, or a pitcher can have settled while he held the ball.
+    /// This report cannot resolve it. A soft toss can change the sum, a pitcher can have settled
+    /// while he held the ball, or the `decide` row names a play that is neither of the two forces.
     Unknown,
 }
 
@@ -567,7 +630,7 @@ pub struct Cover {
     pub best_mps: f64,
 }
 
-/// `until`: when the runner got to second or was out. What he does later is not his run to cover.
+/// `until`: when the force ended. What he does later is not his run to cover for it.
 /// The trace starts when the jobs are given, so `job_at` and `moved_at` cannot be before that.
 /// A tick records his place after his step, and the play uses that place one tick later. So
 /// `reach_at` and `touch_at` are one tick after the record, and only count if that is not after
@@ -628,7 +691,7 @@ pub struct MiddleMan {
 }
 
 /// The two middle infielders, the one who started nearer second first. `gather`: when the ball was
-/// gathered. `until`: when the runner got to second or was out.
+/// gathered. `until`: when the force ended.
 pub fn middle_men(ticks: &[job_trace::Tick], gather: f64, until: f64) -> Option<[MiddleMan; 2]> {
     let bag = base_pos(2);
     let gap = |p: Vec3| (p.x - bag.x).hypot(p.y - bag.y);

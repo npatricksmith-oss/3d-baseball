@@ -7,9 +7,12 @@ use bb_game::game::Game;
 use bb_game::live::choice_trace::{self, Choice, OptionEstimate};
 use bb_game::live::job_trace::{self, Tick};
 use bb_game::play::base_pos;
+use bb_game::running::Action;
 use bb_math::Vec3;
+use bb_rules::{Event, Input, PlayState, step};
 use chances::{
-    Act, BAG_TOUCH_M, Basis, DT, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, Replay, Settled, View, Why,
+    Act, BAG_TOUCH_M, Basis, DT, Force, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, Replay, Settled, View,
+    Why,
 };
 
 const SHORTSTOP: u16 = 0x86;
@@ -68,17 +71,29 @@ fn row(action: &'static str, base: u8, t: f64, options: Vec<OptionEstimate>) -> 
     }
 }
 
+const fn force(t: f64, on: bool, runner_moved: bool) -> Force {
+    Force {
+        t,
+        on,
+        runner_moved,
+    }
+}
+
+/// The force is on for the whole play, or from the start until a fact at 2.5 or 2.7 s.
+const ON: &[Force] = &[force(0.0, true, false)];
+const UNTIL_2_5: &[Force] = &[force(0.0, true, false), force(2.5, false, false)];
+const UNTIL_2_7: &[Force] = &[force(0.0, true, false), force(2.7, false, false)];
+
 fn hold(choices: &[Choice], sent: Option<(f64, u8)>) -> Hold<'_> {
     Hold {
         holder: choices.first().map_or(SHORTSTOP, |c| c.holder),
         runner: RUNNER,
         gather: GATHER,
-        forced: true,
+        force: ON,
         own_second: false,
         tagged: None,
         own_first: false,
         other_out: false,
-        force_over: None,
         sent,
         second_taken: false,
         choices,
@@ -112,7 +127,7 @@ fn what_he_did_with_the_ball() {
         (|h| h.own_second = true, Act::CarrySecond),
         (|h| h.tagged = Some(2.5), Act::TagRunner),
         (|h| h.own_first = true, Act::CarryFirst),
-        (|h| h.forced = false, Act::ForceGone),
+        (|h| h.force = &[], Act::ForceGone),
     ];
     for (change, act) in facts {
         let mut h = hold(&run, Some((2.8, 1)));
@@ -121,11 +136,175 @@ fn what_he_did_with_the_ball() {
     }
     // A throw to second when the force is over is no try for it. An out on another man is no hold.
     let mut h = hold(&second, Some((2.8, 2)));
-    h.force_over = Some(2.7);
+    h.force = UNTIL_2_7;
     assert_eq!(chances::decide(&h).act, Act::ThrowSecondAfter);
     let mut h = hold(&[], None);
     h.other_out = true;
     assert_eq!(chances::decide(&h).act, Act::OtherOut);
+}
+
+/// He tags the batter out and then throws. The runner from first is forced no more, so the throw
+/// is not for that force, whatever its base, and his table has no throw for it.
+#[test]
+fn a_batter_put_out_first_ends_the_force() {
+    for (base, act) in [(3, Act::OtherBase), (2, Act::ThrowSecondAfter)] {
+        let mut o = play(base, "throw", 0.98, 0.3);
+        (o.force, o.receiver) = (false, Some(0x84));
+        let c = [row("throw", base, 2.8, vec![o])];
+        let mut h = hold(&c, Some((2.8, base)));
+        (h.force, h.other_out) = (UNTIL_2_5, true);
+        let d = chances::decide(&h);
+        assert_eq!(d.act, act);
+        assert!(d.throw.is_none() && d.release_throw.is_none());
+        if base != 2 {
+            assert_eq!(d.view, View::ForceOver);
+        }
+    }
+    // A run to second after that is to tag the runner. It is no run for the force.
+    let mut o = play(2, "carry", 0.9, 0.3);
+    o.force = false;
+    let c = [row("carry", 2, 2.8, vec![o])];
+    let mut h = hold(&c, None);
+    (h.force, h.other_out) = (UNTIL_2_5, true);
+    assert_eq!(chances::decide(&h).act, Act::OtherOut);
+}
+
+/// Facts of one tick count in their order. The man with the ball tags, then chooses and throws,
+/// and the runners move last.
+#[test]
+fn the_force_follows_the_order_of_the_facts() {
+    let at = 2.5;
+    let tagged = [force(0.0, true, false), force(at, false, false)];
+    let arrived = [force(0.0, true, false), force(at, false, true)];
+    for (facts, same_tick) in [(tagged, false), (arrived, true)] {
+        assert!(chances::force_on(&facts, at - DT));
+        assert_eq!(chances::force_on(&facts, at), same_tick);
+        assert!(!chances::force_on(&facts, at + DT));
+        assert_eq!(chances::force_end(&facts), Some(at));
+        // A throw to second on that tick is a try for the force only if the force is still on.
+        let c = [row("throw", 2, at, vec![play(2, "throw", 0.99, 0.5)])];
+        let mut h = hold(&c, Some((at, 2)));
+        h.force = &facts;
+        let act = if same_tick {
+            Act::ThrowSecond
+        } else {
+            Act::ThrowSecondAfter
+        };
+        assert_eq!(chances::decide(&h).act, act);
+    }
+    // After the runner moved, a later fact of that tick does not change what he knew before.
+    let both = [arrived[0], arrived[1], force(at, false, false)];
+    assert!(chances::force_on(&both, at));
+    // It never was on, or it never ended.
+    assert_eq!(chances::force_end(&[force(0.0, false, false)]), None);
+    assert_eq!(chances::force_end(ON), None);
+    assert!(!chances::force_on(&[], at));
+}
+
+/// “Before 1.1 s” is fewer than 66 ticks, whatever the clock said at contact.
+#[test]
+fn a_quick_gather_is_counted_in_ticks() {
+    let mut under = 0;
+    for contact in [
+        0.0,
+        0.4,
+        0.455_894_531_063_628,
+        0.468_543_246_863_252_66,
+        0.5,
+    ] {
+        // The live play adds one tick at a time.
+        let after = |ticks: u32| (0..ticks).fold(contact, |t, _| t + DT) - contact;
+        assert!(chances::quick_gather(after(65)), "{contact}");
+        assert!(!chances::quick_gather(after(66)), "{contact}");
+        assert!(!chances::quick_gather(after(67)), "{contact}");
+        under += u32::from(after(66) < 1.1);
+    }
+    assert!(under > 0, "no contact time here puts 66 ticks under 1.1 s");
+}
+
+/// The force as the rules give it, in real games: it ends at the first of these facts, and not at
+/// another one. The runner gets to second, he is out, the batter is out, or the play is over. And
+/// a tag on the batter by the man who fielded the ball ends it on that fact.
+#[test]
+fn the_rules_end_the_force() {
+    let (mut by_batter, mut by_runner, mut tags) = (0, 0, 0);
+    for seed in 0..3 {
+        let mut g = Game::new(seed, false);
+        loop {
+            g.managers_call();
+            let mut st = g.st.clone();
+            // A throw over can change the runners, so each action starts from its own state.
+            let pitch = match g.step_action() {
+                Some(Action::Pitch(pitch)) => pitch,
+                Some(Action::ThrowOver(_)) => continue,
+                None => break,
+            };
+            let mut all: Vec<Force> = Vec::new();
+            let (mut ended, mut secured) = (None, false);
+            for fact in &pitch.facts {
+                let was = all.last().is_some_and(|x| x.on);
+                let events = step(&mut st, fact);
+                let t = all.len() as f64;
+                all.push(Force::after(&st, fact, t));
+                let PlayState::Live(lp) = &st.play else {
+                    ended = ended.or(was.then_some(t));
+                    continue;
+                };
+                let id = |base| lp.runners.iter().find(|r| r.start_base == base);
+                let (Some(batter), Some(runner)) = (id(0), id(1)) else {
+                    continue;
+                };
+                let (batter, runner) = (batter.runner, runner.runner);
+                let out = |who: u16| {
+                    let his =
+                        |e: &Event| matches!(e, Event::RunnerOut { runner, .. } if *runner == who);
+                    events.iter().any(his)
+                };
+                let there = matches!(*fact, Input::BaseTouched { agent, base: 2, holding_ball: false, .. } if agent == runner);
+                if was && ended.is_none() && (out(batter) || out(runner) || there) {
+                    ended = Some(t);
+                    by_batter += u32::from(out(batter));
+                    by_runner += u32::from(!out(batter));
+                }
+                // The same play, if the man who has just fielded it tags the batter next.
+                if let Input::GloveSecured {
+                    t: now, fielder, ..
+                } = *fact
+                    && !secured
+                {
+                    secured = true;
+                    if !all.last().is_some_and(|x| x.on) {
+                        continue;
+                    }
+                    let mut st = st.clone();
+                    let tag = Input::TagContact {
+                        t: now + 0.25,
+                        fielder,
+                        runner: batter,
+                        holding_ball: true,
+                    };
+                    let events = step(&mut st, &tag);
+                    assert!(events.iter().any(
+                        |e| matches!(e, Event::RunnerOut { runner, .. } if *runner == batter)
+                    ));
+                    let facts = [force(now, true, false), Force::after(&st, &tag, now + 0.25)];
+                    assert_eq!(chances::force_end(&facts), Some(now + 0.25));
+                    assert!(!chances::force_on(&facts, now + 0.25));
+                    tags += 1;
+                }
+            }
+            assert_eq!(
+                chances::force_end(&all),
+                ended,
+                "seed {seed}, pitch {}",
+                pitch.play + 1
+            );
+        }
+    }
+    assert!(
+        by_batter > 0 && by_runner > 0 && tags > 0,
+        "{by_batter} {by_runner} {tags}"
+    );
 }
 
 /// After a tag on the runner he can still throw to first. That table is not about second.
@@ -171,7 +350,7 @@ fn a_play_he_rejected_is_not_one_he_never_weighed() {
     let none = went_first(None);
     assert_eq!(view(&none), View::NotWeighed);
     let mut h = hold(&none, Some((2.8, 1)));
-    h.force_over = Some(2.5);
+    h.force = UNTIL_2_5;
     assert_eq!(chances::decide(&h).view, View::ForceOver);
     let mut tag = play(2, "throw", 0.9, 0.3);
     tag.force = false;

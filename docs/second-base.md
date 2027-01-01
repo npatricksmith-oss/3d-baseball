@@ -206,7 +206,7 @@ Then check full games:
 1. **A slide in which he tries to stay on the base.** To stay on is what he wants, not what must happen.
    - The decision to slide and the braking are inputs. The 1 m/s floor, the stop on the bag and the fixed 40 cm go.
    - He can stop short, miss the bag, go past it and come back. He can also brake on his feet.
-   - Measure each interval in which either shoe, flat or rolled, or a hand with its fingertips touches the bag, also between ticks. Join intervals that overlap. Then a change from foot to hand is one contact, and a gap is a gap.
+   - Measure each interval in which either shoe, flat or rolled, a shin, or a hand with its fingertips touches the bag, also between ticks. Join intervals that overlap. Then a change from foot to hand is one contact, and a gap is a gap.
    - Record the first arrival, each time he leaves and each time he touches again.
 2. **A clearance check that changes the motion.**
    - Carry the receiver's speed and his support foot on from the release of the throw.
@@ -228,10 +228,10 @@ The rules then decide. Possession with a shoe on the bag is a force. So is a [he
 
 | | Second | Third |
 | --- | --- | --- |
-| First plays | Two out, a runner on first only, shortstop to second baseman | From release: #1135's 25 throws by the shortstop and 21 by the pitcher, with the pull-off and the ball that the left fielder gets |
+| First plays | Two out, a runner on first only, shortstop to second baseman | From release: the 25 throws by the shortstop and 21 by the pitcher in #1135's official 600 games, with the pull-off and the ball that the left fielder gets |
 | Runner's line | From first | From second |
 | Receiver | Second baseman or shortstop, each with his own foot and side | Third baseman, often on the run to the bag |
-| If his shoe is off the bag | Plant or tag | Plant or tag. In #1135's eight failures his **body centre** was away from the bag. Nobody knows where his shoe was |
+| If his shoe is off the bag | Plant or tag | Plant or tag. #1135 has eight failures with his **body centre** away from the bag. Nobody knows where his shoe was. They come from a wider sample, of all infielders and of other games. Only one of the eight is in the 46 |
 | Next throw | To first, later | Across the infield, later |
 
 What happens on these plays today is an observation. It is not the result that the new play must give.
@@ -241,6 +241,7 @@ What happens on these plays today is an observation. It is not the result that t
 - a clean slide, a slide past the bag, a slide that stops short, and a runner who brakes on his feet
 - the fielder's foot lifts while the glove closes
 - the runner changes from foot to hand with no gap, and the same with a gap and a tag
+- the same change while a shin still touches the bag, so that the contact does not stop
 - the runner blocks the fielder's step
 - another runner is out just before, or just after, the contact
 - a runner who is out and keeps sliding
@@ -318,9 +319,11 @@ With two out, he takes second on 17.3% of balls. MLB does it on 19.9%. He goes t
 | --- | ---: | ---: |
 | Yes. A `decide` row in the trace names the settled base | 4 | 194 |
 | Yes, but inferred: no row names it | 0 | 0 |
-| Unknown: a soft toss can change the sum, or a pitcher can settle with no row | 11 in all | |
+| Unresolved by this report | 11 in all | |
 
-So the rule is behind most of the 236 plays where he takes second with two out. On the 194, his values alone would have sent him to another play. Average teams: 0 to first and 83 to second with a row, 3 to second inferred, 2 unknown.
+**Unresolved** means that this report cannot work it out, not that the game has no answer. A soft toss can change the sum. A pitcher can settle while he holds the ball, with no row. Or the `decide` row names a play that is neither of the two force outs, such as a throw to third. The report does not count such a play as a throw to second.
+
+So the rule is behind most of the 236 plays where he takes second with two out. On the 194, his values alone would have sent him to another play. Average teams: 0 to first and 83 to second with a row, 3 to second inferred, 2 unresolved.
 
 ### Who is late: the runner, the ball or the man who covers?
 
@@ -417,7 +420,7 @@ Three possible reasons:
 2. **The report misses late feeds: no.** A try counts from the release, if the force is on then. If the runner arrives while the ball is in the air, the try stays and is called late. That happened 15 times, all on throws from outfielders. One infield throw was released after the runner was there.
 3. **The runner's approximate arrival hides close finishes: not proven.** When an out is made, the game divides the distance left by his fixed top speed, and does not move him on. I can test that sum only on runners who did arrive. For the 33 who were safe after a throw, from 5 m out, the real time was 0.09 s longer (median, 0.04 to 0.17 s). If the others are like them, an out has a little more time to spare than the report says. But these 33 are not a fair sample, and **the 1,320 runners who were out have no finish to compare**. Their true time to spare is unknown. By the game's sum, only 6 of them had less than 0.1 s.
 
-The slide itself is not modelled, so a real late feed by inches cannot happen yet.
+**The slide today.** The game does have a slide: he leaves his feet, brakes, and his lead foot counts as 40 cm ahead of his body point. So a runner can beat a throw. But nobody measures a shoe or a hand on the bag. A finish that close rests on the 40 cm, not on a contact.
 
 ### Example plays for the decision
 
