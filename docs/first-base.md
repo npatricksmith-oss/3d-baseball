@@ -187,9 +187,51 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 **Run through the play.** [The running references](../threejs/MOTION-REFERENCES.md#through-first-and-round-a-base-246) show runners still moving past first even on clear outs. On a routine throw the receiver sets up toward the fair edge of first to leave a lane. A high throw may require him to stay put for a jump. A throw across the runner’s path can still pull him into the lane. When the runner sees the fielder covering inside, he allows time to react, then can move his line up to 17.61 cm toward the foul edge [E]. A late look allows a smaller adjustment. The route charges him for the extra distance and limits his sideways acceleration. After a measured out the batter keeps his speed and stride in Rust. With time to react he eases toward a jog and bears toward foul ground. Past first he slows at the existing overrun rate. After reacting, the receiver can step away while carrying the ball. The two players finish on the same pitch clock even on the third out. The regular actor tracks and both viewers use that motion. A later shoe contact is visible as **Runner shoe on**. It cannot add a rules touch, change the inning or make the batter safe. Close plays may still put the players through one another. There is no live collision response yet.
 
+#### Seven throws before and after
+
+[Watch at quarter speed](media/motion/1133-first-base-comparison.mp4). The top view shows `4c9c1deb`, the bottom `6338e1e7`. Both use the regular Three.js viewer. The pictures follow the same pitch clock, with pauses at the labelled instants. In the first example, the upper picture holds the last frame once its recording ends at 4.778079 s. The incoming ball matched in all 846 shared flight samples across these seven throws. The two views agreed with Rust within 0.0001 mm on 5,265 measured distances. None of the 583 consecutive pairs of planted sole positions in the selected windows moved. Times below use the pitch clock, and pitch numbers start at one.
+
+| Video | Exhibition | What to watch |
+| --- | --- | --- |
+| 0:00 and 0:03.6 | 1, top 7, pitch 157 | Control changes by just 19 microseconds, from 4.026422 to 4.026441 s. The return to first is 196 ms quicker (4.457321 → 4.261412 s). The old track leaves the runner’s hips 3.05 m short. Now the runner touches at 4.794746 s and continues past the bag. |
+| 0:08.1 | 66, bottom 8, pitch 239 | A rim strike becomes a pocket catch. He controls the throw with a shoe on first at 3.864729 s. |
+| 0:11.7 | 0, bottom 6, pitch 185 | Both jump to catch a throw 2.53 m high. The return to first is 33 ms later (4.300009 → 4.333342 s). Both beat the runner. |
+| 0:15.9 | 6, bottom 9, pitch 239 | Both see the bounce at 4.208599 s. Control comes at 4.336519 and 4.336746 s. The held touch moves from 5.068507 to 4.751841 s. With the runner at 5.035174 s, a return 33 ms late becomes an out by 283 ms. |
+| 0:27.9 | 1, bottom 2, pitch 47 | Watch the elbow during the approach and the catch. Control comes 2.84 ms sooner, at 4.221752 s. |
+| 0:32.4 | 66, bottom 4, pitch 131 | Both catch a wide feed off the bag. The held touch moves from 4.720794 to 4.667359 s. The runner’s shoe touches at 4.750692 s. At 4.837 s the two players’ hip surfaces overlap by 9 cm. |
+| 0:41.4 | 0, top 2, pitch 28 | An out is lost. Earlier, the ball entered the pocket at 4.497624 s and the tag came at 4.562573 s. Now it bounces at 4.507145 s and hits the right cleat at 4.526005 s. The runner is safe. The players pass through one another. |
+
+**Where the glove arm goes.** On the low throw in game 1 at 4.207928 s, comparing `5bf2e066` with `6338e1e7` isolates the elbow change. The elbow moves 25.65 cm while the pocket stays in place. An 84.3 mm intersection with the shin becomes a 30.4 mm gap. On both this play and the hop in game 6, checks about 1 ms apart found space between the forearm and legs throughout the 25 ms of glove closure. Both still show intersections during the approach and recovery. For instance, on the hop, the overlap is about 123 mm at 4.027 s. The 60 Hz samples alone miss that depth. A few clear frames around the catch do not prove a clear path.
+
+#### Exhibition results at `6338e1e7`
+
+These 24 full games use rosters, including substitutes, on exhibition seeds 0–23. They are separate from the [two sets of 300 games with average fielders](calibration/2027-01-01-first-base-receiving.md). Out of 388 throws to first, 115 had other runners, 26 were subsequent throws and 14 went to another covering player. That leaves 233 physical races. The receiver was moving at release on 191. Neither the launcher's rules nor the saved-game path has switched to this mode.
+
+| Measure | Starting point `4c9c1deb` | New stance `5bf2e066` | Elbow change `6338e1e7` |
+| --- | ---: | ---: | ---: |
+| Outs | 214/231 | 216/233 | 214/233 |
+| Direct control | 218 | 220 | 218 |
+| On first at control | 181 | 172 | 171 |
+| Safe after direct control | 6 | 5 | 5 |
+| Direct catches on a hop | 8/10 | 10/13 | 10/13 |
+| Outs on a hop | 5/10 | 6/13 | 6/13 |
+| Retired runners finishing past first | 0/214 | 216/216 | 214/214 |
+| Torso overlap during the race | 6/231 | 5/233 | 5/233 |
+| Glove forearm through own leg | 30/231 | 27/233 | 24/233 |
+
+**The benefit and cost of moving the elbow.** All 233 races in the last two columns match by game, pitch, receiver and release. On each regular tick from release through control, or through first impact or a miss without control, compare the gloved forearm with both thighs and shins. Measure the closest distance between the axes and subtract both radii. A negative value indicates intersection. Overlap dropped from 470 of 14,881 ticks to 172 of 14,878. On hops the count went from 279 to 100 ticks. The number of plays with over 5 cm of penetration fell from 19 to 13. Depth increased on three plays.
+
+Two outs were lost in these exhibitions and none gained by the elbow change. Both were low balls in the air. In game 7, pitch 181, a shin deflected the ball at 3.708256 s and it went out of play. The previous motion got control at 3.722850 s. In game 10, pitch 292, the rim struck the ball at 4.703284 s. Previously the force came at 4.731524 s. Reduced overlap on a pick can expose a miss.
+
+**Running through first.** All 214 retired runners passed first and stopped, including 51 third outs and two tags. The median speed at the first tick past the bag was 6.99 m/s. They stopped a median of 5.77 m beyond first (range 1.45–9.59 m). In 189 cases a cleat touched the bag later. A retired runner can pass the bag without touching it.
+
+**Remaining collisions.** The torso row above covers the time from release to the deciding touch. Separately, after the out, [checking all 13 parts of each player](#runner-and-fielder-clearance-at-09c49e40) found overlap on 34 of 214 plays, including ten between torsos. Of the 20 who passed first within a quarter second of the out, 14 had overlap. Additional 0.2 ms probes around seven gaps below 4 cm found no further cases. This is a lower bound. The old track often stopped early, so a raw before-and-after count after the out would be misleading. In game 66, pitch 67 the same [measured torso overlap](#runner-and-fielder-clearance-at-09c49e40) persists in both Rust and the rendered triangles.
+
+**Recording and playback.** All 24 games matched with recording enabled and disabled. No poses were missing from 732,992 ticks across 2,161 plays with bodies. The reported throws had no rules warnings. The two viewers agreed on 2,596 events in 233 races. The playback checks covered 18,174 body surfaces, 98,775 distances, 17,949 free-ball samples and 4,597 interpolated frames. All 17,071 touching and 352,185 clear shoe measurements agreed with Rust within 0.0001 mm. The eight default game digests and the entire seed 0 default replay matched `4c9c1deb` byte for byte.
+
 #### Four throws before and after
 
-[Watch the 26-second comparison](media/motion/1133-first-base-comparison.mp4). The regular Three.js viewer shows `4c9c1deb` above `09c49e40` at quarter speed with labelled pauses. The opening Broadcast camera chooses its own framing in each game. Use the later paired views for distances. The same 505 shared flight samples match across the four throws up to the earlier impact. Pitch numbers are one-based.
+[Watch the 26-second comparison](https://github.com/npatricksmith-oss/3d-baseball/blob/635706735e7d80601ea41bb956c2faca2538de2a/docs/media/motion/1133-first-base-comparison.mp4). The regular Three.js viewer shows `4c9c1deb` above `09c49e40` at quarter speed with labelled pauses. The opening Broadcast camera chooses its own framing in each game. Use the later paired views for distances. The same 505 shared flight samples match across the four throws up to the earlier impact. Pitch numbers are one-based.
 
 | Video | Exhibition | What to watch |
 | --- | --- | --- |
@@ -209,6 +251,18 @@ The [roster conversion](../sim/crates/bb_league/src/game_spec.rs) supplies speed
 For a first baseman standing behind the throw with no sideways reach, the per-axis glove-placement standard deviation is 16.4 mm at Hands 30, 14.6 mm at 50 and 13.0 mm at 70. These are the model parameters, computed from the 16.5 mm baseline, the [hands scale](../sim/crates/bb_agents/src/throwing.rs) and the [mitt factor](../sim/crates/bb_game/src/live/bag_throw.rs). They describe the spread of errors. A player can accurately reach for the wrong place. No rating decides whether the ball enters the glove. All players need the same 25 ms for control in this version.
 
 The 600-game comparison uses average fielders. The exhibitions use roster attributes. To isolate Hands, run the [paired pitch example](../sim/crates/bb_game/examples/first_base_hands.rs) from `sim/` with `cargo run --release --locked -p bb_game --example first_base_hands -- 60`. Each grade-50 pitch that produces a physical race is replayed from the same pre-pitch game state at Hands 30 and 70. The three trials use the same fielders, with only the first basemen’s Hands grade changed. Only the original game advances. The example checks the two player profiles and every flight sample before the earliest impact or miss. It reports the distance between the actual pockets of the two extreme grades at that common instant, plus direct control and the eventual out at first for each grade. Missing attempts, mismatched flights and absent poses count as exclusions. This study includes all throwing positions.
+
+**Same pitch, different Hands at `6338e1e7`.** Across 60 games (average fielders, seeds 0–59), all 566 attempts matched, with none excluded. These are the same opportunities in each column.
+
+| Measure | Hands 30 | Hands 50 | Hands 70 |
+| --- | ---: | ---: | ---: |
+| Direct catches | 548 | 550 | 552 |
+| Outs at first | 540 | 541 | 543 |
+
+The median pocket separation between 30 and 70 at the first impact or miss was 4.10 mm. Four misses became catches. Three changed the out. In the fourth, game 49 pitch 82, the defense also got an out after the miss. This is evidence that the rating changes real attempts. With four catches separating the two extremes, it tells us little about the right size of the effect. The previous build, `5bf2e066`, had 568 matched attempts and two catches separating the extremes.
+
+- In game 30, pitch 32, the pockets were 7.35 mm apart. The ball hit the forearm at grade 30, just cleared it at 50 and entered the pocket at both 50 and 70. The arm intersects the torso during the approach.
+- In game 24, pitch 203, the ball struck the thigh at 30 and the rim at 50. At 70 it entered the pocket at 4.391752 s and control came at 4.416752 s. A small change in aim sent the elbow along a different path. The gap between pockets at 30 and 70 grew from 5.58 mm at 4.334 s to 142.05 mm by the first impact. The discrete elbow choices can amplify small differences in aim. This is the largest gap in this sample. The arm clips a leg on approach and the players still intersect in two of the three attempts.
 
 #### How the body fits the recording
 
