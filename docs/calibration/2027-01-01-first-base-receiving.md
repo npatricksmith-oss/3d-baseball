@@ -2,6 +2,76 @@
 
 The question is how often a throw becomes an out, including when a runner beats a clean catch. No out rate or throw class goes into a player's decisions. The game records the movement first. A separate report compares the results.
 
+## Four builds on the same 600 starting seeds
+
+**The defense made 4,606 outs on 4,927 throws (93.48%) at `6338e1e7`.** The starting point (`4c9c1deb`) reproduced 4,565 on 4,902 (93.13%). High and wide throws improved. Low throws and scoops got worse. The two 300-game sets went from 2,250/2,413 to 2,272/2,429 and from 2,315/2,489 to 2,334/2,498. These are full games, so the later throws can differ.
+
+The new build recorded 5,776 attempts. Excluding 803 from other positions and 46 outside the comparison leaves 4,927. The [sample and definitions](#sample) apply to every column. A fresh download of the 263 Savant reports moved one out from high to on target compared with the earlier table. The total stayed the same.
+
+| Throw | Starting point | First revision | New stance | Elbow change | MLB 2024 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 4,565/4,902 (93.13%) | 4,514/4,879 (92.52%) | 4,640/4,909 (94.52%) | 4,606/4,927 (93.48%) | 15,725/16,626 (94.58%) |
+| On Target | 4,127/4,272 (96.61%) | 4,094/4,233 (96.72%) | 4,168/4,270 (97.61%) | 4,135/4,279 (96.63%) | 13,308/13,551 (98.21%) |
+| Low | 69/89 (77.53%) | 71/95 (74.74%) | 69/89 (77.53%) | 65/89 (73.03%) | 417/479 (87.06%) |
+| High | 224/290 (77.24%) | 217/297 (73.06%) | 249/301 (82.72%) | 256/310 (82.58%) | 764/848 (90.09%) |
+| Wide | 84/144 (58.33%) | 68/142 (47.89%) | 87/138 (63.04%) | 89/137 (64.96%) | 719/909 (79.10%) |
+| Scoop | 42/57 (73.68%) | 44/62 (70.97%) | 47/61 (77.05%) | 41/60 (68.33%) | 226/350 (64.57%) |
+| Bounce | 19/50 (38.00%) | 20/50 (40.00%) | 20/50 (40.00%) | 20/52 (38.46%) | 291/489 (59.51%) |
+| Beyond | 6/50 (12.00%) | 4/53 (7.55%) | 5/47 (10.64%) | 5/46 (10.87%) | — |
+
+The first revision (`09c49e40`) introduced the approach to a hop, a return with either foot, a fair-side stance and motion through first. It lost 79 outs and gained 53 on 4,349 matching throws. Stepping toward the infield on every throw could leave too little time for a lateral correction or a jump.
+
+The second revision (`5bf2e066`) lets him commit to a sideways step, reverse a supported shuffle on a new read and set his feet before jumping. It also opens a lane for a low pick by turning the free foot. The overall out rate reached 94.52%. Matching the starting build on 4,473 throws, he gained 87 outs and lost 27. But the forearm could still pass through a leg to reach a low ball. The third revision (`6338e1e7`) changes how he positions the elbow. All three revisions keep the pocket dimensions and 25 ms closure time unchanged. No out rate or throw class enters the player’s decisions.
+
+### Where the ball and feet were
+
+Counts below follow the four game columns above, from left to right. The denominator for each count is the number of throws in that column’s out rate. A catch can leave both feet off the bag, or the runner can arrive during closure. A missed catch can still lead to a recovered out.
+
+| Throw | Direct control | Foot on first at control |
+| --- | ---: | ---: |
+| All | 4,678 → 4,622 → 4,736 → 4,690 | 4,006 → 3,780 → 3,901 → 3,878 |
+| On Target | 4,156 → 4,119 → 4,189 → 4,154 | 3,720 → 3,501 → 3,602 → 3,579 |
+| Low | 75 → 77 → 75 → 67 | 48 → 46 → 44 → 39 |
+| High | 229 → 225 → 255 → 262 | 191 → 183 → 202 → 208 |
+| Wide | 130 → 111 → 127 → 126 | 2 → 2 → 3 → 3 |
+| Scoop | 54 → 57 → 60 → 50 | 28 → 33 → 31 → 28 |
+| Bounce | 34 → 33 → 30 → 31 | 17 → 15 → 19 → 21 |
+| Beyond | 21 → 23 → 21 → 21 | 0 → 0 → 0 → 0 |
+
+### Compare similar throws
+
+The two game sets use the same starting seeds. Once an out changes, later pitches and whole innings can change. To isolate similar opportunities, join the CSV rows on seed, pitch, fielding position of the thrower, class, height and signed lateral miss at the report’s precision. This does not guarantee identical flights. Each cell gives gains / losses on matching rows, including changes after a miss. The [seven filmed examples](../first-base.md#seven-throws-before-and-after) check the actual incoming flight separately.
+
+| Starting point to elbow change | Matched | Outs | Direct control | On first at control |
+| --- | ---: | ---: | ---: | ---: |
+| All | 4,355 | 79 / 68 | 66 / 76 | 182 / 318 |
+| On Target | 3,807 | 51 / 51 | 45 / 52 | 164 / 295 |
+| Low | 78 | 5 / 8 | 4 / 13 | 4 / 12 |
+| High | 259 | 12 / 0 | 15 / 1 | 7 / 7 |
+| Wide | 122 | 9 / 4 | 2 / 3 | 2 / 2 |
+| Scoop | 49 | 1 / 4 | 0 / 5 | 3 / 2 |
+| Bounce | 40 | 1 / 1 | 0 / 2 | 2 / 0 |
+
+| Stance to elbow change alone | Matched | Outs | Direct control | On first at control |
+| --- | ---: | ---: | ---: | ---: |
+| All | 4,728 | 4 / 47 | 1 / 57 | 1 / 33 |
+| On Target | 4,115 | 1 / 34 | 0 / 40 | 0 / 24 |
+| Low | 87 | 3 / 7 | 1 / 9 | 1 / 7 |
+| High | 292 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Wide | 129 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Scoop | 57 | 0 / 5 | 0 / 7 | 0 / 2 |
+| Bounce | 48 | 0 / 1 | 0 / 1 | 0 / 0 |
+
+**Recovery.** Among 562 matching throws caught off the bag in the starting build and caught again in the last build, outs rose from 475 to 495. On the 456 with a held touch in both, the median change in time from control to the touch was 32 ms earlier. For wide throws those numbers were 69 to 76 outs on 109 catches and 45 ms earlier on 60 returns. This comparison includes times of zero when the new stance kept a foot on first.
+
+**Where the other runners beat him.** Of 4,690 direct catches (95.19%), 109 still left the runner safe, down from 141. The runner got there by pocket entry 26 times, during closure 15 times, under 0.2 s after control 42 times and at least 0.2 s later 26 times. That last count fell from 45 to 26 overall and from 25 to 17 on wide throws. The defense also made 25 outs after misses, down from 28. The count checks out as 4,690 − 109 + 25 = 4,606.
+
+**The cost of avoiding the knees.** On 4,728 matching throws, the elbow change alone lost 57 direct catches and gained one. Of the 57, 27 struck the rim, 19 struck the receiver and 11 missed. Forty were classified on target. Those 40 crossed the reporting circle at a median height of 69 cm and could still descend before reaching the glove. On 22 of the 27 rim strikes, the rim met the ball before the old pocket entry. Look at the path into the catch as well as the final reach. In [24 separate games with rosters](../first-base.md#exhibition-results-at-6338e1e7), actual forearm and leg overlap fell from 470 to 172 sampled instants. The higher out rate in the stance column came with more arm and leg intersections.
+
+**Slower elbow adjustment, tested separately.** In a diagnostic replay, keep the 233 recorded stances and reads from `5bf2e066` through control, impact or miss. Rebuild the arm at each tick, using the previous observation’s face and the recorded steering target. At 300°/s maximum change to the desired elbow swivel, the pocket differed by over 1 cm from the original stance build on 40 samples instead of 267, but forearm and leg overlap rose from 174 to 251 of 14,881 samples. At 540°/s those counts were 73 and 189. Favoring the previous elbow angle could reduce the count to 170 but increased the sum of penetration depths. These fixed paths stop at the old times, so the 174 differs from 172 in the full games. No settings from these experiments went into the game. A better approach needs to leave room for the forearm during the descent and keep the glove facing the throw.
+
+**Different throw mix.** Weighting the six MLB rates by the game’s throw counts gives 96.15%. Weighting the game’s rates by MLB counts gives 91.20%, up from 90.77% at the starting point. Neither calculation controls for runner arrival times. The overall gap of 1.10 percentage points understates the difficulty on some throws.
+
 ## Results at `5e8ae93b`
 
 The defense got **4,565 outs on 4,902 throws (93.13%)**. MLB got **15,725 on 16,626 (94.58%)**. The gap is about 1.5 percentage points. The first baseman caught 4,678 directly, but 141 runners still beat the play. The defense recovered 28 outs after misses.
@@ -71,6 +141,35 @@ do
 done
 python3 analysis/statcast/throws_to_first.py 2024 --cache "$work/savant" \
   --physical "$work/0.csv" "$work/1000.csv"
+```
+
+For a paired comparison, save both sets in a different directory for each build. The following uses the Python standard library. Give it the two directories in order.
+
+```sh
+python3 - "$before" "$after" <<'PYTHON'
+import csv, pathlib, sys
+
+def throws(folder):
+    result = {}
+    for name in ("0.csv", "1000.csv"):
+        with (pathlib.Path(folder) / name).open() as f:
+            for r in csv.DictReader(f):
+                if r["pos"] in ("4", "5", "6") and r["kind"] != "Beyond":
+                    key = tuple(r[k] for k in ("seed", "play", "pos", "kind", "z", "wide"))
+                    assert key not in result
+                    result[key] = r
+    return result
+
+a, b = map(throws, sys.argv[1:])
+both = a.keys() & b.keys()
+for kind in ["All"] + sorted({key[3] for key in both}):
+    pairs = [(a[k], b[k]) for k in both if kind == "All" or k[3] == kind]
+    print(kind, len(pairs), "matched")
+    for field in ("out", "control", "on_at_control"):
+        gains = sum(x[field] < y[field] for x, y in pairs)
+        losses = sum(x[field] > y[field] for x, y in pairs)
+        print(field, gains, "gained", losses, "lost")
+PYTHON
 ```
 
 The [metrics ledger](../metrics-ledger.md#3-the-rows) tracks scoring in these games. The [replay check](../first-base.md#three-plays-to-watch) uses separate exhibitions with rosters. Do not add those throws to the 600-game comparison.

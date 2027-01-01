@@ -29,6 +29,8 @@ Numbers are only comparable within one seed set and game count. The standard set
 
 ## 1. Where the numbers stand
 
+**2027-01-01, optional first-base receiving (PR #1133, `6338e1e7`).** From `4c9c1deb`, runs per team-game 4.47 → 4.39 [4.57 → 4.57], reached on balls in play (%) 33.2 → 32.9 [33.1 → 33.1], ground-ball hits .252 → .251 [.249 → .249], throws out of play per game .043 → .050 [.057 → .070]. [Comparable throws to first](calibration/2027-01-01-first-base-receiving.md) went from 93.13% outs to 93.48%. No rules warnings in either final set. Default play is unchanged.
+
 **2026-12-31, opt-in physical races at first (PR #1133, `ea48ff74`).** The standard game keeps the previous defaults. With `--physical-first-base` enabled, runs per team-game 4.38 → 5.12 [4.38 → 5.05], reached on balls in play (%) 32.4 → 37.7 [32.0 → 37.1], ground-ball hits 0.247 → 0.264 [0.240 → 0.259], throws out of play per game 0.040 → 0.360 [0.033 → 0.350]. One outfield play timed out in the second set. See the [physical attempts](first-base.md#2-let-the-attempt-change-the-game) and the full row below.
 
 **2026-12-28, flies are caught over the cap (PR #1067, `5534d00`, #1049).** [Note](calibration/2026-12-28-fly-above-the-eyes.md). Runs per team-game 4.38 → 4.38 [4.39 → 4.38], K 19.8% [19.4%], BB 9.9% [9.8%], HR/PA 2.57% [2.54%], reached on BIP 32.4% [32.1% → 32.0%], GB hit .247 [.240] (MLB .242), LD hit .651 [.668], FB hit .104 [.102] (MLB .129), PU hit .002 [.001], PA/team-game 39.0 [38.7], pitches/game 280 [278]. Nothing moves beyond chance. No rules warnings. See §3.
@@ -421,6 +423,30 @@ Runs per team-game. A break in the table means the sample changed and the next n
 The "5.48" at the top of the last block is a coincidence of two samples: the dive-fix review's 3 × 200-game endpoint was 5.4783 and the 300-game seeds 0–299 figure before A5 was also 5.48. Nobody reconciled them.
 
 ## 3. The rows
+
+### 2027-01-01 (receiving, recovery and running through first, PR #1133)
+
+Both standard 300-game sets with `--physical-first-base`. Each cell goes from the starting point (`4c9c1deb`) to the new hop read, return and run through first (`09c49e40`), then the stance for wide, high and low balls (`5bf2e066`), then the elbow path around the knees (`6338e1e7`). See the [throw counts, matching method and timing](calibration/2027-01-01-first-base-receiving.md).
+
+| Measure | Seed 0 | Seed 1000 |
+| --- | ---: | ---: |
+| Runs per team-game | 4.47 → 4.46 → 4.38 → 4.39 | 4.57 → 4.53 → 4.48 → 4.57 |
+| K% | 19.8 → 19.8 → 19.9 → 19.9 | 19.5 → 19.6 → 19.6 → 19.6 |
+| BB% | 10.0 → 10.0 → 9.9 → 9.9 | 9.8 → 9.8 → 9.7 → 9.7 |
+| HR/PA (%) | 2.65 → 2.66 → 2.62 → 2.62 | 2.60 → 2.57 → 2.54 → 2.56 |
+| Reached on BIP (%) | 33.2 → 33.1 → 32.8 → 32.9 | 33.1 → 33.3 → 32.9 → 33.1 |
+| GB hit | 0.252 → 0.250 → 0.249 → 0.251 | 0.249 → 0.246 → 0.248 → 0.249 |
+| LD hit | 0.652 → 0.649 → 0.650 → 0.649 | 0.669 → 0.669 → 0.668 → 0.670 |
+| FB hit | 0.102 → 0.104 → 0.103 → 0.103 | 0.104 → 0.106 → 0.104 → 0.101 |
+| PU hit | 0.002 → 0.002 → 0.002 → 0.002 | 0.001 → 0.002 → 0.001 → 0.001 |
+| PA per team-game | 39.3 → 39.2 → 39.2 → 39.1 | 39.1 → 39.0 → 39.1 → 39.1 |
+| Pitches per game | 283 → 282 → 282 → 282 | 281 → 281 → 281 → 281 |
+| Throws out of play per game | 0.043 → 0.063 → 0.040 → 0.050 | 0.057 → 0.080 → 0.050 → 0.070 |
+| Rules warnings | 0 → 0 → 0 → 0 | 1 → 0 → 0 → 0 |
+
+Outs on comparable throws went from 4,565/4,902 to 4,514/4,879, then 4,640/4,909 and finally 4,606/4,927. On 4,355 matching throws between the first and last builds, the defense gained 79 outs and lost 68. On wide catches made off the bag in the first build and caught again in the last, outs rose from 69 to 76 in 109 chances. High throws gained 12 outs and lost none on 259 matches. Low throws and scoops together gained six outs and lost 12. The elbow change reduced the forearm going through the leg in the separate exhibition sample, but cost catches even on throws classed as on target. Changed outs and misses can change later innings. The scoring and out-of-play differences are not fully explained.
+
+The starting build had the previously reported `two_runners_on_base` warning on a bunt in set 1000. Its absence in later games does not establish a fix. Eight default digests and the entire 21,605,220-byte default game replay for seed 0 matched the starting build at every revision.
 
 ### 2027-01-01 (planting after a wide catch, PR #1133)
 
@@ -2521,6 +2547,8 @@ Runs per game were not printed until late in the day; the early rows have PA per
 | 10-31 | Steppable `Game` | `724469e` | Digests identical, seeds 1, 2, 3, 42 |
 
 ## 4. Hidden factors found so far
+
+**2027-01-01, first baseman’s arm and support foot (#1133).** Two elbow positions can reach the same pocket but lead to different paths during a catch. A small aim change can send the elbow around the other side of a knee. Of 57 direct catches lost on matching throws after changing the elbow path, 27 became rim strikes, 19 hit the receiver and 11 missed. Check both the moving arm and glove facing. Separately, a supported stop could leave a tiny velocity from rounding and prevent a jump. The stationary check now tolerates less than 1e-10 m/s. A 1 mm/s shuffle still prevents a jump.
 
 **2026-12-31, first-base coverage (#1133).** The earlier reach and bag checks could end a play before the moving glove got to the ball. The change in throws going out of play is much larger than the change in ground-ball hit rate suggests. In the exhibition sample, five of seven two-base awards after a failed attempt followed a strike on the first baseman's body. Check the incoming line and the movement of the surface struck, then follow the loose ball to the wall.
 
