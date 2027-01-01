@@ -99,6 +99,21 @@ impl Pair {
         }
     }
 
+    // He chose to go on only at first. Use the same open-field
+    // turn as a runner who changes his mind after overrunning
+    // the bag. Preserve the actual position, heading and speed.
+    pub(in crate::live) fn carry_into_turn(&self, runner: &mut Runner) {
+        let from = self.track.origin + self.lane_offset(BASE_L);
+        let direction = self.track.last.map_or(BAG_AXIS, |f| {
+            if f.runner_velocity.dot(BAG_AXIS) > 0. {
+                f.runner_velocity.normalized()
+            } else {
+                BAG_AXIS
+            }
+        });
+        runner.off_line = Some((from, direction * runner.v));
+    }
+
     pub(super) fn stride_target(&self, root: Vec3) -> Vec3 {
         let lane = self.lane.filter(|p| BASE_L + root.dot(BAG_AXIS) >= p.from);
         BAG_AXIS.cross(Vec3::Z) * lane.map_or(0.11, |p| p.width.max(0.11))
@@ -232,7 +247,14 @@ impl Finish {
     // In the footage for #246 every visible runner went through or just
     // past the bag. With time to react to the play he can ease to a jog
     // and give the holder room. Use only the preceding tick's positions.
-    pub(super) fn step(&mut self, last: &Frame, r: &Runner, dt: f64, path: Option<Lane>) -> Vec3 {
+    pub(super) fn step(
+        &mut self,
+        last: &Frame,
+        r: &Runner,
+        dt: f64,
+        path: Option<Lane>,
+        hit: Vec3,
+    ) -> Vec3 {
         let foul = BAG_AXIS.cross(Vec3::Z);
         let left = -last.runner_root.dot(BAG_AXIS);
         let speed = self.speed;
@@ -261,7 +283,6 @@ impl Finish {
         let direction = BAG_AXIS * m::cos(angle) + foul * m::sin(angle);
         // Only an actual collision can change velocity beyond what the
         // legs supply. Add it at the start of the step to both roots.
-        let hit = contact::impulse(last, self.players);
         if hit == Vec3::ZERO {
             return last.runner_root + direction * distance;
         }
@@ -484,6 +505,10 @@ mod tests {
         let (mut run, f) = encounter(0.25, 0.);
         let hit = contact::impulse(&f, run.players);
         assert!(hit.dot(BAG_AXIS) < 0.);
+        let mut between_steps = f;
+        between_steps.receiver.left.planted = false;
+        between_steps.receiver.right.planted = false;
+        assert_eq!(contact::impulse(&between_steps, run.players), hit);
         let [r, c] = run.players;
         let dv = hit / r.mass;
         let push = -hit / c.mass;

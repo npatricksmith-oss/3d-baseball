@@ -61,6 +61,42 @@ fn tick(sim: &mut Sim<'_>, a: Frame, dt: f64, setup: impl FnOnce(&mut Frame)) ->
 }
 
 #[test]
+fn a_late_decision_to_take_second_carries_the_sprint_through_first() {
+    let fx = fixture(&[]);
+    let inp = input(&fx, vec![d24_batter(&fx)]);
+    for speed in [6.5, 8., 9.5] {
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        receive(&mut sim, 0.);
+        let mut runner = sim.r[0].clone();
+        runner.s = BASE_L;
+        runner.last_base = 1;
+        runner.goal = 2;
+        runner.v = speed;
+        let pair = sim.bodies.as_ref().unwrap();
+        pair.carry_into_turn(&mut runner);
+        sim.r[0] = runner;
+        let before = sim.runner_pos(&sim.r[0]);
+        let line = geometry::BAG_AXIS;
+        let toward_second = Vec3::Z.cross(line);
+        assert!((before - base_pos(1)).norm() < 1e-8);
+        assert!((sim.r[0].off_line.unwrap().1 - line * speed).norm() < 1e-8);
+        sim.step_off_line(0);
+        let delta = sim.runner_pos(&sim.r[0]) - before;
+        assert!(delta.dot(line) > (speed - BRAKE * DT) * DT * 0.99);
+        assert!(delta.dot(toward_second) > 0.);
+        assert!(delta.dot(toward_second) < delta.dot(line) * 0.1);
+        for _ in 0..360 {
+            if sim.r[0].off_line.is_none() {
+                break;
+            }
+            sim.step_off_line(0);
+        }
+        assert!(sim.r[0].off_line.is_none() && sim.r[0].s > BASE_L);
+    }
+}
+
+#[test]
 fn the_pocket_must_close_and_the_shoe_must_still_be_on_first() {
     let fx = fixture(&[]);
     let inp = input(&fx, vec![d24_batter(&fx)]);

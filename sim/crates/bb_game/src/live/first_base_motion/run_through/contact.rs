@@ -3,22 +3,12 @@
 use super::{Frame, Profile};
 use crate::{
     body::geometry::closest_on_limbs,
-    live::first_base::impact::{Bone, bones},
+    live::first_base::impact::{Bone, bones, contact_share},
 };
 use bb_math::Vec3;
 
-// As in the receiving drill, a brush with a forearm involves less
-// mass than a solid shoulder check. Apply the lighter of the two [E].
-fn share(part: &str) -> f64 {
-    match part {
-        "Lower leg" | "Forearm" => 0.18,
-        "Thigh" | "Upper arm" => 0.28,
-        _ => 0.52,
-    }
-}
-
 // Increment of relative ground velocity from one pair of contacting
-// capsules. A planted foot supplies the vertical reaction. A separating
+// capsules. Use only horizontal motion here. A separating
 // pair never gets a second push just for being close together.
 fn check(runner: Bone, fielder: Bone, relative: Vec3) -> Vec3 {
     let (p, q) = closest_on_limbs(runner.0, runner.1, fielder.0, fielder.1);
@@ -28,7 +18,7 @@ fn check(runner: Bone, fielder: Bone, relative: Vec3) -> Vec3 {
     }
     let normal = separation.normalized().reject(Vec3::Z);
     let closing = (-relative.dot(normal)).max(0.);
-    normal * (1.05 * closing * share(runner.3).min(share(fielder.3)))
+    normal * (1.05 * closing * contact_share(runner.3).min(contact_share(fielder.3)))
 }
 
 // Both players use the *same* tick and the same impulse. Count only the
@@ -48,11 +38,11 @@ pub(in crate::live::first_base_motion) fn impulse(
     let Some(pose) = frame.receiver_pose.as_ref() else {
         return Vec3::ZERO;
     };
-    // A jumping fielder has no horizontal step until landing. Exclude
-    // that flight and pairs outside even two fully extended reaches.
-    if !(frame.receiver.left.planted || frame.receiver.right.planted)
-        || (frame.runner_root - frame.receiver_root).norm_sq()
-            > (runner.height + receiver.height).powi(2)
+    // In the flight phase of an ordinary stride the two players
+    // can still exchange momentum. The caller defers this only for
+    // a planned vertical jump with a fixed takeoff point.
+    if (frame.runner_root - frame.receiver_root).norm_sq()
+        > (runner.height + receiver.height).powi(2)
     {
         return Vec3::ZERO;
     }

@@ -328,7 +328,12 @@ impl Sim<'_> {
         let pair = self.bodies.as_deref_mut().unwrap();
         let fd = &self.f[2];
         if let (Some(run), Some(prev)) = (&mut pair.run_through, last) {
-            runner_root = run.step(&prev, r, dt, pair.lane);
+            let hit = if pair.jump.is_none() {
+                pair.track.body_impulse(&prev)
+            } else {
+                Vec3::ZERO
+            };
+            runner_root = run.step(&prev, r, dt, pair.lane, hit);
         } else if racing {
             pair.see_cover(r, fd.pos - origin);
         }

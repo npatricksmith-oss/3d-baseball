@@ -114,6 +114,17 @@ struct Surface {
 #[derive(Clone, Copy)]
 pub(in crate::live) struct Bone(pub Vec3, pub Vec3, pub f64, pub &'static str);
 
+/// Estimated share of body mass involved in a hit [E]. Use the
+/// same estimate in the live game and the receiving drill.
+pub(in crate::live) fn contact_share(part: &str) -> f64 {
+    match part {
+        "Cleats" => 0.10,
+        "Lower leg" | "Forearm" => 0.18,
+        "Thigh" | "Upper arm" => 0.28,
+        _ => 0.52,
+    }
+}
+
 pub(in crate::live) fn bones(p: &Pose, h: f64) -> [Bone; 13] {
     let (a, b) = (p.throwing, p.receiving);
     let hips = a.hip.lerp(b.hip, 0.5);
@@ -276,12 +287,7 @@ impl Hit {
     fn resolve(at: f64, s: Surface, closing: f64, masses: [f64; 2], braced: bool) -> Self {
         // Reduced mass and a near-inelastic normal impact. A shoe or
         // forearm involves less of the player than a shoulder check [E].
-        let share = match s.kind {
-            "Cleats" => 0.10,
-            "Lower leg" | "Forearm" => 0.18,
-            "Thigh" | "Upper arm" => 0.28,
-            _ => 0.52,
-        };
+        let share = contact_share(s.kind);
         let [mr, mf] = masses;
         let impulse = 1.05 * share * closing / (mr.recip() + mf.recip());
         let response = |mass: f64, sign: f64, planted: bool| {

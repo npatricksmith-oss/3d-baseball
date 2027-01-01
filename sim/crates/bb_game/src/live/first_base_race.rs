@@ -238,7 +238,7 @@ impl Sim<'_> {
 
     pub(super) fn return_to_first(&mut self) {
         self.f[2].turn_back_mps2 = self.first_shuffle_brake();
-        self.f[2].target = base_pos(1);
+        self.f[2].target = base_pos(1) + self.first_return_line();
     }
 
     pub(super) fn protect_first_touch(&self, by: usize, r: &Runner) -> bool {

@@ -10588,6 +10588,7 @@ impl<'a> Sim<'a> {
         self.back_to_first();
         self.one_to_a_bag();
         self.cover_feeds();
+        self.cover_returning_runner();
         let previous_brake = self.f[2].turn_back_mps2;
         if self.closing_mitt() && self.owes_first() {
             // The ball has reached the pocket. No incoming feed to time
@@ -13897,7 +13898,15 @@ impl<'a> Sim<'a> {
                     // Came in straight to stop on the bag, not on his path, and now going on: he
                     // turns tight at the bag (Opus base-path review P1-1).
                     if mdir > 0.0 && r.goal > b && r.round.is_none_or(|p| p.bag != b) {
-                        r.v = r.v.min(tight_turn_speed());
+                        // A measured sprint straight through first still carries
+                        // forward speed when a loose throw changes his decision.
+                        if measured && b == 1 && r.last_base == 1
+                            && let Some(pair) = &self.bodies
+                        {
+                            pair.carry_into_turn(r);
+                        } else {
+                            r.v = r.v.min(tight_turn_speed());
+                        }
                     }
                     if turning_here {
                         let x = turn.unwrap_or(r.v * r.v / (2.0 * brake)).max(TURN_STEP_M);
