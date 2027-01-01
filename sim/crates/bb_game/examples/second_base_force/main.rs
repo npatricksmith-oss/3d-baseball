@@ -11,10 +11,11 @@
 //! thread-local sinks, and the rules facts are replayed on a copy of the rules state.
 mod chances;
 
-use bb_game::game::{Game, PitchStep};
+use bb_game::game::{Game, PitchStep, runner_speed_mps};
 use bb_game::live::{choice_trace, job_trace, read_trace, runner_trace};
 use bb_game::play::base_pos;
 use bb_game::running::Action;
+use bb_game::spec::GameSpec;
 use bb_league::exhibition::exhibition;
 use bb_math::Vec3;
 use bb_rules::{Event, Input, OutKind, PlayState, RulesState, step};
@@ -24,13 +25,10 @@ use std::error::Error;
 use std::io::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use chances::{Act, BAG_TOUCH_M, Hold, View, Why};
+use chances::{Act, BAG_TOUCH_M, DT, Explained, Hold, View, Why};
 
 const POS: [&str; 10] = ["?", "P", "C", "1B", "2B", "3B", "SS", "LF", "CF", "RF"];
-/// The live play's own numbers, repeated here to read its facts (`live.rs`; they are private):
-/// the tick and the pocket.
-const DT: f64 = 1.0 / 60.0;
-/// A glove error up to this holds the ball, m.
+/// A glove error up to this holds the ball, m (`live.rs`; private there, so repeated).
 const POCKET_M: f64 = 0.06;
 /// From base to base along the path, m (90 ft).
 const BASE_M: f64 = 27.432;
@@ -190,6 +188,8 @@ struct Play<'a> {
     caps: &'a [read_trace::Cap],
     choices: &'a [choice_trace::Choice],
     runs: &'a [runner_trace::Tick],
+    /// The top speed the game gave the runner from first. `None` for a substitute.
+    top_mps: Option<f64>,
     names: &'a dyn Fn(u16) -> String,
 }
 
@@ -516,6 +516,12 @@ struct Chance {
     view: View,
     /// The covering man stood farther from second than the other middle infielder at contact.
     far_man: Option<bool>,
+    /// He let the ball go for another base.
+    elsewhere: bool,
+    /// The middle infielder who stood nearer second had gone for the ball by the gather.
+    near_chased: Option<bool>,
+    /// For each row of his table, how the live rule played again explains what he took.
+    explained: Vec<Explained>,
     json: Value,
 }
 
@@ -594,6 +600,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         choices: p.choices,
     };
     let d = chances::decide(&hold);
+    let sent_to = hold.sent.map(|s| s.1);
     let mut result = "held";
     for e in &p.pitch.rules_events {
         match *e {
@@ -612,6 +619,7 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
             _ => {}
         }
     }
+    let until = force_over.unwrap_or(f64::INFINITY);
     let round = |x: f64| (x * 1e3).round() / 1e3;
     let since = |t: f64| round(t - c0);
     let call = p.pitch.calls.iter().find(|c| c.runner == p.runner);
@@ -620,14 +628,16 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         k.min_by(|a, b| (a.t - t).abs().total_cmp(&(b.t - t).abs()))
             .map(|x| json!({"toSecondM": round(2.0 * BASE_M - x.s), "mps": round(x.signed_mps)}))
     };
-    // The umpire's margin is the distance left over the runner's top speed. Here it is against
-    // the time a runner who got there needed.
+    // The umpire's margin is the distance left over the runner's own top speed, a fixed number.
+    // Here it is against the time a runner who got there needed. `atPeak` uses the best speed
+    // that he was seen to reach instead.
     let five_out = arrived.and_then(|end| {
         let of = || p.runs.iter().filter(|x| x.runner == p.runner && x.t <= end);
         let best = of().map(|x| x.signed_mps).fold(0.0, f64::max);
         let x = of().find(|x| 2.0 * BASE_M - x.s <= 5.0 && x.t >= c0)?;
-        Some(json!({"left": round(end - x.t), "atBest": round((2.0 * BASE_M - x.s) / best)}))
+        Some(json!({"left": round(end - x.t), "atTop": p.top_mps.map(|v| round((2.0 * BASE_M - x.s) / v)), "atPeak": round((2.0 * BASE_M - x.s) / best)}))
     });
+    let middle = chances::middle_men(p.ticks, t, until);
     let option = |o: &choice_trace::OptionEstimate| {
         json!({
             "kind": o.kind, "base": o.base, "runner": since(o.runner_at), "out": since(o.ball_at),
@@ -648,11 +658,29 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
                 .find_map(|o| o.receiver)
         })
         .map(|id| pos(id) - 1);
-    let until = force_over.unwrap_or(f64::INFINITY);
     let cover = man.and_then(|i| chances::cover(p.ticks, i, until));
     let far_man = man.and_then(|i| chances::farther_man(p.ticks, i));
     let batted = p.pitch.record.batted;
     let fd = p.at(who - 1, t);
+    let covering = cover.map(|c| json!({
+            "who": man.map(|i| POS[i + 1]), "farther": far_man, "fromM": round(c.from_m), "job": c.job_at.map(since),
+            "moved": c.moved_at.map(since), "canTake": c.reach_at.map(since), "atBag": c.touch_at.map(since),
+            "chasedFirst": c.chased, "route": c.route.map(round), "bestMps": round(c.best_mps),
+            "basis": "approximated: his body centre each tick",
+        }));
+    let both = middle.as_ref().map(|m| m.iter().map(|x| {
+            let c = chances::cover(p.ticks, x.i, until);
+            json!({
+                "who": POS[x.i + 1], "startM": round(x.start_m), "gatherM": x.gather_m.map(round),
+                "chasedByGather": x.chased, "jobs": x.jobs.iter().map(|j| json!([since(j.0), job_name(j.1)])).collect::<Vec<_>>(),
+                "hadSecond": x.jobs.last().is_some_and(|j| j.1 == 12),
+                "canTake": c.as_ref().and_then(|c| c.reach_at).map(since), "atBag": c.as_ref().and_then(|c| c.touch_at).map(since),
+            })
+        }).collect::<Vec<_>>());
+    let at_release = d.release.map(|c| json!({
+            "tableAt": since(c.t), "throwSecond": d.release_throw.map(option),
+            "runner": c.options.iter().find(|o| o.runner == p.runner && o.base == 2).map(|o| since(o.runner_at)),
+        }));
     let json = json!({
         "seed": p.seed, "pitch": p.pitch.play + 1, "inning": p.st.inning,
         "half": format!("{:?}", p.st.half), "outs": p.pitch.outs_before,
@@ -662,18 +690,15 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         "contact": c0, "gather": since(t), "gatherToSecondM": fd.map(|x| round(flat(x, bag))),
         "release": released.map(since), "act": format!("{:?}", d.act), "gaveUpCarry": d.gave_up,
         "view": format!("{:?}", d.view), "tableAt": d.at.map(|c| since(c.t)),
-        "second": d.second.map(option), "taken": d.taken.map(option),
+        "second": d.second.map(option), "throwSecond": d.throw.map(option), "taken": d.taken.map(option),
+        "sentTo": sent_to, "atRelease": at_release,
+        "middle": both,
         "runnerAtContact": run(c0), "runnerAtGather": run(t),
         "runnerAtTable": d.at.and_then(|c| run(c.t)),
         "runnerArrived": arrived.map(since), "fiveOut": five_out,
         "runnerWouldArrive": call.filter(|c| c.base == 2).map(|c| since(c.t_out + c.margin_s)),
         "outAt": call.map(|c| since(c.t_out)),
-        "cover": cover.map(|c| json!({
-            "who": man.map(|i| POS[i + 1]), "farther": far_man, "fromM": round(c.from_m), "job": c.job_at.map(since),
-            "moved": c.moved_at.map(since), "canTake": c.reach_at.map(since), "atBag": c.touch_at.map(since),
-            "chasedFirst": c.chased, "route": c.route.map(round), "bestMps": round(c.best_mps),
-            "basis": "approximated: his body centre each tick",
-        })),
+        "cover": covering,
         "result": result,
     });
     Some(Chance {
@@ -686,8 +711,22 @@ fn chance(p: &Play<'_>, bunt: bool) -> Option<Chance> {
         gave_up: d.gave_up,
         view: d.view,
         far_man,
+        elsewhere: chances::sent_elsewhere(hold.sent),
+        near_chased: middle.map(|m| m[0].chased),
+        explained: chances::explained(&hold),
         json,
     })
+}
+
+/// The job codes of `job_trace`, in words.
+fn job_name(job: u8) -> String {
+    match job {
+        0 => "none".into(),
+        1 => "the ball".into(),
+        b @ 10..20 => format!("base {}", b - 10),
+        b @ 20..30 => format!("relay to {}", b - 20),
+        _ => "backup".into(),
+    }
 }
 
 fn show(p: &Play<'_>) -> String {
@@ -761,18 +800,41 @@ struct Args {
     chances: Option<String>,
 }
 
-fn start(a: &Args, seed: u64, record: bool) -> Result<Game, String> {
-    if a.average {
-        return Ok(Game::new(seed, record));
+fn start(seed: u64, record: bool, spec: Option<&GameSpec>) -> Result<Game, String> {
+    match spec {
+        None => Ok(Game::new(seed, record)),
+        Some(spec) => {
+            Game::from_spec(seed, record, spec).map_err(|e| format!("game {seed}: {e:?}"))
+        }
     }
-    let clubs = exhibition(seed).map_err(|e| format!("exhibition {seed}: {e:?}"))?;
-    Game::from_spec(seed, record, &clubs.spec).map_err(|e| format!("game {seed}: {e:?}"))
+}
+
+/// The fixed top speed that the live play gives a runner (`RunnerIn::speed`), by batting slot.
+fn top_speed(g: &Game, spec: Option<&GameSpec>, id: u16) -> Option<f64> {
+    let Some(spec) = spec else {
+        return Some(runner_speed_mps(id));
+    };
+    let (side, slot) = (usize::from(id >> 8), usize::from(id & 0xFF));
+    let team = spec.teams.get(side)?;
+    let starter = team
+        .fielders
+        .iter()
+        .chain(&team.dh)
+        .find(|p| usize::from(p.who.batting_order) == slot)?;
+    let now = g.rosters.player(id)?;
+    (starter.who.full_name() == now.full_name()).then_some(starter.run_speed)
 }
 
 fn play_game(a: &Args, seed: u64) -> Result<Tally, String> {
-    let mut g = start(a, seed, true)?;
+    let spec = if a.average {
+        None
+    } else {
+        let clubs = exhibition(seed).map_err(|e| format!("exhibition {seed}: {e:?}"))?;
+        Some(clubs.spec)
+    };
+    let mut g = start(seed, true, spec.as_ref())?;
     let mut plain = if a.verify {
-        Some(start(a, seed, false)?)
+        Some(start(seed, false, spec.as_ref())?)
     } else {
         None
     };
@@ -834,6 +896,7 @@ fn play_game(a: &Args, seed: u64) -> Result<Tally, String> {
             caps: &caps,
             choices: &choices,
             runs: &runs,
+            top_mps: runner.and_then(|id| top_speed(&g, spec.as_ref(), id)),
             names: &names,
         };
         if a.show == Some(pitch.play + 1) {
@@ -1129,19 +1192,20 @@ fn chance_tables(all: &[Chance]) {
     }
     let early = pick(&|c| c.outs < 2 && !c.bunt);
     let num = |c: &Chance, a: &str, b: &str| c.json[a][b].as_f64();
-    let throws = |c: &&&Chance| c.json["second"]["kind"] == "throw";
-    let of: Vec<&Chance> = early.iter().filter(throws).copied().collect();
+    let of = early.iter().filter(|c| c.json["throwSecond"].is_object());
     let waits: Vec<f64> = of
-        .iter()
-        .filter_map(|c| num(c, "second", "waitForCover"))
+        .clone()
+        .filter_map(|c| num(c, "throwSecond", "waitForCover"))
         .collect();
     println!(
-        "\n0-1 out, a throw to second in his table at the commitment: {} of {}. The ball would still get there before the cover man can take it: {}; by {}",
-        of.len(),
+        "\n0-1 out, a throw to second in his table at the commitment, taken or not: {} of {}. The ball would still get there before the cover man can take it: {}; by {}",
+        of.clone().count(),
         early.len(),
         share(waits.iter().filter(|w| **w > 0.02).count(), waits.len()),
         spread(waits.into_iter().filter(|w| *w > 0.02).collect())
     );
+    let ran = of.filter(|c| matches!(c.act, Act::CarrySecond | Act::CarrySecondLate));
+    println!("  of these he ran there himself: {}", ran.count());
     println!("(he holds the ball for a late cover man, so most of the wait is over by then)");
     println!(
         "\n0-1 out, who covers second: the middle infielder who stood nearer to it when the trace starts, or the other"
@@ -1162,51 +1226,173 @@ fn chance_tables(all: &[Chance]) {
             println!("    he can take a throw {}", spread(could));
         }
     }
-    println!("\nThrows to second with 0-1 out: his chance of the out, and what came of it");
-    let bins = [0.0, 0.3, 0.8, 0.95, 0.99, 1.01];
-    for w in bins.windows(2) {
-        let of: Vec<&Chance> = early
-            .iter()
-            .copied()
-            .filter(|c| c.act == Act::ThrowSecond)
-            .filter(|c| num(c, "second", "chance").is_some_and(|p| p >= w[0] && p < w[1]))
-            .collect();
-        line(&format!("chance {:.2} to {:.2}", w[0], w[1].min(1.0)), &of);
+    near_and_far(&early, &line);
+    for (name, keep) in [("any outs", 3), ("0-1 out", 2)] {
+        let of = pick(&|c| !c.bunt && c.outs < keep);
+        timing(name, &of, &line);
     }
-    let miss = |a: fn(&Chance) -> Option<f64>, b: fn(&Chance) -> Option<f64>| {
-        spread(all.iter().filter_map(|c| Some(a(c)? - b(c)?)).collect())
-    };
-    println!("\nWhat happened less what he estimated at the commitment, s (all outs)");
+    let mut rows: BTreeMap<Explained, usize> = BTreeMap::new();
+    for e in all.iter().flat_map(|c| &c.explained) {
+        *rows.entry(*e).or_default() += 1;
+    }
     println!(
-        "  runner at second, safe, he threw to second      {}",
-        miss(
-            |c| (c.act == Act::ThrowSecond).then(|| c.json["runnerArrived"].as_f64())?,
-            |c| c.json["second"]["runner"].as_f64()
-        )
+        "\nThe live choice played again on every row of these tables. Does it take the same play? {rows:?}"
     );
+}
+
+/// Balls that the pitcher got after the nearer middle infielder had gone for them: by who ended
+/// with second.
+fn near_and_far(early: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
     println!(
-        "  runner at second, safe, he threw elsewhere      {}",
-        miss(
-            |c| (c.act != Act::ThrowSecond).then(|| c.json["runnerArrived"].as_f64())?,
-            |c| c.json["second"]["runner"].as_f64()
-        )
+        "\n0-1 out, fielded by the pitcher, and the nearer middle infielder had gone for the ball: by the man the throw would go to"
     );
+    for (name, first_only) in [
+        ("all", false),
+        ("first only, ball in hand before 1.1 s", true),
+    ] {
+        println!("  {name}");
+        for far in [false, true] {
+            let of: Vec<&Chance> = early
+                .iter()
+                .copied()
+                .filter(|c| c.who == 1 && c.near_chased == Some(true) && c.far_man == Some(far))
+                .filter(|c| {
+                    !first_only
+                        || c.first_only && c.json["gather"].as_f64().is_some_and(|t| t < 1.1)
+                })
+                .collect();
+            line(
+                if far {
+                    "  the farther man"
+                } else {
+                    "  the nearer man"
+                },
+                &of,
+            );
+            let man = usize::from(far);
+            let of_middle = |k: usize, name: &str| {
+                let all = of.iter().filter_map(|c| c.json["middle"][k][name].as_f64());
+                spread(all.collect())
+            };
+            let of_it = |f: &dyn Fn(&Chance) -> Option<f64>| {
+                spread(of.iter().filter_map(|c| f(c)).collect())
+            };
+            println!(
+                "    nearer man at the start, m    {}",
+                of_middle(0, "startM")
+            );
+            println!(
+                "    farther man at the start, m   {}",
+                of_middle(1, "startM")
+            );
+            println!(
+                "    nearer man at the gather, m   {}",
+                of_middle(0, "gatherM")
+            );
+            println!(
+                "    farther man at the gather, m  {}",
+                of_middle(1, "gatherM")
+            );
+            println!(
+                "    gather, s                     {}",
+                of_it(&|c| c.json["gather"].as_f64())
+            );
+            println!(
+                "    he could take a throw at, s   {}",
+                of_middle(man, "canTake")
+            );
+            let caution = View::Rejected(Why::PitcherCaution);
+            println!(
+                "    the pitcher's caution said no {}; he had the job at second at the end {}",
+                of.iter().filter(|c| c.view == caution).count(),
+                of.iter()
+                    .filter(|c| c.json["middle"][man]["hadSecond"] == true)
+                    .count()
+            );
+        }
+    }
+}
+
+/// His estimates on two clocks against what happened, for throws that he let go for second.
+fn timing(name: &str, of: &[&Chance], line: &dyn Fn(&str, &[&Chance])) {
+    let threw: Vec<&Chance> = of
+        .iter()
+        .copied()
+        .filter(|c| c.act == Act::ThrowSecond)
+        .collect();
+    type Table = fn(&Chance) -> &Value;
+    let clocks: [(&str, Table); 2] = [
+        ("when he committed", |c| &c.json["throwSecond"]),
+        ("when he let go", |c| &c.json["atRelease"]["throwSecond"]),
+    ];
     println!(
-        "  the out at second (his estimate without its {} s margin)   {}",
-        chances::OUT_MARGIN_S,
-        miss(
-            |c| (c.act == Act::ThrowSecond && c.result == "out_force")
-                .then(|| c.json["outAt"].as_f64())?,
-            |c| Some(c.json["second"]["out"].as_f64()? - chances::OUT_MARGIN_S)
-        )
+        "\nThrows to second, {name}, no bunts: {}. He had committed before the tick of the release on {}",
+        threw.len(),
+        threw
+            .iter()
+            .filter(|c| c.json["tableAt"] != c.json["atRelease"]["tableAt"])
+            .count()
     );
+    for (clock, table) in clocks {
+        println!(
+            "  His estimates {clock} ({} tables)",
+            threw.iter().filter(|c| table(c).is_object()).count()
+        );
+        let bins = [0.0, 0.3, 0.8, 0.95, 0.99, 1.01];
+        for w in bins.windows(2) {
+            let of: Vec<&Chance> = threw
+                .iter()
+                .copied()
+                .filter(|c| {
+                    let p = table(c)["chance"].as_f64();
+                    p.is_some_and(|p| p >= w[0] && p < w[1])
+                })
+                .collect();
+            line(
+                &format!("  chance {:.2} to {:.2}", w[0], w[1].min(1.0)),
+                &of,
+            );
+        }
+        let miss = |a: fn(&Chance) -> Option<f64>, k: &str, less: f64| {
+            let one = |c: &&Chance| Some(a(c)? - (table(c)[k].as_f64()? - less));
+            spread(threw.iter().filter_map(one).collect())
+        };
+        println!(
+            "    the out at second less his estimate (without its {} s)  {}",
+            chances::OUT_MARGIN_S,
+            miss(
+                |c| (c.result == "out_force").then(|| c.json["outAt"].as_f64())?,
+                "out",
+                chances::OUT_MARGIN_S
+            )
+        );
+        println!(
+            "    the runner at second, safe, less his estimate          {}",
+            miss(|c| c.json["runnerArrived"].as_f64(), "runner", 0.0)
+        );
+    }
+    let gone = of
+        .iter()
+        .filter(|c| c.elsewhere && c.json["atRelease"].is_object());
+    let other = gone.filter_map(|c| {
+        Some(c.json["runnerArrived"].as_f64()? - c.json["atRelease"]["runner"].as_f64()?)
+    });
     println!(
-        "  a runner 5 m out, he threw to second: time left less distance over best speed   {}",
-        miss(
-            |c| (c.act == Act::ThrowSecond).then(|| c.json["fiveOut"]["left"].as_f64())?,
-            |c| c.json["fiveOut"]["atBest"].as_f64()
-        )
+        "  Throws that he let go for another base: the runner at second, safe, less his estimate when he let go  {}",
+        spread(other.collect())
     );
+    for (what, k) in [
+        ("the fixed top speed of the umpire's margin", "atTop"),
+        ("the best speed he was seen to reach", "atPeak"),
+    ] {
+        let d = threw.iter().filter_map(|c| {
+            Some(c.json["fiveOut"]["left"].as_f64()? - c.json["fiveOut"][k].as_f64()?)
+        });
+        println!(
+            "  A runner safe after a throw there, 5 m out: the time he took less the distance over {what}  {}",
+            spread(d.collect())
+        );
+    }
 }
 
 fn view_name(v: View) -> String {
@@ -1215,6 +1401,7 @@ fn view_name(v: View) -> String {
         View::Rejected(Why::NoChance) => "rejected, no more than a 30% chance".into(),
         View::Rejected(Why::WorthLess) => "rejected, another play worth more".into(),
         View::Rejected(Why::NearTie) => "rejected, a near tie".into(),
+        View::Rejected(Why::KeptCarry) => "rejected, he kept his run to another bag".into(),
         View::Rejected(Why::Unexplained) => "rejected, the table does not say why".into(),
         View::Rejected(Why::TwoOutRoutine) => "rejected, the routine out at first".into(),
         View::Rejected(Why::PitcherCaution) => "rejected, a pitcher under 0.7 s in hand".into(),

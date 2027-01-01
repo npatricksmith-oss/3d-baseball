@@ -8,7 +8,7 @@ use bb_game::live::choice_trace::{self, Choice, OptionEstimate};
 use bb_game::live::job_trace::{self, Tick};
 use bb_game::play::base_pos;
 use bb_math::Vec3;
-use chances::{Act, BAG_TOUCH_M, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, View, Why};
+use chances::{Act, BAG_TOUCH_M, DT, Explained, Hold, OUT_MARGIN_S, RECEIVE_REACH_M, View, Why};
 
 const SHORTSTOP: u16 = 0x86;
 const PITCHER: u16 = 0x81;
@@ -239,6 +239,237 @@ fn the_wait_for_the_cover_man_is_the_time_after_the_ball() {
     assert!((chances::wait_for_cover(&o).unwrap() - 0.1).abs() < 1e-9);
 }
 
+/// He can run there or throw there. The run he makes does not hide the throw he could make.
+#[test]
+fn a_throw_he_did_not_take_is_still_counted() {
+    let mut throw = play(2, "throw", 0.9, 0.3);
+    (throw.receiver, throw.receiver_at) = (Some(0x84), throw.direct_at.map(|t| t + 0.4));
+    let options = vec![play(2, "carry", 0.99, 0.5), throw];
+    let run = [row("carry", 2, 2.1, options.clone())];
+    let first = [row("throw", 1, 2.1, {
+        let mut o = options;
+        o.push(play(1, "throw", 0.99, 1.0));
+        o
+    })];
+    let mut ran = hold(&run, None);
+    ran.own_second = true;
+    for (h, took, view) in [
+        (ran, "carry", View::Chose),
+        // A near tie with a run to second goes to the run, so the copy of the rule cannot say
+        // why he threw to first.
+        (
+            hold(&first, Some((2.1, 1))),
+            "throw",
+            View::Rejected(Why::Unexplained),
+        ),
+    ] {
+        let d = chances::decide(&h);
+        assert_eq!(d.view, view);
+        assert_eq!(d.taken.map(|o| o.kind), Some(took));
+        assert_eq!(d.second.map(|o| o.kind), Some("carry"));
+        let o = d.throw.expect("the throw is in the table");
+        assert_eq!(o.receiver, Some(0x84));
+        assert!((chances::wait_for_cover(o).unwrap() - 0.4).abs() < 1e-9);
+    }
+    // With only the run in his table there is no throw to count.
+    let only = [row("carry", 2, 2.1, vec![play(2, "carry", 0.99, 0.5)])];
+    assert!(chances::decide(&hold(&only, None)).throw.is_none());
+}
+
+/// With two out he can settle on second, wait for his feet or for the cover man, and throw later.
+#[test]
+fn the_commitment_and_the_release_are_two_clocks() {
+    let both = |hand| vec![play(2, "throw", 0.99, hand), play(1, "throw", 0.9, 0.3)];
+    let mut c = [
+        row("decide", 2, 2.1, both(1.0)),
+        row("throw", 2, 2.6, both(0.8)),
+    ];
+    for c in &mut c {
+        c.outs = 2;
+    }
+    let d = chances::decide(&hold(&c, Some((2.6, 2))));
+    assert_eq!((d.act, d.view), (Act::ThrowSecond, View::Chose));
+    assert_eq!(d.at.map(|c| c.t), Some(2.1));
+    assert_eq!(d.release.map(|c| c.t), Some(2.6));
+    assert_eq!(d.throw.map(|o| o.ball_at), Some(2.5));
+    assert_eq!(d.release_throw.map(|o| o.ball_at), Some(2.7));
+    // No row on the tick of the release: that clock is unknown, not the commitment.
+    let d = chances::decide(&hold(&c[..1], Some((2.6, 2))));
+    assert!(d.throw.is_some() && d.release.is_none() && d.release_throw.is_none());
+}
+
+#[test]
+fn only_a_release_to_another_base_is_a_throw_elsewhere() {
+    for base in [1, 3, 4] {
+        assert!(chances::sent_elsewhere(Some((2.8, base))));
+    }
+    // Second, a throw with no base on record, and a run with no throw at all.
+    for sent in [Some((2.8, 2)), Some((2.8, 0)), None] {
+        assert!(!chances::sent_elsewhere(sent));
+    }
+}
+
+fn worth(mut o: OptionEstimate, weight: f64, value: f64) -> OptionEstimate {
+    (o.weight, o.value) = (Some(weight), Some(value));
+    o
+}
+
+/// The live rule (`holder::pick`) measures the band of near ties from the best play, as a share
+/// of that play's weight. These are the inputs of its own test.
+#[test]
+fn a_near_tie_is_measured_as_the_live_rule_does() {
+    let view = |second: OptionEstimate, others: Vec<OptionEstimate>, base: u8, kind: &str| {
+        let options: Vec<_> = core::iter::once(second).chain(others).collect();
+        let mut c = row("throw", base, 2.8, options);
+        c.selected_option = (c.options.iter()).position(|o| o.base == base && o.kind == kind);
+        let c = [c];
+        let h = hold(&c, Some((2.8, base)));
+        (chances::decide(&h).view, chances::explained(&h))
+    };
+    // 0.015 behind is outside 0.02 times a weight of 0.5.
+    let first = worth(play(1, "throw", 0.99, 0.5), 0.5, 0.5);
+    let run = worth(play(2, "carry", 0.97, 0.9), 0.5, 0.485);
+    let (why, same) = view(run, vec![first.clone()], 1, "throw");
+    assert_eq!(why, View::Rejected(Why::WorthLess));
+    assert_eq!(same, [Explained::ByValue]);
+    // 0.005 behind is inside it, and the time in hand decides.
+    let throw = worth(play(2, "throw", 0.99, 0.4), 0.5, 0.495);
+    let (why, _) = view(throw, vec![first], 1, "throw");
+    assert_eq!(why, View::Rejected(Why::NearTie));
+    // The band is from the best of all, not from the play he took: second is 0.015 behind first
+    // and 0.03 behind third, so it is out.
+    let others = vec![
+        worth(play(1, "throw", 0.99, 0.5), 1.0, 0.985),
+        worth(play(3, "throw", 0.99, 0.6), 1.0, 1.0),
+    ];
+    let second = worth(play(2, "throw", 0.97, 0.9), 1.0, 0.97);
+    let (why, _) = view(second, others, 1, "throw");
+    assert_eq!(why, View::Rejected(Why::WorthLess));
+}
+
+/// The other filters of the live choice. Where none of them gives the play he took, the report
+/// does not name a reason.
+#[test]
+fn a_reason_is_named_only_if_that_rule_gives_the_play_he_took() {
+    // On his way to first with the ball, he keeps going for a small gain at second.
+    let options = |second: f64| {
+        vec![
+            worth(play(1, "carry", 0.9, 0.5), 1.0, 0.9),
+            worth(play(2, "throw", 0.99, 0.5), 1.0, second),
+        ]
+    };
+    let view = |second: f64, before: bool, to: f64| {
+        let mut set_off = row("carry", 1, 2.1, options(0.5));
+        set_off.until = to;
+        let c = [set_off, row("carry", 1, 2.5, options(second))];
+        let h = hold(if before { &c } else { &c[1..] }, None);
+        let d = chances::decide(&h);
+        (d.act, d.view, chances::explained(&h).last().copied())
+    };
+    let run = |why, by| (Act::CarryFirst, View::Rejected(why), Some(by));
+    let kept = run(Why::KeptCarry, Explained::KeptCarry);
+    let unknown = run(Why::Unexplained, Explained::No);
+    assert_eq!(view(0.98, true, 2.5 - DT), kept);
+    // Too much to gain, no run before this row, or a run that had stopped.
+    assert_eq!(view(1.05, true, 2.5 - DT), unknown);
+    assert_eq!(view(0.98, false, 2.5 - DT), unknown);
+    assert_eq!(view(0.98, true, 2.3), unknown);
+
+    // The pitcher's caution needs another play to take instead, and it is about a throw.
+    let why = |second: OptionEstimate, first: OptionEstimate| {
+        let mut c = [row("throw", 1, 2.8, vec![second, first])];
+        c[0].holder = PITCHER;
+        chances::decide(&hold(&c, Some((2.8, 1)))).view
+    };
+    let throw = play(2, "throw", 0.99, 0.5);
+    let first = play(1, "throw", 0.8, 0.5);
+    let caution = View::Rejected(Why::PitcherCaution);
+    let unknown = View::Rejected(Why::Unexplained);
+    assert_eq!(why(throw.clone(), first.clone()), caution);
+    assert_eq!(why(throw, play(1, "throw", 0.2, 0.0)), unknown);
+    assert_eq!(why(play(2, "carry", 0.99, 0.5), first.clone()), unknown);
+
+    // With two out he settles on first only if that out is routine.
+    let why = |hand: f64| {
+        let options = vec![play(2, "throw", 0.99, 0.5), play(1, "throw", 0.8, hand)];
+        let mut c = [row("throw", 1, 2.8, options)];
+        c[0].outs = 2;
+        chances::decide(&hold(&c, Some((2.8, 1)))).view
+    };
+    assert_eq!(why(0.26), View::Rejected(Why::TwoOutRoutine));
+    assert_eq!(why(0.24), unknown);
+}
+
+fn standing(t: f64) -> Tick {
+    Tick {
+        t,
+        job: [0; 9],
+        pos: [Vec3::default(); 9],
+        vel: [Vec3::default(); 9],
+        target: [base_pos(2); 9],
+        backs: [0; 9],
+        holder: None,
+        throw: None,
+    }
+}
+
+/// A place is recorded after the step and used on the next tick. A man who gets to the bag on
+/// the tick that ends the force was not there in time.
+#[test]
+fn a_place_counts_from_the_tick_that_can_use_it() {
+    let bag = base_pos(2);
+    let ticks: Vec<Tick> = [0.64, 0.59, 0.5]
+        .iter()
+        .enumerate()
+        .map(|(k, m)| {
+            let mut x = standing(1.0 + k as f64 * DT);
+            x.pos[3] = Vec3::new(bag.x + m, bag.y, 0.0);
+            x.job[3] = 12;
+            x
+        })
+        .collect();
+    let at = |until: f64| chances::cover(&ticks, 3, until).unwrap();
+    // He is inside 0.6 m after the step of the second tick. The third one can use that.
+    assert_eq!(at(1.0 + DT).touch_at, None);
+    assert_eq!(at(1.0 + 2.0 * DT).touch_at, Some(1.0 + DT + DT));
+    // In reach of a throw from the first record, so usable on the second tick. The job is not
+    // a place: its time is the tick he was given it.
+    assert_eq!(at(1.0).reach_at, None);
+    assert_eq!(at(1.0 + DT).reach_at, Some(1.0 + DT));
+    assert_eq!(at(1.0).job_at, Some(1.0));
+}
+
+#[test]
+fn both_middle_infielders_are_followed() {
+    let bag = base_pos(2);
+    let ticks: Vec<Tick> = (0..60)
+        .map(|k| {
+            let t = f64::from(k) * DT;
+            let mut x = standing(t);
+            x.pos[3] = Vec3::new(bag.x + 8.0 - 2.0 * t, bag.y, 0.0);
+            x.pos[5] = Vec3::new(bag.x - 13.0, bag.y, 0.0);
+            // The second baseman goes for the ball and takes second when it is in hand. The
+            // shortstop has second until then.
+            (x.job[3], x.job[5]) = if t < 0.5 { (1, 12) } else { (12, 30) };
+            x
+        })
+        .collect();
+    let [near, far] = chances::middle_men(&ticks, 0.5, 2.0).unwrap();
+    assert_eq!((near.i, far.i), (3, 5));
+    assert!((near.start_m - 8.0).abs() < 1e-9 && (far.start_m - 13.0).abs() < 1e-9);
+    // The place that the play could use at the gather is the one of the tick before.
+    assert!((near.gather_m.unwrap() - (7.0 + 2.0 * DT)).abs() < 1e-9);
+    assert!(near.chased && !far.chased);
+    let codes = |m: &chances::MiddleMan| m.jobs.iter().map(|j| j.1).collect::<Vec<_>>();
+    assert_eq!((codes(&near), codes(&far)), (vec![1, 12], vec![12, 30]));
+    // A man who goes for a loose ball after the gather had not gone for this one.
+    let [near, _] = chances::middle_men(&ticks, 0.0, 2.0).unwrap();
+    assert!(!near.chased);
+    // What comes after the force is over is not followed.
+    let [near, _] = chances::middle_men(&ticks, 0.5, 0.4).unwrap();
+    assert_eq!(codes(&near), [1]);
+}
+
 #[test]
 fn the_way_of_the_cover_man() {
     // 10 m from second, still for half a second, then straight to it at 5 m/s.
@@ -247,16 +478,7 @@ fn the_way_of_the_cover_man() {
         .map(|k| {
             let t = f64::from(k) / 60.0;
             let gone = ((t - still).max(0.0) * mps).min(from);
-            let mut x = Tick {
-                t,
-                job: [0; 9],
-                pos: [Vec3::default(); 9],
-                vel: [Vec3::default(); 9],
-                target: [bag; 9],
-                backs: [0; 9],
-                holder: None,
-                throw: None,
-            };
+            let mut x = standing(t);
             x.pos[3] = Vec3::new(bag.x + from - gone, bag.y, 0.0);
             x.vel[3] = Vec3::new(if t >= still && gone < from { -mps } else { 0.0 }, 0.0, 0.0);
             x.job[3] = if t < 0.2 { 0 } else { 12 };
@@ -267,8 +489,8 @@ fn the_way_of_the_cover_man() {
     let near = |a: Option<f64>, b: f64| assert!((a.unwrap() - b).abs() < 0.02, "{a:?} for {b}");
     near(c.job_at, 0.2);
     near(c.moved_at, still);
-    near(c.reach_at, still + (from - RECEIVE_REACH_M) / mps);
-    near(c.touch_at, still + (from - BAG_TOUCH_M) / mps);
+    near(c.reach_at, still + (from - RECEIVE_REACH_M) / mps + DT);
+    near(c.touch_at, still + (from - BAG_TOUCH_M) / mps + DT);
     near(c.route, 1.0);
     assert!(!c.chased && (c.from_m - from).abs() < 1e-9 && (c.best_mps - mps).abs() < 1e-9);
     // Only what happened by the end of the window counts.
@@ -281,8 +503,8 @@ fn the_way_of_the_cover_man() {
     assert_eq!(chances::farther_man(&ticks, 0), None);
 }
 
-/// The trace only watches. And in real games every throw that it records has one label, whose
-/// base is the one he threw to.
+/// The trace only watches. In real games every throw that it records has one label, whose base
+/// is the one he threw to. And the copy of the live choice takes the play that the game took.
 #[test]
 fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
     let mut throws = [0; 2];
@@ -302,14 +524,22 @@ fn watching_the_choices_changes_no_game_and_every_throw_has_its_label() {
                     continue;
                 };
                 let h = Hold {
+                    second_taken: c.runners.iter().any(|r| r.start == 2),
                     holder: c.holder,
                     gather: c.possession,
                     runner: o.runner,
                     choices: &rows,
                     ..hold(&[], Some((c.t, o.base)))
                 };
+                let same = chances::explained(&h);
+                assert!(
+                    !same.is_empty() && !same.contains(&Explained::No),
+                    "{same:?}"
+                );
                 let d = chances::decide(&h);
+                assert_eq!(d.release.map(|r| r.t), Some(c.t));
                 let second = o.base == 2;
+                assert!(!second || d.throw.is_some() && d.release_throw.is_some());
                 if let Some(id) = o.receiver.filter(|_| second) {
                     let i = usize::from(id & 0x7f) - 1;
                     let middle = matches!(i, 3 | 5);
