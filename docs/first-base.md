@@ -205,6 +205,25 @@ In the regular viewer the two coloured figures are the actual collision surfaces
 
 **Limits.** The response uses the players’ ground velocities and continues between running steps and into a straight overrun. It pauses during a planned vertical jump, whose takeoff spot stays fixed. It omits their mitts and cleats. The two players can still meet between ticks, and a swinging arm can pass through a leg. A push changes velocity going forward. It cannot undo an overlap that already happened. The [playback check](play-inspector.md#measure-body-clearance) looks between ticks as well.
 
+#### Low throws and close passes at first
+
+[Watch the six plays](media/motion/1133-first-base-picks.mp4) at quarter speed. The top panel shows `52906c1a`. The lower panel shows `cdcfdcf6`. Both use the regular Three.js viewer with the ruling hidden. The captions identify the calls after the footage was checked. Pitch numbers start at one in the viewer.
+
+| Video | Game and pitch | What to watch |
+| --- | --- | --- |
+| 0:00 | 1, pitch 47 | At 4.041261 s the glove forearm went 54 mm into the thigh. Now it clears by 11 mm. Both builds have control and the out at 4.221752 s. |
+| 0:06 | 7, pitch 181 | The earlier throw struck the shin at 3.708256 s. Now it enters the pocket at 3.697853 s, stays there through control at 3.722853 s and the right shoe gets back at 3.861157 s. Safe becomes out. |
+| 0:11.2 | 10, pitch 42 | He catches it before the old bounce at 4.471264 s. The out moves from 4.640903 to 4.469062 s. By 4.757569 s, 32 cm of torso overlap becomes 53 cm of clear space. |
+| 0:18 | 0, pitch 257 | Both outs stand. At 4.582504 s the torsos had overlapped by 270 mm. They are now 560 mm apart. The retired runner goes around the bag. |
+| 0:24.9 | 66, pitch 67 | Both outs are at 4.320506 s. Compare the recorded bodies with the visible surfaces at 4.503839 s. The side view can hide the intersection behind the hip. |
+| 0:32.5 | 18, pitch 86 | A lost catch. Both balls bounce at 4.157982 s. The earlier glove closed at 4.245701 s. The new attempt hits the rim at 4.187460 s. Both runners reach first safely at 4.366857 s. In the new game the batter is later tagged at second. |
+
+**[Watch the runner’s speed](media/motion/1133-first-base-speed.mp4)** in the final play. On three consecutive intervals, each 1/60 s, his measured horizontal speed went from 8.88 to 2.52 to 11.49 m/s. The revised path gives 8.89, 8.68 and 8.90 m/s. The shoe touch at first stays at the same time. A runner already out can pass without stepping on the bag. A runner who still needs the touch can miss and have to return.
+
+**Rust and the visible surfaces.** On game 66 at 4.503839 s the rounded torsos overlapped by 17.984 mm and the visible triangles by 17.550 mm. The revised bodies are 177.065 mm clear and the triangles are 178.059 mm clear on the same line. The smallest torso gap over the revised run after the out is 158.980 mm. Checking all 169 pairs gives 51.978 mm at the hips. These measurements exclude shoes and mitts.
+
+**Checks on the six plays.** The same players and 640 shared incoming flight samples matched before the first intervention. The two builds supplied 536 recorded frames across the review windows. All 4,824 measured surface distances agreed with the inspector. There was no sole translation in 659 pairs of consecutive planted positions. The [wider check](play-inspector.md#measure-body-clearance) looks beyond the moments selected for film.
+
 #### Seven throws before and after
 
 [Watch at quarter speed](media/motion/1133-first-base-comparison.mp4). The top view shows `4c9c1deb`, the bottom `6338e1e7`. Both use the regular Three.js viewer. The pictures follow the same pitch clock, with pauses at the labelled instants. In the first example, the upper picture holds the last frame once its recording ends at 4.778079 s. The incoming ball matched in all 846 shared flight samples across these seven throws. The two views agreed with Rust within 0.0001 mm on 5,265 measured distances. None of the 583 consecutive pairs of planted sole positions in the selected windows moved. Times below use the pitch clock, and pitch numbers start at one.
@@ -330,7 +349,7 @@ Use the game number as the export seed at `5e8ae93b`. Pitch numbers here match t
 | 4, bottom 1, pitch 20 | **Pocket entry** in **Infield** | The same release hit the bare forearm at `68320637`. Here the ball enters the pocket at 4.162165 s. The shoe is still on first when the mitt closes at 4.187165 s. Pitch 137 in the sixth shows a short hop. |
 | 11, top 6, pitch 166 | **Held touch** in **Cleats** | The left shoe touches at 4.199130 s, 5.469 ms after the previous tick. It clears by 5.528 mm at that tick and by 0.962 mm one millisecond before contact. The fielder already has control. |
 
-[Watch the same throw before and after at quarter speed](media/motion/1133-first-base-receiving.mp4) in the regular viewer. The second play uses the earlier recording from `68320637` above the new one. In the lower view, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
+[Watch the same throw before and after at quarter speed](https://github.com/npatricksmith-oss/3d-baseball/blob/52906c1a994fda30a4c115233c6e9bac644c06b0/docs/media/motion/1133-first-base-receiving.mp4) in the regular viewer. The second play uses the earlier recording from `68320637` above the new one. In the lower view, the receiver keeps the bare arm out of the path. Both use **Infield** with the call hidden.
 
 **A tag between frames.** Outside the 24-game sample, try exhibition 40, bottom 8, pitch 167. The ball hits the runner. After a pickup, jump to **Held tag** at 4.976354 s. The mitt clears the runner by 1.129 mm and 17.702 mm at the surrounding ticks. The recorded gap at the tag is zero. This checks the timing and display of a tag. The pickup transfer is still approximate.
 
@@ -338,7 +357,7 @@ Use the game number as the export seed at `5e8ae93b`. Pitch numbers here match t
 
 These timings and the linked footage are from the earlier build at `5e8ae93b`.
 
-**Try exhibition 66, bottom of the fourth, pitch 131.** [Watch both returns at quarter speed](media/motion/1133-first-base-receiving.mp4). With the call hidden, use **Cleats** and **Held touch**. The first baseman has the ball. One millisecond before contact his left shoe is 2.234 mm clear. At 4.720794 s it touches and the runner is still 11.607 mm short. The shoe comes off at 4.726790 s. Both ordinary frames miss the whole 5.996 ms touch, with gaps of 7.674 mm and 46.426 mm.
+**Try exhibition 66, bottom of the fourth, pitch 131.** [Watch both returns at quarter speed](https://github.com/npatricksmith-oss/3d-baseball/blob/52906c1a994fda30a4c115233c6e9bac644c06b0/docs/media/motion/1133-first-base-receiving.mp4). With the call hidden, use **Cleats** and **Held touch**. The first baseman has the ball. One millisecond before contact his left shoe is 2.234 mm clear. At 4.720794 s it touches and the runner is still 11.607 mm short. The shoe comes off at 4.726790 s. Both ordinary frames miss the whole 5.996 ms touch, with gaps of 7.674 mm and 46.426 mm.
 
 At `3a28ebed` the same throw reached the pocket at 4.426369 s and the glove closed at 4.451369 s. The runner reached first at 4.750692 s, ahead of the fielder at 4.803625 s. At `5e8ae93b` the flight and catch times match exactly. The earlier stop gets the fielder back 82.831 ms sooner. He gets the out. The runner stopped abruptly after this out in that version. The [new finish](#picking-a-low-throw-and-getting-back) carries the stride on in Rust. This exhibition is separate from the 24-game check below.
 
