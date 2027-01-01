@@ -21,10 +21,15 @@ use std::error::Error;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
-/// Matches `live.rs::BAG_TOUCH_M` (0.6 m center-distance approximation).
-const BAG_TOUCH_M: f64 = 0.6;
-/// Matches `live.rs::BAG_SET_MPS` (1.0 m/s horizontal speed threshold).
-const BAG_SET_MPS: f64 = 1.0;
+#[path = "third_base_force/classify.rs"]
+mod classify;
+
+use classify::{
+    BAG_SET_MPS, BAG_TOUCH_M, DP_SECOND_OUT_MIN_P, ThirdRejectionReason, best_third_option,
+    chosen_option, classify_feed_reception, classify_holder_decisions, classify_third_rejection,
+    cli_first_seed, horiz_dist,
+};
+
 /// Standard ground-ball launch angle cutoff matching `dp_probe.rs` and `gb_hit_probe.rs`.
 const GROUND_BALL_MAX_LAUNCH_DEG: f64 = 10.0;
 
@@ -38,6 +43,7 @@ enum Mode {
 struct Args {
     games: u64,
     first_seed: u64,
+    cli_seed_label: Option<u64>,
     mode: Mode,
     jsonl: Option<String>,
     verify: bool,
@@ -53,6 +59,7 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     let mut args = Args {
         games: 300,
         first_seed: 0,
+        cli_seed_label: None,
         mode: Mode::Average,
         jsonl: None,
         verify: false,
@@ -62,7 +69,15 @@ fn parse_args() -> Result<Args, Box<dyn Error>> {
     while let Some(flag) = a.next() {
         match flag.as_str() {
             "--games" => args.games = a.next().ok_or("missing --games value")?.parse()?,
-            "--seed" => args.first_seed = a.next().ok_or("missing --seed value")?.parse()?,
+            "--seed" => {
+                args.first_seed = a.next().ok_or("missing --seed value")?.parse()?;
+                args.cli_seed_label = None;
+            }
+            "--cli-seed" => {
+                let cli_s: u64 = a.next().ok_or("missing --cli-seed value")?.parse()?;
+                args.first_seed = cli_first_seed(cli_s);
+                args.cli_seed_label = Some(cli_s);
+            }
             "--exhibition" => args.mode = Mode::Exhibition,
             "--jsonl" => args.jsonl = Some(a.next().ok_or("missing --jsonl path")?),
             "--verify" => args.verify = true,
@@ -143,10 +158,6 @@ fn half_str(half: Half) -> &'static str {
         Half::Top => "top",
         Half::Bottom => "bottom",
     }
-}
-
-fn horiz_dist(a: Vec3, b: Vec3) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y)
 }
 
 fn actor_track(step: &PitchStep, agent: u16) -> Option<&[(f64, Vec3)]> {
@@ -250,19 +261,6 @@ fn option_to_json(o: &OptionEstimate) -> Value {
     })
 }
 
-fn chosen_option(c: &Choice) -> Option<&OptionEstimate> {
-    if let Some(i) = c.selected_option {
-        return c.options.get(i);
-    }
-    if c.action == "return" {
-        return None;
-    }
-    c.options
-        .iter()
-        .filter(|o| o.base == c.base && o.kind == "throw")
-        .reduce(|a, b| if b.value > a.value { b } else { a })
-}
-
 #[derive(Default)]
 struct Exclusions {
     total_pitches: u64,
@@ -287,6 +285,7 @@ struct Exclusions {
 struct StudyStats {
     exclusions: Exclusions,
     group_counts: BTreeMap<String, u64>,
+    changed_decision_after_catch: u64,
     // Group 1: 3B carry details
     carry_3b_total: u64,
     carry_3b_instant_on_bag: u64,
@@ -306,6 +305,7 @@ struct StudyStats {
     // Group 2: Teammate feed to 3B details
     feed_3b_by_thrower: BTreeMap<&'static str, u64>,
     feed_3b_by_receiver: BTreeMap<&'static str, u64>,
+    feed_3b_planned_never_got_ball: u64,
     feed_3b_outs: u64,
     feed_3b_late: u64,
     feed_3b_missed_or_dropped: u64,
@@ -327,6 +327,7 @@ struct StudyStats {
     elsewhere_3b_eval_positive_margin: u64,
     elsewhere_3b_eval_negative_margin: u64,
     elsewhere_3b_eval_margins: Vec<f64>,
+    elsewhere_3b_eval_missing_estimate: u64,
     elsewhere_3b_eval_lost_to_dp: u64,
     elsewhere_3b_eval_lost_to_higher_value: u64,
     elsewhere_3b_eval_below_gate: u64,
@@ -590,18 +591,19 @@ fn analyze_eligible(
         }
     });
 
-    let group: &str = if first_secure.is_none() {
-        "no_secure"
-    } else if instant_3b_bag_touch.is_some()
-        || (first_pos == Some(5)
-            && first_choice.is_some_and(|c| c.action.contains("carry") && c.base == 3))
-    {
-        "group1_3b_carry"
-    } else if first_choice.is_some_and(|c| c.action == "throw" && c.base == 3) {
-        "group2_feed_3b"
-    } else {
-        "group3_elsewhere"
-    };
+    let first_touched_3b =
+        first_secure.is_some_and(|(_, fid, _)| fielder_touches_3.iter().any(|(_, a)| *a == fid));
+    let decision_chain = classify_holder_decisions(
+        first_secure.map(|(t, fid, _)| (t, fid)),
+        first_pos,
+        instant_3b_bag_touch.is_some(),
+        &first_holder_choices,
+        first_touched_3b,
+    );
+    if decision_chain.changed_after_catch {
+        stats.changed_decision_after_catch += 1;
+    }
+    let group: &str = decision_chain.initial_group;
     *stats.group_counts.entry(group.to_string()).or_default() += 1;
 
     // Group-specific kinematic and decision analysis.
@@ -680,10 +682,7 @@ fn analyze_eligible(
             }
 
             let force_out = matches!(r2_out_event, Some((3, OutKind::Force)));
-            let abandoned = touch_3b.is_none()
-                && first_holder_choices
-                    .iter()
-                    .any(|c| c.action == "throw" && c.base != 3);
+            let abandoned = decision_chain.abandoned_3b_carry;
             let late = !force_out && touch_3b.is_some();
             if force_out {
                 stats.carry_3b_force_outs += 1;
@@ -786,32 +785,36 @@ fn analyze_eligible(
                     .copied()
             });
 
-            // Identify who actually covered/received at third
-            let actual_receiver = next_secure
-                .filter(|(_, _, p)| horiz_dist(*p, bag3) <= 4.0)
-                .map(|(_, f, _)| f)
-                .or(planned_receiver);
+            // Identify who actually covered/received at third vs. who was planned.
+            let reception = classify_feed_reception(planned_receiver, next_secure, bag3, id_lf);
+            let actual_receiver = reception.actual_receiver_at_bag;
             let receiver_pos = actual_receiver
                 .map(|id| pos_label(fielder_pos_num(id)))
-                .unwrap_or("unknown");
+                .unwrap_or("none");
             *stats.feed_3b_by_receiver.entry(receiver_pos).or_default() += 1;
+            if planned_receiver.is_some() && !reception.planned_receiver_got_ball {
+                stats.feed_3b_planned_never_got_ball += 1;
+            }
 
-            let lf_backed_up = next_secure.is_some_and(|(_, f, _)| f == id_lf);
+            let lf_backed_up = reception.lf_backed_up;
             if lf_backed_up {
                 stats.feed_3b_lf_backed_up += 1;
             }
 
-            let rec_track = actual_receiver.and_then(|id| actor_track(step, id));
+            // Track the covering fielder's position at release (prefer actual bag receiver,
+            // fall back to planned receiver only for pre-catch tracking).
+            let cover_track = actual_receiver
+                .or(planned_receiver)
+                .and_then(|id| actor_track(step, id));
             let rec_dist_at_release = t_release
-                .and_then(|tr| rec_track.and_then(|trk| actor_pos_at(trk, tr)))
+                .and_then(|tr| cover_track.and_then(|trk| actor_pos_at(trk, tr)))
                 .map(|p| horiz_dist(p, bag3));
             let rec_speed_at_release = t_release
-                .and_then(|tr| rec_track.and_then(|trk| actor_vel_before(trk, tr)))
+                .and_then(|tr| cover_track.and_then(|trk| actor_vel_before(trk, tr)))
                 .map(|v| v.norm());
 
-            let rec_control = next_secure
-                .filter(|(_, f, _)| Some(*f) == actual_receiver)
-                .map(|(t, _, p)| (t, p));
+            let rec_control = reception.bag_control;
+            let rec_track = actual_receiver.and_then(|id| actor_track(step, id));
             let rec_dist_at_control = rec_control
                 .and_then(|(tc, _)| rec_track.and_then(|trk| actor_pos_at(trk, tc)))
                 .map(|p| horiz_dist(p, bag3));
@@ -967,15 +970,11 @@ fn analyze_eligible(
                 .or_default() += 1;
 
             let mut opt3_best: Option<&OptionEstimate> = None;
+            let mut rejection_reason: Option<ThirdRejectionReason> = None;
             let mut not_eval_reason: Option<String> = None;
 
             if let Some(c) = first_choice {
-                // Find the highest-value option targeting base 3 (if any)
-                opt3_best = c
-                    .options
-                    .iter()
-                    .filter(|o| o.base == 3)
-                    .max_by(|a, b| a.value.unwrap_or(-1.0).total_cmp(&b.value.unwrap_or(-1.0)));
+                opt3_best = best_third_option(&c.options);
 
                 if let Some(o3) = opt3_best {
                     stats.elsewhere_3b_evaluated += 1;
@@ -987,28 +986,42 @@ fn analyze_eligible(
                         stats.elsewhere_3b_eval_negative_margin += 1;
                     }
                     let sel = chosen_option(c);
-                    if o3.p_out.unwrap_or(0.0) <= 0.30 {
-                        stats.elsewhere_3b_eval_below_gate += 1;
-                    } else if sel.is_some_and(|s| s.second_out_p.is_some_and(|p2| p2 > 0.30)) {
-                        stats.elsewhere_3b_eval_lost_to_dp += 1;
-                    } else {
-                        stats.elsewhere_3b_eval_lost_to_higher_value += 1;
+                    let reason = classify_third_rejection(o3, sel);
+                    rejection_reason = Some(reason);
+                    match reason {
+                        ThirdRejectionReason::MissingEstimate => {
+                            stats.elsewhere_3b_eval_missing_estimate += 1;
+                        }
+                        ThirdRejectionReason::BelowGate => {
+                            stats.elsewhere_3b_eval_below_gate += 1;
+                        }
+                        ThirdRejectionReason::LostToDoublePlay => {
+                            stats.elsewhere_3b_eval_lost_to_dp += 1;
+                        }
+                        ThirdRejectionReason::LostToHigherValue => {
+                            stats.elsewhere_3b_eval_lost_to_higher_value += 1;
+                        }
                     }
 
                     // Candidate "decision to go elsewhere" when 3B/SS/P actually evaluated 3rd!
                     if matches!(fielder_pos, "3B" | "SS" | "P") {
+                        let fmt_opt = |x: Option<f64>, d: usize| {
+                            x.filter(|v| v.is_finite())
+                                .map(|v| format!("{v:.d$}"))
+                                .unwrap_or_else(|| "unknown".into())
+                        };
                         let sel_desc = sel.map(|s| {
                             format!(
-                                "{}:{}B(m={:+.3}s,val={:.3},p2={:?})",
+                                "{}:{}B(m={:+.3}s,val={},p2={:?})",
                                 s.kind,
                                 s.base,
                                 s.runner_at - s.ball_at,
-                                s.value.unwrap_or(0.0),
+                                fmt_opt(s.value, 3),
                                 s.second_out_p.map(|p| format!("{p:.2}"))
                             )
                         });
                         let tag_str = format!(
-                            "seed {} play {} ({} {}, {} out): {} gathered ({:.1},{:.1}) dist3B={:.2}m chose {} | 3B_opt={}:3B(m={:+.3}s,p={:.2},val={:.3},rcv={:?},rcv_at={:?})",
+                            "seed {} play {} ({} {}, {} out): {} gathered ({:.1},{:.1}) dist3B={:.2}m chose {} | 3B_opt={}:3B(m={:+.3}s,p={},val={},rcv={:?},rcv_at={:?})",
                             seed,
                             step.play,
                             half_str(half),
@@ -1021,8 +1034,8 @@ fn analyze_eligible(
                             sel_desc.unwrap_or_else(|| dest_label.clone()),
                             o3.kind,
                             m3,
-                            o3.p_out.unwrap_or(0.0),
-                            o3.value.unwrap_or(0.0),
+                            fmt_opt(o3.p_out, 2),
+                            fmt_opt(o3.value, 3),
                             o3.receiver.map(|id| pos_label(fielder_pos_num(id))),
                             o3.receiver_at.map(|t| format!("{t:.2}s")),
                         );
@@ -1095,6 +1108,7 @@ fn analyze_eligible(
                 "gather_dist_to_3b_m": horiz_dist(gather_pos, bag3),
                 "third_evaluated": opt3_best.is_some(),
                 "third_best_option": opt3_best.map(option_to_json),
+                "third_rejection_reason": rejection_reason.map(|r| r.as_str()),
                 "third_not_evaluated_reason": not_eval_reason,
                 "chosen_option": first_choice.and_then(chosen_option).map(option_to_json),
             });
@@ -1344,9 +1358,14 @@ fn print_inspect_report(
                 r.id, r.start, r.s, r.speed, r.goal, r.intended_goal, r.out, r.scored
             );
         }
+        let fmt_opt = |x: Option<f64>, d: usize| {
+            x.filter(|v| v.is_finite())
+                .map(|v| format!("{v:.d$}"))
+                .unwrap_or_else(|| "unknown".into())
+        };
         for (i, o) in c.options.iter().enumerate() {
             println!(
-                "      opt[{i}] {} base={} force={} runner={} margin={:+.3}s (r_at={:.3}, b_at={:.3}) rcv={:?} rcv_at={:?} p={:.3} w={:.2} val={:.3} p2={:?}",
+                "      opt[{i}] {} base={} force={} runner={} margin={:+.3}s (r_at={:.3}, b_at={:.3}) rcv={:?} rcv_at={:?} p={} w={} val={} p2={:?}",
                 o.kind,
                 o.base,
                 o.force,
@@ -1356,9 +1375,9 @@ fn print_inspect_report(
                 o.ball_at,
                 o.receiver.map(|id| pos_label(fielder_pos_num(id))),
                 o.receiver_at.map(|t| format!("{t:.3}")),
-                o.p_out.unwrap_or(0.0),
-                o.weight.unwrap_or(0.0),
-                o.value.unwrap_or(0.0),
+                fmt_opt(o.p_out, 3),
+                fmt_opt(o.weight, 2),
+                fmt_opt(o.value, 3),
                 o.second_out_p.map(|p| format!("{p:.3}"))
             );
         }
@@ -1390,12 +1409,22 @@ fn print_inspect_report(
 fn print_summary(args: &Args, stats: &mut StudyStats, verified_games: u64) {
     let ex = &stats.exclusions;
     println!("=== Third-Base Force Study Summary ===");
+    let seed_label = match args.cli_seed_label {
+        Some(cs) => format!(
+            "cli --seed {cs} -> game seeds {}..{}",
+            args.first_seed,
+            args.first_seed + args.games
+        ),
+        None => format!(
+            "literal seeds {}..{}",
+            args.first_seed,
+            args.first_seed + args.games
+        ),
+    };
     println!(
-        "Mode: {:?} | Games: {} (seeds {}..{}) | Verified parity: {}/{}",
+        "Mode: {:?} | Games: {} ({seed_label}) | Verified parity: {}/{}",
         args.mode,
         args.games,
-        args.first_seed,
-        args.first_seed + args.games,
         verified_games,
         if args.verify { args.games } else { 0 }
     );
@@ -1448,6 +1477,10 @@ fn print_summary(args: &Args, stats: &mut StudyStats, verified_games: u64) {
     for (k, v) in &stats.group_counts {
         println!("  {:<22} {:>5} ({:5.1}%)", k, v, 100.0 * *v as f64 / denom);
     }
+    println!(
+        "  Changed decision after catch (first holder): {}",
+        stats.changed_decision_after_catch
+    );
 
     println!("\n3. Group 1 — 3B Fields and Carries to Third");
     println!(
@@ -1491,12 +1524,13 @@ fn print_summary(args: &Args, stats: &mut StudyStats, verified_games: u64) {
     let feed_total: u64 = stats.feed_3b_by_thrower.values().sum();
     println!("  Total feeds to 3B: {}", feed_total);
     println!("  By thrower:  {:?}", stats.feed_3b_by_thrower);
-    println!("  By receiver: {:?}", stats.feed_3b_by_receiver);
+    println!("  By receiver (at bag): {:?}", stats.feed_3b_by_receiver);
     println!(
-        "  Outcomes: outs_at_3B={}, late={}, missed/dropped={}, DPs={}, LF_backed_up={}, R2_scored={}",
+        "  Outcomes: outs_at_3B={}, late={}, missed/dropped={}, planned_never_got_ball={}, DPs={}, LF_backed_up={}, R2_scored={}",
         stats.feed_3b_outs,
         stats.feed_3b_late,
         stats.feed_3b_missed_or_dropped,
+        stats.feed_3b_planned_never_got_ball,
         stats.feed_3b_dp,
         stats.feed_3b_lf_backed_up,
         stats.feed_3b_r2_scored
@@ -1524,11 +1558,13 @@ fn print_summary(args: &Args, stats: &mut StudyStats, verified_games: u64) {
 
     println!("\n5. Group 3 — Defense Goes Elsewhere");
     println!(
-        "  Third evaluated in options: {} (margin>=0: {}, margin<0: {}; below_gate={}, lost_to_DP={}, lost_to_higher_value={})",
+        "  Third evaluated in options: {} (margin>=0: {}, margin<0: {}; missing_estimate={}, below_gate={}, lost_to_DP(p2>{:.2})={}, lost_to_higher_value={})",
         stats.elsewhere_3b_evaluated,
         stats.elsewhere_3b_eval_positive_margin,
         stats.elsewhere_3b_eval_negative_margin,
+        stats.elsewhere_3b_eval_missing_estimate,
         stats.elsewhere_3b_eval_below_gate,
+        DP_SECOND_OUT_MIN_P,
         stats.elsewhere_3b_eval_lost_to_dp,
         stats.elsewhere_3b_eval_lost_to_higher_value
     );
@@ -1606,6 +1642,7 @@ impl StudyStats {
         for (k, v) in other.group_counts {
             *self.group_counts.entry(k).or_default() += v;
         }
+        self.changed_decision_after_catch += other.changed_decision_after_catch;
         self.carry_3b_total += other.carry_3b_total;
         self.carry_3b_instant_on_bag += other.carry_3b_instant_on_bag;
         self.carry_3b_from_choice += other.carry_3b_from_choice;
@@ -1630,6 +1667,7 @@ impl StudyStats {
         for (k, v) in other.feed_3b_by_receiver {
             *self.feed_3b_by_receiver.entry(k).or_default() += v;
         }
+        self.feed_3b_planned_never_got_ball += other.feed_3b_planned_never_got_ball;
         self.feed_3b_outs += other.feed_3b_outs;
         self.feed_3b_late += other.feed_3b_late;
         self.feed_3b_missed_or_dropped += other.feed_3b_missed_or_dropped;
@@ -1660,6 +1698,7 @@ impl StudyStats {
         self.elsewhere_3b_eval_negative_margin += other.elsewhere_3b_eval_negative_margin;
         self.elsewhere_3b_eval_margins
             .extend(other.elsewhere_3b_eval_margins);
+        self.elsewhere_3b_eval_missing_estimate += other.elsewhere_3b_eval_missing_estimate;
         self.elsewhere_3b_eval_lost_to_dp += other.elsewhere_3b_eval_lost_to_dp;
         self.elsewhere_3b_eval_lost_to_higher_value += other.elsewhere_3b_eval_lost_to_higher_value;
         self.elsewhere_3b_eval_below_gate += other.elsewhere_3b_eval_below_gate;

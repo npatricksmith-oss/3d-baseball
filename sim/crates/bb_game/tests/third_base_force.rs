@@ -6,11 +6,22 @@
 //! `record = true` and `choice_trace::capture` leaves results byte-for-byte unchanged.
 
 use bb_game::game::{Game, PitchStep};
-use bb_game::live::choice_trace::{Choice, capture};
+use bb_game::live::choice_trace::{Choice, OptionEstimate, capture};
 use bb_game::park;
+use bb_game::play::base_pos;
 use bb_game::weather::Conditions;
 use bb_league::exhibition::exhibition;
+use bb_math::Vec3;
 use bb_rules::{DeadBall, Event, Input, OutKind, Touch};
+
+#[allow(dead_code)]
+#[path = "../examples/third_base_force/classify.rs"]
+mod classify;
+
+use classify::{
+    ThirdRejectionReason, best_third_option, chosen_option, classify_feed_reception,
+    classify_holder_decisions, classify_third_rejection, cli_first_seed,
+};
 
 const GROUND_BALL_MAX_LAUNCH_DEG: f64 = 10.0;
 
@@ -79,9 +90,11 @@ fn first_secure(step: &PitchStep) -> Option<(f64, u16)> {
 fn classify_initial_group(step: &PitchStep, choices: &[Choice]) -> Option<&'static str> {
     let (t_sec, fid) = first_secure(step)?;
     let pos = (fid & 0x7f) as u8;
-    let first_choice = choices
+    let first_holder_choices: Vec<&Choice> = choices
         .iter()
-        .find(|c| c.action != "decide" && c.holder == fid && c.t >= t_sec - 1e-6);
+        .filter(|c| c.action != "decide" && c.holder == fid && c.t >= t_sec - 1e-6)
+        .collect();
+    let first_choice = first_holder_choices.first().copied();
 
     let instant_3b_touch = pos == 5
         && step.facts.iter().any(|f| {
@@ -99,15 +112,30 @@ fn classify_initial_group(step: &PitchStep, choices: &[Choice]) -> Option<&'stat
             )
         });
 
-    if instant_3b_touch
-        || (pos == 5 && first_choice.is_some_and(|c| c.action.contains("carry") && c.base == 3))
-    {
-        Some("carry_3b")
-    } else if first_choice.is_some_and(|c| c.action == "throw" && c.base == 3) {
-        Some("feed_3b")
-    } else {
-        Some("elsewhere")
-    }
+    let touched_3b = step.facts.iter().any(|f| {
+        matches!(
+            *f,
+            Input::BaseTouched {
+                agent,
+                base: 3,
+                holding_ball: true,
+                ..
+            } if agent == fid
+        )
+    });
+
+    let chain = classify_holder_decisions(
+        Some((t_sec, fid)),
+        Some(pos),
+        instant_3b_touch,
+        &first_holder_choices,
+        touched_3b,
+    );
+    Some(match chain.initial_group {
+        "group1_3b_carry" => "carry_3b",
+        "group2_feed_3b" => "feed_3b",
+        _ => "elsewhere",
+    })
 }
 
 #[test]
@@ -374,4 +402,203 @@ fn third_base_study_is_repeatable_for_same_seed() {
         }
     }
     assert!(tested >= 3, "expected at least 3 seeds with eligible plays");
+}
+
+fn synthetic_opt(
+    base: u8,
+    kind: &'static str,
+    p_out: Option<f64>,
+    value: Option<f64>,
+    second_out_p: Option<f64>,
+) -> OptionEstimate {
+    OptionEstimate {
+        runner: 10,
+        base,
+        kind,
+        force: true,
+        runner_at: 3.5,
+        ball_at: 3.2,
+        direct_at: Some(3.15),
+        via_at: None,
+        set_at: Some(3.2),
+        receiver: Some(133),
+        receiver_at: Some(2.6),
+        p_out,
+        weight: Some(1.1),
+        value,
+        through: false,
+        distance: 15.0,
+        second_out_p,
+        second_ball_at: None,
+    }
+}
+
+fn synthetic_choice(
+    t: f64,
+    holder: u16,
+    action: &'static str,
+    base: u8,
+    options: Vec<OptionEstimate>,
+    selected_option: Option<usize>,
+) -> Choice {
+    Choice {
+        play: 1,
+        t,
+        until: t,
+        ticks: 1,
+        holder,
+        possession: 1.0,
+        from: Vec3::ZERO,
+        outs: 0,
+        inning: 1,
+        batting: 0,
+        score: [0, 0],
+        action,
+        base,
+        through: false,
+        runners: Vec::new(),
+        selected_option,
+        options,
+    }
+}
+
+#[test]
+fn classify_third_rejection_preserves_missing_estimate_and_dp_cutoff() {
+    // Missing p_out must stay MissingEstimate rather than becoming 0.0 -> BelowGate.
+    let missing = synthetic_opt(3, "throw", None, None, None);
+    let chosen_2b = synthetic_opt(2, "throw", Some(0.95), Some(1.8), Some(0.80));
+    let reason_missing = classify_third_rejection(&missing, Some(&chosen_2b));
+    assert_eq!(reason_missing, ThirdRejectionReason::MissingEstimate);
+    assert_eq!(reason_missing.as_str(), "missing_estimate");
+
+    // chosen_option resolves selected_option cleanly and returns None on "return" actions.
+    let ch = synthetic_choice(2.0, 134, "throw", 2, vec![chosen_2b.clone()], Some(0));
+    assert_eq!(chosen_option(&ch).unwrap().base, 2);
+    let ret = synthetic_choice(2.0, 135, "return", 2, vec![chosen_2b.clone()], None);
+    assert!(chosen_option(&ret).is_none());
+
+    // Non-finite p_out is also MissingEstimate.
+    let nan_opt = synthetic_opt(3, "throw", Some(f64::NAN), Some(0.5), None);
+    assert_eq!(
+        classify_third_rejection(&nan_opt, Some(&chosen_2b)),
+        ThirdRejectionReason::MissingEstimate
+    );
+
+    // best_third_option preserves a single option with value=None so MissingEstimate is surfaced,
+    // and prefers a finite-value option when both exist.
+    let only_missing = [missing.clone()];
+    assert!(best_third_option(&only_missing).is_some());
+    let mixed = [
+        missing,
+        synthetic_opt(3, "carry", Some(0.75), Some(0.82), None),
+    ];
+    assert_eq!(best_third_option(&mixed).unwrap().kind, "carry");
+
+    // BelowGate at <= 0.30.
+    let below = synthetic_opt(3, "throw", Some(0.30), Some(0.09), None);
+    assert_eq!(
+        classify_third_rejection(&below, Some(&chosen_2b)),
+        ThirdRejectionReason::BelowGate
+    );
+
+    // Unified DP cutoff (> 0.30): second_out_p = 0.29 is NOT LostToDoublePlay; 0.31 IS.
+    let playable_3b = synthetic_opt(3, "throw", Some(0.80), Some(0.70), None);
+    let non_dp_choice = synthetic_opt(2, "throw", Some(0.99), Some(1.05), Some(0.29));
+    let dp_choice = synthetic_opt(2, "throw", Some(0.99), Some(1.40), Some(0.31));
+    assert_eq!(
+        classify_third_rejection(&playable_3b, Some(&non_dp_choice)),
+        ThirdRejectionReason::LostToHigherValue
+    );
+    assert_eq!(
+        classify_third_rejection(&playable_3b, Some(&dp_choice)),
+        ThirdRejectionReason::LostToDoublePlay
+    );
+}
+
+#[test]
+fn classify_feed_reception_handles_planned_receiver_who_never_gets_ball() {
+    let bag3 = base_pos(3);
+    let id_3b = 128 + 5;
+    let id_ss = 128 + 6;
+    let id_lf = 128 + 7;
+
+    // 1. Wild throw never secured by anyone: actual_receiver_at_bag must be None, NOT 3B.
+    let unrecovered = classify_feed_reception(Some(id_3b), None, bag3, id_lf);
+    assert_eq!(unrecovered.planned_receiver, Some(id_3b));
+    assert_eq!(unrecovered.actual_receiver_at_bag, None);
+    assert_eq!(unrecovered.bag_control, None);
+    assert_eq!(unrecovered.away_from_bag_secure, None);
+    assert!(!unrecovered.planned_receiver_got_ball);
+    assert!(!unrecovered.lf_backed_up);
+
+    // 2. Errant throw gets past 3B and LF backs it up 14 m away.
+    let lf_pos = Vec3::new(bag3.x - 10.0, bag3.y + 10.0, 0.0);
+    let backed_up = classify_feed_reception(Some(id_3b), Some((4.8, id_lf, lf_pos)), bag3, id_lf);
+    assert_eq!(backed_up.planned_receiver, Some(id_3b));
+    assert_eq!(backed_up.actual_receiver_at_bag, None);
+    assert_eq!(backed_up.bag_control, None);
+    assert_eq!(backed_up.away_from_bag_secure, Some((4.8, id_lf, lf_pos)));
+    assert!(!backed_up.planned_receiver_got_ball);
+    assert!(backed_up.lf_backed_up);
+
+    // 3. Another fielder (SS) catches the throw at third instead of planned 3B.
+    let near_bag = Vec3::new(bag3.x + 0.5, bag3.y, 0.0);
+    let other_at_bag =
+        classify_feed_reception(Some(id_3b), Some((3.4, id_ss, near_bag)), bag3, id_lf);
+    assert_eq!(other_at_bag.planned_receiver, Some(id_3b));
+    assert_eq!(other_at_bag.actual_receiver_at_bag, Some(id_ss));
+    assert_eq!(other_at_bag.bag_control, Some((3.4, near_bag)));
+    assert!(!other_at_bag.planned_receiver_got_ball);
+    assert!(!other_at_bag.lf_backed_up);
+
+    // 4. Planned receiver (3B) cleanly secures the ball near the bag.
+    let clean = classify_feed_reception(Some(id_3b), Some((3.2, id_3b, near_bag)), bag3, id_lf);
+    assert_eq!(clean.actual_receiver_at_bag, Some(id_3b));
+    assert!(clean.planned_receiver_got_ball);
+}
+
+#[test]
+fn classify_holder_decisions_tracks_changed_decision_after_catch() {
+    let id_3b = 128 + 5;
+    let id_ss = 128 + 6;
+
+    // 1. 3B starts carrying to 3rd, then switches to a 5-4-3 throw to 2nd without touching 3rd.
+    let c1 = synthetic_choice(1.10, id_3b, "carry", 3, Vec::new(), None);
+    let c2 = synthetic_choice(1.60, id_3b, "throw", 2, Vec::new(), None);
+    let abandoned =
+        classify_holder_decisions(Some((1.10, id_3b)), Some(5), false, &[&c1, &c2], false);
+    assert_eq!(abandoned.initial_group, "group1_3b_carry");
+    assert_eq!(abandoned.first_action, Some(("carry", 3)));
+    assert_eq!(abandoned.final_action, Some(("throw", 2)));
+    assert!(abandoned.changed_after_catch);
+    assert!(abandoned.abandoned_3b_carry);
+
+    // 2. 3B carries to 3rd, touches 3rd, then throws to 1st for a 5-3 DP (not abandoned).
+    let c3 = synthetic_choice(2.10, id_3b, "throw", 1, Vec::new(), None);
+    let dp_5_3 = classify_holder_decisions(Some((1.10, id_3b)), Some(5), false, &[&c1, &c3], true);
+    assert_eq!(dp_5_3.initial_group, "group1_3b_carry");
+    assert!(dp_5_3.changed_after_catch);
+    assert!(!dp_5_3.abandoned_3b_carry);
+
+    // 3. SS starts carrying to 2nd, then switches to throwing to 3rd.
+    let s1 = synthetic_choice(1.80, id_ss, "carry", 2, Vec::new(), None);
+    let s2 = synthetic_choice(2.30, id_ss, "throw", 3, Vec::new(), None);
+    let switched =
+        classify_holder_decisions(Some((1.80, id_ss)), Some(6), false, &[&s1, &s2], false);
+    assert_eq!(switched.initial_group, "group3_elsewhere");
+    assert_eq!(switched.first_action, Some(("carry", 2)));
+    assert_eq!(switched.final_action, Some(("throw", 3)));
+    assert!(switched.changed_after_catch);
+    assert!(!switched.abandoned_3b_carry);
+
+    // 4. Unchanged direct feed from SS to 3rd.
+    let direct = classify_holder_decisions(Some((1.80, id_ss)), Some(6), false, &[&s2], false);
+    assert_eq!(direct.initial_group, "group2_feed_3b");
+    assert!(!direct.changed_after_catch);
+}
+
+#[test]
+fn cli_seed_matches_bb_cli_standard_second_set() {
+    assert_eq!(cli_first_seed(0), 0);
+    assert_eq!(cli_first_seed(1000), 1_000_003_000);
 }
