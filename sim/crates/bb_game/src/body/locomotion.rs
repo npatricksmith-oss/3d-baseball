@@ -230,7 +230,11 @@ impl Locomotion {
                 let reach = if target.is_some() { 0.25 } else { 0.068 };
                 let wanted = natural + bounded(delta, reach * h);
                 let side = (wanted - center).dot(right) * sign;
-                wanted + right * (sign * (0.04 * h - side).max(0.0))
+                // Place the supporting foot with room for a small
+                // shift in the hips. Aiming at the absolute minimum
+                // stance width forces another step on the next read.
+                let spacing = if target.is_some() { 0.065 } else { 0.04 };
+                wanted + right * (sign * (spacing * h - side).max(0.0))
             };
             let phase = (self.phase + 0.5 * i as f64).fract();
             let lag = (foot.sole - hip).reject(Vec3::Z);
@@ -325,13 +329,13 @@ impl Locomotion {
         }
         let swing = -m::sin(TAU * (self.phase - duty * 0.5)) * (speed / 3.5).min(1.0);
         self.pump += (swing - self.pump).clamp(-16.0 * dt, 16.0 * dt);
-        // Lower the hips for a low estimate. A running player cannot
-        // squat into a sprint. Knee limits still bound both legs below.
-        // Maximum sink and speed of a controlled squat are estimates [E].
+        // Bend for a low reach and straighten the knees overhead.
+        // Less range in a sprint. The stance and both leg lengths
+        // still limit hip height in balance(). Rates and ranges [E].
         let depth = self.reach_target.map_or(0., |aim| {
-            // Bend the knees without dropping into the shoulder's
-            // workspace on a belt-high catch.
-            (0.49 * h - aim.z).clamp(0., 0.24 * h) * (1. - sprint)
+            let bend = (0.49 * h - aim.z).clamp(0., 0.24 * h);
+            let rise = (aim.z - 0.98 * h).clamp(0., 0.06 * h);
+            (bend - rise) * (1. - sprint)
         });
         let step = 0.85 * h * dt;
         self.crouch += (depth - self.crouch).clamp(-step, step);
@@ -565,6 +569,52 @@ mod tests {
             assert!(lifted && front.planted);
             assert!(step.x < 0. && step.y * body.side > 0.2);
             assert!(geometry::bag_gap(front.sole, front.forward, body.sole_length) > 0.);
+        }
+    }
+
+    #[test]
+    fn a_small_weight_shift_need_not_lift_the_pivot() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.88, 1., hand).unwrap();
+            let forward = geometry::BAG_AXIS;
+            let root = -forward * 0.44;
+            let mut gait = Locomotion::new(body, root, forward);
+            let pivot = |s: Stance| if body.side < 0. { s.right } else { s.left };
+            gait.set_plant_target(Some(Vec3::ZERO));
+            for _ in 0..45 {
+                measure(&mut gait, root, Vec3::ZERO, forward);
+            }
+            let start = pivot(gait.stance());
+            assert!(start.planted);
+            assert_eq!(
+                geometry::bag_gap(start.sole, start.forward, body.sole_length),
+                0.
+            );
+            let velocity = forward.cross(Vec3::Z) * (-body.side * 0.09);
+            for i in 1..=12 {
+                let next = root + velocity * (i as f64 * DT);
+                let foot = pivot(measure(&mut gait, next, velocity, forward));
+                assert!(foot.planted);
+                assert_eq!(foot.sole, start.sole);
+            }
+        }
+    }
+
+    #[test]
+    fn straightening_for_a_high_throw_takes_time_and_keeps_both_feet_down() {
+        for hand in [Hand::Left, Hand::Right] {
+            let body = Skeleton::new(1.88, 1., hand).unwrap();
+            let mut gait = Locomotion::new(body, Vec3::ZERO, -Vec3::X);
+            let start = gait.stance();
+            gait.set_reach_target(Some(Vec3::Z * 2.4));
+            let mut z = start.pelvis.z;
+            for _ in 0..20 {
+                let s = measure(&mut gait, Vec3::ZERO, Vec3::ZERO, -Vec3::X);
+                assert!(s.left.planted && s.right.planted);
+                assert!((s.pelvis.z - z).abs() <= 0.85 * body.height * DT + 1e-9);
+                z = s.pelvis.z;
+            }
+            assert!(z > start.pelvis.z + 0.05);
         }
     }
 
