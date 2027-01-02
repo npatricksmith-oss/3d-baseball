@@ -101,6 +101,7 @@ fn fly(play: u32, extra: f64) -> Option<Fly> {
                     f.arm += if i >= 6 { extra * MPH } else { 0.0 };
                     f
                 }),
+                bodies: Default::default(),
                 batter_box: Vec3::new(-0.95, 0.30, 0.0),
                 bats,
                 pitch_x: None,

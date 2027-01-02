@@ -99,6 +99,7 @@ fn main() {
                                 runners,
                                 fielders,
                                 fattrs,
+                                bodies: Default::default(),
                                 batter_box: Vec3::new(-0.95 * side, 0.30, 0.0),
                                 bats: if left { bb_observe::Hand::Left } else { bb_observe::Hand::Right },
                                 pitch_x: None,

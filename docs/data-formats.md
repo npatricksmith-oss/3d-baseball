@@ -433,6 +433,13 @@ table PlayTimeline {
 
 ### 5.3 Tracks
 
+**Optional Three.js first-base evidence.** [Exporting an exhibition](play-inspector.md#inspect-an-actual-game) with `--physical-first-base` adds [`physicalFirst`](../sim/crates/bb_game/examples/three_replay/physical.rs) v1 to eligible plays in replay JSON. This leaves binary timelines and saves unchanged. Absence, incomplete evidence or an unsupported version means reconstructed playback. Retain the original ruling.
+
+- Positions are metres relative to `origin` (first in world coordinates) in field axes, +Z up. Times are double-precision seconds on the pitch clock. `pitch` is zero based. `geometry` is a versioned snapshot. The receiver and runner have actor and roster IDs, height, mass, arm scale, throwing side and 13 ordered collision capsule names and radii.
+- `frames` includes live ticks (`tick: true`), exact events and adjacent probes. Joint order is throwing-side ankle, knee, hip, opposite ankle, knee, hip, throwing shoulder, elbow, wrist, opposite shoulder, elbow, wrist, neck and head. Each foot has sole centre, forward direction, load, support and bag gap. The ball, glove centre, face normal, possession, pocket state and Rust distances share that clock. Interpolate joint positions and the unnormalised face vector linearly and use the shortest turn for each shoe.
+- `flight` contains [time, position, velocity, angular velocity] knots for the released throw and loose ball. Use Hermite interpolation between distinct times. Equal times preserve the incoming and outgoing sides of an impact. Rolls use sampled positions and velocities. Optional `hop` gives the first bounce time if the receiver kept playing the short hop. Both velocities at this time and the event sample must be present. `hit` records the first contact with a player or glove. `events` indexes exact samples, including the boundaries of shoe contact. `control`, `receiverTouch`, `runnerTouch`, `tag`, `missed`, `recovery` and `nextRelease` may be absent or null. Pickups retain the ordinary transfer approximation. Return to ordinary playback at the next release or end of evidence. `call` is display-only.
+- A measured out can be followed by more Rust frames while the runner slows past first. These retain the pitch clock and geometry v1. **Runner shoe on** is a geometric contact. Only `runnerTouch` records the runner reaching first in the live race. An older recording can end at the out. Never add a stride or a touch to fill the gap.
+
 **Ball track: Hermite knots, not frames.** The sim already represents flight as cubic Hermite segments between integrator steps (physics spec §5.3). The track stores those knots, so the client reconstructs the exact physical path at any render rate.
 
 ```fbs

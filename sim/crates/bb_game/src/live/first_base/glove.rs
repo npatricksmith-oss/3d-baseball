@@ -6,7 +6,7 @@ use bb_math::{Vec3, m, units::DEG};
 
 // Drill estimates [E]. The hand can turn the open face a little past
 // perpendicular to the forearm on a long reach.
-const MAX_BEND: f64 = 105.0 * DEG;
+const MAX_BEND: f64 = crate::body::geometry::WRIST_DEG * DEG;
 const TURN_RATE: f64 = 540.0 * DEG;
 const VELOCITY_DT: f64 = 1e-5;
 
@@ -90,6 +90,15 @@ impl Glove {
         flight: &Trajectory,
     ) -> Option<(f64, f64, Contact)> {
         let offset = |t: f64| Some(flight.at(t).0 - motion.pose(t)?.pocket);
+        // A clamped sample at takeoff or landing is not a crossing. The
+        // drill follows the ball from in front of the mitt through its X.
+        if self.reaction < flight.first().t
+            || self.reaction >= flight.last().t
+            || offset(self.reaction)?.x > -RIM
+            || offset(flight.last().t)?.x < 0.
+        {
+            return None;
+        }
         let at_x = |x| {
             first_true(self.reaction, flight.last().t, |t| {
                 offset(t).is_some_and(|d| d.x >= x)
@@ -138,7 +147,7 @@ impl Glove {
     }
 }
 
-fn classify(offset: Vec3, velocity: Vec3, normal: Vec3) -> Contact {
+pub(in crate::live) fn classify(offset: Vec3, velocity: Vec3, normal: Vec3) -> Contact {
     let radius = offset.norm();
     if velocity.dot(normal) >= -1e-8 || radius > RIM {
         Contact::Miss
@@ -159,7 +168,7 @@ fn lip_normal(face: Vec3, offset: Vec3) -> Vec3 {
     face * m::sqrt(1.0 - sin * sin) + offset.reject(face).normalized() * sin
 }
 
-fn rim_velocity(v: Vec3, face: Vec3, offset: Vec3) -> Vec3 {
+pub(in crate::live) fn rim_velocity(v: Vec3, face: Vec3, offset: Vec3) -> Vec3 {
     let normal = lip_normal(face, offset);
     v - normal * ((1.0 + GLOVE_E_N) * v.dot(normal).min(0.0))
 }

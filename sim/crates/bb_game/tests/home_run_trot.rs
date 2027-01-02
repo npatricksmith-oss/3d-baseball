@@ -260,6 +260,7 @@ fn turned_out_beside_a_pole(s: &PitchStep, seed: u64, field: &Field, r: f64) -> 
                 runners: vec![runner],
                 fielders: core::array::from_fn(|i| ((1 - side) << 8) | 0x80 | (i as u16 + 1)),
                 fattrs: core::array::from_fn(FielderAttrs::average),
+                bodies: Default::default(),
                 batter_box: Vec3::new(0.0, 0.0, 0.0),
                 bats: Hand::Right,
                 pitch_x: None,

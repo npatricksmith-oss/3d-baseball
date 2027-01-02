@@ -6,7 +6,7 @@ use bb_physics::BallParams;
 
 // As in live::pickup, a ball off the body keeps little normal speed [E].
 // A glancing blow here leaves tangential velocity alone.
-const BODY_E_N: f64 = 0.15;
+pub(in crate::live) const BODY_E_N: f64 = 0.15;
 const VELOCITY_DT: f64 = 1e-5;
 
 #[derive(Clone, Copy, Debug)]

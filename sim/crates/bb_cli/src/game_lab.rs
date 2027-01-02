@@ -1,10 +1,15 @@
 //! Single-game reporting and run-environment measurements.
 
-use bb_game::game::{GameResult, simulate_game_fielders};
+use bb_game::game::{Game, GameResult};
 use clap::Args;
+
+mod first_base;
 
 #[derive(Args)]
 pub struct GameArgs {
+    /// Choose physical first-base receiving before the first pitch (Phase 5).
+    #[arg(long)]
+    physical_first_base: bool,
     #[arg(long, default_value_t = 1)]
     seed: u64,
     /// Draw game-time conditions independently of the teams and pitches.
@@ -149,6 +154,9 @@ pub fn game(a: GameArgs) {
         weather,
         index,
     );
+    if a.physical_first_base {
+        game = game.with_physical_first_base();
+    }
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {
@@ -175,6 +183,12 @@ pub fn game(a: GameArgs) {
 
 #[derive(Args)]
 pub struct GamesArgs {
+    /// Choose physical first-base receiving before the first pitch (Phase 5).
+    #[arg(long)]
+    physical_first_base: bool,
+    /// Save each physical race for comparison with Baseball Savant (new CSV file).
+    #[arg(long, requires = "physical_first_base")]
+    first_base_csv: Option<std::path::PathBuf>,
     #[arg(long, default_value_t = 100)]
     n: u64,
     #[arg(long, default_value_t = 1)]
@@ -202,7 +216,11 @@ pub fn games(a: GamesArgs) {
     let t0 = std::time::Instant::now();
     let chunk = (a.n as usize).div_ceil(16);
     let seeds: Vec<u64> = (0..a.n).map(|i| a.seed * 1_000_003 + i).collect();
-    let rs: Vec<GameResult> = std::thread::scope(|s| {
+    let mut csv = a.first_base_csv.as_ref().map(|path| {
+        std::fs::File::create_new(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    });
+    let collect = csv.is_some();
+    let (rs, reports): (Vec<GameResult>, Vec<String>) = std::thread::scope(|s| {
         let mut fattrs: [bb_game::play::FielderAttrs; 9] = core::array::from_fn(bb_game::play::FielderAttrs::average);
         for f in fattrs.iter_mut() {
             if let Some(g) = a.anticipation {
@@ -218,9 +236,32 @@ pub fn games(a: GamesArgs) {
                 f.jump_gain = 0.0;
             }
         }
-        let hs: Vec<_> = seeds.chunks(chunk.max(1)).map(|c| s.spawn(move || c.iter().map(|&sd| simulate_game_fielders(sd, fattrs)).collect::<Vec<_>>())).collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        let play = move |seed: &u64| {
+            let mut game = Game::new(*seed, false).with_fielders(fattrs);
+            if a.physical_first_base {
+                game = game.with_physical_first_base();
+            }
+            let report = if collect {
+                first_base::play(&mut game)
+            } else {
+                while game.step_pitch().is_some() {}
+                String::new()
+            };
+            (game.finish(), report)
+        };
+        let hs: Vec<_> = seeds
+            .chunks(chunk.max(1))
+            .map(|c| s.spawn(move || c.iter().map(play).collect::<Vec<_>>()))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).unzip()
     });
+    if let Some(file) = &mut csv {
+        use std::io::Write;
+        file.write_all(first_base::HEADER.as_bytes()).unwrap();
+        for report in reports {
+            file.write_all(report.as_bytes()).unwrap();
+        }
+    }
     let n = rs.len() as f64;
     let sum = |f: &dyn Fn(&GameResult) -> f64| rs.iter().map(f).sum::<f64>();
     let pa = sum(&|r| r.pa as f64);

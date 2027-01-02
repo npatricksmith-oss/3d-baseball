@@ -93,11 +93,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let seed = args.next().unwrap_or_else(|| "1".into()).parse::<u64>()?;
     let mut park_override: Option<u16> = None;
     let mut weather_seed: Option<u64> = None;
+    let mut physical = false;
     let mut matchup: Option<(TeamId, TeamId)> = None;
-    while let Some(flag) =
-        args.next_if(|a| matches!(a.as_str(), "--park" | "--weather-seed" | "--teams"))
-    {
+    while let Some(flag) = args.next_if(|a| {
+        matches!(
+            a.as_str(),
+            "--park" | "--weather-seed" | "--teams" | "--physical-first-base"
+        )
+    }) {
         match flag.as_str() {
+            "--physical-first-base" => physical = true,
             "--park" => {
                 let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
                 if id >= park::COUNT {
@@ -158,6 +163,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map_err(|e| format!("the exhibition's clubs cannot play: {e:?}"))?,
         None => Game::with_park(seed, true, &Default::default(), weather, index),
     };
+    if physical {
+        game = game.with_physical_first_base();
+    }
     let mut plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -171,7 +179,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected [--teams-json | [--average-players] SEED [--teams AWAY HOME] [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]]"
+                "expected [--teams-json | [--average-players] SEED [--physical-first-base] [--teams AWAY HOME] [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]]"
                     .into(),
             );
         }

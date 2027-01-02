@@ -63,6 +63,14 @@ class InspectorTests(unittest.TestCase):
             self.assert_recording(self.output, data)
         self.cargo.assert_not_called()
 
+    def test_live_game_keeps_only_plays_with_recorded_evidence(self):
+        play = {"pitch": {"before": {"inning": 3}}, "physicalFirst": {"version": 1}}
+        data = {"seed": "19", "plays": [{"index": 2}, play]}
+        self.source.write_text(json.dumps(data), encoding="utf-8")
+        app.main(self.args)
+        self.assert_recording(self.output, dict(data, plays=[play]))
+        self.cargo.assert_not_called()
+
     def test_bad_input_leaves_previous_export_untouched(self):
         self.output.parent.mkdir()
         self.output.write_text("previous", encoding="utf-8")

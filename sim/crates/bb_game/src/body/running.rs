@@ -1,12 +1,11 @@
 //! Running through first. The stride clock measures time relative to the
 //! left plant. A collision can interrupt that clock and displace either sole.
-use super::{Pose, Side, Skeleton};
+use super::{BAG_TOP, Pose, Side, Skeleton, geometry};
 use bb_math::{Vec3, m, units::DEG};
 use std::f64::consts::{FRAC_1_SQRT_2 as K, TAU};
 
 const ALONG: Vec3 = Vec3::new(K, K, 0.);
 const OUT: Vec3 = Vec3::new(K, -K, 0.);
-pub const BAG_TOP: f64 = 0.0762;
 
 struct Gait {
     effort: f64,
@@ -97,8 +96,8 @@ impl Skeleton {
         } = Gait::new(h, speed);
         let mid = dt - stance * 0.5;
         let phase = TAU * mid / cycle;
-        let half_hips = OUT * (0.054 * h);
-        let ankle = |sole| sole + Vec3::Z * (0.047 * h);
+        let half_hips = OUT * (geometry::HIP_HALF * h);
+        let ankle = |sole| sole + Vec3::Z * (geometry::ANKLE_HEIGHT * h);
         let targets = [ankle(soles[0]) + half_hips, ankle(soles[1]) - half_hips];
 
         // Advance the hips between the foot lanes. Allow a displaced shoe
@@ -162,7 +161,8 @@ impl Skeleton {
             let hip = hips + half_hips * sign;
             let ankle = ankle(sole);
             let (knee, _) = self.leg.bend(hip, ankle, ALONG);
-            let shoulder = neck - up * (0.04 * h) + across * (0.105 * h * sign);
+            let shoulder = neck - up * (geometry::SHOULDER_DROP * h)
+                + across * (geometry::SHOULDER_HALF * h * sign);
             let rotation = swing * sign;
             // A checked runner drops the forward arm to brace as the chest
             // tips back. Keep the hand from swinging up into the receiver.
@@ -195,7 +195,7 @@ impl Skeleton {
             throwing: side(soles[1], 1.0),
             receiving: left,
             neck,
-            head: neck + up * (0.075 * h),
+            head: neck + up * (geometry::HEAD_OFFSET * h),
             // No mitt on the runner. The hand ends at the wrist.
             pocket: left.wrist,
         })
