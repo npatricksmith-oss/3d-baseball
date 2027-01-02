@@ -11128,6 +11128,14 @@ impl<'a> Sim<'a> {
                 self.take_control(i, self.t, (b, bv), diving, extending == Some(false) || stretch_take, cutting);
                 return;
             } else if d <= RIM {
+                if choice_trace::events_enabled() {
+                    choice_trace::push_rim(choice_trace::RimContactSnap {
+                        play: self.inp.play,
+                        t: self.t,
+                        fielder: fd.id,
+                        ball_pos: [b.x, b.y, b.z],
+                    });
+                }
                 // The same collision for a fly, a grounder and a throw. The miss
                 // is measured across the incoming path, independent of field axes.
                 let nv = glove_deflection(bv, gx, gz, d);
@@ -11435,6 +11443,17 @@ impl<'a> Sim<'a> {
         let dir = Vec3::new(s0.v.x, s0.v.y, 0.0).normalized();
         let w = dir.cross(Vec3::Z) * bb_math::units::rpm_to_radps(THROW_SPIN_RPM);
         let projected_landing = fly_throw(self.inp.env, BallState { w, ..s0 }, self.t, THROW_READ_S).last().s.r;
+        if choice_trace::events_enabled() {
+            choice_trace::push_throw(choice_trace::ThrowFlightSnap {
+                play: self.inp.play,
+                release_t: self.t,
+                to_base,
+                planned_receiver: self.f[receiver].id,
+                relay,
+                from: [s0.r.x, s0.r.y, s0.r.z],
+                path: path.clone(),
+            });
+        }
         self.ball = Ball::Thrown { path, projected_landing, aim, catch_at: aim, read_at: aim, read_t: f64::INFINITY, read_err, next_read, to_base, receiver, relay };
     }
 
@@ -14273,6 +14292,21 @@ impl<'a> Sim<'a> {
         if !choice_trace::enabled() {
             return;
         }
+        let selected_runner = selected_option
+            .and_then(|i| options.get(i))
+            .map(|o| self.r[o.runner].id);
+        if choice_trace::extend_if_same(
+            self.inp.play,
+            self.t,
+            self.f[by].id,
+            self.secured_at,
+            action,
+            base,
+            self.st.outs,
+            selected_runner,
+        ) {
+            return;
+        }
         choice_trace::push(choice_trace::Choice {
             play: self.inp.play,
             t: self.t,
@@ -14553,6 +14587,9 @@ impl<'a> Sim<'a> {
         {
             // No further play. Finish his stride before turning back toward the mound.
             // A new play can still take precedence on any tick.
+            if choice_trace::no_play_enabled() {
+                self.trace_choice(by, "run_on", 0, false, None, &options);
+            }
             return;
         } else if by >= 6 && m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R && self.no_play_cutoff(by).is_some() {
             // No play, and a cutoff man out in front of him: he hits the cutoff man, even when
@@ -14591,11 +14628,19 @@ impl<'a> Sim<'a> {
                 if let Some(slide) = self.current_slide(by)
                     && self.t < slide.end + 0.2
                 {
+                    if choice_trace::no_play_enabled() {
+                        self.trace_choice(by, "clear_slide", 0, false, None, &options);
+                    }
                     self.f[by].target = slide.clear_to;
                 } else {
+                    if choice_trace::no_play_enabled() {
+                        self.trace_choice(by, "jog_in", 0, false, None, &options);
+                    }
                     self.f[by].target = to;
                     self.f[by].jog_in = true;
                 }
+            } else if choice_trace::no_play_enabled() {
+                self.trace_choice(by, "wait_ready", 0, false, None, &options);
             }
             return;
         } else if m::hypot(fd.pos.x, fd.pos.y) >= INFIELD_R {

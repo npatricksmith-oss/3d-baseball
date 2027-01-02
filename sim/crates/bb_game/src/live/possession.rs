@@ -135,6 +135,53 @@ impl Sim<'_> {
         self.taken = Some((at, b));
         self.out.secured.push((at, id));
         self.low_catch = diving || b.z < LOW_CATCH_Z;
+        if choice_trace::events_enabled() {
+            let fd_snap = &self.f[i];
+            let tag_gates = self
+                .r
+                .iter()
+                .filter(|r| !r.out && !r.scored && r.overrun == OverrunPhase::None)
+                .map(|r| {
+                    let touch = Self::touch_s(r);
+                    let nearest = (touch / BASE_L).round();
+                    let on_base = self.safe_off_line(r).unwrap_or_else(|| {
+                        nearest >= 1.0 && (touch / BASE_L - nearest).abs() * BASE_L < ON_BAG_TAG_M
+                    });
+                    let catch_to_tag_s = self.catch_to_tag_s(i, r);
+                    let tag_s = catch_to_tag_s
+                        + match (r.goal, r.rundown) {
+                            (4, Some(_)) => rundown_tag_extra(4, 4.0 * BASE_L - r.s),
+                            (4, None) => held_tag_extra_at(4),
+                            _ => 0.0,
+                        };
+                    let rp = self.runner_pos(r);
+                    choice_trace::RunnerTagGate {
+                        runner: r.id,
+                        start: r.start,
+                        goal: r.goal,
+                        on_base,
+                        catch_to_tag_s,
+                        tag_s,
+                        tag_ready_at: self.secured_at + tag_s,
+                        tag_reach_m: fd_snap.a.throw_choice.tag_reach_m,
+                        tag_dist_m: self.tag_distance(r, fd_snap.pos),
+                        runner_pos: [rp.x, rp.y, rp.z],
+                    }
+                })
+                .collect();
+            choice_trace::push_control(choice_trace::ControlSnap {
+                play: self.inp.play,
+                t: at,
+                possession: self.secured_at,
+                receiver: id,
+                pos: [fd_snap.pos.x, fd_snap.pos.y, fd_snap.pos.z],
+                vel: [fd_snap.vel.x, fd_snap.vel.y, fd_snap.vel.z],
+                ball_pos: [b.x, b.y, b.z],
+                ball_vel: [bv.x, bv.y, bv.z],
+                thrown_to,
+                tag_gates,
+            });
+        }
         // A ground ball not yet fair or foul is called where he touches it; taken on a
         // hop it is in the air, and any part of it over fair ground makes it fair
         // (codex stretch review P1: it was judged by its centre, as if on the ground).
