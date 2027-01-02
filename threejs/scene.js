@@ -129,7 +129,7 @@ function createScene(renderer, canvas, data, athlete) {
     far.scene.add(ground)
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 48, 32), '#fffdf2')
-  const drawPhysical = physicalLayer(world, ball)
+  const drawPhysical = physicalLayer(world, ball, athlete)
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
@@ -279,7 +279,13 @@ function createScene(renderer, canvas, data, athlete) {
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     updateOnDeck(onDeckBattingTeam(play, sideChange, t), uniforms)
-    const model = drawPhysical(physical, inspect?.wire)
+    const model = drawPhysical(physical, {
+      wire: inspect?.wire,
+      measured: inspect?.measured,
+      actors: play.actors,
+      uniforms,
+      t,
+    })
     ball.position.copy(ballPos)
     const rotation = physical ? [...(play.ballSpin ?? []), ...physical.spin] : play.ballSpin
     const spinning = orientBall(ball.quaternion, rotation, physical ? t : Math.min(playTime, ballEnd))
@@ -509,7 +515,7 @@ function createScene(renderer, canvas, data, athlete) {
       renderer.render(far.scene, far.camera)
       renderer.clearDepth()
     }
-    if (inspect) inspect.report(physical, model && !running ? measure(model, ball, physical) : [])
+    if (inspect?.report) inspect.report(physical, model && !running ? measure(model, ball, physical) : [])
     drawBallShadow(ball, flight, timing, main.position, fovScale, ballHeight)
     renderer.render(scene, camera)
 

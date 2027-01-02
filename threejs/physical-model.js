@@ -3,11 +3,14 @@
 import {
   CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, SphereGeometry, Vector3,
 } from 'three'
+import { clamp } from './axes.js'
+import { createPhysicalPlayer } from './physical-athlete.js'
 import { placeCleat } from './physical-geometry.js'
 import { sides } from './physical-play.js'
 
 const y = new Vector3(0, 1, 0), z = new Vector3(0, 0, 1)
 const point = p => new Vector3(...p)
+const CLOSURE_S = 0.025
 
 // Rust's impact::bones order. The last two endpoints are the hip and
 // shoulder midpoints. Radii come from this player's collision model.
@@ -44,6 +47,8 @@ function align(axis, a, b) {
   axis.quaternion.setFromUnitVectors(y, b.clone().sub(a).normalize())
 }
 
+// Diagnostic measured view: Rust's exact collision capsules, cleat prisms,
+// bag solid, and pocket/rim/closed glove surfaces.
 export function physicalModel({ r, shapes }) {
   const group = new Group()
   group.position.fromArray(r.origin)
@@ -87,25 +92,103 @@ export function physicalModel({ r, shapes }) {
     for (const geometry of new Set(group.children.map(m => m.geometry))) geometry.dispose()
     sphere.dispose()
   }
-  return { group, sphere, receiver, runner, rim, pocket, closed, bag, move, dispose }
+  return { mode: 'measured', group, sphere, receiver, runner, rim, pocket, closed, bag, move, dispose }
+}
+
+// Causal mitt closure progress using only current frame flags and past pocket
+// entry time (never future control time or ruling).
+function mittClosure(r, frame) {
+  if (frame.held && frame.inPocket) return 1
+  if (!frame.inPocket) return 0
+  if (r.hit?.kind === 'Pocket' && Number.isFinite(r.hit.t) && frame.t >= r.hit.t) {
+    return clamp((frame.t - r.hit.t) / CLOSURE_S, 0, 1)
+  }
+  return 0.5
+}
+
+// Full Model 2 uniformed view for physical first-base plays: both players are
+// driven strictly by Rust's proportions, joints, shoes, and mitt pose.
+export function physicalUniformModel({ r, shapes }, athlete, actors = [], uniforms) {
+  const group = new Group()
+  group.position.fromArray(r.origin)
+  const bagMat = new MeshStandardMaterial({ color: 0xfff9ea, side: DoubleSide })
+  const bagGeo = shapes.bag()
+  const bag = new Mesh(bagGeo, bagMat)
+  bag.name = 'physical-first-bag'
+  bag.castShadow = bag.receiveShadow = true
+  group.add(bag)
+
+  const findActor = (p) => actors.find((a) => a.id === p.id &&
+    (a.playerId == null || p.playerId == null || a.playerId === p.playerId)) ?? null
+  const receiver = createPhysicalPlayer(group, athlete, findActor(r.receiver), r.receiver, r.geometry, {
+    uniforms,
+    mittCut: 'first',
+    headgear: 'cap',
+  })
+  const runner = createPhysicalPlayer(group, athlete, findActor(r.runner), r.runner, r.geometry, {
+    uniforms,
+    mittCut: null,
+    headgear: 'helmet',
+  })
+  const sphere = shapes.ball()
+
+  function move(frame, wire = false, t = frame.t, pixelsPerMetre = 240) {
+    const gloveState = {
+      pocket: frame.pocket,
+      normal: frame.normal,
+      held: frame.held,
+      inPocket: frame.inPocket,
+      close: mittClosure(r, frame),
+    }
+    receiver.move(frame.receiver, gloveState, t, pixelsPerMetre, { lookAt: frame.ball, wire })
+    runner.move(frame.runner, null, t, pixelsPerMetre, { wire })
+    bagMat.wireframe = Boolean(wire)
+  }
+
+  function dispose() {
+    receiver.dispose()
+    runner.dispose()
+    group.removeFromParent()
+    bagGeo.dispose()
+    bagMat.dispose()
+    sphere.dispose()
+  }
+
+  return { mode: 'model2', group, sphere, receiver, runner, bag, move, dispose }
 }
 
 // There is only one game ball. Swap its geometry and hide the rounded
 // first base only during the evidence interval. Restore both on any seek.
-export function physicalLayer(world, ball) {
+export function physicalLayer(world, ball, athlete = null) {
   const original = ball.geometry
   const base = world.getObjectByName('first-base')
-  let current, model
-  return (physical, wire = false) => {
-    if (current !== physical?.r) {
+  let current, currentMeasured, currentUniforms, model
+  return (physical, options = false) => {
+    const opts = typeof options === 'boolean' ? { wire: options } : (options ?? {})
+    const wire = Boolean(opts.wire)
+    const measured = Boolean(opts.measured || !athlete)
+    const uniforms = opts.uniforms
+    if (current !== physical?.r || (physical && (currentMeasured !== measured || currentUniforms !== uniforms))) {
       model?.dispose()
       current = physical?.r
-      model = current && physicalModel(physical)
+      currentMeasured = measured
+      currentUniforms = uniforms
+      model = current
+        ? (measured
+          ? physicalModel(physical)
+          : physicalUniformModel(physical, athlete, opts.actors, uniforms))
+        : null
       if (model) world.add(model.group)
       ball.geometry = model?.sphere ?? original
-      base.visible = !model
+      if (base) base.visible = !model
     }
-    model?.move(physical.frame, wire)
+    if (model) {
+      if (model.mode === 'model2') {
+        model.move(physical.frame, wire, opts.t ?? physical.frame.t, opts.pixelsPerMetre ?? 240)
+      } else {
+        model.move(physical.frame, wire)
+      }
+    }
     return model
   }
 }

@@ -18,9 +18,11 @@
 
 Model 2 supplies the **visual skeleton**. [Rust owns the player's physical reach](../PLAN.md#0-purpose). Match the player's proportions and handedness when mapping the recorded movement to the visual model. Keep joint offsets, bone lengths and skin weights fixed through the play. A camera or uniform change must leave the pose intact. [Current recordings](data-formats.md#53-tracks) still lack the joint positions needed to verify every contact.
 
-For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the fielder and a bunt at quarter speed. The outside of the shoulder tapers into the upper arm without moving the shoulder joint.
+For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The outside of the shoulder tapers into the upper arm without moving the shoulder joint.
 
-During a pitch, the bare model shares the turn from the upper spine to the head across the neck and skull. The collarbone and palm guide arm rotation so the shoulder stays rounded as the elbow straightens. Compare the [original pitch](media/motion/1125-pitch-before.mp4) and [revised pitch](media/motion/1125-pitch-after.mp4) at quarter speed.
+During a pitch, the bare model shares the turn from the upper spine to the head across the neck and skull. The collarbone and palm guide arm rotation so the shoulder stays rounded as the elbow straightens.
+
+On measured first-base plays, Rust supplies each player's proportions, 14-joint skeleton, cleat sole/heading, mitt pocket/normal, and ball timeline. `threejs/physical-athlete.js` drives full Model 2 uniformed players strictly from those measurements with pure rotations and fixed bone lengths, while **Measured shapes** (`?measured=1`) keeps the diagnostic capsule/prism shapes available. Compare the measured-shapes before and uniformed Model 2 after clips at quarter speed in [Broadcast before](media/motion/1125-first-base-before-broadcast.mp4) / [Broadcast after](media/motion/1125-first-base-after-broadcast.mp4) and [Side before](media/motion/1125-first-base-before-side.mp4) / [Side after](media/motion/1125-first-base-after-side.mp4).
 
 ## 2. Movement and equipment
 

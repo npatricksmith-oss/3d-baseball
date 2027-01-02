@@ -1539,10 +1539,14 @@ recorded event. Use **Cleats** and **±1 ms** for a close call or
 [guide](../docs/play-inspector.md#inspect-an-actual-game) explains the
 distances, the offline inspector and an example between two ticks.
 
-Measured races draw the two players' contact shapes in all cameras.
-The other players and older files keep their usual poses. **Picture &
-sound** identifies missing evidence. Running `npm run dev` restores
-the ordinary reel.
+Measured races draw the first baseman and batter-runner as full Model 2
+players in uniform driven directly by Rust's proportions, joints, cleats,
+mitt and ball flight (`physical-athlete.js`). Check **Measured shapes** in
+the inspection panel (or open the viewer with `?measured=1`) for the
+diagnostic view showing Rust's exact collision capsules, cleat prisms and
+glove discs. The other players and older files keep their usual poses.
+**Picture & sound** identifies missing evidence. Running `npm run dev`
+restores the ordinary reel.
 
 ## Replay boundaries
 
