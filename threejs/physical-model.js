@@ -12,7 +12,7 @@ const point = p => new Vector3(...p)
 // Rust's impact::bones order. The last two endpoints are the hip and
 // shoulder midpoints. Radii come from this player's collision model.
 const links = [[13,12],[6,9],[14,15],[2,5],[2,1],[5,4],[1,0],[4,3],[6,7],[9,10],[7,8],[10,11],[12,15]]
-function body(parent, shapes, profile, color) {
+export function body(parent, shapes, profile, color) {
   const { height, armScale, capsules } = profile
   const shoe = shapes.body(height, armScale).cleat()
   const feet = {}
@@ -38,7 +38,7 @@ function body(parent, shapes, profile, color) {
   return { move, limbs, feet }
 }
 
-function align(axis, a, b) {
+export function align(axis, a, b) {
   axis.position.copy(a).lerp(b, 0.5)
   axis.scale.y = a.distanceTo(b)
   axis.quaternion.setFromUnitVectors(y, b.clone().sub(a).normalize())

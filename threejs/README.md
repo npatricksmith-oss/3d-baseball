@@ -1529,6 +1529,21 @@ footprints along that route. Each leg bends to reach its footprint, with
 the heel and toe checked against the treads. Once at his position, the
 fielder looks toward home and steps around to face it.
 
+## Watch the physical outfielder
+
+Run `npm run export -- --average-players 10 --physical-outfield default --inning 3 bottom`
+and then `npx vite` here. On a fly that an outfielder chases with his own
+Rust body, `outfield-play.js` draws his measured skeleton and glove as a
+plain capsule figure in place of the usual player. While the figure is on
+the field the ball is drawn from the same Rust frames, with the exact
+instants of contact and control, so the ball and the glove on the screen
+are the pair that Rust measured. The figure ends at the time Rust gives
+(`until`): at control for his own glove's catch, and before the usual
+player has the ball in any other way. Where Rust has no pose for a tick
+the figure is not drawn and the console names the gap. Use **Fielder** to
+watch him from close. The [study](../docs/calibration/2027-01-02-outfield-fly.md)
+gives the results and the known gaps.
+
 ## Inspect first base
 
 Run `npm run export -- 14 --physical-first-base --whole-game` and then

@@ -57,8 +57,8 @@ export function evidence(play) {
     (a.playerId == null || r[role].playerId == null || a.playerId === r[role].playerId))) ? r : null
 }
 
-const mix = (a, b, u) => a.map((x, i) => x + (b[i] - x) * u)
-function blend(a, b, u) {
+export const mix = (a, b, u) => a.map((x, i) => x + (b[i] - x) * u)
+export function blend(a, b, u) {
   const body = { joints: a.joints.map((p, i) => mix(p, b.joints[i], u)) }
   for (const side of sides) {
     const p = a[side], q = b[side]

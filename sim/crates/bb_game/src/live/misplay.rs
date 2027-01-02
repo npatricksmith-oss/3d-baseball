@@ -47,15 +47,30 @@ impl Sim<'_> {
     pub(super) fn note_muff(
         &mut self,
         i: usize,
-        (at, v): (Vec3, Vec3),
+        b: (Vec3, Vec3),
         reach_frac: f64,
         off_feet: bool,
         touched: bool,
     ) {
+        let now = (self.t, self.ball_still_up() && self.no_catch_at.is_none());
+        self.note_muff_at(i, b, reach_frac, off_feet, touched, now);
+    }
+
+    /// [`Sim::note_muff`] for a ball whose own measured time and state are
+    /// known: `when` is (the time it was at `b.0`, whether it was in flight).
+    pub(super) fn note_muff_at(
+        &mut self,
+        i: usize,
+        (at, v): (Vec3, Vec3),
+        reach_frac: f64,
+        off_feet: bool,
+        touched: bool,
+        (t, in_flight): (f64, bool),
+    ) {
         let fd = &self.f[i];
         let before = fd.pos - fd.vel * IN_PLACE_S;
         let fact = ScorerMuffFact {
-            t: self.t,
+            t,
             fielder: fd.id,
             at,
             speed: v.norm(),
@@ -63,7 +78,7 @@ impl Sim<'_> {
             off_feet,
             in_place: m::hypot(at.x - before.x, at.y - before.y) <= REACH,
             touched,
-            in_flight: self.ball_still_up() && self.no_catch_at.is_none(),
+            in_flight,
             throw_in_air: matches!(self.ball, Ball::Thrown { .. }),
             goals: self.runner_goals(),
         };

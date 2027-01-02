@@ -1,4 +1,5 @@
 import { evidence, physicalAt } from './physical-play.js'
+import { outfieldAt } from './outfield-play.js'
 import { betweenPitches } from './between-pitches.js'
 import { atEase } from './at-ease.js'
 import { leaveRoom, roomFound, useRoom } from './bag-room.js'
@@ -88,6 +89,9 @@ export function stagedPlay(recorded, park, next = null, plays = null) {
 // `info` is review(play). `changing` is true while the teams change sides.
 export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false, withMask = true) {
   const physical = !changing && physicalAt(play, t)
+  // Rust's own figure of an outfielder under a fly, and the ball it measured
+  // with him. The ball and his glove are drawn from the same evidence.
+  const outfield = changing || physical ? null : outfieldAt(play, t)
   const playTime = Math.min(t, play.duration)
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
@@ -126,7 +130,7 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // throw back from the base after a steal.
   const back = changing ? null
     : play.toss ? tossAt(play, playTime, park.base, park) : returnAt(play, playTime, park.base, park)
-  const ball = physical?.ball ?? back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
+  const ball = physical?.ball ?? outfield?.ball ?? back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
     ? hbpBallAt(hbpBall, playTime)
     : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
   const belowLip = ball === dead && dead && belowDugoutLip(play.dropIntoPit, dead, playTime)
@@ -169,5 +173,5 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === mound?.actor) return playerPose(mound.play, actor, clock, contact, mound.events, park.base)
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
-  return { physical, ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
+  return { physical, outfield, ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

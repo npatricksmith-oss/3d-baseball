@@ -94,15 +94,30 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut park_override: Option<u16> = None;
     let mut weather_seed: Option<u64> = None;
     let mut physical = false;
+    let mut outfield = None;
     let mut matchup: Option<(TeamId, TeamId)> = None;
     while let Some(flag) = args.next_if(|a| {
         matches!(
             a.as_str(),
-            "--park" | "--weather-seed" | "--teams" | "--physical-first-base"
+            "--park"
+                | "--weather-seed"
+                | "--teams"
+                | "--physical-first-base"
+                | "--physical-outfield"
         )
     }) {
         match flag.as_str() {
             "--physical-first-base" => physical = true,
+            // Settings as for `bb game --physical-outfield`, or `default`.
+            "--physical-outfield" => {
+                let text = args
+                    .next()
+                    .ok_or("missing outfield settings (try `default`)")?;
+                outfield = Some(
+                    bb_game::live::outfield_fly::Config::parse(&text)
+                        .ok_or("unknown outfield setting")?,
+                );
+            }
             "--park" => {
                 let id = args.next().ok_or("missing park number")?.parse::<u16>()?;
                 if id >= park::COUNT {
@@ -166,6 +181,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     if physical {
         game = game.with_physical_first_base();
     }
+    if let Some(config) = outfield {
+        game = game.with_outfield_fly(config);
+    }
     let mut plays = match args.next().as_deref() {
         None => reel(&mut game)?,
         Some("--whole-game") if args.next().is_none() => whole_game(&mut game)?,
@@ -179,7 +197,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         _ => {
             return Err(
-                "expected [--teams-json | [--average-players] SEED [--physical-first-base] [--teams AWAY HOME] [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]]"
+                "expected [--teams-json | [--average-players] SEED [--physical-first-base] [--physical-outfield SETTINGS] [--teams AWAY HOME] [--park ID] [--weather-seed N] [--inning N [top|bottom|both] | --whole-game]]"
                     .into(),
             );
         }

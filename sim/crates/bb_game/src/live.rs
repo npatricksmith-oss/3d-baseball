@@ -59,6 +59,7 @@ mod no_hurry;
 pub use misplay::{NO_GOALS, RunnerGoals, ScorerMuffFact};
 mod on_the_run;
 mod one_to_a_bag;
+pub mod outfield_fly;
 mod overthrow;
 mod pickup;
 mod pivot_slide;
@@ -75,7 +76,7 @@ use come_in::{ComeIn, SLIDE_MIN_MPS, SlideIn, slide_cost_s, slide_lead_m};
 use round_path::{RoundPath, easy_radius, run_time_rounding};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
-pub use sun_glare::lost_in_sun;
+pub use sun_glare::{lost_in_sun, lost_in_sun_with};
 pub use pivot_slide::PivotSlide;
 mod first_coach;
 pub use first_coach::{FirstCoach, FirstSign};
@@ -3415,6 +3416,8 @@ pub struct ScorerCarryFact { pub fielder: AgentId, pub t: f64, pub base: u8, pub
 pub struct LiveOutput {
     /// Live player motion. Only the history depends on recording.
     pub first_base_motion: Option<Box<first_base_motion::Track>>,
+    /// The outfielders' bodies under a fly, when the physical outfield is on.
+    pub outfield_fly: Option<Box<outfield_fly::Track>>,
     /// Players losing purchase on a hard cut, counted once per player per play.
     pub fielder_slips: u32,
     pub runner_slips: u32,
@@ -5977,6 +5980,8 @@ struct Sim<'a> {
     inp: &'a LiveInput<'a>,
     bodies: Option<Box<first_base_motion::Pair>>,
     physical_first_base: bool,
+    /// The outfielders' own bodies ([`outfield_fly`]); `None` with the mode off.
+    outfield: Option<Box<outfield_fly::Outfield>>,
     race: Option<Box<first_base_race::Race>>,
     /// Latest fact time emitted (facts never go backward, rules-spec §1.2).
     last_fact_t: f64,
@@ -6161,6 +6166,9 @@ impl<'a> Sim<'a> {
 
     fn ball_at(&self, t: f64) -> (Vec3, Vec3) {
         if let Some(ball) = self.carried_ball() {
+            return ball;
+        }
+        if let Some(ball) = self.outfield_carried() {
             return ball;
         }
         match &self.ball {
@@ -10676,6 +10684,7 @@ impl<'a> Sim<'a> {
         }
         let jumping = self.bodies.as_ref().is_some_and(|pair| pair.jump.is_some());
         let step_clear = self.first_step_clear(t - DT);
+        let mut outfield = self.outfield.take();
         for (i, fd) in self.f.iter_mut().enumerate() {
             // A two-foot jump starts at rest. No horizontal acceleration
             // until the receiver has absorbed the landing.
@@ -10687,6 +10696,13 @@ impl<'a> Sim<'a> {
             }
             fd.prior_vel = fd.vel;
             let (pos, vel) = if i == 2 && let Some(step) = step_clear {
+                step
+            } else if i >= 6
+                && let Some(step) = outfield
+                    .as_mut()
+                    .and_then(|of| of.step(i, fd, t, t_contact, b))
+            {
+                // An outfielder under an open fly moves with his own body.
                 step
             } else {
                 gather_step(fd, fielder_step(fd, t, t_contact))
@@ -10728,6 +10744,7 @@ impl<'a> Sim<'a> {
             }
             round_reached(fd);
         }
+        self.outfield = outfield;
         self.f[2].turn_back_mps2 = previous_brake;
     }
 
@@ -10822,6 +10839,10 @@ impl<'a> Sim<'a> {
         let bag_stretch = self.bag_stretch();
         for i in 0..9 {
             if i == 2 && (self.physical_flight() || self.awaiting_pickup()) {
+                continue;
+            }
+            // His own moving glove decides this ball ([`outfield_fly`]).
+            if i >= 6 && self.outfield_glove(i) {
                 continue;
             }
             let fd = &self.f[i];
@@ -11328,6 +11349,9 @@ impl<'a> Sim<'a> {
     }
 
     fn set_free_at(&mut self, s0: BallState, at: f64) {
+        self.outfield_give_back();
+        #[cfg(test)]
+        outfield_fly::note_new_ball(&self.f, &self.inp.fattrs);
         self.schedule_loose_look();
         let (seed, play) = (self.inp.seed, self.inp.play);
         let k0 = self.bounce_k;
@@ -11358,6 +11382,10 @@ impl<'a> Sim<'a> {
 
     /// Emit ground, wall, fence, settle and passed-the-base facts as the free ball reaches them.
     fn ball_facts(&mut self) {
+        // A ball in a closing glove touches nothing else ([`outfield_fly`]).
+        if self.outfield_closing() {
+            return;
+        }
         let t = self.t;
         let floor = self.last_fact_t;
         let mut facts = Vec::new();
@@ -16291,19 +16319,35 @@ fn passed_base(path: &BallPath, field: &Field, t0: f64, t1: f64, r_ball: f64) ->
 }
 
 pub fn simulate_live(inp: &LiveInput, st: &mut RulesState) -> LiveOutput {
-    simulate_game_play(inp, st, false)
+    simulate_game_play(inp, st, Physical::default())
+}
+
+/// Which players use their own bodies in this play. Each part is opt-in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Physical {
+    pub first_base: bool,
+    pub outfield: Option<outfield_fly::Config>,
+}
+
+/// [`simulate_live`] with the chosen physical players.
+pub fn simulate_live_physical(
+    inp: &LiveInput,
+    st: &mut RulesState,
+    physical: Physical,
+) -> LiveOutput {
+    simulate_game_play(inp, st, physical)
 }
 
 pub(crate) fn simulate_game_play(
     inp: &LiveInput,
     st: &mut RulesState,
-    physical_first_base: bool,
+    physical: Physical,
 ) -> LiveOutput {
     if !prof::enabled() {
-        return simulate_live_inner(inp, st, physical_first_base);
+        return simulate_live_inner(inp, st, physical);
     }
     let t0 = std::time::Instant::now();
-    let out = simulate_live_inner(inp, st, physical_first_base);
+    let out = simulate_live_inner(inp, st, physical);
     prof::add(&prof::LIVE, t0.elapsed().as_nanos() as u64);
     out
 }
@@ -16508,9 +16552,11 @@ fn new_sim<'a>(inp: &'a LiveInput<'a>, st: &'a mut RulesState) -> Sim<'a> {
         last_jobs: vec![(Role::Idle, None); 9],
         bodies: None,
         physical_first_base: false,
+        outfield: None,
         race: None,
         out: LiveOutput {
             first_base_motion: None,
+            outfield_fly: None,
             fielder_slips: 0,
             runner_slips: 0,
             first_base_call: None,
@@ -16597,6 +16643,7 @@ impl<'a> Sim<'a> {
             inp: self.inp,
             bodies: self.bodies.clone(),
             physical_first_base: self.physical_first_base,
+            outfield: self.outfield.clone(),
             race: self.race.clone(),
             last_fact_t: self.last_fact_t,
             secured_at: self.secured_at,
@@ -16630,6 +16677,7 @@ impl<'a> Sim<'a> {
                 let o = &self.out;
                 LiveOutput {
                     first_base_motion: None,
+                    outfield_fly: None,
                     fielder_slips: o.fielder_slips, runner_slips: o.runner_slips,
                     first_base_call: o.first_base_call,
                     home_decisions: Vec::new(),
@@ -16707,14 +16755,10 @@ impl<'a> Sim<'a> {
     }
 }
 
-fn simulate_live_inner(
-    inp: &LiveInput,
-    st: &mut RulesState,
-    physical_first_base: bool,
-) -> LiveOutput {
+fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState, physical: Physical) -> LiveOutput {
     let t_c = inp.t_contact;
     let mut sim = new_sim(inp, st);
-    sim.physical_first_base = physical_first_base;
+    sim.physical_first_base = physical.first_base;
     sim.start_runners();
     let runs = inp
         .runner_start
@@ -16735,6 +16779,8 @@ fn simulate_live_inner(
     // Carry both players from contact, including any pre-contact charge.
     sim.bodies = first_base_motion::Pair::start(&sim);
     sim.advance_bodies();
+    sim.outfield = outfield_fly::Outfield::start(&sim, physical.outfield);
+    sim.advance_outfield();
     // Runners are off their bases with their leads as the ball is hit: the rules hear of it.
     for k in 0..sim.r.len() {
         if sim.r[k].start > 0 {
@@ -16857,7 +16903,8 @@ fn simulate_live_inner(
         }
         // A direct physical attempt is resolved after both bodies move.
         // No reach roll or body-stop shortcut can consume that flight.
-        if !sim.physical_flight() {
+        sim.outfield_engage();
+        if !sim.physical_flight() && !sim.outfield_closing() {
             sim.try_captures();
             sim.body_stops();
         }
@@ -16903,6 +16950,13 @@ fn simulate_live_inner(
         sim.rundown_jobs();
         sim.first_contact_step();
         sim.move_fielders();
+        // A glove meets the ball at its own time inside the tick. The rules
+        // hear of it before the runners' base touches sampled at the tick's end.
+        let live = !sim.done;
+        sim.advance_outfield();
+        if live && sim.done {
+            break;
+        }
         if tick == 0 {
             // The contact position is a real track sample. The first elapsed tick
             // of runner movement comes after it.
@@ -17066,6 +17120,8 @@ fn simulate_live_inner(
     }
     // A deciding catch can end a tick before the movement step.
     sim.advance_bodies();
+    sim.advance_outfield();
+    sim.finish_outfield();
     if inp.record {
         // The tick that ended the play (the catch, the force, the ball leaving the park).
         sim.record(true);
@@ -17134,6 +17190,7 @@ mod tests {
     mod on_the_run_tests;
     mod out_at_first_tests;
     mod out_of_play_tests;
+    mod outfield_fly_tests;
     mod overthrow_tests;
     mod pickup_tests;
     mod pitcher_start_tests;
