@@ -149,10 +149,6 @@ impl Track {
             // Leave the interpolant unnormalized until display. Splitting
             // the chord at an event must not change its rotation.
             glove_normal: a.glove_normal.zip(b.glove_normal).map(|(x, y)| mix(x, y)),
-            glove_fingers: a
-                .glove_fingers
-                .zip(b.glove_fingers)
-                .map(|(x, y)| mix(x, y)),
             receiver_root: mix(a.receiver_root, b.receiver_root),
             runner_root: mix(a.runner_root, b.runner_root),
             receiver_velocity: mix(a.receiver_velocity, b.receiver_velocity),

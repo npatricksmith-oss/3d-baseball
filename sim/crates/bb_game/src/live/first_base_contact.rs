@@ -535,7 +535,6 @@ mod tests {
             receiver,
             receiver_pose: Some(pose),
             glove_normal: Some(-Vec3::X),
-            glove_fingers: Some(Vec3::Z),
             runner: runner.stance(),
             runner_pose: runner.runner_pose(),
             look: None,

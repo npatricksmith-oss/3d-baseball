@@ -468,7 +468,6 @@ mod tests {
             mass,
             arm_scale: 1.,
             throws: Hand::Right,
-            glove: None,
         };
         let frame = Frame {
             t: 4.,
@@ -481,7 +480,6 @@ mod tests {
             receiver_pose: Some(receiver.runner_pose()),
             runner_pose: runner.runner_pose(),
             glove_normal: None,
-            glove_fingers: None,
             look: None,
             steering: None,
             ball: Vec3::ZERO,
