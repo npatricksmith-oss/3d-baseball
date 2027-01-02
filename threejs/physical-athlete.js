@@ -11,12 +11,16 @@
 // - The mitt is placed directly at Rust's pocket and oriented by Rust's normal.
 // - Rulings, calls, scores, and future ball flight are never inputs.
 import {
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
   Group,
   Matrix4,
   Mesh,
   Quaternion,
   Vector3 as V,
 } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { dressAthlete } from './athlete.js'
 import { angle, basis, clamp } from './axes.js'
 import { drawCleat } from './cleat.js'
@@ -113,8 +117,40 @@ function outlineHalfWidth(u, outline) {
   return maxV
 }
 
-// Sculpted Model 2 baseball cleat conformed strictly inside Rust's CLEAT prism
-// (origin at sole center, toe along +X, width along Y, z in [0, cleat.height]).
+// Molded dark-rubber outsole resting flush on z in [0, 0.005] across Rust's exact
+// 8-vertex CLEAT octagon, integrated under the grounded sculpted shoe upper so
+// actual rendered shoe triangles touch the bag whenever Rust measures a touch.
+function moldedOutsoleGeometry(soleLength, cleatSpec) {
+  const pts = cleatSpec.outline.map(([u, v]) => [u * soleLength, v * cleatSpec.width])
+  const n = pts.length
+  const h = 0.005
+  const positions = []
+  const indices = []
+  for (const [x, y] of pts) positions.push(x, y, 0)
+  for (const [x, y] of pts) positions.push(x, y, h)
+  positions.push(0, 0, 0, 0, 0, h)
+  const bottomCenter = 2 * n
+  const topCenter = 2 * n + 1
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n
+    indices.push(bottomCenter, next, i)
+    indices.push(topCenter, n + i, n + next)
+    indices.push(i, next, n + i, next, n + next, n + i)
+  }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  const c = new Color('#353337')
+  const colors = new Float32Array((2 * n + 2) * 3)
+  for (let i = 0; i < 2 * n + 2; i++) c.toArray(colors, 3 * i)
+  geo.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  return geo
+}
+
+// Sculpted Model 2 baseball cleat grounded strictly onto Rust's CLEAT prism
+// (origin at sole center, toe along +X, width along Y, load-bearing sole at z = 0,
+// top <= cleat.height). Every rendered triangle stays inside the shared octagon.
 export function buildPhysicalCleatGeometry(kit, soleLength, cleatSpec) {
   const raw = buildPartGeometry((draw) => drawCleat(draw, kit))
   const pos = raw.attributes.position
@@ -130,22 +166,35 @@ export function buildPhysicalCleatGeometry(kit, soleLength, cleatSpec) {
   const spanX = maxX - minX || 1
   const spanZ = maxZ - minZ || 1
 
-  // First pass: map X -> u (toe at +0.5, heel at -0.5) with a gentle collar shift
-  // toward u = 0, and measure each longitudinal bin's actual half-width in raw.
+  // Measure each longitudinal slice's half-width in raw (smoothed across adjacent bins
+  // so stripes and panels stay smooth), and ground the curved toe-spring smoothly onto z = 0.
   const BINS = 48
-  const binMaxY = new Float32Array(BINS)
+  const rawMaxY = new Float32Array(BINS)
   const us = new Float32Array(pos.count)
   for (let i = 0; i < pos.count; i++) {
     const u0 = clamp(0.5 - (pos.getX(i) - minX) / spanX, -0.5, 0.5)
-    const u = clamp(u0 + 0.09 * (1 - 4 * u0 * u0), -0.5, 0.5)
+    const u = clamp(u0 + 0.08 * (1 - 4 * u0 * u0), -0.5, 0.5)
     us[i] = u
     const b = Math.min(BINS - 1, Math.max(0, Math.floor((u + 0.5) * BINS)))
     const ay = Math.abs(pos.getY(i))
-    if (ay > binMaxY[b]) binMaxY[b] = ay
+    if (ay > rawMaxY[b]) rawMaxY[b] = ay
   }
-  // Fill any sparse end bins from neighbors so scaling stays smooth at toe/heel caps.
-  for (let b = 1; b < BINS; b++) if (binMaxY[b] < 1e-4) binMaxY[b] = binMaxY[b - 1]
-  for (let b = BINS - 2; b >= 0; b--) if (binMaxY[b] < 1e-4) binMaxY[b] = binMaxY[b + 1]
+  for (let b = 1; b < BINS; b++) if (rawMaxY[b] < 1e-4) rawMaxY[b] = rawMaxY[b - 1]
+  for (let b = BINS - 2; b >= 0; b--) if (rawMaxY[b] < 1e-4) rawMaxY[b] = rawMaxY[b + 1]
+  const binMaxY = new Float32Array(BINS)
+  for (let b = 0; b < BINS; b++) {
+    const prev = rawMaxY[Math.max(0, b - 1)]
+    const next = rawMaxY[Math.min(BINS - 1, b + 1)]
+    binMaxY[b] = 0.25 * prev + 0.5 * rawMaxY[b] + 0.25 * next
+  }
+
+  // Smooth underside height of raw drawCleat (excluding stud dips) from heel (u=-0.5) to toe (u=+0.5):
+  // heel/midsole sits near -0.081 m; toe-spring rises smoothly from u=0.22 (-0.080) to u=0.5 (-0.035).
+  const smoothSoleZ = (u) => {
+    const toeT = clamp((u - 0.18) / 0.32, 0, 1)
+    const toeCurve = toeT * toeT * (3 - 2 * toeT)
+    return minZ + 0.011 + 0.046 * toeCurve
+  }
 
   for (let i = 0; i < pos.count; i++) {
     const u = us[i]
@@ -153,11 +202,14 @@ export function buildPhysicalCleatGeometry(kit, soleLength, cleatSpec) {
     const b = Math.min(BINS - 1, Math.max(0, Math.floor((u + 0.5) * BINS)))
     const limitY = outlineHalfWidth(u, cleatSpec.outline) * cleatSpec.width
     const rawW = Math.max(binMaxY[b], 0.012)
-    // Fit the shoe's actual cross-section cleanly to Rust's CLEAT outline width
-    // (capped at 1.45x so the tapered toe/heel tips stay rounded like a real shoe).
-    const yScale = Math.min(limitY / rawW, 1.45)
+    const yScale = Math.min(limitY / rawW, 1.55)
     const ry = clamp(pos.getY(i) * yScale, -limitY, limitY)
-    const rz = clamp(((pos.getZ(i) - minZ) / spanZ) * cleatSpec.height, 0, cleatSpec.height)
+    const rawZ = pos.getZ(i)
+    const soleZ = smoothSoleZ(u)
+    const aboveSole = Math.max(0, rawZ - soleZ)
+    const groundFade = 1 - clamp(aboveSole / 0.06, 0, 1)
+    const groundedZ = rawZ - (soleZ - minZ) * groundFade
+    const rz = clamp(((groundedZ - minZ) / spanZ) * cleatSpec.height, 0, cleatSpec.height)
     pos.setXYZ(i, rx, ry, rz)
   }
   // Flipping X reverses handedness; flip triangle winding to keep outward normals.
@@ -172,7 +224,67 @@ export function buildPhysicalCleatGeometry(kit, soleLength, cleatSpec) {
   }
   pos.needsUpdate = true
   raw.computeVertexNormals()
-  return raw
+  const outsole = moldedOutsoleGeometry(soleLength, cleatSpec)
+  const merged = mergeGeometries([raw, outsole])
+  raw.dispose()
+  outsole.dispose()
+  return merged
+}
+
+// Clone a sculpted mitt geometry (and its morph targets) and constrain every
+// open and closed vertex strictly inside Rust's recorded rimRadius envelope
+// around the pocket center (0,0,0), preventing underground dips, early tags,
+// and false glove overlap while preserving the sculpted pocket & wrist cuff.
+function constrainPhysicalMittGeometry(mesh, gloveSpec) {
+  const geo = mesh.geometry.clone()
+  const rimR = gloveSpec.rimRadius
+  const attrs = [geo.attributes.position]
+  if (geo.morphAttributes?.position) {
+    geo.morphAttributes.position = geo.morphAttributes.position.map((a) => {
+      const cloned = a.clone()
+      attrs.push(cloned)
+      return cloned
+    })
+  }
+  if (geo.morphAttributes?.normal) {
+    geo.morphAttributes.normal = geo.morphAttributes.normal.map((a) => a.clone())
+  }
+  let maxR = 0
+  for (const attr of attrs) {
+    for (let i = 0; i < attr.count; i++) {
+      const r = Math.hypot(attr.getX(i), attr.getY(i), attr.getZ(i))
+      if (r > maxR) maxR = r
+    }
+  }
+  // Uniformly fit inside Rust's recorded rimRadius (leaving a 0.5 mm numerical margin),
+  // and gently keep the wrist cuff anchored toward -wristToPocket (< rimRadius).
+  const targetR = Math.max(0.05, rimR - 0.0005)
+  const scale = maxR > targetR ? targetR / maxR : 1
+  const cuffPull = Math.min(gloveSpec.wristToPocket, targetR)
+  for (const attr of attrs) {
+    for (let i = 0; i < attr.count; i++) {
+      let x = attr.getX(i) * scale
+      let y = attr.getY(i) * scale
+      let z = attr.getZ(i) * scale
+      // Extend cuff back gently toward wristToPocket along -Z without exceeding targetR.
+      if (z < -0.045) {
+        const extra = (-z - 0.045) * 0.45
+        z = Math.max(-cuffPull, z - extra)
+      }
+      const r = Math.hypot(x, y, z)
+      if (r > targetR) {
+        const k = targetR / r
+        x *= k; y *= k; z *= k
+      }
+      attr.setXYZ(i, x, y, z)
+    }
+    attr.needsUpdate = true
+  }
+  geo.computeVertexNormals()
+  geo.computeBoundingSphere()
+  geo.computeBoundingBox()
+  mesh.geometry = geo
+  return geo
 }
 
 // Pure SO(3) rigid two-bone IK (law of cosines). Always preserves exact L1 & L2.
@@ -749,13 +861,16 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     feet[side] = shoe
   }
 
-  // Sculpted fielding mitt for fielders (1B mitt, outfield glove, etc.).
+  // Sculpted fielding mitt for fielders (1B mitt, outfield glove, etc.),
+  // cloned and constrained strictly within Rust's recorded rimRadius envelope.
   let mittObj = null
+  let ownedMittGeo = null
   if (mittCut) {
     const mittPos = MITT_POSITION[mittCut] ?? 3
     mitt(rig, mittPos, style.team, false)
     const gloveGroup = rig.getObjectByName('mitt')
     const gloveMesh = gloveGroup?.children[0]
+    if (gloveMesh) ownedMittGeo = constrainPhysicalMittGeometry(gloveMesh, geometrySpec.glove)
     mittObj = { group: gloveGroup, mesh: gloveMesh, basis: new Matrix4() }
   }
 
@@ -808,6 +923,7 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
   const wPos = {}
   const wQuat = {}
   const identityQ = new Quaternion()
+  let lastSkullCenter = null
 
   function setRoot(pelvisWorld, worldQuat) {
     const root = bones.Root
@@ -864,11 +980,29 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     }
   }
 
-  // Collect all unique materials on this player for diagnostic wireframe toggles.
-  const ownMaterials = new Set()
+  // Clone every material onto this player so diagnostic wireframe toggles never
+  // mutate shared materials (equipment, textile, shell) and dispose() only frees
+  // resources owned by this player instance.
+  const materialClones = new Map()
+  const ownedMaterials = new Set()
+  const cloneOwnMaterial = (mat) => {
+    if (!mat) return mat
+    let copy = materialClones.get(mat)
+    if (!copy) {
+      copy = mat.clone()
+      materialClones.set(mat, copy)
+      ownedMaterials.add(copy)
+    }
+    return copy
+  }
+  const ownedGeometries = new Set([cleatGeo, ...clonedGeometries, ...(ownedMittGeo ? [ownedMittGeo] : [])])
   rig.traverse((obj) => {
     if (!obj.isMesh) return
-    for (const m of [obj.material].flat()) if (m) ownMaterials.add(m)
+    if (obj.skeleton !== skeleton && obj.parent?.name !== 'mitt' && obj.geometry) {
+      ownedGeometries.add(obj.geometry)
+    }
+    if (Array.isArray(obj.material)) obj.material = obj.material.map(cloneOwnMaterial)
+    else if (obj.material) obj.material = cloneOwnMaterial(obj.material)
   })
 
   function move(sample, gloveState = null, t = 0, pixelsPerMetre = 240, opts = null) {
@@ -1047,10 +1181,11 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     }
 
     // Headgear placed directly on Model 2's head bone.
+    lastSkullCenter = headCentre(wPos.head, headGearQ)
     const headObj = rig.children.find((c) => c.scale && Math.abs(c.scale.x - 0.87) < 1e-4)
     if (headObj) {
       headObj.quaternion.copy(headGearQ)
-      headObj.position.copy(headCentre(wPos.head, headGearQ))
+      headObj.position.copy(lastSkullCenter)
       if (!hitter) headObj.position.addScaledVector(hf.up, -CAP_DOWN)
     } else {
       headMeshGroup(spinePose, wPos.head)
@@ -1116,24 +1251,29 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     detail?.(t, pixelsPerMetre, false)
 
     // 6. Sculpted fielding mitt driven strictly by Rust pocket & normal.
-    if (mittObj && gloveState) {
-      const pocket = vec3(gloveState.pocket)
-      const normal = vec3(gloveState.normal)
-      const gIdx = activeGloveArm
-      const mBasis = mittBasis(pocket, normal, fkWrists[gIdx], fkElbows[gIdx], fkShoulders[gIdx])
-      mittObj.basis.copy(mBasis)
-      mittObj.group.position.copy(pocket)
-      mittObj.group.quaternion.setFromRotationMatrix(mBasis)
-      mittObj.group.scale.set(1, activeGloveArm ? -1 : 1, 1)
-      const close = Number.isFinite(gloveState.close)
-        ? clamp(gloveState.close, 0, 1)
-        : gloveState.held && gloveState.inPocket ? 1 : gloveState.inPocket ? 0.5 : 0
-      mittObj.mesh.morphTargetInfluences[0] = close
-      mittObj.mesh.morphTargetInfluences[1] = 0
+    // Hide the mitt when gloveState is absent (e.g. #1136 outfieldAt frames)
+    // and restore it cleanly on the next valid sample.
+    if (mittObj) {
+      mittObj.group.visible = Boolean(gloveState)
+      if (gloveState) {
+        const pocket = vec3(gloveState.pocket)
+        const normal = vec3(gloveState.normal)
+        const gIdx = activeGloveArm
+        const mBasis = mittBasis(pocket, normal, fkWrists[gIdx], fkElbows[gIdx], fkShoulders[gIdx])
+        mittObj.basis.copy(mBasis)
+        mittObj.group.position.copy(pocket)
+        mittObj.group.quaternion.setFromRotationMatrix(mBasis)
+        mittObj.group.scale.set(1, activeGloveArm ? -1 : 1, 1)
+        const close = Number.isFinite(gloveState.close)
+          ? clamp(gloveState.close, 0, 1)
+          : gloveState.held && gloveState.inPocket ? 1 : gloveState.inPocket ? 0.5 : 0
+        mittObj.mesh.morphTargetInfluences[0] = close
+        mittObj.mesh.morphTargetInfluences[1] = 0
+      }
     }
 
     if (opts?.wire != null) {
-      for (const m of ownMaterials) m.wireframe = Boolean(opts.wire)
+      for (const m of ownedMaterials) m.wireframe = Boolean(opts.wire)
     }
   }
 
@@ -1174,19 +1314,18 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     ]
   }
 
+  // Visual skull center (separate from the skull-base head bone pivot wPos.head).
+  function skullCenter() {
+    return lastSkullCenter ? lastSkullCenter.clone() : wPos.head?.clone() ?? null
+  }
+
   function dispose() {
     rig.removeFromParent()
-    cleatGeo.dispose()
-    for (const geo of clonedGeometries) geo.dispose()
     rig.traverse((obj) => {
-      if (!obj.isMesh || obj.parent?.name === 'mitt') return
-      obj.skeleton?.dispose()
-      if (obj.skeleton === skeleton) {
-        obj.material?.dispose?.()
-      } else if (obj.geometry !== cleatGeo) {
-        obj.geometry?.dispose?.()
-      }
+      if (obj.isSkinnedMesh) obj.skeleton?.dispose()
     })
+    for (const geo of ownedGeometries) geo.dispose()
+    for (const mat of ownedMaterials) mat.dispose()
   }
 
   return {
@@ -1199,6 +1338,7 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     move,
     rigidViolations,
     jointPositions,
+    skullCenter,
     dispose,
   }
 }

@@ -1,6 +1,6 @@
 import { evidence } from './physical-play.js'
 
-const mm = v => Math.abs(v) < 0.0000005 ? '0.000' : (v * 1000).toFixed(3)
+const mm = v => v == null || !Number.isFinite(v) ? 'n/a' : Math.abs(v) < 0.0000005 ? '0.000' : (v * 1000).toFixed(3)
 const seconds = t => t.toFixed(6) + ' s'
 
 export function firstBasePanel({ select, seek, schedule, now }) {
