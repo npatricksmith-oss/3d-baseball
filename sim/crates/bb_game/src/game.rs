@@ -299,6 +299,8 @@ pub struct PlayViz {
 pub struct PitchStep {
     /// Both players on a live batted ball. The recorded samples are optional.
     pub first_base_motion: Option<Box<crate::live::first_base_motion::Track>>,
+    /// The outfielders' bodies on a live batted ball, with the physical outfield on.
+    pub outfield_fly: Option<Box<crate::live::outfield_fly::Track>>,
     /// Zero-based pitch number, excluding throws over.
     pub play: u32,
     /// Record in LogView::plays, including any intervening throws over.
@@ -400,6 +402,8 @@ pub struct Game {
     pub(crate) seed: u64,
     pub(crate) record: bool,
     pub(crate) physical_first_base: bool,
+    /// The physical outfield's settings; `None` with the mode off.
+    pub(crate) outfield_fly: Option<crate::live::outfield_fly::Config>,
     /// Each side's players and its pitcher's arm (`crate::bench`).
     pub(crate) staffs: [crate::bench::Staff; 2],
     /// How each side's computer manager does things (`crate::style`).
@@ -527,6 +531,7 @@ impl Game {
             watch: Default::default(),
             play: 0,
             physical_first_base: false,
+            outfield_fly: None,
             prev: None,
             last_v: None,
             last_batter: 0,
@@ -570,6 +575,20 @@ impl Game {
             "choose first-base rules before the first pitch"
         );
         self.physical_first_base = true;
+        self
+    }
+
+    /// Choose the physical outfield for this entire game: an outfielder
+    /// under an open fly ball plays it with his own body
+    /// ([`crate::live::outfield_fly`]). Off unless chosen. Recording is independent.
+    pub fn with_physical_outfield(self) -> Game {
+        self.with_outfield_fly(Default::default())
+    }
+
+    /// [`Self::with_physical_outfield`] with chosen parts on, for measurement.
+    pub fn with_outfield_fly(mut self, config: crate::live::outfield_fly::Config) -> Game {
+        assert_eq!(self.play, 0, "choose the outfield before the first pitch");
+        self.outfield_fly = Some(config);
         self
     }
 
@@ -851,6 +870,7 @@ impl Game {
         }
         let mut batted = None;
         let mut first_base_motion = None;
+        let mut outfield_fly = None;
         let mut scorer_evidence = None;
         if rec.hit_batter {
             facts.push(Input::BallTouched { t: t_plate, what: bb_rules::Touch::Batter });
@@ -1389,7 +1409,14 @@ impl Game {
                 sun: weather.sun(self.park_index, play),
             };
             let before = live.sun.is_some().then(|| st.clone());
-            let out = crate::live::simulate_game_play(&live, st, self.physical_first_base);
+            let out = crate::live::simulate_game_play(
+                &live,
+                st,
+                crate::live::Physical {
+                    first_base: self.physical_first_base,
+                    outfield: self.outfield_fly,
+                },
+            );
             viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;
@@ -1503,6 +1530,7 @@ impl Game {
             self.log.extend(out.events);
             facts.extend(out.facts);
             first_base_motion = out.first_base_motion;
+            outfield_fly = out.outfield_fly;
             batted = Some(out.path);
         }
         if record && viz.batted.is_empty() && loose.is_some() {
@@ -1768,6 +1796,7 @@ impl Game {
         self.expire_tactics(true);
         Some(crate::running::Action::Pitch(PitchStep {
             first_base_motion,
+            outfield_fly,
             play,
             log_index,
             outs_before: outs_before as u8,

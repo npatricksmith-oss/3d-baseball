@@ -12,6 +12,12 @@ fn main() {
     println!("seed,play,opp_s,dist_ft,contact_s,caught,reaction_ft,burst_ft,jump_ft,path15_ft,path30_ft,move_s,vmax3_fps,v15_fps,catcher_is_of,lateral_ft,depth_ft,sprint1s_fps,path_all_ft,end_gap_ft,disp_end_ft");
     for seed in first..first + games {
         let mut g = bb_game::game::Game::new(seed, true);
+        // `BB_OUTFIELD_FLY` turns the physical outfield on (see `live::outfield_fly::Config::parse`).
+        if let Ok(text) = std::env::var("BB_OUTFIELD_FLY") {
+            let config =
+                bb_game::live::outfield_fly::Config::parse(&text).expect("BB_OUTFIELD_FLY");
+            g = g.with_outfield_fly(config);
+        }
         while let Some(step) = g.step_pitch() {
             let Some(path) = &step.batted else { continue };
             if step.viz.beyond.is_some() {

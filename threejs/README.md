@@ -1529,6 +1529,16 @@ footprints along that route. Each leg bends to reach its footprint, with
 the heel and toe checked against the treads. Once at his position, the
 fielder looks toward home and steps around to face it.
 
+## Watch the physical outfielder
+
+Run `npm run export -- --average-players 10 --physical-outfield default --inning 3 bottom`
+and then `npx vite` here. On a fly that an outfielder chases with his own
+Rust body, `outfield-play.js` draws his measured skeleton and glove as a
+plain capsule figure in place of the usual player. The usual player
+returns when the measurement ends. Use **Fielder** to watch him from
+close. The [study](../docs/calibration/2027-01-02-outfield-fly.md) gives
+the results and the known gaps.
+
 ## Inspect first base
 
 Run `npm run export -- 14 --physical-first-base --whole-game` and then

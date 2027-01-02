@@ -14,6 +14,7 @@ import { deckPose } from './hitter-walk.js'
 import { breakPose, sideChangeState } from './side-change.js'
 import { physicalLayer } from './physical-model.js'
 import { inspectionCamera } from './physical-play.js'
+import { outfieldAt, outfieldIds, outfieldLayer } from './outfield-play.js'
 import { measure } from './physical-measure.js'
 import { momentAt } from './moment.js'
 import { drawPenGates } from './pen-gate.js'
@@ -129,6 +130,7 @@ function createScene(renderer, canvas, data, athlete) {
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 48, 32), '#fffdf2')
   const drawPhysical = physicalLayer(world, ball)
+  const drawOutfield = outfieldLayer(world)
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
@@ -277,6 +279,10 @@ function createScene(renderer, canvas, data, athlete) {
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     updateOnDeck(onDeckBattingTeam(play, sideChange, t), uniforms)
     const model = drawPhysical(physical, inspect?.wire)
+    // Rust's own figure of an outfielder under a fly replaces his ordinary one.
+    const outfield = changing || physical ? null : outfieldAt(play, t)
+    drawOutfield(outfield, inspect?.wire)
+    const measured = outfieldIds(outfield)
     ball.position.copy(ballPos)
     const rotation = physical ? [...(play.ballSpin ?? []), ...physical.spin] : play.ballSpin
     const spinning = orientBall(ball.quaternion, rotation, physical ? t : Math.min(playTime, ballEnd))
@@ -436,6 +442,7 @@ function createScene(renderer, canvas, data, athlete) {
         if (inspect?.blind && actor.umpire) continue
         if (physical && !actor.bench && !actor.coach && !actor.umpire &&
           (actor.id === physical.r.receiver.id || actor.id === physical.r.runner.id)) continue
+        if (measured.has(actor.id) && !actor.bench && !actor.coach && !actor.umpire) continue
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)
