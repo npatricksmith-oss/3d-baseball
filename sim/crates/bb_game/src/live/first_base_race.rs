@@ -32,6 +32,15 @@ enum Phase {
     Recovered,
 }
 
+// Once ordinary running takes over, a miss can still be corrected
+// before the receiver touches first. Only the two shoe sweeps continue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tracking {
+    Runner,
+    ShoesOnly,
+    Finished,
+}
+
 #[derive(Clone)]
 pub(super) struct Race {
     pub(super) evidence: Evidence,
@@ -41,7 +50,7 @@ pub(super) struct Race {
     /// Recent perceived positions, only for the current uninterrupted flight.
     pub(super) looks: std::collections::VecDeque<(f64, BallState)>,
     runner_on: bool,
-    follow_runner: bool,
+    tracking: Tracking,
 }
 
 // A stable ordering on simultaneous events. A touch by the runner wins
@@ -77,7 +86,15 @@ impl Race {
             pickup_after: release,
             release,
             runner_on: false,
-            follow_runner: true,
+            tracking: Tracking::Runner,
+        }
+    }
+
+    fn measures_shoes(&self, releases: usize) -> bool {
+        match self.tracking {
+            Tracking::Runner => true,
+            Tracking::ShoesOnly => releases == self.evidence.ordinal,
+            Tracking::Finished => false,
         }
     }
 
@@ -116,11 +133,7 @@ impl Race {
         from: f64,
         actions: &mut Vec<(f64, Action)>,
     ) {
-        // Handing the runner to ordinary movement ends the tag sweep.
-        // If he missed first, the receiver can still put him out there
-        // during this possession. Only the held cleat contact is a fact.
-        if (self.follow_runner || self.evidence.runner_touch.is_none())
-            && self.evidence.receiver_touch.is_none()
+        if self.evidence.receiver_touch.is_none()
             && let Some(t) = intervals(a, b, receiver, true)
                 .into_iter()
                 .find_map(|(start, end)| (end >= from).then_some(from.max(start)))
@@ -129,7 +142,7 @@ impl Race {
         }
         // A loose-ball pickup uses the ordinary fielding model. Never
         // sweep a tag across an unmeasured transfer into the mitt.
-        if self.follow_runner
+        if self.tracking == Tracking::Runner
             && (self.phase != Phase::Recovered || a.in_pocket)
             && self.evidence.tag.is_none()
             && self.evidence.runner_touch.is_none()
@@ -195,12 +208,30 @@ impl Sim<'_> {
             .is_some_and(|r| matches!(r.phase, Phase::Closing { .. }))
     }
     pub(super) fn measuring_runner(&self) -> bool {
-        self.race.as_ref().is_some_and(|r| r.follow_runner)
+        self.race
+            .as_ref()
+            .is_some_and(|r| r.tracking == Tracking::Runner)
+    }
+    pub(super) fn measuring_first_shoes(&self) -> bool {
+        self.race
+            .as_ref()
+            .is_some_and(|r| r.measures_shoes(self.out.released.len()))
+    }
+    // A new throw ends the sweep, but if the runner's shoe already
+    // landed, his centre reaching the bag isn't another arrival.
+    pub(super) fn first_arrival_covered(&self, id: AgentId) -> bool {
+        self.measuring_first_shoes()
+            || (self
+                .race
+                .as_ref()
+                .is_some_and(|race| race.tracking == Tracking::ShoesOnly && race.runner_on)
+                && matches!(&self.st.play, PlayState::Live(lp)
+                    if lp.runners.iter().any(|x| x.runner == id && x.on_base == Some(1))))
     }
     pub(super) fn owes_first(&self) -> bool {
         self.race
             .as_ref()
-            .is_some_and(|r| r.follow_runner && r.evidence.runner_touch.is_none())
+            .is_some_and(|r| r.tracking == Tracking::Runner && r.evidence.runner_touch.is_none())
             && self
                 .r
                 .iter()
@@ -210,7 +241,7 @@ impl Sim<'_> {
     pub(super) fn waiting_for_shoe(&self) -> bool {
         self.race
             .as_ref()
-            .is_some_and(|race| race.follow_runner && !race.runner_on)
+            .is_some_and(|race| race.measures_shoes(self.out.released.len()) && !race.runner_on)
             && self
                 .r
                 .iter()
@@ -399,7 +430,9 @@ impl Sim<'_> {
             );
         }
         let mut actions = Vec::new();
-        if race.follow_runner && !self.r[0].out && !self.r[0].scored {
+        let measure =
+            race.measures_shoes(self.out.released.len()) && !self.r[0].out && !self.r[0].scored;
+        if measure {
             race.shoe_changes(a, b, runner, &mut actions);
         }
         let mut incoming = None;
@@ -458,7 +491,7 @@ impl Sim<'_> {
             if matches!(race.phase, Phase::Closing { .. }) {
                 actions.push((from, Action::Secure));
             }
-            if !self.r[0].out && !self.r[0].scored {
+            if measure {
                 race.defense(a, b, receiver, from, &mut actions);
             }
         }
@@ -540,10 +573,16 @@ impl Sim<'_> {
                 _ => {}
             }
         }
-        // Once he has left first for the next base, later legs of the
-        // play use the normal base-running and rundown machinery.
-        if self.r[0].out || self.r[0].scored || self.r[0].s > BASE_L + 0.8 {
-            race.follow_runner = false;
+        // Decide once at the handoff. A correction must not switch off
+        // the receiver's later plant or allow a second arrival at centre.
+        if self.r[0].out || self.r[0].scored {
+            race.tracking = Tracking::Finished;
+        } else if race.tracking == Tracking::Runner && self.r[0].s > BASE_L + 0.8 {
+            race.tracking = if race.evidence.runner_touch.is_none() {
+                Tracking::ShoesOnly
+            } else {
+                Tracking::Finished
+            };
         }
         let backup = race.phase == Phase::Air
             && !self.done

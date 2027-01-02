@@ -363,6 +363,177 @@ fn a_held_plant_after_a_missed_bag_survives_the_running_handoff() {
     }
 }
 
+// The throw arrives off the bag after the runner has missed first and
+// moved far enough toward second for ordinary running to take over.
+fn missed_first(sim: &mut Sim<'_>) -> Frame {
+    let a = receive(sim, 0.);
+    let b = tick(sim, a, DT, |_| {});
+    sim.r[0].s = BASE_L + 1.2;
+    sim.r[0].goal = 2;
+    let c = tick(sim, b, DT, |f| {
+        f.receiver.left.sole.z += 0.04;
+        f.receiver.right.sole.z += 0.04;
+    });
+    assert!(c.held && !sim.measuring_runner() && !sim.r[0].out);
+    assert!(sim.race.as_ref().unwrap().evidence.runner_touch.is_none());
+    c
+}
+
+fn first_touches(sim: &Sim<'_>) -> Vec<(f64, bool)> {
+    sim.out
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Input::BaseTouched {
+                t,
+                base: 1,
+                holding_ball,
+                ..
+            } => Some((*t, *holding_ball)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn correcting_a_missed_first_compares_both_live_plants_after_handoff() {
+    let fx = fixture(&[]);
+    for record in [false, true] {
+        for (distance, runner_first) in [(1.9, true), (1.7, false)] {
+            let mut inp = input(&fx, vec![d24_batter(&fx)]);
+            inp.record = record;
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            missed_first(&mut sim);
+            let bag = base_pos(1);
+            let axis = (base_pos(2) - bag).normalized();
+            let r = &mut sim.r[0];
+            r.goal = 1;
+            r.v = 2.5;
+            r.direction = -1.;
+            r.off_line = Some((bag + axis * 1.2, -axis * 2.5));
+            r.looked = (sim.out.secured.len(), sim.out.released.len());
+            let fd = &mut sim.f[2];
+            fd.pos = bag - axis * distance;
+            fd.vel = axis * 2.5;
+            fd.role = Role::Cover(1);
+            fd.target = bag;
+            sim.bodies = Pair::start(&sim);
+            sim.advance_bodies();
+
+            let mut runner = None;
+            let mut holder = None;
+            for _ in 0..90 {
+                let a = sim.bodies.as_ref().unwrap().track.last.unwrap();
+                sim.t += DT;
+                sim.holder_act();
+                sim.first_contact_step();
+                sim.move_fielders();
+                sim.move_runners();
+                sim.advance_bodies();
+                let track = &sim.bodies.as_ref().unwrap().track;
+                let b = track.last.unwrap();
+                let plant = |profile, defense| {
+                    first_base_touch::intervals(&a, &b, profile, defense)
+                        .first()
+                        .map(|span| span.0)
+                };
+                runner = runner.or_else(|| plant(track.runner, false));
+                holder = holder.or_else(|| plant(track.receiver, true));
+                if sim.r[0].out || (sim.r[0].off_line.is_none() && holder.is_some()) {
+                    break;
+                }
+            }
+            let held = holder.unwrap();
+            if runner_first {
+                let corrected = runner.unwrap();
+                assert!(corrected < held);
+                assert!(!sim.r[0].out && sim.r[0].off_line.is_none());
+                assert_eq!(first_touches(&sim), [(corrected, false), (held, true)]);
+                assert_eq!(sim.r[0].last_base, 1);
+            } else {
+                assert!(runner.is_none_or(|t| held < t));
+                assert!(sim.r[0].out);
+                assert_eq!(first_touches(&sim), [(held, true)]);
+                assert_eq!(sim.out.calls.last().unwrap().t_out, held);
+            }
+            let race = sim.race.as_ref().unwrap().evidence;
+            assert_eq!(race.receiver_touch, holder);
+            assert_eq!(race.runner_touch, runner.filter(|t| *t <= held));
+        }
+    }
+}
+
+#[test]
+fn correcting_a_missed_first_wins_a_tie_after_handoff() {
+    let fx = fixture(&[]);
+    for record in [false, true] {
+        let mut inp = input(&fx, vec![d24_batter(&fx)]);
+        inp.record = record;
+        let mut st = fx.st.clone();
+        let mut sim = new_sim(&inp, &mut st);
+        let mut a = missed_first(&mut sim);
+        sim.r[0].goal = 1;
+        a.runner.left.sole = Vec3::Z * (geometry::BAG_TOP + 0.04);
+        let b = tick(&mut sim, a, DT, |f| {
+            f.runner.left.sole.z = geometry::BAG_TOP;
+            f.receiver.left.sole.z = geometry::BAG_TOP;
+        });
+        assert_eq!(first_touches(&sim), [(b.t, false), (b.t, true)]);
+        assert!(!sim.r[0].out);
+    }
+}
+
+#[test]
+fn a_later_release_ends_the_missed_first_sweep() {
+    let fx = fixture(&[]);
+    for record in [false, true] {
+        let mut inp = input(&fx, vec![d24_batter(&fx)]);
+        inp.record = record;
+        for (corrected, off_line) in [(false, true), (true, true), (false, false), (true, false)] {
+            let mut st = fx.st.clone();
+            let mut sim = new_sim(&inp, &mut st);
+            let mut a = missed_first(&mut sim);
+            sim.r[0].goal = 1;
+            a.runner.left.sole = Vec3::Z * (geometry::BAG_TOP + 0.04);
+            if corrected {
+                a = tick(&mut sim, a, DT, |f| {
+                    f.runner.left.sole.z = geometry::BAG_TOP
+                });
+            }
+            let prior = corrected.then_some(a.t);
+            sim.throw_to(2, base_pos(2), 2, 3, false, 1.);
+            assert!(!sim.measuring_first_shoes());
+            tick(&mut sim, a, DT, |f| {
+                f.runner.left.sole.z = geometry::BAG_TOP;
+                f.receiver.left.sole.z = geometry::BAG_TOP;
+            });
+            let evidence = sim.race.as_ref().unwrap().evidence;
+            assert_eq!(evidence.runner_touch, prior);
+            assert!(evidence.receiver_touch.is_none());
+            // Once another throw is away, the ordinary stop supplies
+            // the arrival only if the earlier sweep didn't already do so.
+            sim.t += DT;
+            if off_line {
+                let bag = base_pos(1);
+                let axis = (base_pos(2) - bag).normalized();
+                sim.r[0].off_line = Some((bag + axis * 0.001, -axis));
+                sim.step_off_line(0);
+                assert!(sim.r[0].off_line.is_none());
+            } else {
+                // The path also snaps a stop within one micrometre to first.
+                sim.r[0].s = BASE_L + 0.4e-6;
+                sim.r[0].v = 0.;
+                sim.r[0].direction = -1.;
+                sim.r[0].looked = (sim.out.secured.len(), sim.out.released.len());
+                sim.move_runners();
+            }
+            assert_eq!(sim.r[0].s, BASE_L);
+            assert_eq!(first_touches(&sim), [(prior.unwrap_or(sim.t), false)]);
+        }
+    }
+}
+
 #[test]
 fn a_read_can_reverse_a_supported_shuffle_without_changing_the_next_chase() {
     let fx = fixture(&[]);

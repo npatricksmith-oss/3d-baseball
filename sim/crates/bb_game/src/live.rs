@@ -13614,7 +13614,7 @@ impl<'a> Sim<'a> {
                 }
                 continue;
             }
-            let measured = self.measuring_runner();
+            let first_covered = self.r[k].start == 0 && self.first_arrival_covered(self.r[k].id);
             let r = &mut self.r[k];
             if gap.abs() < 1e-6 && (!stopping || r.v == 0.0) {
                 r.v = 0.0;
@@ -13626,7 +13626,7 @@ impl<'a> Sim<'a> {
                 if on_bag && gap != 0.0 {
                     r.s = goal_s;
                     let (id, b) = (r.id, r.goal);
-                    if measured && r.start == 0 && b == 1 {
+                    if first_covered && b == 1 {
                         continue;
                     }
                     r.last_base = b;
@@ -13850,13 +13850,14 @@ impl<'a> Sim<'a> {
             let id = r.id;
             // Keep the route (including its turn or overrun) independent
             // from the timed shoe facts sent by the first-base race.
-            let measured = r.start == 0 && self.measuring_runner();
+            let measured = r.start == 0 && self.measuring_first_shoes();
+            let racing = measured && self.measuring_runner();
             if let Some(b) = left.filter(|&b| b != 1 || !measured) {
                 self.emit(Input::BaseLeft { t: self.t, agent: id, base: b });
             }
             if let Some(b) = touched {
                 let r = &mut self.r[k];
-                if b != 1 || !measured {
+                if b != 1 || !first_covered {
                     r.last_base = b;
                     if b == 4 {
                         r.scored = true;
@@ -13935,7 +13936,7 @@ impl<'a> Sim<'a> {
                     if mdir > 0.0 && r.goal > b && r.round.is_none_or(|p| p.bag != b) {
                         // A measured sprint straight through first still carries
                         // forward speed when a loose throw changes his decision.
-                        if measured
+                        if racing
                             && !stopping
                             && b == 1
                             && let Some(pair) = &self.bodies

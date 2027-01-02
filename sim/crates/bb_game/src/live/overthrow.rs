@@ -231,8 +231,7 @@ impl Sim<'_> {
                 && let Some(pair) = &mut self.bodies
             {
                 pair.finish_turn_back();
-                if self.measuring_runner() {
-                    // Only the next shoe sweep can award the return.
+                if self.first_arrival_covered(id) {
                     return;
                 }
             }
