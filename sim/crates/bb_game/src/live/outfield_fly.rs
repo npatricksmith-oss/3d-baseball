@@ -193,6 +193,12 @@ const BEND_WINDOW_S: (f64, f64) = (0.3, 0.6);
 pub const BEND_WEBER_PCT: u8 = 25;
 /// His glove goes to the ball from this long before it reaches him, s [E].
 const REACH_S: f64 = 0.55;
+/// He gets down for a ball on the grass from this long before it reaches
+/// him, s [E: he sees a roller come for seconds, and bends early].
+const GROUND_REACH_S: f64 = 1.0;
+/// For a ball that lies still he sets his glove this far short of it, then
+/// takes it this far through, m [E].
+const SCOOP_M: [f64; 2] = [0.20, 0.12];
 /// He judges how the ball's path bends over this long, s [E].
 const BEND_SEEN_S: f64 = 0.1;
 /// He can no longer correct his glove this long before the ball arrives, s.
@@ -281,6 +287,8 @@ pub(super) struct Man {
     /// From then his own glove finishes the attempt: a late read that he is
     /// short of it no longer gives the ball to the ordinary reach test.
     can_take: bool,
+    /// His glove is on its stroke through a ball that lies on the grass.
+    through: bool,
     nearest: Option<(f64, f64, Vec3, Vec3)>,
     track: ManTrack,
 }
@@ -388,29 +396,22 @@ fn earliest(hits: &[(usize, Hit)]) -> Option<(usize, Hit)> {
 const ON_GRASS_Z: f64 = 0.06;
 /// He takes a ball on the grass this far in front of his hips, as a share
 /// of his height: where his glove shoulder is when he is bent to it (the
-/// hinge of [`geometry::PITCH_DEG`] carries it 0.21 of his height forward).
-const STAND_OFF: f64 = 0.21;
-/// The fastest he can be moving and still bend to a ball on the grass, m/s
-/// [E: the speed below which `Locomotion` lets him sink most of the way].
-const FIELD_MPS: f64 = 2.0;
+/// deep hinge of [`geometry::DEEP_PITCH_DEG`] carries it about that far).
+const STAND_OFF: f64 = 0.27;
+/// The fastest he can be moving and still get his glove to the grass, m/s
+/// [E: a charging fielder scoops a ball on the run at about half his top
+/// speed; at a full sprint he cannot bend to it].
+const FIELD_MPS: f64 = 4.5;
 /// Slower than this a ball does not come to him: he goes to it, m/s [E].
 const SLOW_BALL_MPS: f64 = 1.0;
-/// The most he lays his glove back from upright for a ball on the grass [E].
-const LAY_BACK: f64 = 70.0 * DEG;
 /// A bounce he expects to come up slower than this he expects to roll, m/s [E].
 const ROLLS_BELOW_MPS: f64 = 0.6;
 
-/// The opening for a ball at height `z`, m. Upright, a glove with its rim
-/// on the grass has its pocket [`geometry::RIM`] up, above a rolling ball.
-/// Laid back far enough, the ball meets it inside the pocket.
-fn lay_back(face: Vec3, z: f64) -> Vec3 {
-    let most = (z / (geometry::RIM - 0.5 * geometry::POCKET)).clamp(m::cos(LAY_BACK), 1.0);
-    let flat = level(face);
-    let run = flat.norm();
-    if run <= most {
-        return face;
-    }
-    flat * (most / run) + Vec3::Z * m::sqrt(1.0 - most * most)
+/// The lowest his pocket goes over the grass, m, for an opening that faces
+/// `face`. The fingers of a glove bend flat on the ground: the soft outer
+/// ring of the opening gives, the pocket does not [E].
+fn grass_floor(face: Vec3) -> f64 {
+    geometry::POCKET * level(face).norm()
 }
 
 /// One sight of the ball, and how he carries it on in his head.
@@ -563,11 +564,13 @@ fn bounded(v: Vec3, max: f64) -> Vec3 {
 impl Man {
     /// He stands at his spot, facing home plate.
     pub(super) fn new(i: usize, fd: &Fielder, origin: Vec3) -> Option<Self> {
-        let body = Skeleton::new(fd.a.height, 1.0, fd.a.throws)?;
+        let body = Skeleton::new(fd.a.height, 1.0, fd.a.throws)?.with_deep_bend();
+        let mut gait = Locomotion::new(body, fd.pos - origin, -fd.pos);
+        gait.set_scoop(FIELD_MPS);
         Some(Self {
             i,
             body,
-            gait: Locomotion::new(body, fd.pos - origin, -fd.pos),
+            gait,
             reach: Reach::default(),
             engaged: false,
             reaching: false,
@@ -585,6 +588,7 @@ impl Man {
             placement: None,
             take: None,
             can_take: false,
+            through: false,
             nearest: None,
             track: ManTrack {
                 id: fd.id,
@@ -786,10 +790,12 @@ impl Outfield {
             // to it no faster than he can be down to a walk there.
             let room = far - STAND_OFF * fd.a.height;
             let away = ball_v.dot(to_ball).max(0.0);
-            let most = away + m::sqrt(FIELD_MPS * FIELD_MPS + 2.0 * BRAKE * room.max(0.0));
+            // A ball that runs away faster than that he follows and gains
+            // on slowly, until it slows.
+            let most = m::sqrt(FIELD_MPS * FIELD_MPS + 2.0 * BRAKE * room.max(0.0)).max(away + 1.0);
             let closing = want.dot(to_ball);
             if room < 0.0 {
-                want += to_ball * (-closing + (room / DT).max(-FIELD_MPS) + away);
+                want += to_ball * (-closing + (room / DT).max(-2.0) + away);
             } else if closing > most {
                 want -= to_ball * (closing - most);
             }
@@ -928,7 +934,12 @@ impl Sim<'_> {
     fn outfield_aim(&self, man: &mut Man, origin: Vec3) -> Option<(Aim, f64)> {
         let fd = &self.f[man.i];
         let due = self.t - SIGHT_DELAY_S;
-        let steps = (REACH_S / DT).ceil() as usize + 1;
+        // A ball on the grass he gets down for early.
+        let on_grass = man.seen.back().is_some_and(|s| {
+            s.1.z <= ON_GRASS_Z && s.2.z.abs() < ROLLS_BELOW_MPS
+        });
+        let reach_s = if on_grass { GROUND_REACH_S } else { REACH_S };
+        let steps = (reach_s / DT).ceil() as usize + 1;
         // A sight lost for no longer than the game's eye-to-hand delay still
         // guides his glove (`sun_glare::HAND_DELAY_S`, as in the ordinary model).
         let newest = man.seen.iter().rposition(|s| s.0 <= due + 1e-9);
@@ -972,12 +983,12 @@ impl Sim<'_> {
         // His glove shoulder comes down for a low ball: all the way when he
         // is slow enough to bend his knees, less at a run [E: the hinge and
         // the crouch of `Reach` and `Locomotion`].
-        let sprint = (fd.vel.norm() / 9.0).min(1.0);
-        let lowest = (0.41 + 0.24 * sprint) * h;
+        let bent = Locomotion::bend_share(Some(FIELD_MPS), fd.vel.norm());
+        let lowest = (0.55 - 0.24 * bent) * h;
         let shoulder_at = |ball: Vec3| {
             let z = (ball.z + 0.25 * h).clamp(lowest, 0.80 * h);
             // Bent over, his shoulder is out in front of his hips.
-            let bent = ((0.80 * h - z) / (0.39 * h)).clamp(0.0, 1.0);
+            let bent = ((0.80 * h - z) / (0.49 * h)).clamp(0.0, 1.0);
             Vec3::Z * z
                 + forward * (STAND_OFF * h * bent)
                 + forward.cross(Vec3::Z) * (man.body.lateral().y * geometry::SHOULDER_HALF * h)
@@ -1030,7 +1041,7 @@ impl Sim<'_> {
                 (man.take, man.can_take) = (None, false);
                 return None;
             };
-            if ahead >= REACH_S || d > 2.0 * man.body.pocket_reach() {
+            if ahead >= reach_s || d > 2.0 * man.body.pocket_reach() {
                 (man.take, man.can_take) = (None, false);
                 return None;
             }
@@ -1041,15 +1052,51 @@ impl Sim<'_> {
         // Set in his body now, so that his feet carry the glove to the point.
         let rel = point - carry(ahead) - fd.pos;
         // The opening faces the way the ball comes. A slow or still ball he
-        // goes down to: the opening faces it from his shoulder. Near the
-        // ground he lays the glove back, so that its rim is on the grass and
-        // the ball runs into the pocket.
-        let face = if vel.norm() >= SLOW_BALL_MPS {
-            -vel.normalized()
+        // goes down to: the opening faces it along the grass, fingers down.
+        // On the grass what counts is how the ball moves to him as he runs:
+        // a ball he runs down from behind comes into a glove that faces
+        // forward.
+        let low = point.z <= ON_GRASS_Z;
+        let mine = if ahead >= DT {
+            (carry(ahead) - carry(ahead - DT)) * (1.0 / DT)
         } else {
-            (rel - shoulder_at(point)).normalized()
+            level(fd.vel)
         };
-        let face = lay_back(face, point.z);
+        let coming = if low { level(vel - mine) } else { vel };
+        let face = if coming.norm() >= SLOW_BALL_MPS {
+            -coming.normalized()
+        } else {
+            let to = level(rel - shoulder_at(point));
+            if to.norm_sq() > 1e-6 { to.normalized() } else { forward }
+        };
+        // A ball that lies still does not come into his glove: he sets the
+        // glove short of it and takes it through the ball, along the grass.
+        let mut rel = rel;
+        let still = low && coming.norm() < SLOW_BALL_MPS;
+        if still {
+            let along = if level(face).norm_sq() > 1e-6 {
+                level(face).normalized()
+            } else {
+                forward
+            };
+            let spot = |far: f64| {
+                let mut at = rel + along * far;
+                at.z = grass_floor(face);
+                at
+            };
+            let glove = man.last.map(|g| g.pose.pocket + origin - fd.pos);
+            let (set, past) = (spot(-SCOOP_M[0]), spot(SCOOP_M[1]));
+            if let Some(glove) = glove {
+                if !man.through && (glove - set).norm() < 0.05 {
+                    man.through = true;
+                } else if man.through && (glove - past).norm() < 0.03 {
+                    man.through = false;
+                }
+            }
+            rel = if man.through { past } else { set };
+        } else {
+            man.through = false;
+        }
         let (ex, ez) = *man
             .placement
             .get_or_insert_with(|| glove_placement(self.inp.seed, self.inp.play, fd));
@@ -1069,7 +1116,7 @@ impl Sim<'_> {
         let up = side.cross(face);
         let error = side * (sigma * ex + off[0]) + up * (sigma * ez + off[1]);
         let mut target = fd.pos + rel + error - origin;
-        target.z = target.z.max(geometry::RIM * level(face).norm());
+        target.z = target.z.max(grass_floor(face));
         Some((Aim { target, face }, ahead))
     }
 
@@ -1171,8 +1218,8 @@ impl Sim<'_> {
             man.reach
                 .advance(&man.body, stance, aim, dt)
                 .map(|(mut pose, glove_normal)| {
-                    // The grass stops the rim of his glove.
-                    let under = geometry::RIM * level(glove_normal).norm() - pose.pocket.z;
+                    // The grass stops his glove.
+                    let under = grass_floor(glove_normal) - pose.pocket.z;
                     if under > 0.0 {
                         let lifted = pose.pocket + Vec3::Z * under;
                         man.body.yield_glove(&mut pose, lifted);

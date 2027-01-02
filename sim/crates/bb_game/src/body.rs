@@ -26,6 +26,8 @@ pub struct Skeleton {
     spine: f64,
     wrist_to_pocket: f64,
     sole_length: f64,
+    /// The most his trunk inclines forward, rad.
+    pitch_max: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,7 +128,19 @@ impl Skeleton {
             spine: geometry::SPINE_MM * s,
             wrist_to_pocket,
             sole_length: geometry::SOLE_MM * s,
+            pitch_max: geometry::PITCH_DEG * DEG,
         })
+    }
+
+    /// The same body, free to bend to a ball on the grass
+    /// ([`geometry::DEEP_PITCH_DEG`]).
+    pub fn with_deep_bend(mut self) -> Self {
+        self.pitch_max = geometry::DEEP_PITCH_DEG * DEG;
+        self
+    }
+
+    pub(crate) fn bends_deep(&self) -> bool {
+        self.pitch_max > geometry::PITCH_DEG * DEG
     }
 
     pub fn height(&self) -> f64 {
@@ -193,7 +207,7 @@ impl Skeleton {
         let tilt = lean.clamp(-geometry::LEAN_DEG * DEG, geometry::LEAN_DEG * DEG);
         // Pitch the trunk toward the thrower before leaning sideways.
         // Rotate both axes together so shoulder spacing stays constant.
-        let pitch = forward.clamp(0.0, geometry::PITCH_DEG * DEG);
+        let pitch = forward.clamp(0.0, self.pitch_max);
         let trunk = Vec3::Z * m::cos(pitch) - Vec3::X * m::sin(pitch);
         let up = trunk * m::cos(tilt) + y * m::sin(tilt);
         let across = y * m::cos(tilt) - trunk * m::sin(tilt);
