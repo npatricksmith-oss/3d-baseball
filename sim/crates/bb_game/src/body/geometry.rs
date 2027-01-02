@@ -28,6 +28,9 @@ pub const KNEE_DEG: [f64; 2] = [5., 135.];
 pub const LEAN_DEG: f64 = 30.;
 /// Maximum inclination of the whole trunk, including hip flexion on a scoop [E].
 pub const PITCH_DEG: f64 = 55.;
+/// The same for a man who bends to a ball on the grass: hips and spine
+/// together bring his trunk close to level, as in a toe touch [E].
+pub const DEEP_PITCH_DEG: f64 = 85.;
 pub const WRIST_DEG: f64 = 105.;
 pub const WRIST_TO_POCKET: f64 = 0.105;
 pub const POCKET: f64 = 0.06;

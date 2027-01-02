@@ -46,6 +46,9 @@ pub struct Locomotion {
     reach_target: Option<Vec3>,
     stride_target: Option<Vec3>,
     crouch: f64,
+    /// The fastest he runs with his knees fully bent for a low ball, m/s.
+    /// None: the bend shrinks with any speed.
+    scoop_mps: Option<f64>,
     brake: f64,
     pump: f64,
 }
@@ -104,6 +107,7 @@ impl Locomotion {
             reach_target: None,
             stride_target: None,
             crouch: 0.0,
+            scoop_mps: None,
             brake: 0.0,
             pump: 0.0,
         };
@@ -132,6 +136,18 @@ impl Locomotion {
 
     /// While braking into a receive, step toward the requested pocket
     /// with the glove-side foot. The other foot still has to support him.
+    /// Let him bend his knees fully for a low ball at up to `mps`, less
+    /// above it and not at all in a full sprint: a scoop on the run.
+    pub fn set_scoop(&mut self, mps: f64) {
+        self.scoop_mps = Some(mps);
+    }
+
+    /// The share of the full knee bend he has at `speed`, m/s.
+    pub fn bend_share(scoop_mps: Option<f64>, speed: f64) -> f64 {
+        let full = scoop_mps.unwrap_or(0.0);
+        1.0 - ((speed - full) / (9.0 - full)).clamp(0.0, 1.0)
+    }
+
     pub fn set_reach_target(&mut self, target: Option<Vec3>) {
         self.reach_target = target;
     }
@@ -376,7 +392,7 @@ impl Locomotion {
         let depth = self.reach_target.map_or(0., |aim| {
             let bend = (0.49 * h - aim.z).clamp(0., 0.24 * h);
             let rise = (aim.z - 0.98 * h).clamp(0., 0.06 * h);
-            (bend - rise) * (1. - sprint)
+            (bend - rise) * Self::bend_share(self.scoop_mps, speed)
         });
         let step = 0.85 * h * dt;
         self.crouch += (depth - self.crouch).clamp(-step, step);

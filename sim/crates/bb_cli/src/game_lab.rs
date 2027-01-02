@@ -5,11 +5,21 @@ use clap::Args;
 
 mod first_base;
 
+fn outfield_fly(text: &str) -> Result<bb_game::live::outfield_fly::Config, String> {
+    bb_game::live::outfield_fly::Config::parse(text)
+        .ok_or_else(|| format!("unknown outfield setting in `{text}`"))
+}
+
 #[derive(Args)]
 pub struct GameArgs {
     /// Choose physical first-base receiving before the first pitch (Phase 5).
     #[arg(long)]
     physical_first_base: bool,
+    /// An outfielder plays an open fly with his own body (Phase 5, #857).
+    /// Give `default`, or settings to measure one part alone, such as
+    /// `optical` or `no-glove`.
+    #[arg(long, value_name = "SETTINGS", num_args = 0..=1, default_missing_value = "default", value_parser = outfield_fly)]
+    physical_outfield: Option<bb_game::live::outfield_fly::Config>,
     #[arg(long, default_value_t = 1)]
     seed: u64,
     /// Draw game-time conditions independently of the teams and pitches.
@@ -157,6 +167,9 @@ pub fn game(a: GameArgs) {
     if a.physical_first_base {
         game = game.with_physical_first_base();
     }
+    if let Some(config) = a.physical_outfield {
+        game = game.with_outfield_fly(config);
+    }
     while game.step_pitch().is_some() {}
     let r = game.finish();
     if a.pbp {
@@ -186,6 +199,11 @@ pub struct GamesArgs {
     /// Choose physical first-base receiving before the first pitch (Phase 5).
     #[arg(long)]
     physical_first_base: bool,
+    /// An outfielder plays an open fly with his own body (Phase 5, #857).
+    /// Give `default`, or settings to measure one part alone, such as
+    /// `optical` or `no-glove`.
+    #[arg(long, value_name = "SETTINGS", num_args = 0..=1, default_missing_value = "default", value_parser = outfield_fly)]
+    physical_outfield: Option<bb_game::live::outfield_fly::Config>,
     /// Save each physical race for comparison with Baseball Savant (new CSV file).
     #[arg(long, requires = "physical_first_base")]
     first_base_csv: Option<std::path::PathBuf>,
@@ -240,6 +258,9 @@ pub fn games(a: GamesArgs) {
             let mut game = Game::new(*seed, false).with_fielders(fattrs);
             if a.physical_first_base {
                 game = game.with_physical_first_base();
+            }
+            if let Some(config) = a.physical_outfield {
+                game = game.with_outfield_fly(config);
             }
             let report = if collect {
                 first_base::play(&mut game)

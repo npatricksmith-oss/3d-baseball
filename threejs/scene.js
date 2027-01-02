@@ -14,6 +14,7 @@ import { deckPose } from './hitter-walk.js'
 import { breakPose, sideChangeState } from './side-change.js'
 import { physicalLayer } from './physical-model.js'
 import { inspectionCamera } from './physical-play.js'
+import { outfieldIds, outfieldLayer } from './outfield-play.js'
 import { measure } from './physical-measure.js'
 import { momentAt } from './moment.js'
 import { drawPenGates } from './pen-gate.js'
@@ -129,6 +130,7 @@ function createScene(renderer, canvas, data, athlete) {
   }
   const ball = mesh(world, new T.SphereGeometry(BALL_RADIUS, 48, 32), '#fffdf2')
   const drawPhysical = physicalLayer(world, ball)
+  const drawOutfield = outfieldLayer(world)
   const drawBallShadow = ballShadow(world, data.park)
   ball.material.map = seamTexture()
   const spin = spinInset(ball)
@@ -271,17 +273,20 @@ function createScene(renderer, canvas, data, athlete) {
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false)
     const sideChange = extra?.sideChange ?? null
     const changing = Boolean(sideChange && t > play.duration)
-    const { physical, ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
+    const { physical, outfield, ball: ballPos, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff, poseOf, mask, withoutMask } =
       momentAt(play, t, info, data.park, changing, running, !athlete.baseBody)
     const gate = changing && sideChange.gate
     openGate(gate?.side, gate ? gateOpen(sideChange, t - play.duration) : 0)
     updateOnDeck(onDeckBattingTeam(play, sideChange, t), uniforms)
     const model = drawPhysical(physical, inspect?.wire)
+    // Rust's own figure of an outfielder under a fly replaces his ordinary one.
+    drawOutfield(outfield, inspect?.wire)
+    const measured = outfieldIds(outfield)
     ball.position.copy(ballPos)
     const rotation = physical ? [...(play.ballSpin ?? []), ...physical.spin] : play.ballSpin
     const spinning = orientBall(ball.quaternion, rotation, physical ? t : Math.min(playTime, ballEnd))
     // Older recordings can run straight through the raised ground.
-    if (!physical) ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
+    if (!physical && !outfield?.ball) ball.position.z = Math.max(ball.position.z, BALL_RADIUS + moundHeight(ball.position.x, ball.position.y, data.park))
     ball.visible = ballVisible
     // A bat on the ground stays there while the next hitter comes up.
     const drop = (!changing || sideChange.walkUp) && batting && batDrop(play, hitter, batting, data.park.base)
@@ -436,6 +441,7 @@ function createScene(renderer, canvas, data, athlete) {
         if (inspect?.blind && actor.umpire) continue
         if (physical && !actor.bench && !actor.coach && !actor.umpire &&
           (actor.id === physical.r.receiver.id || actor.id === physical.r.runner.id)) continue
+        if (measured.has(actor.id) && !actor.bench && !actor.coach && !actor.umpire) continue
         let pose
         if (actor.bench || actor.manager) pose = dugoutPose(play, actor, playTime, sequence, signals)
         else if (actor.coach) pose = coachPose(play, actor, playTime, data.park.base, sequence, signals)

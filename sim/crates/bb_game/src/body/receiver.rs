@@ -377,8 +377,15 @@ impl Reach {
         // Hinge over the hips to keep the mitt ahead of a bent knee.
         // Use height above the dirt here. Sinking the hips must not
         // cancel the bend just as the hand is going down for the pick.
-        let pitch = (0.14 + (offset.dot(forward) - 0.30) * 0.8 + (0.64 - request.z / h) * 1.65)
-            .clamp(0., PITCH_DEG * DEG);
+        // A man who bends deep goes on down for a ball on the grass [E].
+        let deep = if body.bends_deep() {
+            (0.12 - request.z / h).max(0.) * 4.
+        } else {
+            0.
+        };
+        let pitch =
+            (0.14 + (offset.dot(forward) - 0.30) * 0.8 + (0.64 - request.z / h) * 1.65 + deep)
+                .clamp(0., body.pitch_max);
         let lean = ((offset.dot(right) * body.side - super::geometry::SHOULDER_HALF) * 1.45)
             .clamp(-LEAN_DEG * DEG, LEAN_DEG * DEG);
         // Blend out of the ordinary reach as he straightens. These

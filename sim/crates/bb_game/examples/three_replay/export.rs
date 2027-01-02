@@ -381,6 +381,9 @@ pub fn add_tries(p: &mut Value, step: &PitchStep) {
     if let Some(recording) = physical::recording(step) {
         p["physicalFirst"] = recording;
     }
+    if let Some(recording) = physical::outfield(step) {
+        p["physicalOutfield"] = recording;
+    }
     for (name, tries) in [
         ("divesBack", dives_back(step)),
         ("missedDives", missed_dives(step)),
