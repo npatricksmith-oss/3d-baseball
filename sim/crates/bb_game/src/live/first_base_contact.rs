@@ -301,6 +301,17 @@ impl Interval<'_> {
     fn glove(&self, a: &Frame, b: &Frame) -> Option<Hit> {
         let (p, q) = (a.receiver_pose?.pocket, b.receiver_pose?.pocket);
         let (n, m) = (a.glove_normal?, b.glove_normal?);
+        self.opening((a.t, b.t), (p, q), (n, m))
+    }
+
+    /// The same opening for any glove. Times are the two body samples.
+    fn opening(
+        &self,
+        (ta, tb): (f64, f64),
+        (p, q): (Vec3, Vec3),
+        (n, m): (Vec3, Vec3),
+    ) -> Option<Hit> {
+        let fraction = |t: f64| ((t - ta) / (tb - ta)).clamp(0., 1.);
         let centre = line(p.lerp(q, self.from), p.lerp(q, self.to));
         let offset = std::array::from_fn(|i| self.ball[i] - centre[i]);
         let mut depth = depths(offset, n.lerp(m, self.from), n.lerp(m, self.to));
@@ -314,16 +325,16 @@ impl Interval<'_> {
         crossing(depth, 0., 1., 32, &|u| {
             let t = self.time(u);
             let (point, incoming) = self.flight.at(t);
-            let raw = n.lerp(m, fraction(a, b, t));
+            let raw = n.lerp(m, fraction(t));
             if raw.norm_sq() < 1e-12 {
                 return None;
             }
             let face = raw.normalized();
-            let offset = point - self.origin - glove_at(a, b, t);
+            let offset = point - self.origin - p.lerp(q, fraction(t));
             // Transport the lip by the rotation of the face. Spin about
             // the face normal is unobserved and taken as zero.
-            let omega = raw.cross(m - n) / (raw.norm_sq() * (b.t - a.t));
-            let surface = (q - p) / (b.t - a.t) + omega.cross(offset);
+            let omega = raw.cross(m - n) / (raw.norm_sq() * (tb - ta));
+            let surface = (q - p) / (tb - ta) + omega.cross(offset);
             let relative = incoming - surface;
             let (kind, velocity) = match glove::classify(offset, relative, face) {
                 Contact::Pocket => (Kind::Pocket, surface),
@@ -478,6 +489,84 @@ pub fn sweep(
             Kind::Runner,
             &mut best,
         );
+        if best.is_some() {
+            return best;
+        }
+    }
+    None
+}
+
+/// One gloved player at a live tick, relative to the sweep's origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gloved {
+    pub t: f64,
+    pub pose: Pose,
+    pub stance: Stance,
+    pub glove_normal: Vec3,
+}
+
+/// [`sweep`] for one gloved player and no runner, for a fly or any other
+/// free flight. The opening, the capsules and the cleats are the same.
+/// Without `body`, only the glove's opening is tested.
+pub fn sweep_gloved(
+    previous: &Gloved,
+    current: &Gloved,
+    flight: &Trajectory,
+    origin: Vec3,
+    ball_radius: f64,
+    body: bool,
+) -> Option<Hit> {
+    if current.t <= previous.t || flight.knots.len() < 2 {
+        return None;
+    }
+    let tick = current.t - previous.t;
+    let phase = |t: f64| ((t - previous.t) / tick).clamp(0., 1.);
+    let first = flight
+        .knots
+        .partition_point(|k| k.t <= previous.t)
+        .saturating_sub(1);
+    for knots in flight.knots[first..].windows(2) {
+        let start = previous.t.max(knots[0].t);
+        let end = current.t.min(knots[1].t);
+        if start >= current.t {
+            break;
+        }
+        if start >= end {
+            continue;
+        }
+        let (p, v) = flight.at(start);
+        let (q, w) = flight.at(end);
+        let (p, q) = (p - origin, q - origin);
+        let third = (end - start) / 3.;
+        let spin = |t| {
+            let u = (t - knots[0].t) / (knots[1].t - knots[0].t);
+            knots[0].s.w.lerp(knots[1].s.w, u)
+        };
+        let step = Interval {
+            flight,
+            origin,
+            radius: ball_radius,
+            start,
+            end,
+            from: phase(start),
+            to: phase(end),
+            tick,
+            ball: [p, p + v * third, q - w * third, q],
+            spin: [spin(start), spin(end)],
+        };
+        let mut best = step.opening(
+            (previous.t, current.t),
+            (previous.pose.pocket, current.pose.pocket),
+            (previous.glove_normal, current.glove_normal),
+        );
+        if body {
+            step.body(
+                (&previous.pose, previous.stance),
+                (&current.pose, current.stance),
+                Kind::Receiver,
+                &mut best,
+            );
+        }
         if best.is_some() {
             return best;
         }

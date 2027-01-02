@@ -266,6 +266,7 @@ impl Game {
             watch: Default::default(),
             play: 0,
             physical_first_base: false,
+            outfield_fly: None,
             prev: None,
             last_v: None,
             last_batter: 0,

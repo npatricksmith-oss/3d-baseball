@@ -2,7 +2,8 @@
 //! the game's fielders (#141; docs/calibration/2026-12-25-catch-chance-gate.md). Shared by
 //! `tests/catch_chance_gate.rs` and `examples/of_chance_replay.rs`.
 use bb_game::game::runner_speed_mps;
-use bb_game::live::{LiveInput, believed_flight, simulate_live};
+use bb_game::live::outfield_fly::{Config, Handback};
+use bb_game::live::{LiveInput, Physical, believed_flight, simulate_live_physical};
 use bb_game::play::{FielderAttrs, RunnerIn, home_positions_for};
 use bb_math::units::{DEG, MPH};
 use bb_math::{Vec3, m};
@@ -72,6 +73,19 @@ pub struct Played {
     pub dove: bool,
     /// Whether an outfielder left his feet for it before it came down.
     pub of_dive: bool,
+    /// With the physical outfield on, how the responsible outfielder's own body ended it:
+    /// `catch`, `rim`, `body`, `miss`, `wall`, `dive`, `long` (the last three handed back to
+    /// the ordinary model), `chase` (engaged, and the ball never reached his glove), or `-`.
+    pub physical: &'static str,
+    /// When after contact he first saw the ball's angle bend, s.
+    pub bend_s: f64,
+}
+
+/// The physical outfield's settings from `BB_OUTFIELD_FLY` (`default`, or parts such as
+/// `no-optical,line-loss`); unset, the ordinary game.
+pub fn outfield_mode() -> Option<Config> {
+    let text = std::env::var("BB_OUTFIELD_FLY").ok()?;
+    Some(Config::parse(&text).expect("BB_OUTFIELD_FLY: optical, line-loss, pacing, body, glove"))
 }
 
 /// Every ball that has a launch in the game, played on `threads` threads by average fielders.
@@ -179,7 +193,7 @@ fn replay(
     step(&mut st, &Input::BatContact { t: CONTACT_S });
     let batter = st.batter;
     let side = if b.left { -1.0 } else { 1.0 };
-    let r = simulate_live(
+    let r = simulate_live_physical(
         &LiveInput {
             env,
             field,
@@ -209,7 +223,41 @@ fn replay(
             sun: b.sun,
         },
         &mut st,
+        Physical {
+            first_base: false,
+            outfield: outfield_mode(),
+        },
     );
+    let man = r
+        .outfield_fly
+        .as_ref()
+        .and_then(|track| track.men.iter().find(|m| (m.id & 0x7F) as usize == b.pos))
+        .map(|m| m.evidence);
+    let physical = match man {
+        None => "-",
+        Some(e) => match (
+            e.hit.map(|h| h.kind),
+            e.control,
+            e.missed,
+            e.handed_back,
+            e.engaged,
+        ) {
+            (_, Some(_), ..) => "catch",
+            (Some(bb_game::live::first_base_contact::Kind::Rim), ..) => "rim",
+            (Some(_), ..) => "body",
+            (_, _, Some(_), ..) => "miss",
+            (_, _, _, Some((_, Handback::Wall)), _) => "wall",
+            (_, _, _, Some((_, Handback::Dive)), _) => "dive",
+            (_, _, _, Some((_, Handback::LongShot)), _) => "long",
+            (_, _, _, Some((_, Handback::Hop)), _) => "hop",
+            (_, _, _, Some((_, Handback::Late)), _) => "late",
+            (_, _, _, _, Some(_)) => "chase",
+            _ => "-",
+        },
+    };
+    let bend_s = man
+        .and_then(|e| e.bend_seen)
+        .map_or(f64::NAN, |x| x.0 - CONTACT_S);
     let caught = r.events.iter().any(|e| matches!(e, Event::Catch { .. }));
     let (mut who, mut ts, mut z, mut dove) = (0u16, f64::NAN, f64::NAN, false);
     let secured = r.facts.iter().find_map(|f| match *f {
@@ -240,5 +288,7 @@ fn replay(
             .dives
             .iter()
             .any(|d| (7..=9).contains(&(d.1 & 0x7F)) && d.0 <= CONTACT_S + land_s + 0.02),
+        physical,
+        bend_s,
     })
 }
