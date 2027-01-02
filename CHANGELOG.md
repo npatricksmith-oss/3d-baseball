@@ -2,6 +2,7 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2027-01-01 · #1135 · Add read-only third-base force-play study with pre-move control tracing, runner-and-base outcome attribution, 1B-aligned throw zones, and shared physical receiving design notes.
 - 2027-01-01 · #1134 · A new read-only report shows how force plays at second are decided today and why fielders sometimes pass up the lead runner.
 - 2027-01-01 · #1133 · An optional game mode lets moving gloves and shoes decide races at first, gives the players room to avoid each other and shows their actual movement in replay.
 - 2026-12-31 · #1132 · The first baseman now judges when to leave the bag and try a tag in the first-base drill, where both players can collide and recover.
