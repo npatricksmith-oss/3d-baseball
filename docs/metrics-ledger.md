@@ -426,6 +426,14 @@ The "5.48" at the top of the last block is a coincidence of two samples: the div
 
 ## 3. The rows
 
+### 2027-01-02 (correcting a missed first base, PR #1133)
+
+From `4a54e279` to `a27a2b06`, the [controlled return to first](first-base.md#a-missed-bag-and-a-turn-back) changed from out to safe. The runner reached the bag 162 ms ahead of the first baseman. An exact tie also changed to safe. A defender who touched first with the ball before the runner still got the out.
+
+Both 300-game sets with `--physical-first-base` matched the rates in the next entry. Runs per team-game stayed at 4.41 and 4.48 for seeds 0 and 1000. Outs at first stayed at 2,647 of 2,834 and 2,725 of 2,910. Both throw reports matched byte for byte with zero rules warnings. None of the 5,744 throws showed the change seen in the controlled test.
+
+The four missed-base games, 24 exhibitions and one default game kept byte-identical replays. Recording on and off agreed in all 28 physical games. The viewer and Rust agreed on 7,200 shoe measurements across the four misses.
+
 ### 2027-01-01 (a missed bag and a turn back, PR #1133)
 
 From `94d821f1` to `94fbb812`, the first baseman can still record a held touch after the runner misses first and passes the 0.8 m handoff. Both players respond to a closing collision when the runner turns back across open ground. The [two isolated tests](first-base.md#a-missed-bag-and-a-turn-back) reproduce the lost force and the missed impulse.
