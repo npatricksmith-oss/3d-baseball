@@ -1,15 +1,11 @@
 # 3D Physics-Based Baseball Management Game: Master Plan
 
-## Change of direction — simulate the players, then score the play
-
 **Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
 
-**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
+[Owner direction](#0-purpose) · [Six principles](#six-principles-for-physical-play) · [What runs today](#2-architecture) · [Phase 5](#phase-5-in-live-games) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues)
 
-**Owner decision D28 · 2026-12-30.** Each player’s body determines his reach. The simulation resolves contact on the field, then records the play for the viewer. Some parts of the implementation still use approximations.
+**Status · 2026-12-31.** Rust plays full games. Three.js supports exhibitions, live management, league play and replays. The simulation still approximates the body in several places. The articulated Rust player described below is the goal. Unreal development is paused.
 
-**Last updated:** 2026-12-30
-**Status:** Implementation. M0 (except the Unreal spike), M1, and M2 are done; M3 mechanisms are done with calibration open; the M4 walking skeleton plays full AI-vs-AI games in the CLI. Live status: [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues).
 **Sources:** [brainstorming note (2026-10-26)](./2026-10-26--physics-based-baseball-game__note.docx) · [Pass 1, Gemini](./docs/archive/PLAN-pass1-gemini.md) · [Pass 2, Claude](./docs/archive/PLAN-pass2-claude.md)
 
 This is the single living plan. It merges Passes 1 and 2 and the owner's answers. The archived passes are kept for history only. Where they disagree with this file, this file wins.
@@ -18,18 +14,22 @@ This is the single living plan. It merges Passes 1 and 2 and the owner's answers
 
 ## 0. Purpose
 
-**The players create the play.** Every player has a body on the same 3D field. His height, weight and build define his physique. His bone lengths stay fixed during play. His perception, judgment, skill and physical limits shape what he attempts and what he can execute.
+**Owner decision D28 · 2026-12-30, clarified 2026-12-31.** What happens on the field determines the outcome. Never pick a result and work backward to make the players act it out.
 
-1. **Move the body.** A player plants, turns, bends, reaches or changes his footing. His joints determine where his hands and feet can go. A target tells him where he wants to reach.
-2. **Carry the equipment.** His hands move the bat, his glove follows his hand and a ball he holds travels with him. His actual grip and motion at release determine where the ball starts, when it leaves and how it flies.
-3. **Let the ball go.** Once free, the ball follows physics. The moving bat, gloves, players, ground, walls and other field geometry can change its path through contact. A fielder must move his body to intercept it and secure it for a catch.
-4. **Apply the rules to what happened.** A miss, deflection, catch or throw changes what the next player can do. Possession and the order of touches decide a close play. Record those events and show them in the viewer.
+### Six principles for physical play
+
+1. **Every player has his own body and abilities in Rust.** Use his proportions, fixed bone lengths, joint limits, handedness and equipment. Model every joint and surface that can affect play. The hands carry the bat, glove and held ball. Grip and motion determine release.
+2. **Rust simulates the whole game in one 3D world.** All players, the ball and the field share a clock and coordinates. A free ball follows physics until contact changes its path. After a miss, the ball keeps moving and the other players can react. Watched and background games use the same simulation.
+3. **Attributes shape decisions and movement.** Each player acts on what he can perceive. Reaction time and judgment affect when and where he moves. His build, skill, speed and footing limit what he can achieve. He can revise a reach as he learns more and still miss.
+4. **The rules engine judges what happened.** Rust measures contact, deflection, possession, releases, base touches and tags in time order. To retire the batter-runner on a grounder, the receiver must have control while touching first or tagging the runner before he reaches the bag.
+5. **Rust produces the timeline that Three.js displays.** Record the motion and exact events needed to explain the play from any camera. Three.js may interpolate between samples. It must preserve contacts, gaps and their timing without using the ruling to pose a player or steer the ball.
+6. **Rust and Three.js share one physical geometry specification.** Use the same dimensions, attachment points and contact surfaces for bodies, equipment, the ball, bases and field. Visual detail is welcome wherever it preserves those surfaces. A sculpted cleat must show a gap whenever the simulated cleat clears the bag.
 
 **The same test applies with the screen off.** The simulation must be able to explain how the player got there and what he touched, even in a background game. Computing a play ahead of playback (D8) is fine. Choosing an out first and then stretching an arm, moving a glove independently or redirecting the ball to make it fit violates D28.
 
 The human is the **manager**. They pick lineups, tactics, pitching changes, and positioning while watching the game live in 3D. Autonomous players perceive, decide, and act. Physics resolves what actually happens. Season statistics are an *output* of that process, never a target, and the league does not have to match MLB.
 
-**Working model:** AI agents do the implementation. The owner makes the decisions. Every decision is recorded in §1 so later AI sessions don't re-argue settled questions.
+**Who decides.** The owner sets direction. [Section 1](#1-decision-log) records those decisions. A proposed implementation in the roadmap remains a proposal until accepted.
 
 ---
 
@@ -64,37 +64,52 @@ The human is the **manager**. They pick lineups, tactics, pitching changes, and 
 | D25 | **A fielder's jump at contact leans on the evidence only (owner Q84, 2026-12-01).** He leans by how far his reads (pitch location, the bat, the swing's timing) move the expected direction from the batter's average, not by where that average lies against his own line; with no useful read he stays set. Before, middle infielders leaned toward second on nearly every ball in play (play 86) | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §5.10). Q85 (owner, 2026-12-01): kept as built: every fielder leans the way his reads move the expected direction, so on a "pulled" read the corner outfielders lean toward the line | observations play 86 |
 | D26 | **A tag at home takes 0.3 s longer (owner Q86, 2026-12-01).** A tag on a runner going home takes the catcher 0.55 s from securing the ball (0.25 s at the other bases): a long throw taken often off line, and a tag swept on a sliding runner. Runners and fielders know it. Unsourced; a measurement replaces it | **Decided** (owner, 2026-12-01); built 2026-12-01 (agent-models §6.4, `HOME_TAG_EXTRA_S`) | [extra-base race note](docs/calibration/2026-12-01-extra-base-race.md) |
 | D27 | **League layer (owner, 2026-12-12): decisions L1–L28 in [docs/league-spec.md](docs/league-spec.md) §1.1.** 30 teams in two leagues of 15 (3 divisions of 5), MLB-style interleague; 162 games with MLB's series mix; 8-team playoffs; the human is manager and GM with per-job auto switches, no firing; an equal $100M hard cap, no revenue; cut players keep half of what is owed on the cap and enter free agency; rookie deals 3 years at the $0.5M minimum from big-league debut, clock forced at the 4th organization season; potential fixed at creation, development once a season, no rolls (D1); scouting fog with exact measurables; players-only trades first; one 20-man farm club per team with 60 real games (D3); no age-forced retirement; each CPU club's GM has his own personality (L28, owner, 2026-12-14); league state saved in one SQLite file per league with day-barrier commits and resume at the last pitch | **Decided** (owner, 2026-12-12) | docs/league-spec.md |
-| D28 | **[Players create the play](#0-purpose).** Each player's physical movement drives the equipment he holds. Free ball flight, actual contact and possession determine what the rules can call. | **Decided** (owner, 2026-12-30) | Governs simulation and presentation. Clarifies D1–D4 and D8. A reach target can guide an attempt but cannot guarantee contact. |
+| D28 | **[Players create the play](#six-principles-for-physical-play).** Rust moves individual players in one world. The rules judge physical facts. Three.js shows the recorded play using the same contact surfaces. | **Decided** (owner, 2026-12-30, clarified 2026-12-31) | Clarifies D1–D4 and D8. [Remaining approximations](#2-architecture) and [Phase 5](#phase-5-in-live-games). |
 
 ---
 
 ## 2. Architecture
 
+### What runs today
+
+Rust can play an entire game without a renderer. It already checks whether the moving bat meets the moving ball. At first base it can credit a touch without knowing where the player’s shoe was.
+
+| Action | What decides it today | What D28 still requires |
+| --- | --- | --- |
+| Pitch | [Pitcher](sim/crates/bb_agents/src/pitcher.rs) estimates the release point from height, arm slot, extension and pitch. [Motor execution](sim/crates/bb_agents/src/motor.rs) adds error before flight. | Move the throwing hand through release. Take the ball's initial state from that action and grip. |
+| Swing | [Swing model](sim/crates/bb_agents/src/swing.rs) plans a 3D bat path with height-based reach limits. [Collision detection](sim/crates/bb_physics/src/contact.rs) tests the bat against the actual pitch. | Let the motion of the hands determine the actual path. Keep the collision and flight calculations. |
+| Fielding | With `--physical-first-base`, Rust checks [eligible throws to first](docs/first-base.md#2-let-the-attempt-change-the-game) against the moving mitt and both bodies. Pocket entry starts closure. A deflection or clean miss leaves the ball live. | Extend physical receiving to pickups, short hops, other fielders and other game situations. These still use estimates of reach and placement. |
+| Race to first | With physical receiving enabled, the [live race](sim/crates/bb_game/src/live/first_base_race.rs) sends timed shoe contacts, control and held tags to [rules](sim/crates/bb_rules/src/engine.rs). A catch off first can leave time for a return or tag. | Replace the 60 cm holder test and runner progress checks outside this first group of races. Verify every transition in playback. |
+| Playback | On [measured first-base races](docs/first-base.md#3-verify-the-live-play-and-its-recording), Three.js draws Rust’s two bodies and the ball on the pitch clock. It reconstructs other players and older recordings from tracks and events. | Extend the measured motion through pickups, subsequent throws and other roles. |
+| Contact surfaces | [Rust geometry v1](sim/crates/bb_game/src/body/geometry.rs) and the [Three.js reader](threejs/physical-geometry.js) share a 76.2 mm high bag and fitted cleats. The [game viewer](threejs/physical-model.js) uses that geometry during the race and compares visible surfaces at exact event times. | Preserve those checks as the collision shapes and visible players gain detail. |
+
+### How a play should work
+
 ```mermaid
 flowchart LR
-    subgraph Sim["Rust Sim Core (headless, deterministic)"]
-        AG["Agents: perception -> belief -> decision -> motor plan"]
-        WD["World: player movement, equipment, ball flight and contact on the field"]
-        RU["Rules FSM, umpire, scorer"]
-        AG -->|"motor commands"| WD
-        WD -->|"noisy observations only"| AG
-        WD --> RU
-        RU -->|"game state"| AG
+    subgraph Sim["Rust • same with or without a viewer"]
+        A["Read and decide"] -->|"attempt"| B["Move body and equipment"]
+        B --> C["Resolve flight, contact and possession"]
+        C -->|"observations"| A
+        C -->|"timed facts"| R["Apply baseball rules"]
     end
-
-    CMD["Manager commands (human UI or AI manager)"] --> Sim
-    Sim --> TL["PlayTimeline: trajectories + events + agent intents/beliefs"]
-    Sim --> EV["Event log -> stats, box scores, Statcast"]
-
-    TL --> VIEW["Three.js viewer: playback, cameras, manager controls"]
-    TL --> RR["Rerun debug viewer"]
-    EV --> DB["SQLite: league, season, saves"]
-    CLI["sim-cli: cage lab, sensitivity sweeps, games, seasons"] --> Sim
+    M["Manager orders"] --> A
+    P["Player attributes"] --> A
+    P --> B
+    G["Shared physical geometry"] --> B
+    G --> C
+    R --> E["Event log → statistics"]
+    C --> T["Optional recording"]
+    R --> T
+    T --> V["Three.js playback"]
+    G --> V
 ```
 
-**Live game loop:** the client asks the sim to advance to the next manager decision point (the next pitch). The sim solves the pitch and any resulting play in milliseconds on a worker thread and returns a `PlayTimeline`. The client animates it in real time, or skips through it under the current pacing mode. Manager commands entered during playback apply to the next pitch.
+**Live management.** The [launcher](docs/threejs-launcher.md) connects the browser to Rust. The manager gives [orders between plays](docs/data-formats.md#61-decision-points-and-timing). Rust can compute the next play before the viewer shows it. That preserves cause and effect as long as the players' actions produce the call.
 
-**Background games:** the same sim calls with no client attached, run in parallel by league day.
+**Background play.** Turning off recording may save time and space. It must leave decisions, movement, calls and statistics unchanged for the same build, seed, initial state and orders.
+
+**Replay.** The recording is evidence of what that version simulated. An old recording may contain a catch marker but no glove position. Preserve the call, identify the missing evidence and fix the cause for future games.
 
 ---
 
@@ -104,18 +119,20 @@ flowchart LR
 
 | Layer | Choice | Why |
 | :--- | :--- | :--- |
-| Sim core | **Rust** (stable, Cargo workspace) | Engine-agnostic through a C ABI, so it links into Unreal, Godot, or Unity with no rewrite. Native speed plus `rayon` for parallel seasons. The strict compiler is valuable when AI writes most of the code, since many mistakes become compile errors instead of silent bugs. Crate boundaries can enforce D1 at compile time (§16). |
+| Sim core | **Rust** (stable, Cargo workspace) | One simulation for watched games, headless games and the command-line lab. |
 | Deterministic math | `libm` crate (pure-Rust math functions); `f64` throughout | Same transcendental results on every platform. Rust never fuses multiply-adds implicitly. Together these make cross-platform determinism *achievable* rather than just hoped for. |
-| Sim ↔ client boundary | C ABI (`cbindgen` header), opaque handles, **FlatBuffers** blobs for timelines, state, and commands | Tiny API surface, zero-copy reads in C++, schema-versioned |
+| Simulation and viewer | [FlatBuffers timelines](sim/schemas/timeline.fbs), [Three.js replay JSON](sim/crates/bb_game/examples/three_replay.rs) and [live orders](sim/crates/bb_league/examples/three_league.rs) | The browser consumes Rust exports. The native C ABI remains for the paused client and parity checks. |
 | Presentation | **Three.js** | [Browser viewer](threejs/README.md) for the same game that runs headless. Unreal work is paused. |
 | Debug visualization | **Rerun** (Rust SDK) | Log pitch trajectories, swings, beliefs, and fielder routes from the CLI and scrub through them in 3D, without involving the game engine |
 | Persistence | SQLite (`rusqlite`) | Single-file saves, queryable stats |
 | CLI | `clap`-based `sim-cli` | Cage lab, sweeps, games, seasons |
-| Testing | `cargo nextest`, `proptest` (invariants/monotonicity), `insta` (event-log snapshots), `criterion` (perf budgets) | Everything the AI builds can be checked headlessly |
+| Testing | [Focused Rust checks](docs/rust-testing.md) and [viewer checks](AGENTS.md#tests) | Test the physical play headlessly and check its playback separately. GitHub runs the full suites. |
 | Calibration analysis | CLI writes Parquet/CSV; Python (`uv` + Polars + plotting) for notebooks and reports | Fast exploratory analysis; optional |
-| Version control | Git + Git LFS (for Unreal binary assets) | Repository set up in M0 (2026-10-31); Git LFS still to install before Unreal assets |
+| Version control | Git and [pull requests](AGENTS.md#branching--git-workflow) | GitHub Issues tracks open work. |
 
 ### 3.2 Alternatives considered
+
+Historical engine evaluation. The active viewer is Three.js. Sections 3.3 and 3.4 apply only to the paused Unreal project.
 
 | Option | Verdict |
 | :--- | :--- |
@@ -181,7 +198,8 @@ The statistics engine (owner's ask, 2026-12-14) is specified in [docs/stats-engi
 
 - **SI inside the sim:** m, kg, s, rad, rad/s. mph, ft, rpm only at UI and report boundaries.
 - **Sim frame (right-handed, matches Statcast):** origin at the rear point of home plate at ground level; **+Y** toward the pitcher's rubber (18.44 m) and center field; **+Z** up; **+X** toward the first-base side (catcher's right).
-- **Unreal frame** (left-handed, Z-up, X-forward, centimeters): `ue = 100 × (y_sim, x_sim, z_sim)`. Swapping X and Y is what changes handedness, which is correct. Rotations need the matching conversion. Both live in **one** client module; nothing else converts.
+- **Three.js** uses metres and maps `(x, y, z) → (x, z, −y)` once at the display boundary. Apply the same basis to orientations, velocities and cameras. See [playback design](docs/threejs-spec.md#playback-design).
+- **Paused Unreal client** uses centimetres and maps `(x, y, z) → 100 × (y, x, z)`.
 
 ---
 
@@ -190,30 +208,25 @@ The statistics engine (owner's ask, 2026-12-14) is specified in [docs/stats-engi
 > See [world physics](docs/physics-spec.md) for equations, parameters, sources and tests. D28 governs which movements supply the inputs to those equations.
 
 ### 6.1 Ball flight
-- State: position **r**, velocity **v**, spin **ω**. Mass 0.145 kg, radius 0.0369 m.
-- Forces: gravity; drag `−½ρA·C_D·|v|·v` with speed and spin dependence; Magnus `½ρA·C_L(S)·|v|²·(ω̂ × v̂)` with `S = Rω/v`; spin decay as a named, cited parameter.
-- **Baseline parameterization:** Alan Nathan's trajectory-calculator model (C_D and C_L forms). Air density is a park/weather parameter, constant in v1.
-- RK4 integration with a fixed step (2 ms pitches, 5 ms batted balls; a 10 ms step already matches 1 ms to 0.0001 ft). Events (plate, ground, walls, bat) are found on a cubic interpolant between steps, not by shrinking the step.
-- Deferred: seam-shifted wake, wind.
+- Track position, velocity and spin. Integrate gravity, drag and Magnus force. The [physics specification](docs/physics-spec.md#3-atmosphere) covers weather, air density, wind and the numerical method.
+- Detect contacts along the path between samples. A miss leaves the trajectory unchanged. Seam-shifted wake is deferred.
 
 ### 6.2 Bat
 - An axisymmetric profile along its axis `u` (knob → handle → taper → barrel → endcap), with mass, center-of-mass position, and moment of inertia `I_cm`.
 - While a batter holds the handle, his grip and movement determine the bat pose and velocity (§8.3). Use `v + Ω × r` for the velocity at any point on the moving bat.
 
 ### 6.3 Bat-ball contact
-- **Detection:** within about ±25 ms of nominal contact, sample the signed distance between the ball center and the bat surface at 0.1 ms; bisect at the first penetration to get impact time, axial position `u*`, and normal **n̂**.
-- **Free-bat approximation** for the ~1 ms collision. Effective mass at distance `b` from the center of mass: `1/M_eff = 1/M + b²/I_cm`.
-- **Normal impulse:** COR profile `e(u)` peaks near the sweet spot (about 0.50 for wood) and falls toward handle and endcap, with mild speed dependence. Collision efficiency `q = (e − r)/(1 + r)` with `r = m_ball/M_eff`, about 0.2 at the sweet spot.
-  - Sanity anchor: exit speed ≈ q·v_pitch + (1+q)·v_bat. An 85 mph pitch at the plate and a 75 mph bat give about 107 mph.
-- **Tangential impulse:** sliding/rolling friction (μ ≈ 0.5, tangential restitution) following Nathan et al.'s batted-ball spin work. Produces backspin when undercut, topspin when overcut, and sidespin from horizontal offset and bat angle.
-- **Scale check:** the contact normal tilts about asin(D / (R_ball + R_bat)), roughly 0.8° per mm of offset D near center. About 2 cm of offset separates a line drive from a lazy fly ball. M2 measures the real offset→launch-angle map and uses it to set swing-noise scales.
+- **Detection.** Find the first instant when the surfaces meet. The [current search](sim/crates/bb_physics/src/contact.rs) uses a window around the planned contact time. The planned time cannot guarantee a hit.
+- **Impulse.** For the roughly 1 ms impact, approximate the bat as free. The normal impulse affects exit speed and the tangential impulse affects direction and spin. See [collision parameters](docs/physics-spec.md#82-bat-ball-parameters) and [Rust defaults](sim/crates/bb_physics/src/bat.rs).
+- **Check.** Run the [cage sweeps](sim/crates/bb_game/tests/cage_m2.rs) to isolate timing, vertical offset and distance along the barrel. These tests start with a bat path. They cannot show that a player's joints could produce it.
+
 - Foul tips and grazes emerge from large offsets. A bat-to-body contact while bunting or squaring is a hit-by-pitch rules question.
 
 ### 6.4 Field and stadium
 - **Ground:** a height function (flat, plus mound cone and minor grading). Surfaces are regions (infield dirt, grass, warning track, foul territory), each with its own bounce COR, friction, rolling resistance, and roughness. Roughness sets a **small** random tilt of the bounce normal, the only source of bad hops.
 - **Walls:** vertical polyline segments with height, padding COR, and a home-run rule for the top edge. **Foul poles** are cylinders. **Bases, rubber, plate** are simple solids. **Stands** are approximated by out-of-play volumes.
 - Specialized analytic queries (sphere against plane, polyline, cylinder). No triangle mesh or bounding-volume tree in v1.
-- **Bodies:** batters and catchers have capsule bodies for hit-by-pitch and catcher blocking. Fielders' bodies matter for blocked balls and collisions later.
+- **Bodies.** The current [hit-by-pitch check](sim/crates/bb_game/src/pa.rs) uses a single torso capsule. Derive contact shapes from the moving skeleton as the [player model](#0-purpose) reaches each action.
 
 ---
 
@@ -263,6 +276,8 @@ Mental attributes act **only on beliefs and decisions**, or on noise scales, thr
 
 ## 8. Agents
 
+The movement descriptions below give the intended behavior. Use the [implementation map](#2-architecture) to distinguish working mechanics from the joint and contact checks still needed.
+
 ### 8.1 Batter perception: a hypothesis bank
 1. A **prior over pitch types** `π_k` comes from the pitcher's arsenal and usage by count, pitches already seen this at-bat and game, and the manager's sign. "Sitting on" a pitch deliberately sharpens the prior.
 2. **For each hypothesis `k`:** from the noisy estimate of release state, predict the trajectory with type `k`'s expected spin, plus a Gaussian for within-type variation.
@@ -286,7 +301,7 @@ Emergent results: tunneling, sitting on pitches, sequencing effects, the value o
 - **Noise:** Gaussian on θ from `BatControl` and `Timing`.
 - **Adjustment:** θ moves toward the updated target at a bounded rate (`Adjustability`) until a cutoff 150 ms before contact (a parameter; owner Q105, 2026-12-03: Higuchi et al. 2016, Nasu 2018).
 - **Check swing:** brake the phase rate before `s_abort`. Whether it counts as a swing is judged geometrically.
-- **Bunt:** a separate near-static template (M5).
+- **Bunt.** The [bunt model](sim/crates/bb_agents/src/bunt.rs) has a separate grip and bat path. Apply the same hand and joint constraints.
 - The [swing equations](docs/agent-models.md#36-swing-model) describe the existing approximation. Check that the hitter can produce the path while maintaining his grip.
 
 ### 8.4 Pitcher decisions
@@ -312,7 +327,7 @@ This is allowed under D1 because the tables are beliefs. It also stops AIs from 
 - **Capture.** The fielder moves toward his predicted interception point. Footing, body position and arm motion limit where his glove can go. Apply execution error to the attempt (§5.4 of the [agent model](docs/agent-models.md#54-capture)). Check the moving ball against the actual pocket, rim and body. A deflection keeps the ball live. A catch requires control.
 - **First base.** A step and a lean can bring the glove closer to the throw. Check possession and actual contact with the bag separately. A receiver pulled off first has to get back or tag the batter-runner in time.
 - **Throws.** A fielder aims at his estimate of where the receiver will be. His transfer, footing and arm motion affect release. `ArmAccuracy` and a rushed transfer affect execution. The receiver must intercept the resulting flight.
-- **Coordination:** a defensive coordinator assigns primary fielder, backups, coverage, and cutoffs from **beliefs**. Mix-ups can emerge.
+- **Coordination.** Players use their own reads and calls to choose who fields the ball, backs up, covers a base or cuts off the throw. See [defensive coordination](docs/agent-models.md#57-defensive-coordination).
 - **Runners:** leads and secondary leads; jumps read from the pitcher's move (`JumpRead`); advance or hold from their own noisy arrival-versus-throw estimates (`BaserunningIQ`); tag-up and halfway decisions; base-coach sends under the manager's aggressiveness setting.
 
 ---
@@ -375,6 +390,7 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 
 - **Replay.** Interpolate recorded motion at the display rate. Preserve the order and timing of release, contact, possession and base touches. A replay can explain a call. It cannot change the call.
 - **Player bodies.** Each player keeps his proportions through the play and across camera distances. Equipment follows the body. A held ball follows the grip until release.
+- **Contact surfaces.** Version the shared geometry with the recording so a new sculpt cannot change the appearance of an old touch. Compare the posed meshes with Rust in the [same coordinate frame](#5-coordinates-and-units). Test both contact and clearance at asset import and in playback. Checking joint positions alone would miss an oversized shoe.
 - **Movement.** Use joint rotations and footwork to reproduce the player’s action. Keep contacts consistent with joint limits and simultaneous constraints. If a recording asks for an impossible pose, report the discrepancy with the player, time and measured gap.
 - **Cameras:** broadcast center-field and behind-plate views, a tracking camera on balls in play, a replay director.
 - **Overlays:** Statcast panel, pitch tunnels, spin axes, swing path, fielder routes, explanation cards (§10.3).
@@ -393,21 +409,69 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 
 ### 13.2 Method
 - A small set of **global knobs**: perceptual noise scale, command scale, swing-plane scale, fielder reaction scale, bat-speed distribution.
-- `sim-cli sensitivity` sweeps knobs and individual attributes, asserts **monotonicity** (e.g. more `BatSpeed` never lowers mean exit velocity), and records elasticities.
+- `sim-cli sensitivity` varies one attribute at a time and compares grades 30, 50 and 70 on paired seeds. It reports the slope and flags a change in the wrong direction.
 - If no knob setting reaches the envelope, **a model is wrong**. Fix the model; never add a fudge factor.
 
 ### 13.3 CLI lab
-- `sim-cli cage --pitches 50000 [--batter X --pitcher Y]`: plate-discipline and contact distributions.
-- `sim-cli sensitivity`: sweeps plus monotonicity assertions.
-- `sim-cli game --seed N [--rerun]`: one game, optionally streamed to Rerun.
-- `sim-cli season --teams 12 --games 162 --threads 16`: league environment, park factors, accounting checks.
+
+From `sim/`, build with `cargo build --locked -p bb_cli --no-default-features` to skip the optional Rerun visualizer. Use `target/debug/sim-cli --help` to see the available commands. For example, `target/debug/sim-cli game --seed 1` runs one game with no viewer. [Choose a measurement](docs/calibration-targets.md#91-run-types) for the question under test. The cage isolates contact with perfect pitch knowledge. Use `pa` to include the batter's perception and decision.
 
 ### 13.4 Performance budget
-**≤ 200 ms per headless game on one core.** Measured from M3 and tracked with `criterion`. At that cost a 12-team, 162-game season (972 games) runs in under 15 s on 16 threads. Agent cognition, not ball physics, is the expected hot spot.
+
+The original goal was 200 ms per headless game on one core. The [December 14 measurement](docs/calibration/2026-12-14-game-speed.md) was about 1.5 seconds on a cloud core. Measure the cost of each new movement calculation with recording off. Use the same contact checks in background and watched games.
 
 ---
 
 ## 14. Roadmap
+
+### First test · a wide throw to first
+
+**Can the first baseman control the throw and touch the bag at the same time?** This one play exercises the legs, trunk, arms, glove, ball, runner and rules. It also gives us a way to tell a simulation improvement from a better picture. [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) tracks work and priorities.
+
+**Live play at first.** [Step 1](docs/first-base.md#1-start-before-the-throw) runs both bodies on the game clock from bat contact. In games that select [Step 2](docs/first-base.md#2-let-the-attempt-change-the-game) before the first pitch, their actions decide the initial race on direct throws to the first baseman after a fair grounded ball with the bases empty. The original drills and exhibition comparison remain separate diagnostics.
+
+**Phases 1–4 · completed in isolation.** The [first-base drills](docs/first-base.md) cover reach, footwork, glove contact, two moving players, collisions, balance, recovery and the decision to leave first or try a swipe tag. The [play inspector](docs/play-inspector.md) shows their recorded movement. Those drills remain useful for testing individual mechanisms.
+
+**Existing baseline.** The `take_wide_throw_at_first` helper in [live.rs](sim/crates/bb_game/src/live.rs) measures distance from first. It stops at the catch, fails on a miss and does not advance the runner. The experiment reuses both throw distances and speeds, follows a loose ball and continues through the race.
+
+Run the two current checks from `sim/` to see what the distance model covers.
+
+```sh
+cargo test --locked -p bb_game --lib -- \
+  first_baseman_keeps_his_foot_on_for_a_throw_only_the_stretch_can_reach \
+  first_baseman_leaves_for_a_throw_beyond_his_stretch
+```
+
+### Phase 5 in live games
+
+**Goal.** Give the existing first baseman and batter-runner physical bodies inside the live Rust game. The game advances from one sequence of physical events and rulings. The physical result can change the inning and everything that follows.
+
+**Baseline collected.** The [exhibition comparison](docs/first-base.md#phase-5--throws-from-exhibition-games) captured 393 throws in 24 games. The separate model could attempt 16, with one catch and 15 misses. It used one observation, a fixed stance and an estimated sprint. The live receiver kept watching. He was still approaching or braking on 202 of 242 otherwise eligible throws. Use these differences to find missing capabilities. Judge progress by the range of live plays explained by physical evidence.
+
+The [implementation plan](docs/first-base.md#phase-5-implementation-plan) breaks the work into four steps.
+
+1. **Live movement and geometry implemented.** Rust advances the two active players’ bodies from contact, including approach, turns, support and the receiver’s reach. The [live sample](docs/first-base.md#1-start-before-the-throw) now covers all 242 initial races in the baseline, including the 202 moving starts. The diagnostic recording includes the geometry used for those poses. No physical catch or out is inferred from a sampled distance.
+2. **Physical decisions available for the initial race.** Use `--physical-first-base` for a full game or batch. The live inspector export enables this choice for the whole game. Keep the launcher and leagues on their existing rules until scoring and playback have been checked. Select the direct throw at release. Glove contact, possession, touches and tags determine what [the rules](docs/rules-spec.md#55-tags-and-touching-bases) can call. A loose ball can lead to a recovery, advance, award or later throw. Inspect [the measured effects and remaining approximations](docs/first-base.md#2-let-the-attempt-change-the-game) before expanding the scope.
+3. **Inspect the recorded race.** The [whole-game export](docs/play-inspector.md#inspect-an-actual-game) carries optional [physical evidence](docs/data-formats.md#53-tracks) for each eligible pitch. Three.js and the inspector can stop between ticks with the ruling hidden. Compare Rust’s distances with the rendered meshes before, at and after contact. Older recordings still use reconstructed poses.
+4. **Expand coverage.** Count every throw to first and document which cases still use an approximation. Extend to other approaches, backhands, short hops, covering fielders, relays and additional runners. Index the recorded plays by game, inning and pitch so an entire game can be inspected as coverage grows.
+
+**Acceptance checks for each live case**
+
+| Vary the throw while holding the starting situation fixed | What the test must be able to show |
+| --- | --- |
+| Within reach with a foot planted | Control and bag contact overlap. Moving the runner's arrival across that instant changes the call. |
+| Reachable only by stepping off | The catch alone cannot retire the runner. The first baseman can still reach the bag again or tag the runner in time. |
+| Beyond his reach | A clean miss leaves the ball in flight. A glancing contact may deflect it without giving him possession. |
+
+**Check both sides of the play.** Vary reach, throwing side and arrival time. Include a foot that lifts just before control and a foot that lands just after control. Verify identical game logs with recording on and off for the same build and inputs. Compare gameplay changes across builds using [both calibration sets](docs/rust-testing.md#when-gameplay-can-change). Explain changed outcomes from the physical evidence.
+
+**Implementation choices remain open.** The [body research](docs/research/body/README.md) covers joint ranges, segment dimensions and strength. D28 specifies what determines contact. It leaves the method for solving joint motion and the number of simulation bones open.
+
+**Then reuse the same body.** Extend it to other catches, tags and running, to throwing and pitching from the hand, and to a two-handed swing. Keep perception, decisions, execution errors, free flight, bat collision and scoring wherever they already model the right part of the play.
+
+### Original milestones
+
+M0–M8 describe the original scope and exit criteria. Features from several milestones run together today. The old M4 term “walking skeleton” meant an end-to-end game. It said nothing about simulating bones and joints.
 
 | Milestone | Scope | Exit gate |
 | :--- | :--- | :--- |
@@ -415,13 +479,13 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 | **M1: Pitch flight** | RK4 flight (`FlightEnv::step`), pitch shapes and aim solve (`sim/crates/bb_physics/src/pitch.rs`), release noise (`motor::execute_release`), and Rerun pitch/tunnel views (`sim/crates/bb_cli/src/pitch_lab.rs`). | Tier A pitch goldens; fastball and slider visibly share early flight. |
 | **M2: Bat and contact** | Swing, swept contact, impulse collision and batted-ball flight. Timing, placement and reach sweeps are in `sim/crates/bb_game/tests/cage_m2.rs`; the [M2 contact map](docs/m2-contact-map.md) is a historical baseline. | Tier A collision tests; early pulls, late goes opposite field, undercut gives backspin, overcut gives topspin, and off-barrel contact is weak. |
 | **M3: Batter vs pitcher** | Hypothesis-bank perception, swing/take, check swing, heuristic pitch selection and adaptation (`sim/crates/bb_game/src/pa.rs`); CLI cage, sensitivity and archetype reports. | Keep distinct archetype profiles, monotonicity, rough Tier B plate-appearance bands and the performance budget. [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim) track composure ([#332](https://github.com/npatricksmith-oss/3d-baseball/issues/332)), dead attributes and calibration gaps. |
-| **M4: Walking skeleton + Unreal client** | Full spectator games in the CLI and Unreal (`Game::step_pitch`, `ABbDirector::RequestNext`); fielding, running and rules feed the event-sourced box score (`bb_stats::box_score`). | End-to-end play; accounting over 1,000 games; owner judges watchability. See the [park](docs/park-visuals.md), [players](docs/player-visuals.md) and [HUD](docs/hud.md). |
+| **M4: Full game** | `Game::step_pitch` ties fielding, running and rules to the event log and box score. Watch in [Three.js](threejs/README.md) or run from the CLI. | End-to-end play, accounting over 1,000 games and owner review of watchability. |
 | **M5: Deepen the field** | Bounces, rolls and wall caroms use `bb_physics::ground::batted_path`. `bb_game::live` handles fielding, relays, cutoffs, leads and tag-ups. [`sim` issues](https://github.com/npatricksmith-oss/3d-baseball/issues?q=is%3Aopen+label%3Asim) track the mound, surface layout, catcher, running and rules work. | 10,000 balls in play, no stuck states; routine-play success above threshold; error and extra-base rates in envelope |
 | **M6: Live management** (primary experience) | Command API; human manager HUD; AI manager; pacing modes; fatigue; bullpen warm-ups; substitutions; causal explanations; first learned-belief tables | Human-vs-AI game is fun to manage; A/B sims show each tactic changes outcomes in the expected direction |
 | **M7: League** (spec: docs/league-spec.md, build steps B0–B9) | Generator, schedules, parametric parks, recovery, saves, standings, leaderboards, parallel seasons, per-league belief tables | Full season playable; managed live games interleave with instant background days |
-| **M8: Presentation** | Characters, Motion Matching, IK, broadcast camera director, replays, audio | Owner's quality bar |
+| **M8: Presentation** | Player appearance, playback of recorded poses, broadcast cameras, replays and audio | Owner review of the picture and motion against the recorded play |
 
-**Deferred past M8:** seam-shifted wake, human-umpire mode and framing, further gameplay effects of swing styles, evolving mechanics, scouting inferred from behavior, injuries, online human-vs-human play (authoritative host streaming timelines). Wind and weather are priority A11 ([#264](https://github.com/npatricksmith-oss/3d-baseball/issues/264), [#273](https://github.com/npatricksmith-oss/3d-baseball/issues/273)).
+**Originally deferred past M8** — seam-shifted wake, human-umpire mode and framing, further gameplay effects of swing styles, evolving mechanics, scouting inferred from behavior, injuries and online human-vs-human play. [Weather and wind](docs/physics-spec.md#3-atmosphere) are already in the simulation.
 
 ---
 
@@ -450,11 +514,14 @@ A procedural world generator (league, divisions, schedule, **parametric ballpark
 │       ├── bb_game/                # orchestrator: world <-> agents <-> rules, timeline recorder
 │       ├── bb_stats/               # event log -> box scores, player lines, rates, league constants
 │       ├── bb_league/              # generator, schedule, season runner, SQLite
-│       ├── bb_ffi/                 # C ABI for the engine client
+│       ├── bb_schema/              # generated FlatBuffers types and log support
+│       ├── bb_ffi/                 # native client interface and parity checks
 │       └── bb_cli/                 # sim-cli (+ Rerun logging)
-├── analysis/                       # Python notebooks for calibration (optional)
-└── client/                         # Unreal project
-    └── Plugins/BaseballSim/        # links bb_ffi; timeline player; coordinate conversion
+├── threejs/                        # active browser viewer, manager controls and league screens
+├── bin/                            # launchers, viewer bridge and project checks
+├── saved-plays/                    # recorded examples for replay and inspection
+├── analysis/                       # calibration studies and reference checks
+└── client/                         # paused Unreal project
 ```
 
 The `bb_agents` ↛ `bb_world` dependency rule makes D1's belief/world split a **compile-time guarantee**.
@@ -477,11 +544,11 @@ The `bb_agents` ↛ `bb_world` dependency rule makes D1's belief/world split a *
 | :--- | :--- | :--- | :--- |
 | Emergent stats land outside the playability envelope | High | High | Tier A first; sensitivity elasticities; unreachable envelope means a model bug (§13.2) |
 | Manager choices feel weak or opaque | Medium | **High** (primary experience) | A/B tactic gates at M6; causal explanations (§10.3) |
-| Unreal too heavy on 14 GiB RAM or problems on Fedora | Medium | Medium | Thin client through M7; low-RAM working rules and M0 spike (§3.3); revisit RAM before M8; engine-agnostic core keeps a switch cheap |
-| AI agents struggle with Unreal's binary assets | Medium | Medium | C++-first; editor Python scripting; minimal Blueprints (§3.4) |
+| Viewer hides an impossible play | High | High | Check movement with the screen off. Compare the recorded contacts against the rendered grip, glove and cleats. |
+| Body calculations slow down seasons | Medium | High | Measure cost per headless game alongside contact accuracy (§13.4). Keep the same physics when skipping playback. |
 | AI-vs-AI degenerate strategies | Medium | Medium | Sequence-aware priors; iterated learned tables (§8.5) |
 | Statistical fallbacks creep in | Medium | High | Compile-time crate split; review rule "every outcome traces to geometry or a timestamp" |
-| Scope | High | High | Walking skeleton at M4; attributes added only on demand; rules scope list |
+| Scope | High | High | Prove a single play from decision through replay before expanding to other actions (§14). |
 | Replays drift as code changes | High if done naively | Medium | Store timelines (D9) |
 
 ---

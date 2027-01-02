@@ -16,7 +16,7 @@
 
 ## 1. The player
 
-Use the player’s height, build, proportions and handedness consistently in the simulation and the viewer. Model 2 supplies the skeleton. Establish its size once. Preserve its joint offsets, bone lengths and original skin weights through the play. The root can travel and the joints can turn. A change of camera or uniform must leave the same player in the same pose.
+Model 2 supplies the **visual skeleton**. [Rust owns the player's physical reach](../PLAN.md#0-purpose). Match the player's proportions and handedness when mapping the recorded movement to the visual model. Keep joint offsets, bone lengths and skin weights fixed through the play. A camera or uniform change must leave the pose intact. [Current recordings](data-formats.md#53-tracks) still lack the joint positions needed to verify every contact.
 
 For bare model 2, shape the shared body in its original bind pose before applying each player's proportions. Shape the arms and legs around their own bone axes. Check the chest in profile and the neck, shoulders, waist and leg taper from both front and back. The [before](media/motion/1125-base-body-before.mp4) and [after](media/motion/1125-base-body-after.mp4) clips show the fielder and a bunt at quarter speed. The outside of the shoulder tapers into the upper arm without moving the shoulder joint.
 

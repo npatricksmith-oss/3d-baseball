@@ -1,6 +1,6 @@
 # Body research 5: strength limits and how fast muscle drive rises (2026-11-25, worker body-research)
 
-For [PLAN D31 / §14.1](../../../PLAN.md) item 2: the cap on each joint's drive and its fall with joint speed. Reading status: **FT** full text, **TAB** a table read from an open full text, **AB** abstract only, **2nd** a model paper's description of someone else's value. SI units; N·m and rad/s.
+For [archived PLAN D31 / §14.1](https://github.com/npatricksmith-oss/3d-baseball/blob/cf55450cc1f58fb874faef32eda344b56f163d87/PLAN.md#L55) item 2: the cap on each joint's drive and its fall with joint speed. Reading status: **FT** full text, **TAB** a table read from an open full text, **AB** abstract only, **2nd** a model paper's description of someone else's value. SI units; N·m and rad/s.
 
 **The headline.** Measured maximum voluntary torques exist for the legs (fully modelled), and for shoulder rotation, wrist and trunk rotation as isolated numbers. **None of them reaches the joint speeds of a swing or a pitch** (isokinetic tests top out at about 4.7 rad/s for the shoulder and about 2 rad/s for the hip; the delivery's shoulder internal rotation reaches ~117 rad/s). Everything above the tested range is extrapolation. The late, fast joints (elbow, wrist, shoulder rotation at release) cannot be driven by a torque generator with a normal force–velocity curve, so their speed has to come from the motion of the segments before them and from elastic energy.
 

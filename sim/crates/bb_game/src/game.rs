@@ -297,6 +297,8 @@ pub struct PlayViz {
 /// Everything one pitch produced, for timelines and visualization.
 #[derive(Clone, Debug)]
 pub struct PitchStep {
+    /// Both players on a live batted ball. The recorded samples are optional.
+    pub first_base_motion: Option<Box<crate::live::first_base_motion::Track>>,
     /// Zero-based pitch number, excluding throws over.
     pub play: u32,
     /// Record in LogView::plays, including any intervening throws over.
@@ -397,6 +399,7 @@ pub struct Game {
     pub(crate) last_batter: u16,
     pub(crate) seed: u64,
     pub(crate) record: bool,
+    pub(crate) physical_first_base: bool,
     /// Each side's players and its pitcher's arm (`crate::bench`).
     pub(crate) staffs: [crate::bench::Staff; 2],
     /// How each side's computer manager does things (`crate::style`).
@@ -523,6 +526,7 @@ impl Game {
             disengagements: 0,
             watch: Default::default(),
             play: 0,
+            physical_first_base: false,
             prev: None,
             last_v: None,
             last_batter: 0,
@@ -555,6 +559,18 @@ impl Game {
     /// A batting slot's `BatSpeed`, m/s (`side` 0 away, 1 home; `slot` 0–8 in batting order).
     pub fn bat_speed(&self, side: usize, slot: usize) -> f64 {
         self.mus[self.mu_ix[side][slot]].batter.bat_speed
+    }
+
+    /// Choose physical first-base races for this entire game. The launcher
+    /// and existing saved-game path keep their current rules until they
+    /// carry the full contact timeline. Recording is independent.
+    pub fn with_physical_first_base(mut self) -> Game {
+        assert_eq!(
+            self.play, 0,
+            "choose first-base rules before the first pitch"
+        );
+        self.physical_first_base = true;
+        self
     }
 
     /// The same game with these fielders on both sides (labs; agent-models §10 grades).
@@ -834,6 +850,7 @@ impl Game {
             }
         }
         let mut batted = None;
+        let mut first_base_motion = None;
         let mut scorer_evidence = None;
         if rec.hit_batter {
             facts.push(Input::BallTouched { t: t_plate, what: bb_rules::Touch::Batter });
@@ -1322,6 +1339,11 @@ impl Game {
             // And the swing's lead: how long before the pitch reached the plate the bat started
             // forward (world truth, read with each fielder's error, agent-models §5.10).
             let swing_lead = rec.swing.map(|s| t_plate - s.t_start());
+            // Resolve player ids at contact. A pinch hitter keeps the batting
+            // slot's agent id and a replacement at first keeps the position's.
+            let lineups = &st.lineups.as_ref().expect("a game tracks lineups").sides;
+            let hitter = self.staffs[side].spec(lineups[side].order[slot]);
+            let first = self.staffs[1 - side].spec(lineups[1 - side].field[2]);
             let live = crate::live::LiveInput {
                 env: &mu.env,
                 field: &self.field,
@@ -1330,6 +1352,14 @@ impl Game {
                 runners,
                 fielders,
                 fattrs: self.fattrs[fside as usize].map(|a| weather.fielder(a)),
+                bodies: crate::live::LiveBodies {
+                    runner_player: Some(hitter.who.player_id),
+                    fielder_player: Some(first.who.player_id),
+                    runner_height: mu.batter.height,
+                    runner_mass: hitter.mass_kg,
+                    fielder_mass: first.mass_kg,
+                    runner_throws: hitter.who.throws,
+                },
                 batter_box: {
                     let p = mu.template.pivot(&mu.batter);
                     bb_math::Vec3::new(p.x, p.y, 0.0)
@@ -1359,7 +1389,7 @@ impl Game {
                 sun: weather.sun(self.park_index, play),
             };
             let before = live.sun.is_some().then(|| st.clone());
-            let out = crate::live::simulate_live(&live, st);
+            let out = crate::live::simulate_game_play(&live, st, self.physical_first_base);
             viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;
@@ -1421,9 +1451,19 @@ impl Game {
                 // Every other tick, and always the last one (after any run past a bag) and
                 // each tick a glove took the ball (where the glove met it: a man stretched out
                 // from a bag takes it 2 m from his chest, and the client reads that point).
+                // Keep the exact contact on a deflection or pocket entry.
+                let impact = out
+                    .first_base_motion
+                    .as_ref()
+                    .and_then(|track| track.race?.hit)
+                    .map(|hit| hit.t);
                 let n = out.ball_track.len();
                 for (i, (t, p)) in out.ball_track.iter().enumerate() {
-                    if i % 2 == 0 || i + 1 == n || out.secured.iter().any(|s| s.0 == *t) {
+                    if i % 2 == 0
+                        || i + 1 == n
+                        || impact == Some(*t)
+                        || out.secured.iter().any(|s| s.0 == *t)
+                    {
                         viz.batted.push([*t, p.x, p.y, p.z]);
                     }
                 }
@@ -1462,6 +1502,7 @@ impl Game {
             self.pending_rules.extend(out.events.iter().cloned());
             self.log.extend(out.events);
             facts.extend(out.facts);
+            first_base_motion = out.first_base_motion;
             batted = Some(out.path);
         }
         if record && viz.batted.is_empty() && loose.is_some() {
@@ -1726,6 +1767,7 @@ impl Game {
         self.sign_used(side);
         self.expire_tactics(true);
         Some(crate::running::Action::Pitch(PitchStep {
+            first_base_motion,
             play,
             log_index,
             outs_before: outs_before as u8,

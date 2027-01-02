@@ -6,7 +6,7 @@ at first. **Broadcast** changes angles as the play unfolds.
 
 ## Player model 2
 
-**[Physical play (D28)](../PLAN.md#0-purpose).** The body drives the hands, bat and glove. A ball travels with the player holding it until release. On a replay, report a contact the player cannot make with his actual reach.
+**[Physical play (D28)](../PLAN.md#0-purpose).** Rust decides the play. The 53-bone model here draws the player. Most poses are estimates. [Measured races at first](#inspect-first-base) carry their own Rust joints and contact surfaces. Report a mismatch with the player, time and distance.
 
 The game now uses the first realistic player body by default in exhibitions,
 league games and replays. The gray [MakeHuman body](./ASSETS.md) from
@@ -891,10 +891,13 @@ That adjustment ends before the next turn. Each landing leaves room
 for the other shoe, and the swinging foot passes outside the hip on a
 reversal. A trot can cut across a corner between two recorded positions.
 The runner adjusts nearby landings even for a half-step correction, then
-resumes the original rhythm. If the scoreboard credits an advance and the
-recorded route never reaches the destination, the viewer eases the last
-nine metres of the approach onto the bag. **Lead runner** follows that same
-route, including its look ahead through the turn. The replay data stays unchanged.
+resumes the original rhythm.
+
+**Current playback limitation.** When a recorded runner falls short of a credited
+advance, [approachTrack](tracks.js) can bend the last nine metres of the displayed
+route toward the bag. **Lead runner** follows that adjusted route. A foot on the
+bag in this view cannot prove a touch in Rust. For [new physical recordings](../PLAN.md#14-roadmap),
+use the recorded route and contacts even with the score hidden.
 
 The recording stops a man dead when he reaches a base he is not going past.
 In the viewer's copy, a hitter who gets to first with his fly still in the air
@@ -1526,6 +1529,21 @@ footprints along that route. Each leg bends to reach its footprint, with
 the heel and toe checked against the treads. Once at his position, the
 fielder looks toward home and steps around to face it.
 
+## Inspect first base
+
+Run `npm run export -- 14 --physical-first-base --whole-game` and then
+`npx vite` here. Open **Playback → Inspect first base…**. Choose the
+inning and pitch, then jump to **Control**, **Held touch** or another
+recorded event. Use **Cleats** and **±1 ms** for a close call or
+**Infield** to see the glove from the mound. The
+[guide](../docs/play-inspector.md#inspect-an-actual-game) explains the
+distances, the offline inspector and an example between two ticks.
+
+Measured races draw the two players' contact shapes in all cameras.
+The other players and older files keep their usual poses. **Picture &
+sound** identifies missing evidence. Running `npm run dev` restores
+the ordinary reel.
+
 ## Replay boundaries
 
 The existing `three_replay` example in `bb_game` writes the park and six
@@ -1828,7 +1846,7 @@ For a shallow checkout or source archive without that ref, set
 `RUNNER_BASELINE` to a copy of the `threejs/` directory from main with
 access to the installed Three.js dependency.
 
-Each runner on each play must pass the following checks. Distances in
+These checks measure the current viewer's reconstructed footwork. They cannot establish a touch for the rules. When Rust records physical contacts, compare against those contacts and report missing touches instead of moving feet to satisfy a credited advance. Distances are in metres with one micrometre allowed for rounding.
 the report are in metres, with one micrometre allowed for rounding.
 
 - Require a visible touch at 60 Hz on every raised bag along a credited

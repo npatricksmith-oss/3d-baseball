@@ -2,6 +2,14 @@
 
 GitHub collects one line per merged pull request, newest first, with the US Eastern merge date and PR number. Changelog-only PRs are exempt (see [the workflow](docs/changelog.md)).
 
+- 2027-01-01 · #1134 · A new read-only report shows how force plays at second are decided today and why fielders sometimes pass up the lead runner.
+- 2027-01-01 · #1133 · An optional game mode lets moving gloves and shoes decide races at first, gives the players room to avoid each other and shows their actual movement in replay.
+- 2026-12-31 · #1132 · The first baseman now judges when to leave the bag and try a tag in the first-base drill, where both players can collide and recover.
+- 2026-12-31 · #1131 · The first-base drill now shows the fielder stretching for a straight throw, the glove turning toward the ball and the runner lifting over a cleat after contact.
+- 2026-12-31 · #1130 · The first-base experiment now times the stride to the throw, and a reusable play inspector shows the footwork, catch and race to the bag.
+- 2026-12-31 · #1129 · A new Rust test follows the first baseman’s glove and foot to show what happens on a wide throw.
+- 2026-12-31 · #1128 · The project guide now explains which player movements Rust must simulate and how to check a close play at first base.
+- 2026-12-30 · #1126 · The project now puts its goal first — players with different bodies and skills play baseball on a 3D field, and what they physically do determines the result.
 - 2026-12-30 · #1120 · You can move the game to another window without losing the current pitch or your decisions.
 - 2026-12-30 · #1124 · Added a Stage 0 baseline test that measures how much player model 2 bones stretch, shift, and shear and how accurately hands, mitts, and cleats meet their contacts.
 - 2026-12-30 · #1121 · Games now use the original gray player body with current cleats and fielding gloves, with the umpires still in uniform.

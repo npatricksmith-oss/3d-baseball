@@ -1,0 +1,1726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Play inspector · 3D Baseball</title>
+<style>
+:root {
+
+  font-family: Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  color: #142e29; background: #f1f3ed; font-size: 15px; --ink: #153e34; --line: #d8dfd6;
+  --mute: #51685f; --amber: #ffc655; --mint: #6df2cd; --coral: #ff8663;
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+main { max-width: 1392px; margin: auto; padding: 24px clamp(14px,3.3vw,54px) 20px }
+header, .head, .row, .transport, .camera, .legend, .stack, .nav, .switch, .angles { display: flex; align-items: center }
+header, .head, .row, .camera, .switch { justify-content: space-between }
+header { gap: 24px; margin-bottom: 13px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(1.94rem,3.2vw,3.1rem); line-height: 1.08; font-weight: 750; letter-spacing: -.055em }
+.tag {
+  display: flex; align-items: center; font-size: .73rem; letter-spacing: .15em;
+  text-transform: uppercase; font-weight: 750; gap: 8px; color: #346654; margin-bottom: 7px;
+}
+.tag>i { height: 3px; width: 3px; background: #77978a; border-radius: 50% }
+.brand { width: 21px; height: 23px }
+.nav { gap: 6px; flex-wrap: nowrap }
+button, select, input { font: inherit; accent-color: #177358 }
+button, select {
+  background: #fff; color: var(--ink); border: 1px solid #c9d5cb; border-radius: 9px;
+  cursor: pointer; font-size: .87rem; font-weight: 650; padding: 9px 13px;
+}
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; min-height: 38px }
+button:hover, select:hover { background: #e9f3eb }
+button:active { transform: translateY(1px) }
+button:disabled { opacity: .42; cursor: default }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #309d7d; outline-offset: 2px }
+button svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; fill: none }
+.icon { padding: 9px 10px }
+.mono, time, output { font-family: ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace; font-variant-numeric: tabular-nums }
+.select-label {
+  display: block; margin: 0 0 6px 1px; font-size: .7rem; color: var(--mute); font-weight: 750;
+  letter-spacing: .13em; text-transform: uppercase;
+}
+select { max-width: min(430px,42vw); min-width: 240px; min-height: 40px; text-overflow: ellipsis }
+.layout { display: grid; grid-template-columns: minmax(0,1fr) 310px; gap: 18px }
+.panel, aside { overflow: hidden; border: 1px solid var(--line); border-radius: 17px; background: #fff; box-shadow: 0 5px 12px #213a2c05 }
+.panel { display: flex; flex-direction: column }
+.stage { position: relative; overflow: hidden; background: #143d34; isolation: isolate; min-height: 410px; height: clamp(420px,51vh,650px); flex: 1 }
+#scene { width: 100%; height: 100%; position: absolute; inset: 0; display: block; cursor: grab; touch-action: none }
+#scene:active { cursor: grabbing }
+.camera { z-index: 1; position: absolute; inset: 14px 16px auto; gap: 10px; pointer-events: none; color: #d0e6d9; font-size: .76rem }
+.angles { border-radius: 10px; border: 1px solid #73a89765; background: #082e27df; padding: 3px; pointer-events: auto; gap: 2px }
+.angles button { min-height: 30px; padding: 6px 11px; font-size: .77rem; color: #e7f5ec; border: 0; border-radius: 6px; background: transparent }
+.angles button[aria-pressed=true] { background: #dff8ec; color: #133f32 }
+.angles button:hover { background: #457261; color: white }
+.legend {
+  position: absolute; inset: auto 16px 13px; z-index: 1; color: #effaf4; pointer-events: none;
+  gap: 15px; font-size: .78rem; flex-wrap: wrap; letter-spacing: .01em;
+}
+.legend span { display: flex; align-items: center; gap: 6px }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: var(--c,#fff); flex-shrink: 0 }
+.glove { --c: var(--amber) }
+.foot { --c: var(--mint) }
+.runner { --c: var(--coral) }
+.controls { padding: 13px 20px 15px }
+.readout { gap: 8px }
+.readout strong { font-size: .8rem; font-weight: 630 }
+.readout time { font-size: 1.07rem; font-weight: 700 }
+.sub { font-size: .75rem; color: var(--mute) }
+.timeline { position: relative; margin: 4px 0 3px; height: 22px }
+input[type=range] { width: 100%; position: relative; margin: 0; height: 22px; display: block; cursor: ew-resize }
+#ticks { position: absolute; inset: 1px 8px; pointer-events: none }
+#ticks i { position: absolute; height: 4px; bottom: -1px; width: 2px; border-radius: 2px; background: #527169 }
+#ticks i.impact { background: #bb4b27; height: 8px; width: 4px }
+#ticks i.touch { background: #be7d0e; height: 8px; width: 4px }
+.transport { gap: 6px; justify-content: center; flex-wrap: wrap }
+#play { background: #175840; color: white; min-width: 136px; border-color: #175840 }
+#play:hover { background: #0e432f }
+#play svg { fill: currentColor; stroke-width: 0 }
+#speed { width: auto; min-width: 0; min-height: 38px; padding: 7px; font-size: .82rem }
+aside { padding: 16px; display: flex; flex-direction: column; gap: 10px }
+h2 { font-size: 1.02rem; letter-spacing: -.018em; line-height: 1.18 }
+.details { color: var(--mute); font-size: .8rem; line-height: 1.48; margin-top: 6px }
+.inset { width: 100%; height: 99px; display: block; border-radius: 9px; background: #163d33; margin-bottom: 6px }
+.inset + .row { font-size: .86rem; gap: 4px }
+.figure { display: flex; align-items: center; gap: 7px; font-weight: 700 }
+.status { font-weight: 700; display: inline-flex; padding: 3px 8px; border-radius: 5px; font-size: .73rem; background: #edf1ec; color: #49665b }
+.status[data-yes=true] { background: #d9f5ea; color: #165d47 }
+#jump { display: flex; flex-direction: column; gap: 0 }
+#jump button {
+  white-space: normal; min-height: 32px; font-weight: 520; border: none; border-radius: 5px;
+  background: transparent; font-size: .83rem; width: 100%; justify-content: space-between;
+  padding: 5px 6px; text-align: left;
+}
+#jump button:hover { background: #e4f1ea }
+#jump button[aria-current=true] { background: #e6f5eb; color: #0d5844; font-weight: 730 }
+#jump button.impact { color: #993614; font-weight: 700 }
+#jump button.impact:is(:hover,[aria-current=true]) { background: #ffe6d9 }
+#jump button.touch { color: #855600; font-weight: 700 }
+#jump button.touch:is(:hover,[aria-current=true]) { background: #ffedc5 }
+#jump time { font-size: .78rem }
+h3 { font-size: .7rem; font-weight: 750; letter-spacing: .1em; color: var(--mute); text-transform: uppercase; margin: 0 0 5px 4px }
+.call { border-top: 1px solid var(--line); padding-top: 12px; margin-top: auto }
+#reveal { min-height: 30px; padding: 6px 10px; font-size: .76rem }
+#ruling { font-size: 1.22rem; letter-spacing: -.025em }
+#ruling[data-hidden=true] { font-size: .9rem; color: var(--mute); font-weight: 620 }
+#desc { font-size: .8rem; line-height: 1.4; color: var(--mute); margin-top: 4px }
+#collisionNote { margin-top: 7px; color: #853216; font-size: .8rem; line-height: 1.4 }
+#origin, #difference { overflow-wrap: anywhere; color: var(--ink) }
+#origin + .call { margin-top: 8px; padding-top: 8px }
+#comparison table { width: 100%; margin: 8px 0 4px; font-size: .8rem; border-collapse: collapse; font-variant-numeric: tabular-nums }
+#comparison th, #comparison td { padding: 4px 3px; text-align: right; border-bottom: 1px solid var(--line) }
+#comparison tbody tr:not(:first-child) td { white-space: nowrap }
+#comparison th:first-child { width: 39%; text-align: left; font-weight: 550 }
+#comparison thead, #comparison tbody tr:first-child { color: var(--ink); background: #edf5f0; font-weight: 700 }
+footer {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 18px;
+  font-size: .79rem; color: var(--mute); line-height: 1.45; padding: 15px 1px;
+}
+footer span:last-child { flex-shrink: 0 }
+kbd { font-size: .8em; border: 1px solid #bccbc2; background: white; border-radius: 4px; padding: 1px 4px }
+@media(max-width:990px) {
+  .layout { grid-template-columns: minmax(0,1fr) 266px; gap: 12px }
+  aside { padding: 14px }
+  .camera>span { display: none }
+  .legend { font-size: .72rem; gap: 10px }
+  footer span:last-child { display: none }
+  main { padding-top: 16px }
+  .controls { padding: 12px }
+  #play { min-width: 125px }
+}
+@media(max-width:790px) {
+  header { display: block; margin-bottom: 12px }
+  .select-label { margin-top: 12px }
+  select { width: 100%; min-width: 0; max-width: none }
+  .nav { width: 100% }
+  .layout { display: flex; flex-direction: column }
+  .stage { min-height: clamp(320px,50vh,460px) }
+  .legend { inset: auto 12px 10px; gap: 8px }
+  .camera { inset: 10px 10px auto }
+  .angles button { padding: 6px 8px }
+  aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+  aside>div:first-child, .call, .jumpgroup { grid-column: 1/-1 }
+  .lens { min-width: 0 }
+  .status { font-size: .71rem; padding: 2px 5px }
+  .figure { font-size: .79rem; gap: 4px }
+  .tag { margin-bottom: 4px }
+  .sub { font-size: .72rem }
+  .readout strong { font-size: .73rem }
+  .readout time { font-size: .94rem }
+  .icon { padding: 8px }
+  #jump button { min-height: 37px }
+  .transport { gap: 5px }
+}
+@media(max-width:415px) {
+  .legend { font-size: .67rem; gap: 8px }
+  .legend span { gap: 4px }
+  .icon { padding: 7px }
+  #play { min-width: 95px; padding: 8px; font-size: .79rem }
+  #speed { padding: 6px; font-size: .76rem }
+  .inset + .row { align-items: flex-start; flex-direction: column }
+  .sub.full { display: none }
+  main { padding: 12px 9px }
+}
+[hidden] { display: none !important }
+#picker { min-width: 0; max-width: 51% }
+#source { font-size: .77rem; color: var(--mute); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#library { margin: -4px 0 13px; gap: 12px; min-width: 0; display: flex; align-items: center }
+#open { padding: 6px 11px; min-height: 32px; color: #165d47 }
+#restore { min-height: 32px; padding: 6px 8px; border: none; background: transparent; text-decoration: underline }
+#case { min-width: 0; width: min(395px, 39vw) }
+#error { color: #92351e; background: #ffe2d6; padding: 12px; border-radius: 8px; margin: 0 0 14px; overflow-wrap: anywhere }
+#empty {
+  background: #fff; padding: clamp(24px, 7vw, 82px) 24px; border-radius: 16px; text-align: center;
+  line-height: 1.6; border: 2px dashed #becfc5;
+}
+#empty h2 { font-size: 1.45rem; letter-spacing: -.04em; margin-bottom: .7em }
+#empty p { max-width: 520px; margin: .7em auto; font-size: .96rem; color: var(--mute) }
+#empty code {
+  display: inline-block; border-radius: 8px; padding: 12px; color: #ebfaf4; background: #143d34;
+  text-align: left; overflow-wrap: anywhere;
+}
+#drop {
+  position: fixed; z-index: 10; inset: 12px; border: 2px dashed #81e8ba; background: #0a392ffa;
+  pointer-events: none; color: white; font-weight: 730; display: grid; place-items: center;
+  border-radius: 16px; font-size: 1.4rem;
+}
+#jump { max-height: 192px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #abc6b4 transparent }
+#jump button { gap: 8px; overflow-wrap: anywhere; flex-shrink: 0 }
+#jump time { flex-shrink: 0 }
+#jump button:focus-visible { outline-offset: -2px }
+.check {
+  display: inline-flex; align-items: center; gap: 6px; font-size: .79rem; cursor: pointer;
+  color: var(--ink); font-weight: 600;
+}
+.check input { margin: 0; accent-color: #175840 }
+#balance { padding: 13px 20px 15px; border-bottom: 1px solid var(--line); background: #f9fbf8 }
+#phase { font-size: .91rem; font-weight: 710; overflow-wrap: anywhere }
+#balance label { flex-shrink: 0 }
+#balance .row { gap: 9px }
+#balance .meter { position: relative; margin: 10px 0 6px; height: 7px; border-radius: 5px; overflow: hidden; background: #286050 }
+#leadBar { height: 100%; background: #43c29c; margin-left: auto }
+#balance .loads { font-weight: 640; color: #234739; font-size: .81rem; font-variant-numeric: tabular-nums }
+#leadLoad { text-align: right }
+#gravityKey { --c: #8aceff }
+#focus { z-index: 1; position: absolute; bottom: 9px; right: 13px }
+#focus i { height: 7px; width: 7px }
+#focus button { min-height: 26px; padding: 5px 9px }
+.stage:has(#focus:not([hidden])) .legend { bottom: 18px }
+#balance.both { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; align-items: start }
+#balance.both .support { min-width: 0 }
+#balance.both .row { gap: 4px; flex-wrap: wrap }
+#balance.both .meter { height: 5px; margin: 8px 0 6px }
+.balanceTitle { display: flex; gap: 6px; align-items: center; font-size: .83rem; overflow-wrap: anywhere }
+.balanceTitle strong { font-size: .89rem }
+.balanceTitle span { font-weight: 620; color: var(--mute) }
+.lean { color: #91351a; font-size: .79rem; font-weight: 720 }
+#balance #runnerBar { display: flex; gap: 4px; background: none }
+#runnerBar div { flex: 1; border-radius: 4px; background: #dfe6e0 }
+#runnerBar [data-down=true] { background: #c55131 }
+#balance.both .loads { font-size: .77rem }
+#projectLabel { margin-left: auto }
+.camera #projectLabel { color: #d7ede6; pointer-events: auto; font-size: .76rem; text-shadow: 0 1px 2px #102e28 }
+.camera #projectLabel input { accent-color: #60d9b8 }
+@media(max-width: 1100px) {
+  #balance.both { gap: 0 16px }
+  #balance.both .loads { font-size: .72rem }
+}
+@media(min-width: 791px) and (max-width: 935px), (max-width: 585px) {
+  .stage:has(#focus:not([hidden])) .legend { gap: 8px; left: 10px; bottom: 19px }
+  .stage:has(#focus:not([hidden])) .legend span:has(i.foot),
+  .stage:has(#focus:not([hidden])) .legend span:has(i.runner) { display: none }
+  #focus { right: 8px }
+  #focus button { padding: 4px 6px; font-size: .72rem; gap: 4px }
+  #balance.both { grid-template-columns: 1fr; gap: 12px }
+}
+@media(min-width: 791px) {
+  .panel { position: sticky; top: 8px; align-self: start }
+  .stage { flex: none; height: clamp(310px, calc(100vh - 375px), 675px) }
+}
+@media(max-width: 450px) {
+  .camera #projectText { display: none }
+  .camera #projectLabel::after { content: 'COM' }
+  .camera { gap: 4px }
+  .angles button { padding: 6px }
+  #balance.both .meter { margin: 6px 0 4px }
+  #balance.both { gap: 9px }
+}
+#runLabel { margin-left: 5px }
+#runLabel:has(input:disabled) { display: none }
+@media(min-width: 791px) and (max-height: 835px) {
+  main { padding-top: 14px }
+  .stage { min-height: 325px }
+  .inset { height: 86px }
+  .controls, #balance { padding: 10px 14px }
+}
+@media(min-width: 791px) and (max-height: 779px) {
+  #jump { max-height: 160px }
+  .inset { height: 79px }
+}
+@media(max-width: 790px) {
+  #jump { max-height: 222px }
+  .stage { min-height: clamp(320px, 43vh, 450px) }
+  #picker { max-width: none }
+  #case { width: 100% }
+  #library { gap: 6px; margin: 0 0 12px; flex-wrap: wrap }
+  #source { flex: 1 1 100% }
+  #balance { padding: 10px 13px }
+  #balance .loads { font-size: .76rem }
+  #runLabel { margin: 4px 0 0; justify-content: center }
+}
+@media(max-width: 530px) {
+  #runLabel { width: 100% }
+  #balance .row:first-child { flex-wrap: wrap }
+  #gravityKey { display: none }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="tag"><svg class="brand" viewBox="0 0 24 26" aria-hidden="true"><path d="M12 24 1 12a15 15 0 0 1 22 0Z" fill="#1c6952"/><path d="m12 20-6-6 6-6 6 6Z" fill="none" stroke="#d2f0dd" stroke-width="1.5"/><path d="m18 17-3-3 3-3 3 3Z" fill="#ffd17a"/></svg>3D Baseball <i></i> Play inspector</div>
+      <h1>The race to first</h1>
+    </div>
+    <div id="picker" hidden>
+      <label class="select-label" for="case" id="counter">Choose a throw</label>
+      <div class="nav">
+        <button class="icon" id="prevCase" aria-label="Previous play"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg></button>
+        <select id="case"></select>
+        <button class="icon" id="nextCase" aria-label="Next play"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <div id="library">
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <button id="open">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 16V4h5l2 2h8v3M2 16l3-7h14l-3 7Z"/></svg>
+      Open recording
+    </button>
+    <button id="restore" hidden>Restore original</button>
+    <span id="source" role="status">Open or drop a local JSON file</span>
+  </div>
+  <p id="error" role="alert" hidden></p>
+  <div id="drop" hidden>Drop a Rust recording</div>
+  <section id="empty">
+    <h2>Inspect a throw to first</h2>
+    <p>Open a recording above or drop a file here. The inspector uses the recorded positions and times from Rust. Your file stays on this device.</p>
+    <p>To record the first-base exercise, run this command in the <strong>sim</strong> folder and open <strong>throws.json</strong>.</p>
+    <code>cargo run --locked -p bb_game --example first_base -- --recording &gt; throws.json</code>
+  </section>
+  <div class="layout" id="viewer" hidden>
+    <section class="panel" aria-label="Recorded Rust movement">
+      <div class="stage">
+        <canvas id="scene" aria-label="First base and recorded positions of the players and ball"></canvas>
+        <div class="camera" id="cameraTools">
+          <div class="angles" aria-label="Camera angle">
+            <button data-view="angle" aria-pressed="true">Three-quarter</button>
+            <button data-view="front" aria-pressed="false">Front</button>
+            <button data-view="side" aria-pressed="false">Side</button>
+            <button data-view="top" aria-pressed="false">Overhead</button>
+          </div>
+          <span id="rotate">Drag to rotate</span>
+        </div>
+        <div class="legend">
+          <span><i class="dot"></i>Ball</span>
+          <span><i class="dot glove"></i>Glove</span>
+          <span><i class="dot foot"></i>Fielder</span>
+          <span><i class="dot runner"></i><span id="runnerKey">Runner’s shoe</span></span>
+          <span id="gravityKey" hidden><i class="dot"></i>Center of mass</span>
+        </div>
+        <div class="angles" id="focus" aria-label="Player focus" hidden>
+          <button data-focus="both" aria-pressed="true">Both</button>
+          <button data-focus="fielder" aria-pressed="false"><i class="dot foot"></i>Fielder</button>
+          <button data-focus="runner" aria-pressed="false"><i class="dot runner"></i>Runner</button>
+        </div>
+      </div>
+      <div id="balance">
+        <div class="support">
+          <div class="row" id="fielderStatus">
+            <div class="balanceTitle"><span id="fielderName" hidden>Fielder</span><strong id="phase"></strong></div>
+            <span class="lean" id="fielderLean"></span>
+            <label id="projectLabel" class="check" title="Show center of mass"><input type="checkbox" id="project"><span id="projectText">Show center of mass</span></label>
+          </div>
+          <div class="meter" aria-hidden="true"><div id="leadBar"></div></div>
+          <div class="row loads" aria-label="Estimated weight distribution">
+            <span id="rearLoad"></span><span id="leadLoad"></span>
+          </div>
+        </div>
+        <div class="support" id="runnerBalance" hidden>
+          <div class="row">
+            <div class="balanceTitle"><span>Runner</span><strong id="runnerPhase"></strong></div>
+            <span class="lean" id="runnerLean"></span>
+          </div>
+          <div class="meter" id="runnerBar" aria-hidden="true"><div id="leftBar"></div><div id="rightBar"></div></div>
+          <div class="row loads" aria-label="Runner support">
+            <span id="leftSupport"></span><span id="rightSupport"></span>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="row readout"><strong id="clockOrigin">Time from release</strong><div><time id="elapsed"></time> <span class="sub full" id="length"></span></div></div>
+        <div class="timeline"><input aria-label="Frame" id="frame" type="range" min="0" value="0" step="1"><div id="ticks"></div></div>
+        <div class="transport">
+          <button class="icon" id="restart" title="Replay from start" aria-label="Replay from start"><svg viewBox="0 0 18 18"><path d="M3.5 7a6 6 0 1 1 1 6M3.5 2v5h5"/></svg></button>
+          <button class="icon" id="back" title="Previous sample" aria-label="Previous sample"><svg viewBox="0 0 18 18"><path d="M4 3v12m10-12L7 9l7 6Z"/></svg></button>
+          <button id="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="playIcon" d="M4 1L15 8L4 15Z"/></svg><span id="playText">Play</span></button>
+          <button class="icon" id="forward" title="Next sample" aria-label="Next sample"><svg viewBox="0 0 18 18"><path d="M14 3v12M4 3l7 6-7 6Z"/></svg></button>
+          <select id="speed" aria-label="Playback speed">
+            <option value=".0625">1/16×</option>
+            <option value=".125">⅛×</option>
+            <option value=".25" selected>¼×</option>
+            <option value=".5">½×</option>
+            <option value="1">1×</option>
+          </select>
+          <label class="check" id="runLabel"><input id="sequence" type="checkbox">Play through</label>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <div>
+        <h2 id="checkTitle">Contact check</h2>
+        <p id="origin" class="details" hidden></p>
+        <p id="summary" class="details"></p>
+      </div>
+      <div class="lens">
+        <canvas id="pocket" class="inset" aria-label="Close-up of ball and glove"></canvas>
+        <div class="row"><span class="figure"><i class="dot glove"></i>Glove</span><span id="held" class="status"></span></div>
+      </div>
+      <div class="lens">
+        <canvas id="bag" class="inset" aria-label="Overhead detail of shoes and first base"></canvas>
+        <div class="row"><span class="figure"><i class="dot foot"></i>Fielder’s foot</span><span class="status" id="foot"></span></div>
+      </div>
+      <div class="jumpgroup"><h3>Jump to a moment</h3><div id="jump"></div></div>
+      <div id="race" class="call">
+        <div class="switch"><strong id="ruling"></strong><button id="reveal">Show call</button></div>
+        <div id="comparison" hidden>
+          <table aria-label="Game and physical model, seconds after throw release">
+            <thead><tr><th scope="col">From release</th><th scope="col">Game</th><th scope="col">Model</th></tr></thead>
+            <tbody id="comparisonRows"></tbody>
+          </table>
+          <p class="sub">A dash means no time was recorded. The game can end the race before the runner reaches first.</p>
+          <p id="difference" class="details"></p>
+        </div>
+        <p id="desc"></p>
+        <p id="collisionNote" hidden>This race compares times only. There is no interference or obstruction ruling.</p>
+      </div>
+    </aside>
+  </div>
+  <footer id="notes" hidden>
+    <span>Rust supplies the positions and contact times. The inner ring marks the pocket and the outer ring marks the rim.<span id="faceNote"> The gold arrow points out of the glove. The inset looks into its opening.</span> <span id="ballNote"></span><span id="weightNote"> Foot loads and centers of mass are estimates.</span><span id="twoNote" hidden> Drag to rotate. Select Runner to follow the stride. When players touch, the arrows show each player’s impulse direction. Lean measures the additional tilt after contact.</span></span>
+    <span><kbd>←</kbd> <kbd>→</kbd> Step &nbsp; <kbd>Space</kbd> Play or pause</span>
+  </footer>
+</main>
+<script id="recording" type="application/json"></script>
+<script id="trace">
+'use strict';
+// The recording reader has no DOM dependency. It validates the whole file
+// before the inspector replaces the previous recording.
+function nearest(frames, t) {
+  let lo = 0, hi = frames.length - 1;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (frames[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && Math.abs(frames[lo - 1].t - t) < Math.abs(frames[lo].t - t) ? lo - 1 : lo;
+}
+
+// The opening faces the viewer in the close-up. Keep field up vertical.
+// Older recordings used a fixed receiving plane facing the thrower.
+function gloveAxes({gloveNormal: n = [-1, 0, 0]}) {
+  const [x, y, z] = n;
+  const h = Math.hypot(x, y);
+  const u = h > 0 ? [-y/h, x/h, 0] : [0, -1, 0];
+  return {u, v: [-z*u[1], z*u[0], h], n};
+}
+
+function faceDepth(f) {
+  const {n} = gloveAxes(f);
+  return n.reduce((sum, value, i) => sum + value * (f.ball[i] - f.glove[i]), 0);
+}
+
+// The throw can hit a runner before or after the players collide.
+function firstImpact({runnerContact, ballContact}) {
+  if (runnerContact == null || ballContact == null) return runnerContact ?? ballContact;
+  return Math.min(runnerContact, ballContact);
+}
+
+// Game events are a separate record. They can fall between the model's
+// samples or outside its entire time range. Never add them to the jumps.
+function compareCalls(play, hidden) {
+  const game = play.comparison;
+  if (!game || hidden || play.out == null) return null;
+  const result = out => out == null ? 'Unresolved' : out ? 'Out' : 'Safe';
+  const time = t => t == null ? '—' : t.toFixed(3) + ' s';
+  const look = game.firstLook;
+  const read = look && 'At ' + time(look.time) + ' the first read was off by ' +
+    (look.positionErrorM * 100).toFixed(1) + ' cm in position and ' +
+    look.velocityErrorMps.toFixed(2) + ' m/s in velocity.';
+  const estimates = game.gameEstimates;
+  let tracking;
+  if (estimates?.length > 1) {
+    const first = estimates[0], last = estimates.at(-1);
+    const shift = Math.hypot(last.side[0] - first.side[0], last.side[1] - first.side[1],
+      last.heightM - first.heightM);
+    tracking = 'The model used one look. The game made ' + estimates.length +
+      ' estimates through ' + time(last.time) + '. Its predicted crossing point at first moved ' +
+      (shift * 100).toFixed(1) + ' cm from first to last.';
+  }
+  const loose = play.catch == null;
+  return {
+    title: game.gameOut == null || loose ? 'First attempt' :
+      game.gameOut === play.out ? 'Same call' : 'Different calls',
+    rows: [
+      ['Result', result(game.gameOut), loose ? 'No out on this attempt' : result(play.out)],
+      ['Ball secured', time(game.gameControl), time(play.catch)],
+      ['On first with ball', time(game.gameForce), time(play.force)],
+      ['Tag', time(game.gameTag), time(play.tag)],
+      ['Runner on first', time(game.gameRunner), time(play.runner)],
+    ],
+    explanation: [game.explanation, read, tracking, game.accurateLook].filter(Boolean).join(' '),
+  };
+}
+
+function throwDetails(play) {
+  if (play.live) return ['Live Rust game', 'Pitch clock', 'Release ' + play.live.release.toFixed(6) + ' s'];
+  if (!play.comparison) return [play.speed + ' m/s', play.wide + ' m wide'];
+  const offset = Math.abs(play.wide);
+  const distance = offset < .01 ? '<1 cm' : Number(offset.toFixed(2)) + ' m';
+  return [Number(play.speed.toFixed(2)) + ' m/s',
+    offset === 0 ? 'Straight throw' : distance + (play.wide > 0 ? ' glove side' : ' throwing side')];
+}
+
+function moments(play) {
+  const byIndex = new Map();
+  function add(t, label, step = false) {
+    if (t == null) return;
+    const idx = nearest(play.frames, t);
+    if (play.frames[idx].t !== t) throw Error('Missing sample for “' + label + '”.');
+    if (!byIndex.has(idx)) byIndex.set(idx, {first: idx, idx, t, labels: new Set(), step});
+    byIndex.get(idx).labels.add(label);
+  }
+  if (play.live) {
+    for (const event of play.events) add(event.t, event.label);
+    return [...byIndex.values()];
+  }
+  add(play.breakTime, 'Break down the line');
+  add(play.leave, 'Foot off first');
+  if (play.ballContact != null) {
+    add(play.ballContact, 'Ball hits runner');
+  } else {
+    const crossing = play.frames[nearest(play.frames, play.closest)];
+    const passed = play.contact === 'Miss' && crossing.gloveNormal && Math.abs(faceDepth(crossing)) > 1e-5;
+    add(play.closest, passed ? 'Ball passes glove' : 'Glove plane');
+  }
+  add(play.catch, 'Ball secured');
+  add(play.swipe, 'Swipe starts');
+  add(play.tag, 'Glove touches runner');
+  add(play.back, 'Foot back on first');
+  add(play.runner, 'Runner touches first');
+  add(play.runnerContact, play.frames[0].runnerJoints ? 'Players touch' : 'Shoes touch');
+  add(play.runnerRecovery, 'Runner recovers');
+  add(play.fielderRecovery, 'Fielder recovers');
+  for (const event of play.events ?? []) add(event.t, event.label, true);
+  // The sole crossing and end of a stride are solved independently. When
+  // they coincide to within 10 ns, jump to the later sample so both facts
+  // are visible. Keep every raw sample and the original race times.
+  const jumps = [];
+  for (const event of [...byIndex.values()].sort((a, b) => a.t - b.t)) {
+    const prior = jumps.at(-1);
+    if (prior && event.t - prior.t < 1e-8 &&
+        ((prior.t === play.back && event.step) || (event.t === play.back && prior.step))) {
+      event.first = prior.first;
+      event.labels = new Set([...prior.labels, ...event.labels]);
+      jumps.pop();
+    }
+    jumps.push(event);
+  }
+  return jumps;
+}
+
+function validatePlay(play, legacy) {
+  const finite = Number.isFinite;
+  const named = value => typeof value === 'string' && value.trim().length > 0;
+  const point = p => Array.isArray(p) && p.length === 3 && p.every(finite);
+  const flag = b => typeof b === 'boolean';
+  const skeleton = j => Array.isArray(j) && j.length === 14 && j.every(point);
+  const nonnegative = value => finite(value) && value >= 0;
+  if (!play || !named(play.label) || (play.kind != null && play.kind !== 'first-base')) {
+    throw Error('Expected a labeled first-base play.');
+  }
+  const game = play.comparison;
+  if (game != null) {
+    const id = n => Number.isInteger(n) && n >= 0;
+    const look = game.firstLook;
+    if (!(id(game.seed) || (typeof game.seed === 'string' && /^\d+$/.test(game.seed))) ||
+        !id(game.play) || !id(game.inning) || !['Top', 'Bottom'].includes(game.half) ||
+        !named(game.thrower) || !nonnegative(game.release) || (game.gameOut !== null && !flag(game.gameOut)) ||
+        (look != null && ![look.time, look.positionErrorM, look.velocityErrorMps].every(nonnegative)) ||
+        (game.gameEstimates != null && (!Array.isArray(game.gameEstimates) ||
+          game.gameEstimates.some((e, i, a) => !e || !nonnegative(e.time) || !finite(e.heightM) ||
+            !Array.isArray(e.side) || e.side.length !== 3 || !e.side.every(finite) ||
+            (i > 0 && e.time <= a[i-1].time)))) ||
+        (game.accurateLook != null && !named(game.accurateLook)) ||
+        !named(game.explanation) || [game.gameControl, game.gameForce, game.gameTag, game.gameRunner]
+          .some(t => t !== null && !finite(t))) {
+      throw Error('Check the game comparison, including the call and event times.');
+    }
+  }
+  if (!['Left', 'Right'].includes(play.hand) || !finite(play.height) || play.height <= 0 ||
+      !finite(play.speed) || !finite(play.wide) || !finite(play.pocket) || !finite(play.rim) ||
+      play.pocket <= 0 || play.rim < play.pocket || (play.armScale != null && !finite(play.armScale)) ||
+      (play.aLat != null && !finite(play.aLat)) || (play.error != null && !finite(play.error)) ||
+      (play.gloveAngle != null && !finite(play.gloveAngle)) ||
+      (play.runnerLane != null && !nonnegative(play.runnerLane)) ||
+      [play.runnerHeight, play.runnerMass, play.fielderMass, play.runnerSpeed].some(v => v != null && (!finite(v) || v <= 0))) {
+    throw Error('Check the throw and fielder measurements.');
+  }
+  if (!finite(play.closest) || !finite(play.runner) || !['Pocket', 'Rim', 'Miss'].includes(play.contact) ||
+      [play.leave, play.catch, play.back, play.force, play.footGap, play.runnerContact, play.nominalRunner]
+        .some(t => t != null && !finite(t)) ||
+      [play.runnerRecovery, play.fielderRecovery].some(t => t != null &&
+        (!finite(t) || play.runnerContact == null || t < play.runnerContact)) ||
+      (play.ballContact != null && (play.ballContact !== play.closest ||
+        play.contact !== 'Miss' || play.catch != null || play.force != null)) ||
+      (play.ballPart != null && (!named(play.ballPart) || play.ballContact == null)) ||
+      (play.impulse != null && (!nonnegative(play.impulse) || play.runnerContact == null)) ||
+      (play.contactKind != null && (!named(play.contactKind) || play.runnerContact == null)) ||
+      (play.contactNormal != null && (!point(play.contactNormal) || play.runnerContactPoint == null ||
+        Math.abs(Math.hypot(...play.contactNormal) - 1) > 1e-5)) ||
+      (play.runnerContactPoint != null && (!point(play.runnerContactPoint) || play.runnerContact == null)) ||
+      (play.out != null && !flag(play.out))) {
+    throw Error('Check the contact and race details.');
+  }
+  if ((play.intercept != null && !flag(play.intercept)) ||
+      (play.breakTime != null && (!play.intercept || !nonnegative(play.breakTime))) ||
+      (play.swipe != null && (!finite(play.swipe) || play.catch == null || play.swipe < play.catch)) ||
+      (play.tag != null && (!finite(play.tag) || play.swipe == null || play.tag < play.swipe ||
+        play.tag >= play.runner || !point(play.tagPoint))) ||
+      (play.tagPoint != null && play.tag == null)) {
+    throw Error('Check the intercept, swipe and tag evidence.');
+  }
+  if (play.events != null && (!Array.isArray(play.events) ||
+      !play.events.every(e => e && named(e.label) && finite(e.t)))) {
+    throw Error('Each event needs a label and time.');
+  }
+  if (!Array.isArray(play.frames) || play.frames.length < 2) {
+    throw Error('Expected at least two recorded samples.');
+  }
+  const oriented = play.frames[0]?.gloveNormal !== undefined;
+  const runner = play.runnerHeight != null || play.frames[0]?.runnerJoints !== undefined;
+  const balance = !legacy || runner || play.frames[0]?.com != null;
+  let previous = -Infinity;
+  for (const [i, f] of play.frames.entries()) {
+    if (!f || !finite(f.t) || f.t < 0 || f.t <= previous) {
+      throw Error('Sample ' + (i + 1) + ' needs a time later than the previous sample.');
+    }
+    previous = f.t;
+    if (f.t === play.tag && !f.held) throw Error('Tag contact requires control of the ball.');
+    if (![f.ball, f.runner, f.bagFoot, f.leadFoot, f.glove].every(point) ||
+        !skeleton(f.joints) ||
+        !flag(f.held) || !flag(f.onBag)) {
+      throw Error('Invalid pose or contact data at sample ' + (i + 1) + '.');
+    }
+    if ((runner || f.runnerJoints !== undefined || f.runnerOther !== undefined || f.runnerCom !== undefined) &&
+        (!runner || play.runnerHeight == null || !skeleton(f.runnerJoints) || !point(f.runnerOther) || !point(f.runnerCom) ||
+         !named(f.runnerPhase) || !flag(f.runnerLeftPlanted) || !flag(f.runnerRightPlanted) ||
+         !nonnegative(f.runnerLean) || !nonnegative(f.fielderLean))) {
+      throw Error('Missing or invalid runner or balance data at sample ' + (i + 1) + '.');
+    }
+    if ((oriented || f.gloveNormal !== undefined) && (!oriented || !point(f.gloveNormal) ||
+        Math.abs(Math.hypot(...f.gloveNormal) - 1) > 1e-5)) {
+      throw Error('Missing or invalid glove direction at sample ' + (i + 1) + '.');
+    }
+    if ((balance || f.com != null) && (!balance || !point(f.com) || !named(f.phase) ||
+        !flag(f.rearPlanted) || !flag(f.leadPlanted) || !finite(f.leadLoad) ||
+        f.leadLoad < 0 || f.leadLoad > 1)) {
+      throw Error('Missing or invalid weight transfer data at sample ' + (i + 1) + '.');
+    }
+  }
+  // Event jumps only ever use the original sample at the recorded time.
+  moments(play);
+}
+
+// The live replay already has exact event samples. Adapt the field names
+// only. Keep the pitch clock and all four individual cleat headings.
+function livePlay({physicalFirst:r, pitch}) {
+  const g = r.geometry;
+  const vec = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  const positive = n => Number.isFinite(n) && n > 0;
+  const valid = p => p?.joints?.length === 14 && p.joints.every(vec) && vec(p.com) &&
+    [p.left, p.right].every(s => vec(s?.sole) && vec(s.forward) && Math.hypot(...s.forward) && Number.isFinite(s.gap) &&
+      Number.isFinite(s.load) && typeof s.planted === 'boolean');
+  const profile = p => ['Right','Left'].includes(p?.throws) && p.capsules?.length === 13 &&
+    p.capsules.every(pair => positive(pair?.[1]));
+  if (!profile(r.receiver) || !profile(r.runner) || !Number.isFinite(r.release) ||
+      r.version !== 1 || g?.version !== 1 || !r.frames?.length || !r.events?.length ||
+      ![g.ballRadius, g.glove?.pocketRadius, g.glove?.rimRadius, g.bag?.height, g.bag?.side,
+        g.cleat?.height, g.cleat?.width, g.referenceMm?.sole, g.referenceMm?.height,
+        r.receiver?.height, r.runner?.height].every(positive) || !vec(g.bag.axis) ||
+      g.cleat.outline?.length !== 8 || !g.cleat.outline.every(pair => pair.length === 2 && pair.every(Number.isFinite))) {
+    throw Error('Incomplete or unsupported live geometry or motion.');
+  }
+  const hand = r.receiver.throws;
+  const frames = r.frames.map((f, i) => {
+    const {receiver:a, runner:b, normal, t} = f;
+    if (!Number.isFinite(t) || i && t <= r.frames[i-1].t || !valid(a) || !valid(b) ||
+        !vec(f.ball) || !vec(f.pocket) || !vec(normal) || !Math.hypot(...normal)) {
+      throw Error('Missing live evidence at sample ' + (i + 1));
+    }
+    const [rear, lead] = hand === 'Right' ? [a.right, a.left] : [a.left, a.right];
+    const [other, shoe] = r.runner.throws === 'Right' ? [b.right, b.left] : [b.left, b.right];
+    const gap = Math.min(rear.gap, lead.gap);
+    return {t, ball:f.ball, glove:f.pocket, gloveNormal:normal.map(v => v/Math.hypot(...normal)),
+      held:f.held, inPocket:f.inPocket, joints:a.joints, runnerJoints:b.joints,
+      com:a.com, runnerCom:b.com, bagFoot:rear.sole, leadFoot:lead.sole,
+      runnerOther:other.sole, runner:shoe.sole, gap, onBag:gap < 1e-9,
+      feet:[rear, lead, other, shoe], rearPlanted:rear.planted, leadPlanted:lead.planted,
+      leadLoad:lead.load, rearLoad:rear.load, runnerLeftPlanted:b.left.planted,
+      runnerRightPlanted:b.right.planted, phase:'First base', runnerPhase:'Runner'};
+  });
+  const before = pitch?.before;
+  const where = before ? (before.top ? 'Top ' : 'Bottom ') + before.inning + ' · ' : '';
+  const play = {live:r, hand, frames, label:where + 'Pitch ' + (r.pitch + 1) + ' · ' + (pitch?.batter ?? 'First base'),
+    height:r.receiver.height, runnerHeight:r.runner.height, pocket:g.glove.pocketRadius,
+    rim:g.glove.rimRadius, catch:r.control, force:r.receiverTouch, runner:r.runnerTouch,
+    closest:r.hit?.t ?? r.missed ?? r.release, contact:r.hit?.kind, tag:r.tag,
+    tagPoint:r.tag == null ? null : frames[nearest(frames, r.tag)].glove,
+    events:r.events.map(([t,label]) => ({t,label}))};
+  moments(play);
+  return play;
+}
+
+function readRecording(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Error('Could not read JSON. Open a Rust play inspector recording.');
+  }
+  if (Array.isArray(data?.plays) && !data.format && data.plays.some(p => p?.physicalFirst)) {
+    return {title:'Live game · Seed ' + data.seed, plays:data.plays.filter(p => p?.physicalFirst).map(livePlay)};
+  }
+  const legacy = Array.isArray(data);
+  if (!legacy && data?.format !== '3d-baseball/play-inspector') {
+    throw Error('Open a play inspector recording. Game saves and older replays have no measured first-base poses.');
+  }
+  if (!legacy && data.version !== 1) throw Error('Unsupported recording version. This inspector reads version 1.');
+  if (!legacy && typeof data.title !== 'string') throw Error('The recording needs a title.');
+  const plays = legacy ? data : data.plays;
+  if (!Array.isArray(plays) || !plays.length) throw Error('No plays in this recording.');
+  for (const [i, play] of plays.entries()) {
+    try {
+      validatePlay(play, legacy);
+    } catch (error) {
+      throw Error('Play ' + (i + 1) + '. ' + error.message);
+    }
+  }
+  return {title: legacy ? '' : data.title, plays};
+}
+</script>
+<script>
+'use strict';
+let plays = [];
+const $ = id => document.getElementById(id), TAU = 2*Math.PI, D = Math.SQRT1_2;
+const along = [D, D, 0], across = [-D, D, 0], up = [0, 0, 1], zero = [0, 0, 0];
+const add = (a, b, k = 1) => a.map((v, i) => v+b[i]*k);
+const times = (a, k) => a.map(v => v*k);
+const dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const mix = (a, b, k) => add(times(a, 1-k), b, k);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+const seconds = t => t.toFixed(play?.live ? 6 : 3)+' s';
+const dist = (a, b) => Math.hypot(...add(a, b, -1));
+const axis = a => [Math.cos(a), Math.sin(a), 0];
+let play, frames, events = [], index = 0, hidden = true;
+let view = 'angle', manualView = false, az = -.76, el = .32, fit, bagFit, drag = null;
+let run = false, raf, clock, baseTime, preview = true;
+let focusPlayer = 'both', runnerScale, runnerCenterY;
+const C = { center: '#8aceff', mint: '#69edc6', amber: '#ffbf46', coral: '#ff8064', white: '#f9fff7' };
+const half = .4572/2, topZ = .0762;
+
+function box(p, u, v, L, W) {
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => add(add(p, u, i*L/2), v, j*W/2));
+}
+let corners = box([0, 0, topZ], along, across, half*2, half*2);
+// The scene is an orthographic projection of recorded points in metres.
+// Rotate the view axes, keeping the replay coordinates and timing intact.
+
+function camera(a, e) {
+  const u = axis(a), forward = [-u[1], u[0], 0];
+  const v = add(times(forward, Math.sin(e)), up, Math.cos(e));
+  const n = add(times(forward, -Math.cos(e)), up, Math.sin(e));
+  return {u, v, n};
+}
+
+function context(id) {
+  const c = $(id), w = c.clientWidth, h = c.clientHeight, ratio = Math.min(2.5, devicePixelRatio || 1);
+  if (c.width !== Math.round(w*ratio) || c.height !== Math.round(h*ratio)) {
+    c.width = Math.round(w*ratio);
+    c.height = Math.round(h*ratio);
+  }
+  const g = c.getContext('2d');
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  return {g, w, h};
+}
+
+function makeProjection(cam, s, ox, oy) {
+  const P = p => [ox+s*dot(p, cam.u), oy-s*dot(p, cam.v)];
+  P.z = p => dot(p, cam.n);
+  P.s = s;
+  return P;
+}
+
+function frameField() {
+  const {w, h} = context('scene'), cam = camera(az, el);
+  let lo = Infinity, hi = -Infinity, b = -Infinity, t = Infinity;
+  const include = p => {
+    const x = dot(p, cam.u), y = dot(p, cam.v);
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+    t = Math.min(t, y);
+    b = Math.max(b, y);
+  };
+  corners.forEach(include);
+  include(zero);
+  for (const f of frames) {
+    if (play.live && Math.hypot(...f.glove) > 3 && f.t !== play.tag && f.t !== play.closest) continue;
+    f.joints.forEach(include);
+    include(f.leadFoot);
+    include(f.bagFoot);
+    include(f.glove);
+    if (f.t === play.ballContact) include(f.ball);
+    if (f.t === play.tag) include(play.tagPoint);
+    if (f.runnerJoints && focusPlayer === 'both') {
+      // Frame the meeting at first. Including the whole run-up would shrink
+      // the catch and collision into a few pixels. Keep the camera still.
+      if (f.t === play.runnerContact || f.t === play.ballContact || f.t === play.runner ||
+          f.t === play.swipe || f.t === play.tag ||
+          Math.abs(dot(f.runnerCom, along)) < 1) {
+        f.runnerJoints.forEach(include);
+        include(f.runner);
+        include(f.runnerOther);
+      }
+    } else if (!f.runnerJoints && f.t === play.runnerContact) include(f.runner);
+  }
+  const abovePlay = firstImpact(play) == null && play.tag == null ? 56 : 86;
+  const height = h - abovePlay - 46, centerY = abovePlay + height/2;
+  const s = Math.max(1, Math.min((w-28)/Math.max(2.65, hi-lo+.88), height/Math.max(1.74, b-t+.4)));
+  fit = makeProjection(cam, s, w/2-s*(lo+hi)/2, centerY+s*(b+t)/2);
+  // Runner focus pans in the horizontal plane without tracking the
+  // vertical bounce. Fit every recorded stride at one common scale.
+  if (focusPlayer === 'runner') {
+    let rx = 0, ry = 0;
+    for (const f of frames) {
+      const center = trackingCenter(f);
+      const points = [f.runner, f.runnerOther, ...f.runnerJoints];
+      if (f.t === play.ballContact) points.push(f.ball);
+      if (f.t === play.tag) points.push(play.tagPoint);
+      for (const p of points) {
+        const delta = add(p, center, -1);
+        rx = Math.max(rx, Math.abs(dot(delta, cam.u)));
+        ry = Math.max(ry, Math.abs(dot(delta, cam.v)));
+      }
+    }
+    runnerCenterY = centerY;
+    runnerScale = Math.min((w-30)/(2*rx+.5), height/(2*ry+.4));
+  }
+  // Keep the bag fixed in this inset, including when the pivot foot leaves it.
+  // Use the width of the inset for the full run down the line.
+  const bag = context('bag'), above = camera((play.intercept ? 1 : -1)*Math.PI/4, Math.PI/2);
+  let left = -.33, right = .33, top = .33, bottom = -.33;
+  const fitShoe = shoe => {
+    const x = dot(shoe, above.u), y = dot(shoe, above.v);
+    left = Math.min(left, x-.17);
+    right = Math.max(right, x+.17);
+    bottom = Math.min(bottom, y-.17);
+    top = Math.max(top, y+.17);
+  };
+  for (const f of frames) {
+    if (play.live && Math.hypot(...f.bagFoot) > .65) continue;
+    fitShoe(f.bagFoot);
+    if (play.intercept) fitShoe(f.leadFoot);
+    if (f.t === play.runnerContact || (play.intercept &&
+        (f.t === play.closest || f.t === play.swipe || f.t === play.tag || f.t === play.runner))) {
+      fitShoe(f.runner);
+      if (f.runnerOther) fitShoe(f.runnerOther);
+      if (play.runnerContactPoint) fitShoe(play.runnerContactPoint);
+    }
+  }
+  const zoom = Math.min(Math.max(1, bag.h-20)/(top-bottom+.05), bag.w/(right-left+.05));
+  bagFit = makeProjection(above, zoom, (bag.w-zoom*(left+right))/2, (bag.h+20+zoom*(top+bottom))/2);
+}
+
+function trackingCenter(f) {
+  return [f.runnerCom[0], f.runnerCom[1], play.runnerHeight * .5];
+}
+
+function sceneProjection(f, w) {
+  if (focusPlayer !== 'runner') return fit;
+  const cam = camera(az, el), c = trackingCenter(f), s = runnerScale;
+  return makeProjection(cam, s, w/2-s*dot(c, cam.u), runnerCenterY + s*dot(c, cam.v));
+}
+
+function stroke(g, a, b, color, width) {
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.beginPath();
+  g.moveTo(...a);
+  g.lineTo(...b);
+  g.stroke();
+}
+
+function poly(g, pts, color, line, width = 1) {
+  g.beginPath();
+  for (const p of pts) g.lineTo(...p);
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+  if (line) {
+    g.lineWidth = width;
+    g.strokeStyle = line;
+    g.stroke();
+  }
+}
+
+function disk(g, [x, y], r, color, edge, width = 1) {
+  g.beginPath();
+  g.arc(x, y, r, 0, TAU);
+  g.fillStyle = color;
+  g.fill();
+  if (edge) {
+    g.strokeStyle = edge;
+    g.lineWidth = width;
+    g.stroke();
+  }
+}
+
+function text(g, p, label, color, align = 'left') {
+  g.fillStyle = color;
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.font = '600 11px system-ui,sans-serif';
+  g.fillText(label, ...p);
+}
+
+function ground(g, w, h, P, lens) {
+  const bg = g.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#10332d');
+  bg.addColorStop(.54, '#1c5043');
+  bg.addColorStop(1, '#102e28');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  const pad = Array.from({length:96}, (_, i) => P(add([-.7, 0, 0], axis(TAU*i/96), 2.05)));
+  poly(g, pad, '#87644390', '#c59f7244', 1);
+  const center = !lens && focusPlayer === 'runner' ? frames[index].runnerCom : zero;
+  const cx = Math.round(center[0]), cy = Math.round(center[1]);
+  for (let i = -12; i <= 12; i++) {
+    const c = i%2?'#f9ffe40c':'#f9ffe41a';
+    stroke(g, P([cx+i*.5, cy-8, 0]), P([cx+i*.5, cy+8, 0]), c, 1);
+    stroke(g, P([cx-8, cy+i*.5, 0]), P([cx+8, cy+i*.5, 0]), c, 1);
+  }
+  const foul = times(across, -half);
+  poly(g, box(foul, along, across, 110, .052).map(P), '#f7f5db8c');
+  if (!lens) {
+    const edge = g.createLinearGradient(0, 0, 0, h);
+    edge.addColorStop(0, '#06251ec9');
+    edge.addColorStop(.21, '#09241c00');
+    edge.addColorStop(.78, '#09241c00');
+    edge.addColorStop(1, '#06251edb');
+    g.fillStyle = edge;
+    g.fillRect(0, 0, w, h);
+  }
+}
+
+function base(g, P) {
+  const low = corners.map(p => [p[0], p[1], 0]);
+  poly(g, low.map(p => P(add(p, [.014, -.022, 0]))), '#111c185a', '#101f1644', 4);
+  low.forEach((a, i) => {
+    const j = (i+1)%4;
+    poly(g, [a, low[j], corners[j], corners[i]].map(P), '#afa999', '#928975');
+  });
+  poly(g, corners.map(P), '#f9f6e5', '#ede7cf', 1.4);
+  poly(g, corners.map(p => P([p[0]*.86, p[1]*.86, p[2]])), '#f4efdb', '#b1b6a7', .85);
+}
+
+// Center the sole on the recorded point. Use the same shoe dimensions
+// and diamond-aligned axes as the Rust first-base exercise.
+function shoe(g, P, p, isRunner = false) {
+  const spec = play.live?.geometry, foot = frames[index].feet?.find(q => q.sole === p);
+  const dir = foot ? foot.forward : isRunner ? along : times([-1, play.hand === 'Left'?1:-1, 0], D);
+  const cross = [-dir[1], dir[0], 0], height = isRunner ? play.runnerHeight : play.height;
+  const len = spec ? height * spec.referenceMm.sole / spec.referenceMm.height : height == null ? .28 : height * 258.1 / 1741;
+  const footprint = spec ? spec.cleat.outline.map(([x,y]) =>
+    add(add(p,dir,x*len),cross,y*spec.cleat.width)) : box(p, dir, cross, len, .105);
+  const col = isRunner?C.coral:C.mint;
+  const side = isRunner?'#ab402d':'#1c967b', edge = '#17312c';
+
+  // The shoe collision model uses the full height along the entire sole.
+  const solid = play.nominalRunner != null;
+  const roof = footprint.map((q, i) => add(q, up, spec ? spec.cleat.height : solid || i === 0 || i === 3 ? .094 : .052));
+  for (let i = 0; i<footprint.length; i++) {
+    let j = (i+1)%footprint.length;
+    poly(g, [footprint[i], footprint[j], roof[j], roof[i]].map(P), side, edge, .9);
+  }
+  poly(g, roof.map(P), col, edge, .9);
+  for (const x of [-.1, .03, .16]) {
+    const pt = add(add(p, dir, x*len), up, spec ? spec.cleat.height : solid ? .094 : .073-.042*x);
+    stroke(g, P(add(pt, cross, -.03)), P(add(pt, cross, .03)), '#fffdeaaf', 1.2);
+  }
+}
+
+function bone(g, P, a, b, diameter, color) {
+  const A = P(a), B = P(b), d = play.live ? P.s*diameter : Math.max(2.5, P.s*diameter);
+  if (!play.live) stroke(g, A, B, '#0b2a24bc', d+3.2);
+  stroke(g, A, B, color, d);
+  stroke(g, [A[0]-d*.07, A[1]-d*.18], [B[0]-d*.07, B[1]-d*.18], '#ffffff3b', d*.32);
+}
+
+function mitt(g, P, f, detail = false) {
+  const center = P(f.glove), w = P(f.joints[11]), r = Math.max(6, P.s*play.pocket);
+  stroke(g, w, center, '#9a5828', r*.76);
+  stroke(g, w, center, C.amber, r*.53);
+  if (play.live && f.held && f.inPocket) {
+    disk(g, center, play.rim*P.s, '#ffba4b55', C.amber, 1.5);
+    return;
+  }
+  if (f.gloveNormal) {
+    opening(g, P, f, detail);
+    return;
+  }
+  disk(g, center, Math.max(r+2, P.s*play.rim), '#ffc45527', '#e8b959c2', 1);
+  disk(g, center, r, '#f5bc4261', '#674518', 3);
+  disk(g, center, r, '#ffca5e33', C.amber, detail?2.5:2);
+  if (!f.held) disk(g, center, 2.5, '#ffde86');
+}
+
+function arrow(g, start, end, color) {
+  const head = [[end, 0], [end-8, -5], [end-8, 5]];
+  stroke(g, [start, 0], [end-6, 0], '#172925', 5);
+  poly(g, head, color, '#172925', 2.5);
+  stroke(g, [start, 0], [end-6, 0], color, 2.4);
+  poly(g, head, color);
+}
+
+function opening(g, P, f, detail) {
+  // Orthographic projection of the two circles in the recorded glove
+  // plane. The apparent short axis lies along the projected normal.
+  const n = f.gloveNormal, facing = clamp(P.z(n), -1, 1);
+  const [x, y] = P(f.glove), tip = P(add(f.glove, n, .22));
+  const dx = tip[0]-x, dy = tip[1]-y, reach = Math.hypot(dx, dy);
+  const rim = P.s*play.rim, pocket = P.s*play.pocket;
+  g.save();
+  g.translate(x, y);
+  g.rotate(Math.atan2(dy, dx));
+  const ring = (radius, fill, edge, width) => {
+    g.beginPath();
+    g.ellipse(0, 0, radius*Math.abs(facing), radius, 0, 0, TAU);
+    g.fillStyle = fill;
+    g.fill();
+    g.strokeStyle = edge;
+    g.lineWidth = width;
+    g.stroke();
+  };
+  ring(rim, facing >= 0 ? '#ec9b3180' : '#895226da', '#452e1b', 4);
+  ring(rim, '#f4ab3812', C.amber, 1.8);
+  if (facing > 0) ring(pocket, '#6f410fc7', '#ffe098', detail ? 2.5 : 1.8);
+  if (!detail && reach > 12) {
+    // Front and back have the same projected ellipse. Show which way
+    // the pocket opens even when seen nearly edge-on.
+    arrow(g, 0, reach, C.amber);
+  }
+  if (!f.held) disk(g, [0, 0], 2.2, '#ffdf95');
+  g.restore();
+}
+
+// Each skeleton has two ankle/knee/hip chains and two shoulder/elbow/wrist
+// chains, then neck and head. The fielder's throwing side comes first.
+// For the runner the right side comes first and the left foot aims for first.
+function player(g, P, f) {
+  // Depth-sort the limbs of both players together. A runner passing behind
+  // the fielder must not cover the glove just because he was drawn last.
+  const layers = [];
+  const push = (p, fn) => layers.push([P.z(p), fn]);
+  const link = (a, b, d, c) => {
+    // Draw each joint with the nearer of its two incident links.
+    const z = P.z(mix(a, b, .5));
+    layers.push([z, () => bone(g, P, a, b, d, c)]);
+    for (const q of [a, b]) caps.set(q, Math.max(caps.get(q) ?? P.z(q), z));
+  };
+  const caps = new Map();
+  function cleat(p, runner) {
+    const pt = P([p[0], p[1], 0]);
+    g.beginPath();
+    g.ellipse(...pt, P.s*.18, P.s*.044, 0, 0, TAU);
+    g.fillStyle = '#10291e55';
+    g.fill();
+    push(p, () => shoe(g, P, p, runner));
+  }
+  function body(j, right, left, runner) {
+    const mid = mix(j[2], j[5], .5);
+    if (play.live) {
+      cleat(right, runner);
+      cleat(left, runner);
+      const endpoints = [...j,mid,mix(j[6],j[9],.5)];
+      const links = [[13,12],[6,9],[14,15],[2,5],[2,1],[5,4],[1,0],[4,3],[6,7],[9,10],[7,8],[10,11],[12,15]];
+      const profile = runner ? play.live.runner : play.live.receiver;
+      links.forEach(([a,b],i) => link(endpoints[a], endpoints[b], 2*profile.capsules[i][1], runner ? C.coral : C.mint));
+      return;
+    }
+    const light = runner ? '#ffc5a4' : '#eff9ed', dark = runner ? '#ff8064' : '#91dfc7';
+    const edge = runner ? '#752e22' : '#194a3e';
+    for (const [i, s, foot, clr] of [[0, 6, right, light], [3, 9, left, dark]]) {
+      cleat(foot, runner);
+      link(j[i], j[i+1], .051, clr);
+      link(j[i+1], j[i+2], .068, clr);
+      link(j[s], j[s+1], .049, clr);
+      link(j[s+1], j[s+2], .041, clr);
+    }
+    push(mix(j[12], mid, .5), () => {
+      poly(g, [j[2], j[5], j[9], j[6]].map(P),
+        runner ? '#a4402ebc' : '#305d56bc', runner ? '#ffd8b984' : '#b3e1d884', 1.2);
+      bone(g, P, mid, j[12], .042, runner ? '#f2ad8e' : '#a7cfc4');
+    });
+    link(j[2], j[5], .05, light);
+    link(j[6], j[9], .049, light);
+    link(j[12], j[13], .04, light);
+    j.slice(0, 13).forEach(q => layers.push([caps.get(q), () => {
+      const r = Math.max(3.3, P.s*.037);
+      disk(g, P(q), r, light, edge, 1.6);
+      disk(g, P(q), r*.52, runner ? '#a1432c' : '#367b67');
+    }]));
+    push(j[13], () => {
+      const [x, y] = P(j[13]), r = P.s*.108;
+      const grad = g.createRadialGradient(x-r*.28, y-r*.34, r*.05, x, y, r);
+      grad.addColorStop(0, runner ? '#ffe8ce' : '#fffef4');
+      grad.addColorStop(.66, runner ? '#ff9975' : '#d2e8dc');
+      grad.addColorStop(1, runner ? '#b04c38' : '#8aaf9f');
+      disk(g, [x, y], r, grad, edge, 1.7);
+    });
+  }
+  if (focusPlayer !== 'runner') {
+    body(f.joints, f.bagFoot, f.leadFoot, false);
+    push(f.glove, () => mitt(g, P, f));
+  }
+  if (focusPlayer !== 'fielder') {
+    if (f.runnerJoints) body(f.runnerJoints, f.runnerOther, f.runner, true);
+    else cleat(f.runner, true);
+  }
+  layers.sort((a, b) => a[0]-b[0]).forEach(q => q[1]());
+}
+
+function baseball(g, P, p) {
+  const at = P(p), r = play.live ? play.live.geometry.ballRadius*P.s : Math.max(3.8, .03689*P.s);
+  disk(g, at, r+2, '#17342d52');
+  disk(g, at, r, '#fffef5', '#152d25', 1);
+  for (const side of [-1, 1]) {
+    g.beginPath();
+    g.arc(at[0]+r*1.15*side, at[1], r*.83, (side>0?1:0)*Math.PI-.88, (side>0?1:0)*Math.PI+.88);
+    g.strokeStyle = '#c55b4a';
+    g.lineWidth = Math.max(.8, r*.1);
+    g.stroke();
+  }
+}
+
+function trail(g, P) {
+  const f = frames[index];
+  if (f.held || play.catch != null && f.t >= play.closest) return;
+  const n = .085;
+  for (let k = index; k>0 && f.t-frames[k].t<n; k--) {
+    const alpha = 1-(f.t-frames[k].t)/n;
+    stroke(g, P(frames[k-1].ball), P(frames[k].ball), 'rgba(255,251,211, '+(.57*alpha)+')', Math.max(1, P.s*.024*alpha));
+  }
+}
+
+function indicate(g, P, p, w, h, label, col) {
+  const A = P(p), o = [w*.5, h*.5], v = [A[0]-o[0], A[1]-o[1]];
+  if (A[0]>8 && A[0]<w-8 && A[1]>55 && A[1]<h-34) return false;
+  const q = Math.min((w/2-18)/(Math.abs(v[0]) || .001), (h/2-(v[1]>0?43:69))/(Math.abs(v[1]) || .001));
+  const x = o[0]+v[0]*q, y = o[1]+v[1]*q;
+  g.save();
+  g.translate(x, y);
+  g.rotate(Math.atan2(v[1], v[0]));
+  poly(g, [[7, 0], [-4, -5], [-4, 5]], col);
+  g.restore();
+  g.font = '600 11px system-ui,sans-serif';
+  const width = g.measureText(label).width+9, left = v[0]>0?x-7-width:x+7;
+  g.fillStyle = '#082e27de';
+  g.fillRect(left, y-9, width, 18);
+  text(g, [left+4, y], label, col);
+  return true;
+}
+
+function pocketView(f) {
+  // Look directly into the opening so a tilted rim still shows the
+  // measured gap at crossing, independent of the main camera.
+  const {g, w, h} = context('pocket'), cam = gloveAxes(f);
+  const zoom = Math.min(h/.40, w/.7);
+  const p = makeProjection(cam, zoom, w/2-zoom*dot(f.glove, cam.u), h/2+zoom*dot(f.glove, cam.v));
+  g.fillStyle = '#193f36';
+  g.fillRect(0, 0, w, h);
+  for (let x = w/2%24; x <= w; x += 24) stroke(g, [x, 0], [x, h], '#f8ffe80d', 1);
+  for (let y = h/2%24; y <= h; y += 24) stroke(g, [0, y], [w, y], '#f8ffe80d', 1);
+  bone(g, p, f.joints[10], f.joints[11], .042, '#88cbb7');
+  mitt(g, p, f, true);
+  if (Math.abs(faceDepth(f)) < 1e-5) {
+    if (!f.held) {
+      g.setLineDash([3, 3]);
+      stroke(g, p(f.glove), p(f.ball), '#e9fff599', 1);
+      g.setLineDash([]);
+    }
+    baseball(g, p, f.ball);
+  }
+  const gap = dist(f.glove, f.ball);
+  const label = gap >= 1?gap.toFixed(2)+' m':(100*gap).toFixed(1)+' cm';
+  const plate = 'Ball to pocket · '+label;
+  g.font = '600 11px system-ui,sans-serif';
+  const width = g.measureText(plate).width;
+  g.fillStyle = '#0b2e27dd';
+  g.fillRect(3, 3, width+11, 19);
+  text(g, [8, 12.5], plate, '#f8ffef');
+  if (f.gloveNormal && w > width + 85) text(g, [w-8, 12.5], 'Face-on', '#ffe098', 'right');
+}
+
+// Only Rust marks a collision. Briefly highlight its recorded location
+// during playback since a single sample can pass between display frames.
+function markContact(g, P, f, mode) {
+  const ball = mode === 'ball', tag = mode === 'tag', inset = mode === 'inset';
+  const time = tag ? play.tag : ball ? play.ballContact : play.runnerContact;
+  if (time == null) return;
+  const age = f.t - time;
+  if (age < 0 || age >= .16) return;
+  // Keep the marker fixed at the recorded point, even as the glove
+  // or either player moves away.
+  const sample = frames[nearest(frames, time)];
+  const at = tag ? play.tagPoint : ball ? sample.ball : play.runnerContactPoint ?? sample.runner;
+  const center = P(at), radius = Math.max(inset ? 8 : 16, .10*P.s) + age*50;
+  g.save();
+  g.globalAlpha = 1 - age/.16;
+  disk(g, center, radius, '#ff805327', '#551c0c', 4);
+  disk(g, center, radius, 'transparent', tag ? C.amber : ball ? C.white : '#ffab83', 2);
+  if (tag || (!ball && play.runnerContactPoint)) disk(g, center, 3, '#fffcde', '#7c270b', 1.5);
+  if (mode === 'players' && play.contactNormal) {
+    // The recorded normal points from fielder to runner. These are
+    // directions only. The sidebar gives the estimated impulse magnitude.
+    for (const [sign, color] of [[-1, C.mint], [1, C.coral]]) {
+      const tip = P(add(at, play.contactNormal, sign));
+      const dx = tip[0] - center[0], dy = tip[1] - center[1];
+      if (Math.hypot(dx, dy) < 1) continue;
+      g.save();
+      g.translate(...center);
+      g.rotate(Math.atan2(dy, dx));
+      arrow(g, 5, Math.max(34, P.s * .32), color);
+      g.restore();
+    }
+  }
+  // Keep each ring, but caption only the newest contact. Glove and
+  // ball evidence take priority over a simultaneous body collision.
+  const latest = Math.max(...[play.tag, play.ballContact, play.runnerContact].filter(t => t != null && t <= f.t));
+  if (!inset && time === latest && (tag || time !== play.tag) && (ball || time !== play.ballContact)) {
+    const height = tag || ball || play.runnerContactPoint ? ' · ' + Math.round(at[2]*100) + ' cm high' : '';
+    const kind = tag ? 'Glove touches runner' : ball ? 'Ball hits ' + (play.ballPart?.toLowerCase() ?? 'runner') :
+      play.contactKind ?? (f.runnerJoints ? 'Contact' : 'Shoe contact');
+    const label = kind + ' · ' + seconds(time) + height;
+    g.font = '600 11px system-ui,sans-serif';
+    const width = g.measureText(label).width;
+    g.fillStyle = tag ? '#ffedc5' : '#ffe0cc';
+    g.beginPath();
+    g.roundRect(16, 60, width+18, 24, 7);
+    g.fill();
+    text(g, [25, 72], label, '#742d14');
+  }
+  g.restore();
+}
+
+function bagView(f) {
+  const {g, w, h} = context('bag'), p = bagFit;
+  ground(g, w, h, p, true);
+  base(g, p);
+  shoe(g, p, f.leadFoot);
+  shoe(g, p, f.bagFoot);
+  if (f.runnerOther) shoe(g, p, f.runnerOther, true);
+  shoe(g, p, f.runner, true);
+  markContact(g, p, f, 'inset');
+  const dt = (play.runner-f.t)*1000;
+  const wait = dt >= 1000?(dt/1000).toFixed(2)+' s':(dt<1?'<1':dt.toFixed(0))+' ms';
+  const hit = f.t === play.runnerContact;
+  g.fillStyle = hit ? '#6f2817' : '#0b2e27e8';
+  g.fillRect(0, 0, w, 20);
+  disk(g, [10, 10], 3.5, C.coral);
+  const touch = f.runnerJoints ? 'Players touch' : 'Shoes touch';
+  text(g, [19, 10.5], play.runner == null ? 'No runner touch recorded' : hit ? touch : dt>0?'Runner in '+wait:'Runner touched first', '#fff5ed');
+  const delay = play.runner - (play.nominalRunner ?? play.runner);
+  if (play.runnerContact != null && f.t >= play.runnerContact && delay > 0 && w >= (hit ? 180 : 225)) {
+    const note = (delay < .001 ? '<1' : Math.round(delay * 1000)) + ' ms delay';
+    text(g, [w-8, 10.5], note, '#ffceb5', 'right');
+  } else if (w >= 205) text(g, [w-8, 10.5], 'Above', '#ddebe2', 'right');
+}
+
+function balanceOverlay(g, P, com) {
+  // The blue line is a vertical projection. Rust supplies both foot
+  // support and the estimated weight on each foot.
+  const center = P(com);
+  const floor = P([com[0], com[1], 0]);
+  g.save();
+  g.setLineDash([4, 4]);
+  stroke(g, center, floor, '#a4e4ff', 1.6);
+  g.setLineDash([]);
+  disk(g, floor, 6, '#0c393c66', C.center, 1.5);
+  disk(g, center, 6, C.center, '#13323a', 2);
+  disk(g, center, 2, '#183f50');
+  g.restore();
+}
+
+function paint() {
+  const f = frames[index], {g, w, h} = context('scene'), P = sceneProjection(f, w);
+  if (!w || !h) return;
+  ground(g, w, h, P, false);
+  base(g, P);
+  player(g, P, f);
+  markContact(g, P, f, 'players');
+  markContact(g, P, f, 'ball');
+  if (f.com && $('project').checked) {
+    if (focusPlayer !== 'runner') balanceOverlay(g, P, f.com);
+    if (f.runnerCom && focusPlayer !== 'fielder') balanceOverlay(g, P, f.runnerCom);
+  }
+  if (focusPlayer === 'runner') {
+    indicate(g, P, zero, w, h, 'First', C.white);
+  }
+  if (focusPlayer !== 'runner' || play.ballContact != null || (play.swipe != null && f.t >= play.swipe)) {
+    trail(g, P);
+    const off = indicate(g, P, f.ball, w, h, 'Ball', C.white);
+    if (!off) baseball(g, P, f.ball);
+    if (focusPlayer === 'both' && Math.abs(f.t - play.runner) < .5) {
+      indicate(g, P, f.runnerCom ?? f.runner, w, h, 'Runner', C.coral);
+    }
+  }
+  markContact(g, P, f, 'tag');
+  pocketView(f);
+  bagView(f);
+}
+
+// All transport controls seek to a recorded sample. The slider is a sample
+// index because the extractor adds exact event times between regular frames.
+function update() {
+  const f = frames[index];
+  $('frame').value = index;
+  $('elapsed').textContent = seconds(f.t);
+  $('frame').setAttribute('aria-valuetext', seconds(f.t) + (play.live ? ' on pitch clock' : ' after release'));
+  const closing = play.catch != null && f.t >= play.closest;
+  const rim = play.contact === 'Rim' && f.t === play.closest;
+  const deflected = play.ballContact != null && f.t >= play.ballContact;
+  $('held').textContent = f.held ? 'Control' : closing ? 'Closing' : rim ? 'Rim' :
+    deflected ? 'Ball hit runner' : 'Free ball';
+  if (play.live) $('held').textContent = f.inPocket ? (f.held ? 'Control' : 'Closing') :
+    play.live.recovery && f.t >= play.live.recovery[0] ? 'Approximate pickup' : (f.held ? 'Held' : 'Free ball');
+  $('held').dataset.yes = f.held;
+  const gap = play.footGap != null && f.t === play.catch ? play.footGap * 100 : null;
+  $('foot').textContent = f.onBag ? 'On bag' : gap == null ? 'Off bag' :
+    (gap < .1 ? '<0.1' : gap.toFixed(1)) + ' cm off bag';
+  if (play.live && !f.onBag) $('foot').textContent = (f.gap * 1000).toFixed(3) + ' mm clear';
+  $('foot').dataset.yes = f.onBag;
+  const plant = on => on ? 'planted' : 'lifted';
+  if (f.com) {
+    const share = Math.round(100 * f.leadLoad);
+    $('phase').textContent = f.phase;
+    $('leadBar').style.width = share + '%';
+    const rear = play.hand === 'Right' ? 'Right ' : 'Left ';
+    const lead = play.hand === 'Right' ? 'Left ' : 'Right ';
+    $('rearLoad').textContent = (play.live ? rear : 'Rear ') + (play.live ? Math.round(f.rearLoad*100) : 100 - share) + '% · ' + plant(f.rearPlanted);
+    $('leadLoad').textContent = (play.live ? lead : 'Lead ') + share + '% · ' + plant(f.leadPlanted);
+  }
+  if (f.runnerJoints) {
+    const lean = degrees => degrees == null || degrees < .05 ? '' : degrees.toFixed(1) + '° lean';
+    $('runnerPhase').textContent = f.runnerPhase;
+    $('leftSupport').textContent = 'Left ' + plant(f.runnerLeftPlanted);
+    $('rightSupport').textContent = 'Right ' + plant(f.runnerRightPlanted);
+    $('leftBar').dataset.down = f.runnerLeftPlanted;
+    $('rightBar').dataset.down = f.runnerRightPlanted;
+    $('runnerLean').textContent = lean(f.runnerLean);
+    $('fielderLean').textContent = lean(f.fielderLean);
+  }
+  $('gravityKey').hidden = !!f.runnerJoints || !f.com || !$('project').checked;
+  $('back').disabled = index === 0;
+  $('forward').disabled = index === frames.length - 1;
+  for (const e of events) {
+    const selected = e.first <= index && index <= e.idx;
+    if (e.button.getAttribute('aria-current') === String(selected)) continue;
+    e.button.setAttribute('aria-current', selected);
+    // Keep new contacts and recovery jumps visible within a long play.
+    if (selected) {
+      const list = $('jump'), y = e.button.offsetTop - list.offsetTop;
+      if (y < list.scrollTop || y + e.button.offsetHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = y - (list.clientHeight - e.button.offsetHeight) / 2;
+      }
+    }
+  }
+  paint();
+}
+
+// No drawing or seeking code consults the call.
+function explain() {
+  const missing = play.live ? play.live.call == null : play.out == null;
+  const collision = firstImpact(play) != null;
+  const comparison = compareCalls(play, hidden);
+  $('comparison').hidden = !comparison;
+  $('comparisonRows').replaceChildren();
+  $('difference').textContent = comparison?.explanation ?? '';
+  if (comparison) {
+    for (const [label, game, model] of comparison.rows) {
+      const row = $('comparisonRows').insertRow();
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = label;
+      row.append(heading);
+      row.insertCell().textContent = game;
+      row.insertCell().textContent = model;
+    }
+  }
+  $('collisionNote').hidden = !collision;
+  $('reveal').hidden = missing;
+  const title = collision && !play.comparison ? 'Result' : 'Call';
+  $('reveal').textContent = (hidden ? 'Show ' : 'Hide ') + title.toLowerCase();
+  $('ruling').dataset.hidden = hidden || missing;
+  const byTag = play.tag != null && (play.force == null || play.tag < play.force);
+  $('ruling').textContent = missing ? title + ' unavailable' : hidden ? title + ' hidden' :
+    comparison?.title ?? (play.out ? 'Out' : 'Safe') + (collision ? ' on timing' : byTag && play.out ? ' by tag' : ' at first');
+  $('desc').hidden = !!comparison;
+  if (play.live) {
+    if (!hidden && !missing) $('ruling').textContent = play.live.call;
+    $('desc').textContent = 'Check control, the held shoe or tag and the runner’s touch. Later pickups and transfers use estimates.';
+    return;
+  }
+  if (comparison) return;
+  if (hidden || missing) {
+    $('desc').textContent = play.intercept || play.swipe != null ?
+      'Can the fielder secure the ball and tag the runner or beat him back to first?' :
+      'Does the fielder have control and touch first before the runner arrives?';
+  } else if (play.ballContact != null) {
+    const part = play.ballPart ? '’s ' + play.ballPart.toLowerCase() : '';
+    $('desc').textContent = 'The throw deflects off the runner' + part +
+      ' at ' + seconds(play.ballContact) + '. The fielder never gains control.';
+  } else if (byTag || play.force != null) {
+    const delta = play.runner - (byTag ? play.tag : play.force);
+    const gap = Math.abs(delta) * 1000;
+    const amount = (gap < 1 ? 'less than 1' : gap.toFixed(0)) + ' ms';
+    if (byTag) $('desc').textContent = 'The glove touches the runner with the ball secure ' +
+      amount + ' before he reaches first.';
+    else if (gap === 0) $('desc').textContent = 'Both reach first at the same time.';
+    else if (play.force > play.catch) {
+      $('desc').textContent = 'The fielder caught the ball off the bag and touched first ' +
+        amount + (delta > 0 ? ' before the runner.' : ' after the runner.');
+    } else {
+      $('desc').textContent = 'The fielder secured the ball on first ' +
+        amount + (delta > 0 ? ' before the runner arrived.' : ' after the runner arrived.');
+    }
+  } else if (play.catch == null) {
+    $('desc').textContent = play.contact === 'Rim' ?
+      'The throw deflects off the rim. The receiver never gains control.' :
+      'The throw gets past the glove. The receiver never gains control.';
+  } else if (play.swipe != null) {
+    $('desc').textContent = 'The fielder secures the throw off the bag. The runner reaches first without a tag.';
+  } else {
+    $('desc').textContent = 'The fielder secures the throw away from first. No touch with control is recorded.';
+  }
+}
+
+function jumps() {
+  const controls = $('jump'), ticks = $('ticks');
+  controls.replaceChildren();
+  ticks.replaceChildren();
+  events = moments(play);
+  for (const e of events) {
+    const b = document.createElement('button'), tag = document.createElement('time');
+    tag.textContent = seconds(e.t);
+    // The title preserves each reported event name at a shared instant.
+    b.title = [...e.labels].join(' + ');
+    const samePlant = e.labels.has('Foot back on first') && e.labels.has('Rear foot plants');
+    const caption = samePlant && e.labels.size === 2 ? 'Rear foot back on first' : b.title;
+    b.append(document.createTextNode(caption), tag);
+    b.onclick = () => seek(e.idx);
+    controls.append(b);
+    e.button = b;
+    const tick = document.createElement('i');
+    if (e.t === play.tag) b.className = tick.className = 'touch';
+    else if (e.t === play.runnerContact || e.t === play.ballContact) b.className = tick.className = 'impact';
+    tick.style.left = e.idx * 100 / (frames.length - 1) + '%';
+    ticks.append(tick);
+  }
+  const selected = events.find(e => e.first <= index && index <= e.idx);
+  controls.scrollTop = 0;
+  if (selected) {
+    const first = events[Math.max(0, events.indexOf(selected) - 2)];
+    controls.scrollTop = first.button.offsetTop - controls.offsetTop;
+  }
+}
+
+function playState(next) {
+  run = next;
+  cancelAnimationFrame(raf);
+  if (next) {
+    clock = performance.now();
+    baseTime = frames[index].t;
+    raf = requestAnimationFrame(advance);
+  }
+  $('playIcon').setAttribute('d', run ? 'M3 2H7V14H3ZM9 2H13V14H9Z' : 'M4 1L15 8L4 15Z');
+  $('playText').textContent = run ? 'Pause' : preview || index === frames.length - 1 ? 'Play throw' : 'Play';
+}
+
+function seek(i) {
+  index = clamp(i, 0, frames.length - 1);
+  preview = false;
+  playState(false);
+  update();
+}
+
+function advance(now) {
+  if (!run) return;
+  const t = baseTime + (now - clock) * .001 * Number($('speed').value);
+  const i = nearest(frames, t);
+  if (i !== index) {
+    index = i;
+    update();
+  }
+  const next = $('case').selectedIndex + 1;
+  if (t < frames.at(-1).t) raf = requestAnimationFrame(advance);
+  else if ($('sequence').checked && next < plays.length) choose(next, true);
+  else playState(false);
+}
+
+function toggle() {
+  if (!run && (preview || index === frames.length - 1)) seek(0);
+  playState(!run);
+}
+
+function redraw() {
+  if (!play) return;
+  frameField();
+  paint();
+}
+
+function focusOn(player) {
+  focusPlayer = player;
+  document.querySelectorAll('[data-focus]').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.focus === player ? 'true' : 'false');
+  });
+  angle(!manualView && player === 'runner' ? 'angle' : view);
+}
+
+function angle(type) {
+  view = type;
+  const dir = play.hand === 'Left' ? 1 : -1;
+  const pair = frames[0].runnerJoints && focusPlayer === 'both';
+  document.querySelector('[data-view="angle"]').textContent = pair ? 'At first' :
+    focusPlayer === 'runner' ? 'Stride' : 'Three-quarter';
+  if (type === 'angle') {
+    az = -Math.PI / 2 + dir * .55;
+    el = .36;
+    // Look across the two centers of mass at the instant they meet.
+    // This separates the upper bodies even with overlapping cleats.
+    if (focusPlayer === 'runner') az = Math.PI / 4;
+    if (pair) {
+      const at = frames[nearest(frames, firstImpact(play) ?? play.tag ?? play.swipe ?? play.runner ?? play.closest)];
+      const delta = add(at.runnerCom, at.com, -1);
+      az = Math.atan2(delta[1], delta[0]);
+    }
+  }
+  if (type === 'side') { az = 0; el = .33; }
+  if (type === 'front') { az = -Math.PI / 2; el = .14; }
+  if (type === 'top') { az = -Math.PI * .25; el = Math.PI * .5; }
+  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view ? 'true' : 'false'));
+  redraw();
+}
+
+function choose(i, through = false) {
+  i = (i + plays.length) % plays.length;
+  $('case').selectedIndex = i;
+  play = plays[i];
+  const game = play.comparison;
+  if (game || play.live) hidden = true;
+  const bag = play.live?.geometry.bag;
+  corners = bag ? box([0,0,bag.height], bag.axis, [-bag.axis[1],bag.axis[0],0],bag.side,bag.side) :
+    box([0,0,topZ],along,across,2*half,2*half);
+  $('counter').textContent = (game ? 'Throw ' : 'Play ') + (i + 1) + ' of ' + plays.length;
+  $('checkTitle').textContent = play.live ? 'Live race at first' : game ? 'Game throw · Estimated motion' : 'Contact check';
+  $('origin').hidden = !game;
+  $('origin').textContent = game ?
+    'Seed ' + game.seed + ' · Play ' + game.play + ' · ' + game.half + ' ' + game.inning +
+    ' · ' + game.thrower + ' release at ' + seconds(game.release) +
+    '. The model assumes a set fielder and estimates the runner’s sprint.' : '';
+  // Keep the two records together, with Show call visible above the jump list.
+  (game || play.live ? $('origin') : $('jump').parentElement).after($('race'));
+  frames = play.frames;
+  $('clockOrigin').textContent = play.live ? 'Pitch clock' : 'Time from release';
+  $('frame').max = frames.length - 1;
+  preview = !through;
+  // Game comparisons start at the receiving attempt even if the two
+  // players collide later while a missed throw is already loose.
+  const opening = game || play.live ? play.closest : firstImpact(play) ?? play.catch ?? play.closest;
+  index = through ? 0 : nearest(frames, opening);
+  const hasBalance = !!frames[0].com, hasRunner = !!frames[0].runnerJoints;
+  $('focus').hidden = $('runnerBalance').hidden = $('fielderName').hidden = $('twoNote').hidden = !hasRunner;
+  $('rotate').hidden = hasRunner;
+  $('balance').classList.toggle('both', hasRunner);
+  if (play.live) $('twoNote').hidden = true;
+  $('runnerKey').textContent = hasRunner ? 'Runner' : 'Runner’s shoe';
+  $('projectText').textContent = hasRunner ? 'Centers of mass' : 'Show center of mass';
+  $(hasRunner ? 'cameraTools' : 'fielderStatus').append($('projectLabel'));
+  $('fielderLean').textContent = '';
+  if (!hasRunner && focusPlayer !== 'both') focusOn('both');
+  $('faceNote').hidden = !frames[0].gloveNormal;
+  $('ballNote').textContent = play.ballContact == null ? 'At the glove plane, judge the ball by its center.' :
+    'The white ring marks the ball’s center when it hits the runner.';
+  if (play.live) $('ballNote').textContent = 'Time is measured on the pitch clock. The first baseman is green and the runner is red.';
+  if (play.swipe != null) $('ballNote').textContent += ' A gold ring marks contact between the glove and runner.';
+  $('balance').hidden = $('weightNote').hidden = !hasBalance;
+  $('length').textContent = '/ ' + seconds(frames.at(-1).t);
+  const measured = (value, places) => game ? Number(value.toFixed(places)) : value;
+  const details = [
+    (hasRunner ? 'Fielder ' : '') + play.height.toFixed(2) + ' m' +
+      (play.fielderMass ? ', ' + measured(play.fielderMass, 1) + ' kg' : ''),
+    'Throws ' + play.hand.toLowerCase(),
+    ...throwDetails(play)
+  ];
+  const assessment = {
+    SafeReach: 'Can reach safely on first',
+    RunnerInWay: 'A stretch would block the runner',
+    BeyondReach: 'Throw looks out of reach on first',
+    LatePlant: 'Catch first, then touch the bag',
+    Drill: 'Comparison with the safety read disabled'
+  };
+  if (play.intercept) details.unshift('Steps down the line to cut off the throw');
+  else if (play.read === 'BeyondReach' || play.read === 'RunnerInWay') details.unshift('Steps off for the throw');
+  if (Object.hasOwn(assessment, play.read)) details.unshift(assessment[play.read]);
+  if (play.armScale != null && play.armScale !== 1) {
+    details.push('Arms ' + Number((100 * Math.abs(play.armScale - 1)).toFixed(1)) + '% ' +
+      (play.armScale > 1 ? 'longer' : 'shorter'));
+  }
+  if (play.error && !game?.firstLook) details.push(Math.round(Math.abs(play.error) * 100) + ' cm read error');
+  if (play.gloveAngle) details.push(Number(play.gloveAngle.toFixed(1)) + '° glove error');
+  if (play.aLat != null) details.push('Lateral acceleration ' + Number(play.aLat.toFixed(2)) + ' m/s²');
+  if (play.runnerHeight) details.push('Runner ' + play.runnerHeight.toFixed(2) + ' m' +
+    (play.runnerMass ? ', ' + measured(play.runnerMass, 1) + ' kg' : ''));
+  if (play.runnerSpeed != null) details.push(measured(play.runnerSpeed, 2) + ' m/s run');
+  if (play.runnerLane != null) details.push(Math.round(play.runnerLane*100) + ' cm toward foul ground');
+  if (play.impulse != null) {
+    const part = play.contactKind ? ' (' + play.contactKind.toLowerCase() + ')' : '';
+    details.push('Players touch' + part, 'Estimated impulse ' + play.impulse.toFixed(1) + ' N·s');
+  }
+  if (!hasBalance) details.push('Weight transfer was not recorded');
+  $('summary').textContent = details.join(' · ');
+  jumps();
+  explain();
+  const initialView = focusPlayer === 'runner' ? 'angle' : play.runnerContact != null && !hasRunner ? 'top' :
+    play.wide === 0 && frames[0].gloveNormal ? 'side' : 'angle';
+  angle(manualView ? view : initialView);
+  playState(through);
+  update();
+}
+
+// A failed import leaves the current recording intact. Never interpret user
+// labels or filenames as markup, even for recordings embedded in the page.
+const original = $('recording').textContent.trim();
+let request = 0;
+async function load(file) {
+  const ticket = ++request;
+  try {
+    const data = file ? await file.text() : original;
+    if (ticket !== request) return;
+    const recording = readRecording(data);
+    plays = recording.plays;
+    const source = [file?.name, recording.title].filter(Boolean).join(' · ') || 'First-base recording';
+    $('source').textContent = $('source').title = source;
+    $('error').hidden = $('empty').hidden = true;
+    $('viewer').hidden = $('notes').hidden = $('picker').hidden = false;
+    $('restore').hidden = !original || !file;
+    $('case').replaceChildren();
+    const options = document.createDocumentFragment();
+    plays.forEach((p, i) => options.append(new Option((i + 1) + ' · ' + p.label, String(i))));
+    $('case').append(options);
+    $('sequence').disabled = $('prevCase').disabled = $('nextCase').disabled = plays.length < 2;
+    $('sequence').checked = false;
+    hidden = true;
+    choose(0);
+  } catch (error) {
+    if (ticket === request) {
+      $('error').textContent = error.message;
+      $('error').hidden = false;
+    }
+  }
+}
+
+$('open').onclick = () => $('file').click();
+$('file').onchange = e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) load(file);
+};
+$('restore').onclick = () => load();
+window.addEventListener('dragover', e => {
+  e.preventDefault();
+  $('drop').hidden = false;
+});
+window.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) $('drop').hidden = true;
+});
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  $('drop').hidden = true;
+  if (e.dataTransfer.files.length === 1) load(e.dataTransfer.files[0]);
+  else {
+    $('error').textContent = 'Drop one JSON recording at a time.';
+    $('error').hidden = false;
+  }
+});
+
+$('case').onchange = e => choose(e.target.selectedIndex);
+$('prevCase').onclick = () => choose($('case').selectedIndex - 1);
+$('nextCase').onclick = () => choose($('case').selectedIndex + 1);
+$('reveal').onclick = () => { hidden = !hidden; explain(); };
+$('project').onchange = update;
+$('frame').oninput = e => seek(+e.target.value);
+$('back').onclick = () => seek(index - 1);
+$('forward').onclick = () => seek(index + 1);
+$('restart').onclick = () => { seek(0); playState(true); };
+$('play').onclick = toggle;
+$('speed').onchange = () => { if (run) playState(true); };
+document.querySelectorAll('[data-focus]').forEach(b => b.onclick = () => focusOn(b.dataset.focus));
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => {
+  manualView = true;
+  angle(b.dataset.view);
+});
+document.addEventListener('keydown', e => {
+  if (!play || e.target.matches('select,input') || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    seek(index + (e.key === 'ArrowLeft' ? -1 : 1));
+  }
+  if (e.code === 'Space' && !e.target.matches('button')) {
+    e.preventDefault();
+    toggle();
+  }
+});
+$('scene').onpointerdown = e => {
+  drag = [e.clientX, e.clientY, az, el];
+  $('scene').setPointerCapture(e.pointerId);
+};
+$('scene').onpointermove = e => {
+  if (!drag) return;
+  manualView = true;
+  az = drag[2] - (e.clientX - drag[0]) * .009;
+  el = clamp(drag[3] + (e.clientY - drag[1]) * .008, .08, Math.PI * .5);
+  angle('free');
+};
+$('scene').onlostpointercapture = () => { drag = null; };
+window.addEventListener('resize', redraw);
+new ResizeObserver(redraw).observe($('scene').parentElement);
+if (original) load();
+</script>
+</body>
+</html>

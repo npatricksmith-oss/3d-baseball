@@ -1,22 +1,25 @@
 # 3D Baseball design guides
 
-## Change of direction — simulate the players, then score the play
+Start with the [owner's decision on physical play](../PLAN.md#0-purpose). The [architecture](../PLAN.md#2-architecture) separates what runs today from what the player model still needs to do. The [roadmap](../PLAN.md#14-roadmap) shows how to verify the change on a throw to first.
 
-**Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
+## Follow one play
 
-**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
-
-## How to read these documents
-
-Start with [the owner’s decision in the master plan](../PLAN.md#0-purpose). It applies to watched games, background games and replays. Older specifications describe parts of the game at different stages of development. Where they conflict with this direction, the decision governs.
-
-| Question | Where to look |
+| Question | Guide |
 | --- | --- |
-| What does each player see, decide and try to do? | [Player decisions and skills](agent-models.md) |
-| How does each player move his body, bat and glove? | [Player movement](player-visuals.md) and [throwing](baseball-throw.md) |
-| Where does the ball go after release, contact or a bounce? | [World physics](physics-spec.md) |
-| What call follows from the actual sequence of touches and possession? | [Baseball rules](rules-spec.md) |
-| What does the game record and what does the viewer show? | [Data formats](data-formats.md) and [Three.js viewer](../threejs/README.md) |
+| What does the player see, decide and try? | [Decisions and skills](agent-models.md) |
+| How should his body move the bat, glove or ball? | [Rust player model](../PLAN.md#0-purpose) · [Throwing mechanics](baseball-throw.md) |
+| How does a wide throw pull a foot off first? | [Rust first-base experiment](first-base.md) · [Play inspector](play-inspector.md) |
+| What do we know about reach, joint limits and strength? | [Body research and source limitations](research/body/README.md) |
+| How does the ball travel, collide or bounce? | [World physics](physics-spec.md) |
+| When does control of the ball or a base touch count? | [Rules](rules-spec.md#55-tags-and-touching-bases) |
+| What information survives the play? | [Recordings](data-formats.md#53-tracks) · [Statistics](stats-engine-spec.md) |
+| How does the viewer show it? | [Playback](threejs-spec.md) · [Visual skeleton and equipment](player-visuals.md) · [Replay limitations](../threejs/README.md#replay-boundaries) |
+
+## Work on the game
+
+- **Play and manage** — [Launcher](threejs-launcher.md), [league and front office](league-spec.md), [game controls](../threejs/README.md).
+- **Check a change** — [Contributor workflow](../AGENTS.md), [Rust checks](rust-testing.md), [calibration](calibration-targets.md), [performance and game comparisons](metrics-ledger.md).
+- **Find current work** — [GitHub Issues](https://github.com/npatricksmith-oss/3d-baseball/issues) tracks priorities and open decisions. Dated studies and the original milestones explain earlier versions. Unreal work is paused.
 
 ## A test for any proposed design
 

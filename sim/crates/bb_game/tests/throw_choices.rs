@@ -166,6 +166,7 @@ fn replay_with(text: &str, params: bb_agents::throwing::ChoiceParams) -> (LiveOu
         runners,
         fielders: core::array::from_fn(|i| ((1 - side) as u16) << 8 | 0x80 | (i as u16 + 1)),
         fattrs,
+        bodies: Default::default(),
         batter_box: vec3(&v["batter_box"]),
         bats: if v["bats"] == "R" { Hand::Right } else { Hand::Left },
         pitch_x: v["pitch_x"].as_f64(),

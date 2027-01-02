@@ -3192,3 +3192,34 @@ body:has(#manager-panel:not([hidden])) #tracking {
 .settings-status:empty {
   display: none;
 }
+
+#first-review {
+  grid-area: 2 / 1;
+  place-self: start;
+  z-index: 5;
+  margin: 10px;
+  padding: 10px 12px;
+  background: #091a29ef;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  max-width: min(370px, calc(100vw - 20px));
+  max-height: 85%;
+  overflow: auto;
+}
+#first-review .row { margin-bottom: 6px; flex-wrap: wrap; }
+#first-close { margin-left: auto; }
+#first-review select { flex: 1; min-width: 0; }
+#first-review table { font-size: 12px; width: 100%; text-align: right; }
+#first-review :is(th, td):first-child { text-align: left; }
+#first-review summary, #first-clock { color: var(--link); }
+#first-review .mismatch { color: var(--warning); font-weight: bold; }
+#first-evidence { color: var(--soft); }
+#first-races { max-width: 200px; color: var(--gold); }
+body:has(#first-review:not([hidden])) #scoreboard,
+.first-blind :is(#reel, #phase, #play-detail, #game-info, #cues, #line-score, #tracking, #change-banner) {
+  visibility: hidden !important;
+}
+
+.first-blind #plays { display: none; }

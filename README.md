@@ -1,19 +1,24 @@
 # 3D Baseball
 
-## Change of direction — simulate the players, then score the play
-
 **Put players with different bodies, skills and judgment on a 3D field and watch them play baseball.**
 
-**What happens on the field determines the outcome.** Never pick a result and work backward to make the players act it out.
+You manage the club. The players read the play and decide how to act. The same Rust simulation runs whether you watch in Three.js or skip ahead through a league day.
 
-Every player occupies space on the same field as the ball, the bases, the ground, the walls and the other players. Each player reads the play, makes a decision and moves within the limits of his own body.
+## What decides the play?
 
-- **Pitch.** The pitcher drives off the rubber and turns his body. The ball leaves his hand where and when he lets go. Its speed, direction and spin at release shape its flight.
-- **Swing.** The batter decides whether to swing. His hands carry the bat. Contact depends on where the bat and ball are at the same instant.
-- **Field.** The fielder reads the flight, runs, plants and reaches. His glove goes where his hand goes. If the ball passes beyond his reach, it keeps going.
+A throw pulls the first baseman toward right field. Can he secure the ball while keeping a foot on first? If he has to step off, can he get back or tag the runner in time?
 
-**The throw to first is wide.** Can he keep a foot on first and still catch it? His reach, footwork and timing decide. If he steps off to secure the ball, he still has to touch the base or tag the batter-runner in time for the out. Stretching his arm to preserve an out would erase the play we want to see.
+**Today**, Rust simulates the throw, the race and the call. It estimates how far the fielder can stretch and uses his distance from the bag to credit a touch. Three.js draws his feet and glove from the recording. The cleat you see can disagree with the call.
 
-This is the design goal for the simulation and the viewer. Some existing systems still approximate these movements. The [owner’s decision in the master plan](PLAN.md#0-purpose) takes precedence wherever older designs conflict.
+**The goal** is for Rust to move that player's skeleton, with fixed bone lengths and limited joints. To get the out at the bag he must control the ball and touch first before the runner arrives. If he misses the throw, the ball stays live. The call should make sense even with the screen off.
 
-[Read the design guides](docs/README.md) · [Run the Three.js viewer](threejs/README.md#run-the-viewer) · [Contributor instructions](AGENTS.md)
+[What Rust simulates today](PLAN.md#2-architecture) · [Watch the footwork in the play inspector](docs/play-inspector.md) · [Run the Rust skeleton test](docs/first-base.md) · [Owner decisions](PLAN.md#1-decision-log)
+
+## Start here
+
+| I want to… | Where to start |
+| --- | --- |
+| Watch a game or manage a club | [Three.js launcher](docs/threejs-launcher.md) · [Try a scheduled game](docs/threejs-launcher.md#try-a-scheduled-game) |
+| Run the viewer from source | [Viewer setup and controls](threejs/README.md#run-the-viewer) |
+| Run a game without graphics | From `sim/`, run `cargo run --locked -p bb_cli --no-default-features -- game --seed 1` |
+| Understand or change the game | [Design guides](docs/README.md) · [Contributor instructions](AGENTS.md) · [Open work](https://github.com/npatricksmith-oss/3d-baseball/issues) |

@@ -1,3 +1,4 @@
+import { evidence, physicalAt } from './physical-play.js'
 import { betweenPitches } from './between-pitches.js'
 import { atEase } from './at-ease.js'
 import { leaveRoom, roomFound, useRoom } from './bag-room.js'
@@ -76,12 +77,17 @@ export function stagedPlay(recorded, park, next = null, plays = null) {
     recorded, plays, base: park.base,
     bodyAt: (actor, at) => momentAt(thrown, at, review(thrown), park).poseOf(actor),
   })
+  // Legacy duration is float32. Preserve the full pitch clock if the
+  // final contact falls just beyond that rounded end of play.
+  const last = evidence(recorded)?.frames.at(-1).t
+  if (last > staged.duration) return { ...staged, duration: last, source: recorded }
   // The bench is looked up by the play as it was recorded.
   return staged === recorded ? recorded : { ...staged, source: recorded }
 }
 
 // `info` is review(play). `changing` is true while the teams change sides.
 export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }, park, changing = false, running = false, withMask = true) {
+  const physical = !changing && physicalAt(play, t)
   const playTime = Math.min(t, play.duration)
   // The catcher holds the pitch for a moment after a short recording ends.
   const mittTime = changing ? play.duration : t
@@ -120,13 +126,13 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   // throw back from the base after a steal.
   const back = changing ? null
     : play.toss ? tossAt(play, playTime, park.base, park) : returnAt(play, playTime, park.base, park)
-  const ball = back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
+  const ball = physical?.ball ?? back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
     ? hbpBallAt(hbpBall, playTime)
     : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
   const fieldingHold = fielding?.ball ? { actor: fielding.actor, glove: fielding.inMitt } : null
   const possession = back?.ball ? back.possession : dead ? null : fieldingHold
   const belowLip = ball === dead && dead && belowDugoutLip(play.dropIntoPit, dead, playTime)
-  const ballVisible = !changing && !belowLip && playTime >= play.ball[0][0] &&
+  const ballVisible = !!physical || !changing && !belowLip && playTime >= play.ball[0][0] &&
     (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
   // A runner returning to a base can outlast a stationary hitter's bat track.
   // A hitter who held up his swing is still bringing the bat back.
@@ -165,5 +171,5 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === mound?.actor) return playerPose(mound.play, actor, clock, contact, mound.events, park.base)
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
-  return { ball, ballVisible, possession, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
+  return { physical, ball, ballVisible, possession: physical ? null : possession, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

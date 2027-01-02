@@ -1,8 +1,8 @@
 # Agent Models Specification
 
-**Last updated:** 2026-12-15
-**Status:** Draft v1. Gates milestone M3 (batter vs pitcher); the fielding and running sections gate M4–M5.
-**Parent:** [PLAN.md](../PLAN.md) §7, §8, §10.4 · **Siblings:** [physics-spec.md](physics-spec.md), [data-formats.md](data-formats.md), `calibration-targets.md` (P3), `rules-spec.md` (P4)
+**Updated 2026-12-31.** The [implementation map](../PLAN.md#2-architecture) identifies the approximations still in use. Sections on physical movement describe the [D28 goal](../PLAN.md#0-purpose) alongside the current models.
+
+**Parent** · [PLAN.md](../PLAN.md) §§7–8, 10.4 · **Related** · [Physics](physics-spec.md), [data formats](data-formats.md), [calibration](calibration-targets.md), [rules](rules-spec.md)
 
 This document defines how every autonomous agent **perceives, believes, decides, and executes**: pitchers, batters, catchers, fielders, runners, base coaches, and the AI manager. It also defines the attribute-to-parameter mappings, the learned belief tables, and the belief snapshots each model must emit for play explanations.
 
@@ -95,7 +95,9 @@ The spin vector for a release velocity **v** is constructed from rate, tilt, eff
 
 ### 2.2 Release point
 
-Use the ball’s position in the throwing hand at separation for the start of flight. The stride, trunk, shoulder, elbow, wrist and fingers all contribute. The following estimate describes a nominal delivery for aiming and comparison [E, check bands in §11]. A difference between this estimate and the executed release must carry through the flight.
+**Today** the [pitcher model](../sim/crates/bb_agents/src/pitcher.rs) computes a release point from attributes and a pitch offset.
+
+**D28 goal.** Use the ball’s position in the throwing hand at separation for the start of flight. The stride, trunk, shoulder, elbow, wrist and fingers all contribute. The following estimate describes a nominal delivery for aiming and comparison [E, check bands in §11]. A difference between this estimate and the executed release must carry through the flight.
 
 ```
 y_rel = 18.440 − Extension
@@ -314,9 +316,11 @@ logit(P̃) = c_D · logit(P) + b_D
 
 ### 3.6 Swing model
 
-The batter’s feet, hips, trunk, arms and grip drive the bat. His intended contact time sets the rhythm of the swing. Use the bat he can actually move to test for a collision, including on a check swing. Keep his hands on the handle through a physically achievable grip and allow either hand to release during the finish.
+**D28 goal.** The batter’s feet, hips, trunk, arms and grip drive the bat. His intended contact time sets the rhythm of the swing. Use the bat he can actually move to test for a collision, including on a check swing. Keep his hands on the handle through a physically achievable grip and allow either hand to release during the finish.
 
-**Existing trajectory model.** The **continuous per-batter 3D Stance → Load → Slot → Contact → Follow-Through kinematic model** (PLAN D23, 2026-11-29; replaces Swing v2's flat 2D plane) describes an attempted swing. Every batter starts from his own static stance barrel location (`StanceStyle`), performs a pitch-independent pre-swing load on every pitch (swing or take, D22), drops the barrel in 3D from his elevated, wrapped launch pose into a pitch-adapted hitting plane through the contact window, and continues seamlessly through post-contact extension into his own finish pose. His reach limits how far he can carry the barrel.
+**Today** the [swing model](../sim/crates/bb_agents/src/swing.rs) supplies a bat path directly to the [pitch resolver](../sim/crates/bb_world/src/pitch.rs). It limits hand reach by height. A successful collision test proves the bat reached the pitch on that path. It leaves open whether the batter could hold that path with both hands.
+
+The **continuous per-batter 3D Stance → Load → Slot → Contact → Follow-Through kinematic model** (PLAN D23, 2026-11-29, replacing the flat 2D plane in Swing v2) describes an attempted swing. Every batter starts from his own static stance barrel location (`StanceStyle`), performs a pitch-independent pre-swing load on every pitch (swing or take, D22), drops the barrel in 3D from his elevated, wrapped launch pose into a pitch-adapted hitting plane through the contact window, and continues seamlessly through post-contact extension into his own finish pose. His reach limits how far he can carry the barrel.
 
 **Per-batter `StanceStyle` [E]** (right-handed coordinates; mirrored in X for left-handed batters, drawn deterministically per player from `Purpose::RosterStance` in game generation):
 - **Stance:** `stance_knob` (relative to the batter's box pivot and height `H`, base `(+0.27 m, −0.24 m, 0.74·H)`, i.e. hands at the upper chest, off the ribs), `stance_elev` (base `+58°`, range `+44°..+76°`), and `stance_azim` in Fortenbaugh's convention (`0°` = across plate `+X`, `-90°` = catcher `-Y`, `-180°` = away from plate `-X`, `-222°` = wrapped behind head toward pitcher; base `−186°`, range `−210°..−148°`). *Why these numbers (2026-11-30):* they were set by looking at one slow-motion clip of one hitter (Mookie Betts, `YYC9aS60Q60`; [research note](research/swing/13-betts-clip-stance.md)): the hands at upper-chest height and a little further from the body than the earlier base `(+0.21, −0.25, 0.68·H)`, `+56°`, `−194°`, so the hands have room off the ribs and the barrel stands steeper. They are a plausible look, not measured MLB values (owner: references are to look at, not targets). The batters differ by `StanceStyle::sample`; its ranges are the `STANCE_*` / `LAUNCH_*` / `FINISH_*` parameters in `swing.rs`.
@@ -415,8 +419,8 @@ Whether it counts as a swing is judged by the rules engine from the bat's pose (
 
 ### 3.7 Body and hit-by-pitch evasion
 
-- Body is a capsule set (head, torso, upper and lower arms, thighs, shins) scaled by height, posed from the stance and the swing phase. *As built (`bb_game::pa::body_hit`):* a single vertical torso capsule at `x = ±BODY_X` (`0.80 m`), `y = pivot_y + HBP_BODY_Y_OFFSET_M` (`−0.05 + 0.12 = +0.07 m` [E]), radius `BODY_R = 0.16 m`, `z ∈ [0.25, 0.80·H]`.
-- **Evasion:** if the posterior predicts the ball passing within 0.25 m [E] of the head or torso, the batter starts an evasion after 0.15 s [E] of latency: torso rotation and a step back, limited to 2 m/s [E] capsule speed. A committed swing suppresses evasion.
+- **Proposed geometry.** Use a capsule set (head, torso, upper and lower arms, thighs, shins) scaled by height, posed from the stance and the swing phase. *As built (`bb_game::pa::body_hit`):* a single vertical torso capsule at `x = ±BODY_X` (`0.80 m`), `y = pivot_y + HBP_BODY_Y_OFFSET_M` (`−0.05 + 0.12 = +0.07 m` [E]), radius `BODY_R = 0.16 m`, `z ∈ [0.25, 0.80·H]`.
+- **Proposed evasion** ([#333](https://github.com/npatricksmith-oss/3d-baseball/issues/333)). If the posterior predicts the ball passing within 0.25 m [E] of the head or torso, the batter starts an evasion after 0.15 s [E] of latency: torso rotation and a step back, limited to 2 m/s [E] capsule speed. A committed swing suppresses evasion.
 - Hit-by-pitch is decided by the world (capsule contact). The batter's belief only decides whether to move.
 
 ### 3.8 In-game adaptation
@@ -597,7 +601,7 @@ A kinematic point with heading:
 
 ### 5.4 Capture
 
-The fielder uses his read to move his feet, turn, bend, extend his arm or dive. Test the ball against the pocket and rim where his hand actually carries them. Reach estimates can rule out a play or help plan it. Falling inside an estimate does not establish a catch. The current simulation has a specific hand-speed check for pitchers, described below.
+**D28 goal.** The fielder uses his read to move his feet, turn, bend, extend his arm or dive. Test the ball against the pocket and rim where his hand actually carries them. Reach estimates can rule out a play or help plan it. Falling inside an estimate does not establish a catch. The current simulation has a specific hand-speed check for pitchers, described below.
 
 **The first baseman's mitt and the catcher's crouch (2026-12-26, #873).** The mitt is 12.5 to 13 in. long, a middle infielder's glove 11.25 to 11.75 in.: a throw's miss of the middle of the hand counts 11.5/13 as much for the first baseman (`FIRST_MITT`). The catcher cannot field a batted ball in the first `CATCHER_RISE_S` = 0.45 s [E]: he is still coming up out of his crouch.
 
@@ -878,7 +882,12 @@ Coordination emerges from **calls**, not a central oracle [C]:
 
 ### 5.8 First base
 
-- **Foot on the bag.** Track the shoe against the bag and the ball against the glove independently. A receiver can get lower, lean or step toward the throw. If he comes off first to secure it, check whether he gets back with possession or tags the batter-runner in time. Never award the out on the basis of a reach radius.
+**Direct first throws with bases empty.** The `--physical-first-base` option covers the [initial race on a fair grounded ball](first-base.md#2-let-the-attempt-change-the-game). After reacting, the first baseman checks the throw against his last 0.10 s of observations. He can step to either side, hinge at the hips for a low throw, try to pick a short hop or jump from a standstill. He must give up his foot on the bag if he jumps. The moving pocket must receive the ball and close before possession. Rust measures the cleats of both players against first and a held glove against the runner. A miss stays live.
+
+[Receiving and recovery](first-base.md#picking-a-low-throw-and-getting-back) use the estimated hop and shoulder position. For a low pick he estimates where the rising ball would let him clear the rim of the mitt off the ground. He can turn the free toe out, open a bent knee over a planted shoe and turn his elbow to make space beside the leg. A lateral move or overhead set can take priority over leaving room on the foul side of first. The first baseman can brake out of a supported shuffle on a revised read or on pocket entry. Either shoe can lead the return to the near edge. Reaching overhead costs arm length in all three dimensions. As the runner closes in, the first baseman can leave room along the line and the runner can lean away. [Body contact](first-base.md#when-the-runner-and-first-baseman-meet) can change both velocities. After a force or tag the runner's gait continues through first. Any later shoe contact has no effect on the call. A batter who decides at first to take second after a measured touch carries his sprint speed into the open-field turn. The same movement limits apply as when he decides after running past the bag.
+
+**Current default and other situations.** The approximations below remain for games without this option and for plays outside this scope. A holder within 0.60 m of the bag’s centre can receive credit for touching it. The original overrun description in §6 refers to these plays. In a measured race, both leaving first and coming back require actual changes in shoe contact.
+
 - **Existing reach approximation.** The bag model allows a set receiver up to 0.6 m of extra reach over 0.25 s [E], from 1.5 to 2.1 m. That allowance represents movement of the body. The full allowance applies up to 1.6 m high and tapers to zero by 2.4 m. Recovery costs 0.3 s. The pivot man on a force at second and a relay man skip this stretch. These estimates alone cannot establish simultaneous possession and base contact.
 - **Scoop** (`live/bag_throw.rs`, built 2026-12-26, #908): a throw that comes down up to 6 m [E] in front of a man on his bag for a force, and still comes past within his stretched reach, he tries to scoop on the hop while keeping a foot on the bag. The glove's viewing time makes it a hard catch (§5.4: the hop starts a new path), with no term of its own: MLB first basemen get the out on 75 to 77% of such throws. Before, everybody played the throw as a loose ball as soon as it came down.
 - **A high throw** can pull a receiver off his feet. The existing attempt ceiling is 2.75 m (`JUMP_CATCH_Z`). Check the glove during the jump and the foot again on landing. MLB first basemen hold 99% of the throws at 2.4 to 2.5 m, half at 3.0 m.

@@ -1,3 +1,4 @@
+import { firstBasePanel } from './physical-panel.js'
 import { attendance, reaction } from './crowd.js'
 import { lastCallEnd } from './fan-reactions.js'
 import { stadiumSound } from './sound.js'
@@ -212,6 +213,9 @@ async function start(initial = null) {
   const startGame = session?.ticket && await exhibitionSession(session, () =>
     live || leagueBusy?.() || reportPending?.(), hold, () => run(true))
   const sound = stadiumSound(byId('mute'), byId('volume'), byId('kit'), byId('kit-files'), byId('music-volume'))
+  const firstBase = firstBasePanel({
+    select: i => { list.selectedIndex = i; select() }, seek, schedule, now: () => t,
+  })
   const loadScene = createViewer(document.querySelector('canvas'), athlete)
   let render
   viewerReady = true
@@ -357,6 +361,7 @@ async function start(initial = null) {
     gameNames = names
     render = loadScene(recording)
     data = recording
+    firstBase.reset(data)
     findRoomAhead(data)
     byId('seed').title = data.park.name ?? ''
     let seconds = 0
@@ -694,7 +699,7 @@ async function start(initial = null) {
   // on the control gesture, including when resuming during a break.
   function syncSound(dt = 0) {
     if (running && !card.visible)
-      sound.update(rate <= 2, 0, attendance(data), elapsed, rate, dt)
+      sound.update(!firstBase.blind && rate <= 2, 0, attendance(data), elapsed, rate, dt)
   }
   function run(on) {
     if (on) dismissTools()
@@ -1038,6 +1043,7 @@ async function start(initial = null) {
     findEarlierClose()
     const nextPlay = inning ? data.plays[Number(list.value) + 1] : null
     play = stage(data.plays[list.value], nextPlay)
+    firstBase.changed(play, list.selectedIndex)
     // The next highlight follows at once, so nobody changes sides or walks off in between.
     sideChange = nextPlay && !reel ? breakAfter(data.plays, list.selectedIndex, play, data.park, { hitters: everyPitch() }) : null
     deck = inning ? onDeck(data.plays, list.selectedIndex, play, data.park) : null
@@ -1246,7 +1252,7 @@ async function start(initial = null) {
       again, reel, live, t, seen, end: play.duration, index: list.selectedIndex, newest: goingIn === play ? list.selectedIndex : data.plays.length - 1,
     })
     const cheering = reaction(play, t, info, signals)
-    sound.update(running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate, dt)
+    sound.update(!firstBase.blind && running && !card.visible && rate <= 2, cheering, attendance(data), elapsed, rate, dt)
     highlightCue()
     byId('close-play').disabled = !!fetching || lastClose() == null
     if (live && !live.takenBack && list.selectedIndex === data.plays.length - 1) {
@@ -1269,7 +1275,7 @@ async function start(initial = null) {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: cheering,
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, deck, orbit, tracking: trackedPitch(),
+      sideChange, deck, orbit, tracking: trackedPitch(), inspect: firstBase.options(),
     })
     if (running) schedule()
   }
@@ -1301,6 +1307,7 @@ async function start(initial = null) {
   time.oninput = () => seek(time.valueAsNumber > maxTime - 1e-6 ? maxTime : time.valueAsNumber)
   // Another camera, chosen by hand, stays on the moment on screen.
   const leaveAngle = () => {
+    firstBase.ordinaryCamera()
     again = null
     drawAgain()
   }
@@ -1514,7 +1521,7 @@ async function start(initial = null) {
       plays: data.plays, previous: data.plays[list.selectedIndex - 1], boardFrame, reaction: reaction(play, t, info, signals),
       night: lighting.value === 'night', spinCloseup: rate === 1 / 16,
       elapsed: skyStarts[list.selectedIndex],
-      sideChange, deck, orbit, tracking: trackedPitch(),
+      sideChange, deck, orbit, tracking: trackedPitch(), inspect: firstBase.options(),
     })
     const scale = Math.min(1, maxWidth / canvas.width)
     const copy = document.createElement('canvas')
