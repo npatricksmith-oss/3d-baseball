@@ -250,6 +250,7 @@ fn replay(
             (_, _, _, Some((_, Handback::Dive)), _) => "dive",
             (_, _, _, Some((_, Handback::LongShot)), _) => "long",
             (_, _, _, Some((_, Handback::Hop)), _) => "hop",
+            (_, _, _, Some((_, Handback::Late)), _) => "late",
             (_, _, _, _, Some(_)) => "chase",
             _ => "-",
         },

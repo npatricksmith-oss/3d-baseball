@@ -76,7 +76,7 @@ use come_in::{ComeIn, SLIDE_MIN_MPS, SlideIn, slide_cost_s, slide_lead_m};
 use round_path::{RoundPath, easy_radius, run_time_rounding};
 pub use come_in::{RunnerSlide, SLIDE_REACH_M, SLIDE_UP_S};
 pub use ground_cue::GroundCue;
-pub use sun_glare::lost_in_sun;
+pub use sun_glare::{lost_in_sun, lost_in_sun_with};
 pub use pivot_slide::PivotSlide;
 mod first_coach;
 pub use first_coach::{FirstCoach, FirstSign};
@@ -6168,6 +6168,9 @@ impl<'a> Sim<'a> {
         if let Some(ball) = self.carried_ball() {
             return ball;
         }
+        if let Some(ball) = self.outfield_carried() {
+            return ball;
+        }
         match &self.ball {
             Ball::Free { path, .. } => path.at(t),
             // In his hand at chest height, or by the turf while he is down from a dive.
@@ -11338,6 +11341,9 @@ impl<'a> Sim<'a> {
     }
 
     fn set_free_at(&mut self, s0: BallState, at: f64) {
+        self.outfield_give_back();
+        #[cfg(test)]
+        outfield_fly::note_new_ball(&self.f, &self.inp.fattrs);
         self.schedule_loose_look();
         let (seed, play) = (self.inp.seed, self.inp.play);
         let k0 = self.bounce_k;
@@ -16197,9 +16203,6 @@ impl<'a> Sim<'a> {
         {
             b = at;
         }
-        if let Some(pocket) = self.outfield_pocket_ball() {
-            b = pocket;
-        }
         self.out.ball_track.push((self.t, b));
         if last || ((self.t - self.inp.t_contact) / 0.1).fract() < DT / 0.1 {
             for (i, fd) in self.f.iter().enumerate() {
@@ -16902,6 +16905,13 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState, physical: Physical)
         sim.rundown_jobs();
         sim.first_contact_step();
         sim.move_fielders();
+        // A glove meets the ball at its own time inside the tick. The rules
+        // hear of it before the runners' base touches sampled at the tick's end.
+        let live = !sim.done;
+        sim.advance_outfield();
+        if live && sim.done {
+            break;
+        }
         if tick == 0 {
             // The contact position is a real track sample. The first elapsed tick
             // of runner movement comes after it.
@@ -16913,7 +16923,6 @@ fn simulate_live_inner(inp: &LiveInput, st: &mut RulesState, physical: Physical)
             sim.first_coach_look();
         }
         sim.advance_bodies();
-        sim.advance_outfield();
         if sim.done {
             break;
         }

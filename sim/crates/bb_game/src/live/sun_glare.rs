@@ -25,7 +25,7 @@ const FIELD_FACTOR: f64 = 13.0;
 const FAR_DEG: f64 = 40.0;
 /// Sight lost for less than this just before the catch costs nothing: his glove is on its way
 /// already, s [E: the delay from eye to hand, 0.1 to 0.2 s].
-const HAND_DELAY_S: f64 = 0.12;
+pub(super) const HAND_DELAY_S: f64 = 0.12;
 
 /// What a man can see of the ball in the sun.
 #[derive(Clone, Copy, Debug, Default)]
@@ -145,6 +145,17 @@ pub fn lost_in_sun(
     before: &RulesState,
     out: &LiveOutput,
 ) -> Option<(f64, AgentId)> {
+    lost_in_sun_with(inp, before, out, Physical::default())
+}
+
+/// [`lost_in_sun`] for a play with physical players: the play without the
+/// sun has the same players, so the sun is the only thing that differs.
+pub fn lost_in_sun_with(
+    inp: &LiveInput,
+    before: &RulesState,
+    out: &LiveOutput,
+    physical: Physical,
+) -> Option<(f64, AgentId)> {
     let caught = |o: &LiveOutput| o.events.iter().any(|e| matches!(e, Event::Catch { .. }));
     let who = out.sun_in_eyes.filter(|_| !caught(out))?;
     let shaded = LiveInput {
@@ -152,6 +163,8 @@ pub fn lost_in_sun(
         record: false,
         ..inp.clone()
     };
-    first_base_trace::without_capture(|| caught(&simulate_live(&shaded, &mut before.clone())))
-        .then_some(who)
+    first_base_trace::without_capture(|| {
+        caught(&simulate_game_play(&shaded, &mut before.clone(), physical))
+    })
+    .then_some(who)
 }

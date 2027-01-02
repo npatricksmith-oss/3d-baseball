@@ -1,10 +1,15 @@
 //! Diagnostic (#857): the same fly with the physical outfield off and on.
 //! Two games from one seed run pitch by pitch. While they stay in the same
-//! state, each fly that an outfielder's own body chased is one row: what he
-//! did with it in the ordinary game and in the physical one. Route lengths
-//! are from contact to the catch, or to when the ball would come down. His
-//! top speed is the most he covers in any 0.25 s of that, and his speed at
-//! the ball is over the last 0.25 s: the difference is what he braked.
+//! state, each man whose own body chased a fly is one row (two men can chase
+//! one ball, so a ball can have two rows): what he did with it in the
+//! ordinary game and in the physical one. The clock for routes and speeds
+//! starts when his body took the chase in the physical game (the first
+//! time of `engaged`, after his reaction), not at contact. It ends when he
+//! has the ball, or when the ball would come down untouched. "Caught" here
+//! means that he was the first to have the ball and had it before that
+//! time, by his own glove or by the ordinary reach test. His top speed is
+//! the most he covers in any 0.25 s of that, and his speed at the ball is
+//! over the last 0.25 s: the difference is what he braked.
 //! `-- [first seed] [games] [settings]` (settings as `bb game
 //! --physical-outfield`, default `default`).
 use bb_game::{
@@ -94,6 +99,7 @@ fn main() {
                     (_, _, _, Some((_, Handback::Dive))) => "dive",
                     (_, _, _, Some((_, Handback::LongShot))) => "long",
                     (_, _, _, Some((_, Handback::Hop))) => "hop",
+                    (_, _, _, Some((_, Handback::Late))) => "late",
                     _ => "chase",
                 };
                 let start = man

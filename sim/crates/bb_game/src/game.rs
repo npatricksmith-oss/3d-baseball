@@ -1409,15 +1409,18 @@ impl Game {
                 sun: weather.sun(self.park_index, play),
             };
             let before = live.sun.is_some().then(|| st.clone());
-            let out = crate::live::simulate_game_play(
-                &live,
-                st,
-                crate::live::Physical {
-                    first_base: self.physical_first_base,
-                    outfield: self.outfield_fly,
-                },
-            );
-            viz.lost_in_sun = before.and_then(|b| crate::live::lost_in_sun(&live, &b, &out));
+            let physical = crate::live::Physical {
+                first_base: self.physical_first_base,
+                outfield: self.outfield_fly,
+            };
+            let out = crate::live::simulate_game_play(&live, st, physical);
+            // "Lost in the sun" compares the play with the same play in shade.
+            // With the physical outfield on, the shaded play keeps the same
+            // players, so that the sun is all that differs.
+            viz.lost_in_sun = before.and_then(|b| match self.outfield_fly {
+                Some(_) => crate::live::lost_in_sun_with(&live, &b, &out, physical),
+                None => crate::live::lost_in_sun(&live, &b, &out),
+            });
             self.res.fielder_slips += out.fielder_slips;
             self.res.runner_slips += out.runner_slips;
             let first_touch = out.facts.iter().find_map(|f| match f {
@@ -1484,11 +1487,21 @@ impl Game {
                     .as_ref()
                     .and_then(|track| track.race?.hit)
                     .map(|hit| hit.t);
+                // The same for an outfielder's glove: where the ball met it
+                // and where it had control.
+                let gloves: Vec<f64> = out
+                    .outfield_fly
+                    .iter()
+                    .flat_map(|track| &track.men)
+                    .flat_map(|man| [man.evidence.hit.map(|hit| hit.t), man.evidence.control])
+                    .flatten()
+                    .collect();
                 let n = out.ball_track.len();
                 for (i, (t, p)) in out.ball_track.iter().enumerate() {
                     if i % 2 == 0
                         || i + 1 == n
                         || impact == Some(*t)
+                        || gloves.contains(t)
                         || out.secured.iter().any(|s| s.0 == *t)
                     {
                         viz.batted.push([*t, p.x, p.y, p.z]);

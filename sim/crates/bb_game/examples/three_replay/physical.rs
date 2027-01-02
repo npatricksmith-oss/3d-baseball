@@ -170,30 +170,59 @@ pub fn recording(step: &PitchStep) -> Option<Value> {
     )
 }
 
+/// When the viewer stops showing a man's measured body, given what was
+/// measured for him and when any fielder next had the ball.
+///
+/// - A catch by his own glove: at control. The viewer's own player has the
+///   ball from then.
+/// - A ball off his rim or past his glove: 0.75 s on, to show the ball go,
+///   but never past the next time a fielder has the ball.
+/// - A chase the ordinary model took back, or one that ended with nothing
+///   measured: when it was taken back, or at his last tick.
+pub fn measured_until(e: &bb_game::live::outfield_fly::Evidence, secured: &[(f64, u16)]) -> f64 {
+    let Some((_, last)) = e.engaged else {
+        return f64::NEG_INFINITY;
+    };
+    if let Some(control) = e.control {
+        return control;
+    }
+    let seen = [e.hit.map(|h| h.t), e.missed.map(|x| x.0)]
+        .into_iter()
+        .flatten()
+        .fold(f64::NEG_INFINITY, f64::max);
+    if seen.is_finite() {
+        let held = secured
+            .iter()
+            .map(|s| s.0)
+            .filter(|&t| t > seen)
+            .fold(f64::INFINITY, f64::min);
+        return (seen + 0.75).min(held);
+    }
+    e.handed_back.map_or(last, |(t, _)| t.min(last))
+}
+
 /// The outfielders who chased an open fly with their own bodies (#857).
 /// Each man's frames cover his own chase, from just before his body took
-/// it to just after the ball was caught, deflected or down. Outside that
-/// the viewer has only his ordinary path.
+/// it to [`measured_until`]. Outside that the viewer has only his ordinary
+/// path. Every live tick in that span is present: one with no solved pose
+/// is marked `missing`, and the viewer draws nothing measured across it.
 pub fn outfield(step: &PitchStep) -> Option<Value> {
     use bb_game::live::outfield_fly::{Frame as Tick, ManTrack};
     let track = step.outfield_fly.as_deref()?;
     let man = |m: &ManTrack| -> Option<Value> {
         let e = m.evidence;
         let (from, last) = e.engaged?;
-        let end = [e.control, e.hit.map(|h| h.t), e.missed.map(|x| x.0)]
-            .into_iter()
-            .flatten()
-            .fold(last, f64::max);
-        // Once he has control the viewer's own player has the ball in his glove.
-        // After a miss or a rim strike the measured body stays to show it.
-        let tail = if e.control.is_some() { 0.0 } else { 0.75 };
+        let until = measured_until(&e, &step.viz.secured);
         let length = g::SOLE_MM * m.height / g::STATURE_MM;
         let foot = |f: Foot| {
             json!({"sole":f.sole.to_array(),"forward":f.forward.to_array(),
             "gap":g::bag_gap(f.sole,f.forward,length),"load":f.load,"planted":f.planted})
         };
-        let tick = |f: &Tick| -> Option<Value> {
-            let pose = f.pose?;
+        let tick = |f: &Tick| -> Value {
+            let Some(pose) = f.pose else {
+                return json!({"t":f.t,"missing":true,"ball":f.ball.to_array(),
+                    "inPocket":f.in_pocket,"engaged":f.engaged,"sees":f.sees});
+            };
             let (a, b) = (pose.throwing, pose.receiving);
             let joints = [
                 a.ankle, a.knee, a.hip, b.ankle, b.knee, b.hip, a.shoulder, a.elbow, a.wrist,
@@ -206,18 +235,20 @@ pub fn outfield(step: &PitchStep) -> Option<Value> {
                 json!({"pocket":pose.pocket.to_array(),"normal":n.to_array(),
                     "offset":offset.norm(),"depth":offset.dot(n.normalized())})
             });
-            Some(
-                json!({"t":f.t,"joints":joints,"left":foot(f.stance.left),"right":foot(f.stance.right),
-                "root":f.root.to_array(),"velocity":f.velocity.to_array(),"ball":f.ball.to_array(),
-                "inPocket":f.in_pocket,"engaged":f.engaged,"glove":glove}),
-            )
+            json!({"t":f.t,"joints":joints,"left":foot(f.stance.left),"right":foot(f.stance.right),
+            "root":f.root.to_array(),"velocity":f.velocity.to_array(),"ball":f.ball.to_array(),
+            "inPocket":f.in_pocket,"engaged":f.engaged,"sees":f.sees,"glove":glove})
         };
-        let frames: Vec<Value> = m
+        // Through the first tick at or after the end, so that the viewer can
+        // show the very instant of control between two ticks.
+        let mut past = false;
+        let kept: Vec<&Tick> = m
             .frames
             .iter()
-            .filter(|f| f.t >= from - 0.25 && f.t <= end + tail)
-            .filter_map(tick)
+            .filter(|f| f.t >= from - 0.25)
+            .take_while(|f| !std::mem::replace(&mut past, f.t >= until))
             .collect();
+        let frames: Vec<Value> = kept.iter().map(|f| tick(f)).collect();
         let first = m.frames.iter().find_map(|f| f.pose)?;
         let mut events = vec![(from, "His body takes the chase".to_string())];
         if let Some((t, way)) = e.bend_seen {
@@ -251,6 +282,20 @@ pub fn outfield(step: &PitchStep) -> Option<Value> {
         if let Some((t, why)) = e.handed_back {
             events.push((t, format!("Ordinary model takes over · {why:?}")));
         }
+        // The sun in his eyes, and ticks with no measured pose: each start.
+        let mut before: Option<&&Tick> = None;
+        for f in &kept {
+            if f.engaged && !f.sees && before.is_none_or(|b| b.sees) {
+                events.push((f.t, "The sun hides the ball from him".into()));
+            }
+            if f.engaged && f.sees && before.is_some_and(|b| !b.sees) {
+                events.push((f.t, "He sees the ball again".into()));
+            }
+            if f.pose.is_none() && before.is_none_or(|b| b.pose.is_some()) {
+                events.push((f.t, "No measured pose".into()));
+            }
+            before = Some(f);
+        }
         events.sort_by(|a, b| a.0.total_cmp(&b.0));
         let hit = e.hit.map(|h| {
             json!({"t":h.t,"kind":format!("{:?}",h.kind),"point":(h.point-track.origin).to_array(),
@@ -258,15 +303,86 @@ pub fn outfield(step: &PitchStep) -> Option<Value> {
         });
         Some(
             json!({"id":m.id,"height":m.height,"armScale":1.0,"throws":format!("{:?}",m.throws),
-            "capsules":surfaces(&first,m.height),"engaged":[from,last],"bendSeen":e.bend_seen,
+            "capsules":surfaces(&first,m.height),"engaged":[from,last],"until":until,"bendSeen":e.bend_seen,
             "reachFrom":e.reach_from,"hit":hit,"control":e.control,"missed":e.missed,
             "handedBack":e.handed_back.map(|(t,why)|(t,format!("{why:?}"))),
             "missingPoses":m.missing_poses,"events":events,"frames":frames}),
         )
     };
     let men: Vec<Value> = track.men.iter().filter_map(man).collect();
+    // The live tick: Rust records one frame a tick, so the closest two
+    // frames are one tick apart. The viewer joins no frames farther apart.
+    let tick_s = track
+        .men
+        .iter()
+        .flat_map(|m| m.frames.windows(2))
+        .map(|w| w[1].t - w[0].t)
+        .fold(f64::INFINITY, f64::min);
     (!men.is_empty()).then(|| {
-        json!({"version":1,"geometry":geometry::spec(track.ball_radius),
+        json!({"version":1,"geometry":geometry::spec(track.ball_radius),"tick":tick_s,
             "origin":track.origin.to_array(),"pitch":step.play,"men":men})
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bb_game::game::Game;
+
+    /// The measured figure of an outfielder is in the recording only while
+    /// Rust measured him. It ends at his own glove's control, and it is gone
+    /// before the ordinary model gives him the ball in any other way. Every
+    /// tick in between is there, a tick with no pose as a marked gap.
+    #[test]
+    fn a_measured_outfielder_ends_when_the_ordinary_player_has_the_ball() {
+        let (mut own, mut ordinary, mut passed) = (0, 0, 0);
+        for seed in 0..6 {
+            let mut game = Game::new(seed, true).with_physical_outfield();
+            game.st.options.innings = 3;
+            while let Some(step) = game.step_pitch() {
+                let Some(doc) = outfield(&step) else { continue };
+                let tick = doc["tick"].as_f64().unwrap();
+                let track = step.outfield_fly.as_deref().unwrap();
+                for man in doc["men"].as_array().unwrap() {
+                    let id = man["id"].as_u64().unwrap() as u16;
+                    let e = track.men.iter().find(|m| m.id == id).unwrap().evidence;
+                    let frames = man["frames"].as_array().unwrap();
+                    let times: Vec<f64> = frames.iter().map(|f| f["t"].as_f64().unwrap()).collect();
+                    assert!(!times.is_empty());
+                    // One frame a tick, none left out.
+                    for pair in times.windows(2) {
+                        assert!((pair[1] - pair[0] - tick).abs() < 1e-9);
+                    }
+                    for frame in frames {
+                        let gap = frame.get("missing").is_some();
+                        assert_eq!(gap, frame.get("joints").is_none());
+                    }
+                    let until = man["until"].as_f64().unwrap();
+                    let end = *times.last().unwrap();
+                    assert!(end < until + tick, "a measured frame a tick past its end");
+                    // His own glove's catch: shown to the instant of control.
+                    if let Some(control) = e.control {
+                        own += 1;
+                        assert_eq!(until, control);
+                        assert!(end >= control);
+                    }
+                    // The ball in his hands in any other way is the ordinary
+                    // player's to show.
+                    for &(t, who) in &step.viz.secured {
+                        if who == id && e.control.is_none() && t >= times[0] {
+                            ordinary += 1;
+                            assert!(end < t + tick, "the figure hides him with the ball");
+                        }
+                    }
+                    if e.control.is_none() && (e.hit.is_some() || e.missed.is_some()) {
+                        passed += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            own > 0 && ordinary > 0 && passed > 0,
+            "{own} own catches, {ordinary} ordinary possessions, {passed} balls off or past a glove"
+        );
+    }
 }
