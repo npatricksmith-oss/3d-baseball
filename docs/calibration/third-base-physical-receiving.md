@@ -197,6 +197,6 @@ cargo build --release --locked -p bb_game --example third_base_physical
 ./target/release/examples/third_base_physical --games 300 --seed 0 --threads 4
 ./target/release/examples/third_base_physical --games 300 --cli-seed 1000 --threads 4
 
-# Focused parity, invariant, regression, and classification tests (16 tests)
+# Focused parity, invariant, regression, and classification tests (17 tests)
 cargo test --locked -p bb_game --test third_base_force
 ```

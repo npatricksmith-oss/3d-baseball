@@ -45,6 +45,36 @@ pub fn find_control_snap(
         .find(|c| c.receiver == receiver && (c.t - t_ctrl).abs() <= 1e-6)
 }
 
+/// The fielder and ball can be on opposite sides of the bag at control.
+/// Measure the fielder's horizontal motion from the same snapshot as his centre.
+#[derive(Clone, Copy, Debug)]
+pub struct ControlMotion {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub dist: f64,
+    pub toward: f64,
+    pub ball_pos: [f64; 3],
+}
+
+pub fn control_motion(snap: &ControlSnap, bag: Vec3) -> ControlMotion {
+    let pos = Vec3::new(snap.pos[0], snap.pos[1], snap.pos[2]);
+    let vel = Vec3::new(snap.vel[0], snap.vel[1], 0.0);
+    let to_bag = Vec3::new(bag.x - pos.x, bag.y - pos.y, 0.0);
+    let dist = horiz_dist(pos, bag);
+    let toward = if dist > 1e-6 {
+        vel.dot(to_bag * (1.0 / dist))
+    } else {
+        0.0
+    };
+    ControlMotion {
+        pos,
+        vel,
+        dist,
+        toward,
+        ball_pos: snap.ball_pos,
+    }
+}
+
 /// Throw zone classification aligned line-for-line with first base
 /// (`52906c1:sim/crates/bb_cli/src/game_lab/first_base.rs:16-67`), using only
 /// flight before first contact (`end`).

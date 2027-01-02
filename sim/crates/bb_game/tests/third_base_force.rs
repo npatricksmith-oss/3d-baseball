@@ -7,7 +7,7 @@
 
 use bb_game::game::{Game, PitchStep};
 use bb_game::live::choice_trace::{
-    Choice, OptionEstimate, capture, capture_detailed, capture_with_no_play,
+    Choice, ControlSnap, OptionEstimate, capture, capture_detailed, capture_with_no_play,
 };
 use bb_game::park;
 use bb_game::play::base_pos;
@@ -28,8 +28,8 @@ use classify::{
     ThirdRejectionReason, best_third_option, chosen_option, classify_feed_category,
     classify_feed_reception, classify_holder_decisions, classify_pitcher_mlb_throw,
     classify_receiver_post_control, classify_runner_fate_3b, classify_slide_timing_at_control,
-    classify_third_rejection, classify_throw_zone_aligned, cli_first_seed, find_control_snap,
-    is_no_play_action,
+    classify_third_rejection, classify_throw_zone_aligned, cli_first_seed, control_motion,
+    find_control_snap, is_no_play_action,
 };
 use physical_model::{
     BAG_AXIS_TO_2B, SlideStyle, ThrowClass3B, audit_off_bag_return_3b, classify_throw_3b,
@@ -608,6 +608,44 @@ fn classify_holder_decisions_tracks_changed_decision_after_catch() {
     let direct = classify_holder_decisions(Some((1.80, id_ss)), Some(6), false, &[&s2], false);
     assert_eq!(direct.initial_group, "group2_feed_3b");
     assert!(!direct.changed_after_catch);
+}
+
+#[test]
+fn gather_motion_uses_the_fielder_even_when_the_ball_is_past_the_bag() {
+    let bag = Vec3::ZERO;
+    let snap = ControlSnap {
+        play: 1,
+        t: 2.0,
+        possession: 2.0,
+        receiver: 0x85,
+        pos: [1.0, 0.0, 0.0],
+        vel: [-2.0, 0.0, 0.5],
+        ball_pos: [-0.3, 0.0, 0.1],
+        ball_vel: [8.0, 1.0, 0.0],
+        thrown_to: None,
+        tag_gates: vec![],
+    };
+    let controls = [
+        ControlSnap {
+            receiver: 0x86,
+            ..snap.clone()
+        },
+        ControlSnap {
+            t: 1.0,
+            ..snap.clone()
+        },
+        snap,
+    ];
+    let matched = find_control_snap(&controls, 0x85, 2.0).unwrap();
+    assert_eq!((matched.receiver, matched.t), (0x85, 2.0));
+    let motion = control_motion(matched, bag);
+    assert_eq!(motion.pos.to_array(), [1.0, 0.0, 0.0]);
+    assert_eq!(motion.ball_pos, [-0.3, 0.0, 0.1]);
+    assert_eq!(motion.dist, 1.0);
+    assert_eq!(motion.vel.norm(), 2.0);
+    assert_eq!(motion.toward, 2.0);
+    assert_eq!(control_motion(matched, motion.pos).toward, 0.0);
+    assert!(find_control_snap(&controls, 0x85, 3.0).is_none());
 }
 
 #[test]

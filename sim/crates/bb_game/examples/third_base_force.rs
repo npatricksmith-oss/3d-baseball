@@ -31,7 +31,8 @@ use classify::{
     PostControlBounds, RunnerFate3B, ThirdRejectionReason, best_third_option, chosen_option,
     classify_feed_category, classify_feed_reception, classify_holder_decisions,
     classify_pitcher_mlb_throw, classify_receiver_post_control, classify_runner_fate_3b,
-    classify_third_rejection, cli_first_seed, find_control_snap, horiz_dist, is_no_play_action,
+    classify_third_rejection, cli_first_seed, control_motion, find_control_snap, horiz_dist,
+    is_no_play_action,
 };
 
 /// Standard ground-ball launch angle cutoff matching `dp_probe.rs` and `gb_hit_probe.rs`.
@@ -494,7 +495,16 @@ fn analyze_eligible(
 
     // First GloveSecured fact (first player who actually gained control).
     let first_secure = step.facts.iter().find_map(|f| match *f {
-        Input::GloveSecured { t, fielder, x, y } => Some((t, fielder, Vec3::new(x, y, 0.0))),
+        Input::GloveSecured { t, fielder, .. } => {
+            // GloveSecured records the ball. Detailed capture must also give us the fielder.
+            let snap = find_control_snap(&trace.controls, fielder, t).unwrap_or_else(|| {
+                panic!(
+                    "seed {seed} play {}: missing ControlSnap for fielder {fielder} at t={t}",
+                    step.play
+                )
+            });
+            Some((t, fielder, control_motion(snap, bag3)))
+        }
         _ => None,
     });
 
@@ -752,30 +762,23 @@ fn analyze_eligible(
     match group {
         "group1_3b_carry" => {
             stats.carry_3b_total += 1;
-            let (t_sec, fid, gather_pos) = first_secure.unwrap();
-            let gather_dist = horiz_dist(gather_pos, bag3);
+            let (_, fid, gather) = first_secure.unwrap();
+            let gather_dist = gather.dist;
             stats.carry_3b_gather_dists.push(gather_dist);
 
             let track = actor_track(step, fid);
-            let vel_at_gather = track.and_then(|tr| actor_vel_before(tr, t_sec));
-            let to_bag3 = Vec3::new(bag3.x - gather_pos.x, bag3.y - gather_pos.y, 0.0);
-            let to_bag3_u = if to_bag3.norm() > 1e-6 {
-                to_bag3 * (1.0 / to_bag3.norm())
-            } else {
-                Vec3::ZERO
-            };
-            let vel_toward_3b = vel_at_gather.map(|v| v.dot(to_bag3_u));
-            let speed_at_gather = vel_at_gather.map(|v| v.norm());
-            let momentum_class = match (speed_at_gather, vel_toward_3b) {
-                (Some(sp), _) if sp < 0.25 => {
+            let vel_toward_3b = gather.toward;
+            let speed_at_gather = gather.vel.norm();
+            let momentum_class = match vel_toward_3b {
+                _ if speed_at_gather < 0.25 => {
                     stats.carry_3b_momentum_stationary += 1;
                     "stationary"
                 }
-                (_, Some(vt)) if vt < -0.25 => {
+                vt if vt < -0.25 => {
                     stats.carry_3b_momentum_away += 1;
                     "away_must_plant_reverse"
                 }
-                (_, Some(vt)) if vt > 0.25 => {
+                vt if vt > 0.25 => {
                     stats.carry_3b_momentum_toward += 1;
                     "toward_third"
                 }
@@ -858,7 +861,7 @@ fn analyze_eligible(
                 inning,
                 step.outs_before,
                 gather_dist,
-                vel_toward_3b.unwrap_or(0.0),
+                vel_toward_3b,
                 momentum_class,
                 est_margin
                     .map(|m| format!("{m:+.3}s"))
@@ -988,24 +991,12 @@ fn analyze_eligible(
                 (Some(rid), Some((tc, _))) => find_control_snap(&trace.controls, rid, tc),
                 _ => None,
             };
-            let rec_pos_at_control = ctrl_snap.map(|s| Vec3::new(s.pos[0], s.pos[1], s.pos[2]));
-            let rec_vel_at_control = ctrl_snap.map(|s| Vec3::new(s.vel[0], s.vel[1], 0.0));
-            let ball_pos_at_control =
-                ctrl_snap.map(|s| Vec3::new(s.ball_pos[0], s.ball_pos[1], s.ball_pos[2]));
-            let rec_dist_at_control = rec_pos_at_control.map(|p| horiz_dist(p, bag3));
-            let rec_speed_at_control = rec_vel_at_control.map(|v| v.norm());
-            let rec_vel_toward_3b_at_control = match (rec_pos_at_control, rec_vel_at_control) {
-                (Some(p), Some(v)) => {
-                    let to3 = Vec3::new(bag3.x - p.x, bag3.y - p.y, 0.0);
-                    let n = to3.norm();
-                    if n > 1e-6 {
-                        Some(v.dot(to3 * (1.0 / n)))
-                    } else {
-                        Some(0.0)
-                    }
-                }
-                _ => None,
-            };
+            let receiver = ctrl_snap.map(|s| control_motion(s, bag3));
+            let rec_pos_at_control = receiver.map(|r| r.pos);
+            let ball_pos_at_control = receiver.map(|r| r.ball_pos);
+            let rec_dist_at_control = receiver.map(|r| r.dist);
+            let rec_speed_at_control = receiver.map(|r| r.vel.norm());
+            let rec_vel_toward_3b_at_control = receiver.map(|r| r.toward);
             let target_tag_gate =
                 ctrl_snap.and_then(|s| s.tag_gates.iter().find(|g| g.runner == target_id).cloned());
 
@@ -1191,7 +1182,7 @@ fn analyze_eligible(
                 "control_s": rec_control.map(|(t, _)| t),
                 "control_source": if ctrl_snap.is_some() { "pre_move_control_snap" } else { "none_or_missing" },
                 "rec_pos_at_control_m": rec_pos_at_control.map(|p| p.to_array()),
-                "ball_pos_at_control_m": ball_pos_at_control.map(|p| p.to_array()),
+                "ball_pos_at_control_m": ball_pos_at_control,
                 "rec_dist_at_control_m": rec_dist_at_control,
                 "rec_speed_at_control_mps": rec_speed_at_control,
                 "rec_vel_toward_3b_at_control_mps": rec_vel_toward_3b_at_control,
@@ -1233,7 +1224,7 @@ fn analyze_eligible(
             });
         }
         "group3_elsewhere" => {
-            let (t_sec, fid, gather_pos) = first_secure.unwrap();
+            let (t_sec, fid, gather) = first_secure.unwrap();
             let fielder_pos = pos_label(fielder_pos_num(fid));
             let dest_label = match first_any_choice {
                 Some(c) if c.action == "return" => "return".to_string(),
@@ -1323,9 +1314,9 @@ fn analyze_eligible(
                             inning,
                             step.outs_before,
                             fielder_pos,
-                            gather_pos.x,
-                            gather_pos.y,
-                            horiz_dist(gather_pos, bag3),
+                            gather.pos.x,
+                            gather.pos.y,
+                            gather.dist,
                             sel_desc.unwrap_or_else(|| dest_label.clone()),
                             o3.kind,
                             m3,
@@ -1400,7 +1391,7 @@ fn analyze_eligible(
             group_detail = json!({
                 "fielder_pos": fielder_pos,
                 "chosen_dest": dest_label,
-                "gather_dist_to_3b_m": horiz_dist(gather_pos, bag3),
+                "gather_dist_to_3b_m": gather.dist,
                 "third_evaluated": opt3_best.is_some(),
                 "third_best_option": opt3_best.map(option_to_json),
                 "third_rejection_reason": rejection_reason.map(|r| r.as_str()),
@@ -1417,7 +1408,7 @@ fn analyze_eligible(
             inning,
             half,
             step,
-            choices,
+            trace,
             game,
             group,
             &group_detail,
@@ -1450,15 +1441,18 @@ fn analyze_eligible(
             "LF": {"id": id_lf, "name": player_name(game, id_lf), "start_m": standing_pos(step, id_lf).map(|p| p.to_array())},
         },
         "group": group,
-        "gather": first_secure.map(|(t, f, p)| json!({
+        "gather": first_secure.map(|(t, f, gather)| json!({
             "t_s": t,
             "fielder_id": f,
             "fielder_pos": pos_label(fielder_pos_num(f)),
             "fielder_name": player_name(game, f),
-            "pos_m": p.to_array(),
-            "dist_to_3b_m": horiz_dist(p, bag3),
+            "pos_m": gather.pos.to_array(),
+            "dist_to_3b_m": gather.dist,
+            "speed_mps": gather.vel.norm(),
+            "vel_toward_3b_mps": gather.toward,
+            "ball_pos_m": gather.ball_pos,
             "pre_secure_touches": pre_secure_fielder_touches.len(),
-            "provenance": "Input::GloveSecured (world distance reach + Gaussian glove roll; no skeletal pocket/25ms closure on main)",
+            "provenance": "GloveSecured time and fielder, ControlSnap fielder centre, velocity and separate ball position",
         })),
         "first_decision": first_choice.map(|c| json!({
             "t_s": c.t,
@@ -1519,7 +1513,7 @@ fn print_inspect_report(
     inning: u8,
     half: Half,
     step: &PitchStep,
-    choices: &[Choice],
+    trace: &DetailedTrace,
     game: &Game,
     group: &str,
     group_detail: &Value,
@@ -1583,13 +1577,17 @@ fn print_inspect_report(
                 println!("    t={t:.3}s BallPassedBase(fair={fair})")
             }
             Input::GloveSecured { t, fielder, x, y } => {
-                let d3 = (x - bag3.x).hypot(y - bag3.y);
-                let vel = actor_track(step, fielder).and_then(|tr| actor_vel_before(tr, t));
+                let state = find_control_snap(&trace.controls, fielder, t)
+                    .map(|s| {
+                        let m = control_motion(s, bag3);
+                        format!("centre=({:+.2},{:+.2}) dist3B={:.3}m speed={:.2}m/s toward3B={:+.2}m/s",
+                            m.pos.x, m.pos.y, m.dist, m.vel.norm(), m.toward)
+                    })
+                    .unwrap_or_else(|| "missing ControlSnap".into());
                 println!(
-                    "    t={t:.3}s GloveSecured {} ({:?}) at ({x:+.2},{y:+.2}) dist3B={d3:.2}m vel={:?}",
+                    "    t={t:.3}s GloveSecured {} ({:?}) ball=({x:+.2},{y:+.2}) {state}",
                     pos_label(fielder_pos_num(fielder)),
                     player_name(game, fielder),
-                    vel.map(|v| (v.x, v.y, v.norm()))
                 );
             }
             Input::BallReleasedFromGlove {
@@ -1635,7 +1633,7 @@ fn print_inspect_report(
         }
     }
     println!("  --- Choice Trace ---");
-    for c in choices {
+    for c in &trace.choices {
         println!(
             "    t={:.3}..{:.3}s ({} ticks) holder={} action={} base={} through={} sel={:?}",
             c.t,
