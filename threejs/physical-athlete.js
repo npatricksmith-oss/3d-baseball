@@ -871,7 +871,7 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     const gloveGroup = rig.getObjectByName('mitt')
     const gloveMesh = gloveGroup?.children[0]
     if (gloveMesh) ownedMittGeo = constrainPhysicalMittGeometry(gloveMesh, geometrySpec.glove)
-    mittObj = { group: gloveGroup, mesh: gloveMesh, basis: new Matrix4() }
+    mittObj = { group: gloveGroup, mesh: gloveMesh, basis: new Matrix4(), measured: false }
   }
 
   // Precompute per-bone lookup and bind frames for strict rotation-only FK.
@@ -1250,26 +1250,48 @@ export function createPhysicalPlayer(parent, athlete, actorInput, profile, geome
     // Facial detail & blinking LOD.
     detail?.(t, pixelsPerMetre, false)
 
-    // 6. Sculpted fielding mitt driven strictly by Rust pocket & normal.
-    // Hide the mitt when gloveState is absent (e.g. #1136 outfieldAt frames)
-    // and restore it cleanly on the next valid sample.
+    // 6. Sculpted fielding mitt.
+    // When Rust supplies gloveState, drive pocket & normal strictly from Rust.
+    // When gloveState is absent (e.g. #1136 outfieldAt running frames), keep the
+    // mitt worn on the glove wrist at wristToPocket along the forearm with neutral
+    // inward palm normal (never leaving an open sleeve stump), and mark it
+    // unmeasured so glove audits omit frames Rust did not measure.
     if (mittObj) {
-      mittObj.group.visible = Boolean(gloveState)
+      const gIdx = activeGloveArm
+      const wrist = fkWrists[gIdx]
+      const elbow = fkElbows[gIdx]
+      const shoulder = fkShoulders[gIdx]
+      mittObj.group.visible = true
+      mittObj.measured = Boolean(gloveState)
+      let pocket, normal, close
       if (gloveState) {
-        const pocket = vec3(gloveState.pocket)
-        const normal = vec3(gloveState.normal)
-        const gIdx = activeGloveArm
-        const mBasis = mittBasis(pocket, normal, fkWrists[gIdx], fkElbows[gIdx], fkShoulders[gIdx])
-        mittObj.basis.copy(mBasis)
-        mittObj.group.position.copy(pocket)
-        mittObj.group.quaternion.setFromRotationMatrix(mBasis)
-        mittObj.group.scale.set(1, activeGloveArm ? -1 : 1, 1)
-        const close = Number.isFinite(gloveState.close)
+        pocket = vec3(gloveState.pocket)
+        normal = vec3(gloveState.normal)
+        close = Number.isFinite(gloveState.close)
           ? clamp(gloveState.close, 0, 1)
           : gloveState.held && gloveState.inPocket ? 1 : gloveState.inPocket ? 0.5 : 0
-        mittObj.mesh.morphTargetInfluences[0] = close
-        mittObj.mesh.morphTargetInfluences[1] = 0
+      } else {
+        const foreDir = delta(elbow, wrist)
+        if (foreDir.lengthSq() < 1e-10) foreDir.set(0, 0, -1)
+        else foreDir.normalize()
+        pocket = wrist.clone().addScaledVector(foreDir, bodySpec.wristToPocket)
+        const inward = gIdx === 0 ? chestRight : chestLeft
+        normal = inward.clone().addScaledVector(foreDir, -inward.dot(foreDir))
+        if (normal.lengthSq() < 1e-8) {
+          const bend = delta(shoulder, elbow).cross(foreDir)
+          normal = bend.lengthSq() > 1e-8 ? bend.normalize() : chestForward.clone()
+        } else {
+          normal.normalize()
+        }
+        close = 0
       }
+      const mBasis = mittBasis(pocket, normal, wrist, elbow, shoulder)
+      mittObj.basis.copy(mBasis)
+      mittObj.group.position.copy(pocket)
+      mittObj.group.quaternion.setFromRotationMatrix(mBasis)
+      mittObj.group.scale.set(1, activeGloveArm ? -1 : 1, 1)
+      mittObj.mesh.morphTargetInfluences[0] = close
+      mittObj.mesh.morphTargetInfluences[1] = 0
     }
 
     if (opts?.wire != null) {

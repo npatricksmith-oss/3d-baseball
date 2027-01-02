@@ -481,15 +481,37 @@ test('createPhysicalPlayer and measurePhysicalPlayer support #1136 outfielder se
     }))
 
     const forwardSnapshots = []
-    for (const step of seq) {
+    for (let idx = 0; idx < seq.length; idx++) {
+      const step = seq[idx]
       outfielder.move(step.sample, step.glove, step.t, 240, { lookAt: step.ball.toArray() })
       outfielder.group.updateMatrixWorld(true)
       assert.equal(outfielder.rigidViolations().length, 0)
-      assert.equal(outfielder.mitt.group.visible, Boolean(step.glove), `outfielder mitt visibility (${throwsHand})`)
+      // Job 2 (Finding B): the fielder always wears the glove (never an open sleeve stump),
+      // while mitt.measured distinguishes Rust-measured frames from resting wrist frames.
+      assert.equal(outfielder.mitt.group.visible, true, `outfielder mitt stayed visible (${throwsHand})`)
+      assert.equal(outfielder.mitt.measured, Boolean(step.glove), `outfielder mitt.measured (${throwsHand})`)
       const unpacked = unpackPhysicalJoints(step.sample, throwsHand)
       assert.equal(unpacked.gloveArm, throwsHand === 'Left' ? 1 : 0)
 
+      if (step.glove) {
+        const expectedPocket = new Vector3(...step.glove.pocket)
+        assert.ok(
+          outfielder.mitt.group.position.distanceTo(expectedPocket) < 1e-6,
+          `measured mitt should sit at Rust pocket (${throwsHand})`,
+        )
+      } else {
+        // Resting mitt sits at wristToPocket along the solved glove forearm (never stuck at prior pocket).
+        const gloveSide = unpacked.sides[unpacked.gloveArm]
+        const foreDir = gloveSide.wrist.clone().sub(gloveSide.elbow).normalize()
+        const expectedRest = gloveSide.wrist.clone().addScaledVector(foreDir, outfielder.bodySpec.wristToPocket)
+        assert.ok(
+          outfielder.mitt.group.position.distanceTo(expectedRest) < 1e-5,
+          `resting mitt should sit on glove wrist at wristToPocket (${throwsHand}, step ${idx})`,
+        )
+      }
+
       // Exercise reusable per-player audit (no bag, no runner, optional refs).
+      // Unmeasured frames (gloveState == null) must be omitted from all glove measurements.
       const audit = measurePhysicalPlayer(
         outfielder,
         step.sample,
@@ -505,14 +527,18 @@ test('createPhysicalPlayer and measurePhysicalPlayer support #1136 outfielder se
         assert.ok(Number.isFinite(audit.mittFaceDepth) && Number.isFinite(audit.mittPocketOffset))
         assert.ok(audit.mittLeatherBall && Number.isFinite(audit.mittLeatherBall.signedGap))
         assert.ok(Number.isFinite(audit.mittMinZ))
+        assert.ok(audit.rows.some((row) => row.surfaces.includes('mitt')))
       } else {
         assert.equal(audit.mittFaceDepth, null)
+        assert.equal(audit.mittPocketOffset, null)
         assert.equal(audit.mittLeatherBall, null)
+        assert.equal(audit.mittMinZ, null)
+        assert.equal(audit.rows.some((row) => row.surfaces.includes('mitt')), false)
       }
       forwardSnapshots.push(snapshotPlayerPose(outfielder))
     }
 
-    // Reverse pass: absent -> present -> absent must reproduce every pose and mitt visibility identically.
+    // Reverse pass: absent -> present -> absent must reproduce every pose and mitt matrix identically.
     for (let i = seq.length - 1; i >= 0; i--) {
       const step = seq[i]
       outfielder.move(step.sample, step.glove, step.t, 240, { lookAt: step.ball.toArray() })

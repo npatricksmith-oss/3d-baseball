@@ -624,8 +624,8 @@ export function measurePhysicalPlayer(player, sample, gloveState, ballCenter, ba
   let mittPocketOffset = null
   let mittLeatherBall = null
   let mittMinZ = null
-  const mittVisible = Boolean(player.mitt?.group?.visible && gloveState)
-  if (mittVisible) {
+  const mittMeasured = Boolean(player.mitt?.group?.visible && gloveState && player.mitt.measured !== false)
+  if (mittMeasured) {
     const { group: mittGroup, mesh: mittMesh } = player.mitt
     const mittData = extractMeshData(mittMesh, groupInv, cache)
     mittMinZ = mittData ? mittData.aabb[2] : null
@@ -725,7 +725,7 @@ export function measureModel2Surfaces(model, ball, { r, frame }) {
   }
 
   let mittTag = null
-  if (model.receiver.mitt?.group?.visible) {
+  if (model.receiver.mitt?.group?.visible && model.receiver.mitt.measured !== false) {
     mittTag = visibleMittToPlayerTriangleGap(model.receiver.mitt.mesh, model.runner, groupInv, cache)
     checkRow('runner', 'visible mitt / visible runner', frame.measure?.tag ?? null, mittTag.distance, 0.06, true)
   }
