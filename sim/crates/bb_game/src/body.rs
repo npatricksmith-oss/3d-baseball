@@ -26,6 +26,7 @@ pub struct Skeleton {
     spine: f64,
     wrist_to_pocket: f64,
     sole_length: f64,
+    glove: geometry::GloveKind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,7 +127,24 @@ impl Skeleton {
             spine: geometry::SPINE_MM * s,
             wrist_to_pocket,
             sole_length: geometry::SOLE_MM * s,
+            glove: geometry::GloveKind::Infield,
         })
+    }
+
+    /// Wear the glove of a fielding position. It does not change the
+    /// arm. Only its leather has a different size.
+    pub fn with_glove(mut self, glove: geometry::GloveKind) -> Self {
+        self.glove = glove;
+        self
+    }
+
+    pub fn glove(&self) -> geometry::GloveKind {
+        self.glove
+    }
+
+    /// +1 with the glove on the right hand, -1 with it on the left.
+    pub fn glove_side(&self) -> f64 {
+        self.side
     }
 
     pub fn height(&self) -> f64 {

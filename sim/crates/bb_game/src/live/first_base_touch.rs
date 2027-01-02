@@ -3,7 +3,10 @@
 use super::first_base::impact::{Bone, bones};
 use super::first_base_contact::{Cleat, capsule_hit, cleat_hit};
 use super::first_base_motion::{Frame, Profile};
-use crate::body::{geometry, locomotion::Foot};
+use crate::body::{
+    geometry::{self, GloveFrame, LEATHER},
+    locomotion::Foot,
+};
 use bb_math::{Vec3, m};
 
 type Span = (f64, f64);
@@ -175,20 +178,40 @@ pub fn intervals(a: &Frame, b: &Frame, profile: Profile, receiver: bool) -> Vec<
     spans
 }
 
-/// First contact of the closed mitt with any of the runner's moving body
-/// capsules. The caller supplies the start of possession and checks release.
-pub fn tag(a: &Frame, b: &Frame, from: f64) -> Option<f64> {
+/// The outside of the receiver's closed glove at one frame.
+pub fn closed_leather(f: &Frame, receiver: Profile) -> Option<[(Vec3, f64); LEATHER]> {
+    let glove = GloveFrame::new(
+        f.receiver_pose?.pocket,
+        f.glove_normal?,
+        f.glove_fingers?,
+        receiver.throws.arm_side(),
+    )?;
+    Some(glove.leather(receiver.glove?, true))
+}
+
+/// First contact of the closed mitt's leather with any of the runner's
+/// moving body capsules. Each part of the leather travels along its
+/// chord. The caller supplies the start of possession and checks release.
+pub fn tag(a: &Frame, b: &Frame, from: f64, receiver: Profile) -> Option<f64> {
     if from > b.t || b.t < a.t {
         return None;
     }
-    let (left, right) = (a.receiver_pose?.pocket, b.receiver_pose?.pocket);
+    let (left, right) = (closed_leather(a, receiver)?, closed_leather(b, receiver)?);
     let start = from.max(a.t);
     let u = if b.t > a.t {
         (start - a.t) / (b.t - a.t)
     } else {
         0.
     };
-    let centres = [left.lerp(right, u), right];
+    left.into_iter()
+        .zip(right)
+        .filter_map(|((p, radius), (q, _))| part_tag(a, b, u, [p.lerp(q, u), q], radius))
+        .min_by(f64::total_cmp)
+        .map(|fraction| start + fraction * (b.t - start))
+}
+
+// One sphere of the leather against the runner over the rest of the tick.
+fn part_tag(a: &Frame, b: &Frame, u: f64, centres: [Vec3; 2], radius: f64) -> Option<f64> {
     // The runner's fixed thigh length gives his stature, independently
     // of his lean, arm reach and which foot is on the ground.
     let leg = a.runner_pose.throwing;
@@ -198,7 +221,7 @@ pub fn tag(a: &Frame, b: &Frame, from: f64) -> Option<f64> {
         .zip(bones(&b.runner_pose, h))
         .filter_map(|(x, y)| {
             let first = Bone(x.0.lerp(y.0, u), x.1.lerp(y.1, u), x.2, x.3);
-            capsule_hit(centres, first, y, geometry::RIM)
+            capsule_hit(centres, first, y, radius)
         });
     let shoes = [
         (a.runner.left, b.runner.left),
@@ -209,16 +232,13 @@ pub fn tag(a: &Frame, b: &Frame, from: f64) -> Option<f64> {
         let length = h * geometry::SOLE_MM / geometry::STATURE_MM;
         let first = Sweep::new(x, y, length).at(u);
         if centres[0].z.min(centres[1].z)
-            > first.sole.z.max(y.sole.z) + geometry::SHOE_HEIGHT + geometry::RIM
+            > first.sole.z.max(y.sole.z) + geometry::SHOE_HEIGHT + radius
         {
             return None;
         }
-        cleat_hit(centres, first, y, length, geometry::RIM)
+        cleat_hit(centres, first, y, length, radius)
     });
-    limbs
-        .chain(shoes)
-        .min_by(f64::total_cmp)
-        .map(|fraction| start + fraction * (b.t - start))
+    limbs.chain(shoes).min_by(f64::total_cmp)
 }
 
 #[cfg(test)]
@@ -226,7 +246,7 @@ mod tests {
     use super::*;
     use crate::body::{
         Skeleton,
-        geometry::{BAG_AXIS, BAG_TOP, HALF_BAG},
+        geometry::{BAG_AXIS, BAG_TOP, GloveKind, HALF_BAG},
         locomotion::Locomotion,
     };
     use bb_observe::Hand;
@@ -238,6 +258,7 @@ mod tests {
         throws: Hand::Right,
         arm_scale: 1.,
         mass: 88.,
+        glove: Some(GloveKind::FirstBase),
     };
     const LENGTH: f64 = geometry::SOLE_MM * PLAYER.height / geometry::STATURE_MM;
 
@@ -253,7 +274,8 @@ mod tests {
             receiver: gait.stance(),
             runner: gait.stance(),
             receiver_pose: Some(gait.runner_pose()),
-            glove_normal: None,
+            glove_normal: Some(-BAG_AXIS),
+            glove_fingers: Some(Vec3::Z),
             runner_pose: gait.runner_pose(),
             look: None,
             steering: None,
@@ -331,12 +353,12 @@ mod tests {
         a.receiver_pose.as_mut().unwrap().pocket = head;
         b.receiver_pose.as_mut().unwrap().pocket = head;
         let mid = (a.t + b.t) * 0.5;
-        let t = tag(&a, &b, a.t).unwrap();
+        let t = tag(&a, &b, a.t, PLAYER).unwrap();
         assert!(a.t < t && t < mid);
-        assert_eq!(tag(&a, &b, mid), Some(mid));
-        assert_eq!(tag(&a, &b, b.t), None);
+        assert_eq!(tag(&a, &b, mid, PLAYER), Some(mid));
+        assert_eq!(tag(&a, &b, b.t, PLAYER), None);
         b.receiver_pose = None;
-        assert_eq!(tag(&a, &b, a.t), None);
+        assert_eq!(tag(&a, &b, a.t, PLAYER), None);
     }
 
     #[test]
@@ -345,18 +367,41 @@ mod tests {
         let arm = &mut b.runner_pose.throwing;
         let out = BAG_AXIS.cross(Vec3::Z);
         arm.wrist = arm.elbow + out * (arm.elbow - arm.wrist).norm();
-        let pocket = arm.wrist + out * geometry::RIM;
+        // The held ball is at the pocket centre, inside the leather.
+        let pocket = arm.wrist + out * 0.03;
         a.receiver_pose.as_mut().unwrap().pocket = pocket;
         b.receiver_pose.as_mut().unwrap().pocket = pocket;
-        let t = tag(&a, &b, a.t).unwrap();
+        let t = tag(&a, &b, a.t, PLAYER).unwrap();
         assert!(a.t < t && t < b.t);
 
-        let toe = a.runner.left.sole + BAG_AXIS * (0.5 * LENGTH + geometry::RIM);
-        for gap in [0., 0.0001] {
-            let pocket = toe + BAG_AXIS * gap;
-            a.receiver_pose.as_mut().unwrap().pocket = pocket;
-            b.receiver_pose.as_mut().unwrap().pocket = pocket;
-            assert_eq!(tag(&a, &b, a.t), (gap == 0.).then_some(a.t));
+        // Bring the heel of each glove up to the front edge of the toe.
+        // The leather tags at contact and not from 0.1 mm away.
+        for kind in GloveKind::ALL {
+            let player = Profile {
+                glove: Some(kind),
+                ..PLAYER
+            };
+            for f in [&mut a, &mut b] {
+                f.glove_normal = Some(Vec3::Z);
+                f.glove_fingers = Some(BAG_AXIS);
+                f.receiver_pose.as_mut().unwrap().pocket = Vec3::ZERO;
+            }
+            let heel = closed_leather(&a, player).unwrap()[5];
+            let toe = a.runner.left.sole + BAG_AXIS * (0.5 * LENGTH);
+            assert_eq!(a.runner.left.forward, BAG_AXIS);
+            for gap in [0., 0.0001] {
+                let centre = toe + BAG_AXIS * (heel.1 + gap) + Vec3::Z * 0.04;
+                for f in [&mut a, &mut b] {
+                    f.receiver_pose.as_mut().unwrap().pocket = centre - heel.0;
+                }
+                assert_eq!(tag(&a, &b, a.t, player), (gap == 0.).then_some(a.t));
+            }
         }
+        // A runner cannot be tagged by a hand that wears no glove.
+        let bare = Profile {
+            glove: None,
+            ..PLAYER
+        };
+        assert_eq!(tag(&a, &b, a.t, bare), None);
     }
 }

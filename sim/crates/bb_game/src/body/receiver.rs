@@ -1,6 +1,6 @@
 //! Drive the existing fixed-length chains from the live feet and a perceived
 //! target. Coordinates are in the field axes relative to first, metres.
-use super::geometry::{self, LEAN_DEG, PITCH_DEG, WRIST_DEG};
+use super::geometry::{self, GloveFrame, LEAN_DEG, PITCH_DEG, WRIST_DEG};
 use super::locomotion::{OPEN_STEP, Stance};
 use super::{Pose, Side, Skeleton};
 use bb_math::{
@@ -24,11 +24,53 @@ pub struct Aim {
     pub face: Vec3,
 }
 
+/// How the hand presents the glove. Unit vectors at right angles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    /// Out of the open front of the glove.
+    pub face: Vec3,
+    /// From the heel toward the fingertips.
+    pub fingers: Vec3,
+}
+
+/// The weight of his free choice of roll against the line of the
+/// forearm [E]. It decides only when the palm is square to the forearm.
+const FREE_ROLL: f64 = 0.25;
+/// Leather may brush the dirt. Lift a buried glove this far clear.
+const SKIM: f64 = 0.001;
+/// On a low ball he lays the glove back like a ramp, fingertips to the
+/// dirt, as far as this before he gives up any height [E].
+const LAY_BACK: f64 = 60. * DEG;
+
 #[derive(Clone, Copy)]
 struct Arm {
     upper: Vec3,
     forearm: Vec3,
     face: Vec3,
+    fingers: Vec3,
+}
+
+/// The fingers continue the forearm as far as the wrist allows. With the
+/// palm square to the forearm the roll is free. He then points them away
+/// from his belt: up for a high ball, down for a low one and along the
+/// reach on a wide one [E].
+fn point_fingers(forearm: Vec3, face: Vec3, away: Vec3) -> Vec3 {
+    let wanted = forearm.reject(face) + away.reject(face).normalized() * FREE_ROLL;
+    for v in [wanted, Vec3::Z.reject(face), Vec3::Y.reject(face)] {
+        if v.norm_sq() > 1e-12 {
+            return v.normalized();
+        }
+    }
+    Vec3::X.reject(face).normalized()
+}
+
+fn square(fingers: Vec3, face: Vec3, otherwise: Vec3) -> Vec3 {
+    let v = fingers.reject(face);
+    if v.norm_sq() > 1e-12 {
+        v.normalized()
+    } else {
+        point_fingers(otherwise, face, otherwise)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -67,27 +109,32 @@ impl Arm {
             upper: rotate(self.upper),
             forearm: rotate(self.forearm),
             face: rotate(self.face),
+            fingers: rotate(self.fingers),
         }
     }
 
-    fn swivel(s: Side, pocket: Vec3, face: Vec3, angle: f64) -> Self {
+    fn swivel(s: Side, pocket: Vec3, face: Vec3, angle: f64, away: Vec3) -> Self {
         let axis = (pocket - s.shoulder).normalized();
         let upper = (s.elbow - s.shoulder).rotate(axis, angle);
         let forearm = (pocket - (s.shoulder + upper)).normalized();
+        let face = toward(forearm, face, WRIST_DEG * DEG);
         Self {
             upper: upper.normalized(),
             forearm,
-            face: toward(forearm, face, WRIST_DEG * DEG),
+            face,
+            fingers: point_fingers(forearm, face, away),
         }
     }
 
-    fn desired(pose: &Pose, aim: Vec3) -> Self {
+    fn desired(pose: &Pose, aim: Vec3, away: Vec3) -> Self {
         let s = pose.receiving;
         let forearm = (s.wrist - s.elbow).normalized();
+        let face = toward(forearm, aim, WRIST_DEG * DEG);
         Self {
             upper: (s.elbow - s.shoulder).normalized(),
             forearm,
-            face: toward(forearm, aim, WRIST_DEG * DEG),
+            face,
+            fingers: point_fingers(forearm, face, away),
         }
     }
 
@@ -98,6 +145,7 @@ impl Arm {
         let upper = self.upper.rotate(axis, angle);
         let carried = self.forearm.rotate(axis, angle);
         let face = self.face.rotate(axis, angle);
+        let fingers = self.fingers.rotate(axis, angle);
         let flex = |a: Vec3, b| m::atan2(a.cross(b).norm(), a.dot(b));
         let change = flex(goal.upper, goal.forearm) - flex(upper, carried);
         let budget = ELBOW_RATE * dt;
@@ -113,10 +161,14 @@ impl Arm {
         let rotate = |v: Vec3| v.rotate(pole, bend).rotate(upper, twist);
         let forearm = rotate(carried).normalized();
         let face = toward(rotate(face), goal.face, WRIST_RATE * dt);
+        let face = toward(forearm, face, WRIST_DEG * DEG);
+        // The forearm rolls the fingers at the same limited rate.
+        let fingers = toward(rotate(fingers).normalized(), goal.fingers, WRIST_RATE * dt);
         Self {
             upper: upper.normalized(),
             forearm,
-            face: toward(forearm, face, WRIST_DEG * DEG),
+            face,
+            fingers: square(fingers, face, goal.fingers),
         }
     }
 }
@@ -129,6 +181,69 @@ fn turn_knee(leg: Side, angle: f64) -> Vec3 {
 }
 
 impl Skeleton {
+    // The pocket centre and the height of the lowest leather above the dirt.
+    fn glove_gap(&self, shoulder: Vec3, arm: Arm, closed: bool) -> Option<(Vec3, f64)> {
+        let elbow = shoulder + arm.upper * self.arm.upper;
+        let pocket = elbow + arm.forearm * (self.arm.lower + self.wrist_to_pocket);
+        let glove = GloveFrame::new(pocket, arm.face, arm.fingers, self.side)?;
+        Some((pocket, glove.clearance(self.glove, closed)))
+    }
+
+    // The dirt is solid. A player who plans his reach first lays the glove
+    // back, which keeps the pocket low. Then raise the pocket until all of
+    // the leather is on or above the dirt. Keep both arm bones and the
+    // side of the elbow. None if the glove is already clear.
+    fn off_the_dirt(&self, shoulder: Vec3, mut arm: Arm, closed: bool, plan: bool) -> Option<Arm> {
+        let (_, mut best) = self.glove_gap(shoulder, arm, closed)?;
+        if best >= 0. {
+            return None;
+        }
+        if plan {
+            let square_on = arm;
+            for step in 1..=12 {
+                let angle = LAY_BACK * f64::from(step) / 12.;
+                let (sin, cos) = (m::sin(angle), m::cos(angle));
+                let face = square_on.face * cos - square_on.fingers * sin;
+                let face = toward(square_on.forearm, face, WRIST_DEG * DEG);
+                let fingers = square_on.fingers * cos + square_on.face * sin;
+                let laid = Arm {
+                    face,
+                    fingers: square(fingers, face, square_on.forearm),
+                    ..square_on
+                };
+                let Some((_, gap)) = self.glove_gap(shoulder, laid, closed) else {
+                    continue;
+                };
+                if gap > best {
+                    (arm, best) = (laid, gap);
+                    if best >= 0. {
+                        break;
+                    }
+                }
+            }
+        }
+        for _ in 0..6 {
+            let Some((pocket, gap)) = self.glove_gap(shoulder, arm, closed) else {
+                break;
+            };
+            if gap >= 0. {
+                break;
+            }
+            let elbow = shoulder + arm.upper * self.arm.upper;
+            let target = pocket + Vec3::Z * (SKIM - gap);
+            let (elbow, pocket) = self.gloved_arm.bend(shoulder, target, elbow - shoulder);
+            let forearm = (pocket - elbow).normalized();
+            let face = toward(forearm, arm.face, WRIST_DEG * DEG);
+            arm = Arm {
+                upper: (elbow - shoulder).normalized(),
+                forearm,
+                face,
+                fingers: square(arm.fingers, face, forearm),
+            };
+        }
+        Some(arm)
+    }
+
     // Allow a small rotation at the hip over the supported foot [E].
     // Prefer the smallest correction. Do not ask the knee to cross
     // the midline to make room for the arm.
@@ -174,7 +289,7 @@ impl Skeleton {
         // pocket and elbow flexion. The usable range is estimated [E].
         for degrees in [15., -15., 30., -30., 45., -45., 60., -60.] {
             let angle = self.side * degrees * DEG;
-            let other = Arm::swivel(s, pocket, face, angle);
+            let other = Arm::swivel(s, pocket, face, angle, goal.fingers);
             let gap = self.leg_clearance(pose, other);
             if gap > best {
                 best = gap;
@@ -348,13 +463,16 @@ impl Jump {
 }
 
 impl Reach {
+    /// `closed` once the glove has shut on the ball. Its folded leather
+    /// then has a different outside.
     pub(crate) fn advance(
         &mut self,
         body: &Skeleton,
         feet: Stance,
         aim: Option<Aim>,
+        closed: bool,
         dt: f64,
-    ) -> Option<(Pose, Vec3)> {
+    ) -> Option<(Pose, Hold)> {
         let forward = feet.forward;
         let right = forward.cross(Vec3::Z);
         // The existing stance solver faces -X with +Y to its right.
@@ -470,7 +588,8 @@ impl Reach {
         glove.elbow = elbow;
         glove.wrist = elbow + (pocket - elbow).normalized() * body.arm.lower;
         let face = aim.map_or(forward, |a| a.face);
-        let mut goal = Arm::desired(&pose, face);
+        let away = pocket - (feet.pelvis + up * (0.08 * h));
+        let mut goal = Arm::desired(&pose, face, away);
         let low = aim.is_some() && request.z < 0.60 * h;
         // First open the space under the glove, then bend the arm
         // around the knees as they actually are on this tick.
@@ -501,17 +620,35 @@ impl Reach {
         let limit = SHOULDER_RATE * dt;
         self.swivel += (wanted - self.swivel).clamp(-limit, limit);
         if self.swivel != 0. {
-            goal = Arm::swivel(pose.receiving, pocket, face, self.swivel);
+            goal = Arm::swivel(pose.receiving, pocket, face, self.swivel, away);
         }
-        let goal = goal.transform(|v| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up)));
-        let arm = self.arm.map_or(goal, |old| old.follow(goal, dt));
-        self.arm = Some(arm);
-        let arm = arm.transform(|v| lateral * v.x + ahead * v.y + up * v.z);
+        // He does not ask for a place that would bury the leather. The
+        // carried arm can still arrive low, and then the dirt stops it.
+        let torso = |v: Vec3| Vec3::new(v.dot(lateral), v.dot(ahead), v.dot(up));
+        let goal = body
+            .off_the_dirt(shoulder, goal, closed, true)
+            .unwrap_or(goal)
+            .transform(torso);
+        let carried = self.arm.map_or(goal, |old| old.follow(goal, dt));
+        let mut arm = carried.transform(|v| lateral * v.x + ahead * v.y + up * v.z);
+        self.arm = Some(match body.off_the_dirt(shoulder, arm, closed, false) {
+            Some(stopped) => {
+                arm = stopped;
+                stopped.transform(torso)
+            }
+            None => carried,
+        });
         let s = &mut pose.receiving;
         s.elbow = s.shoulder + arm.upper * body.arm.upper;
         s.wrist = s.elbow + arm.forearm * body.arm.lower;
         pose.pocket = s.wrist + arm.forearm * body.wrist_to_pocket;
-        Some((pose, arm.face))
+        Some((
+            pose,
+            Hold {
+                face: arm.face,
+                fingers: arm.fingers,
+            },
+        ))
     }
 }
 
@@ -580,7 +717,7 @@ mod tests {
                 let mut aligned = false;
                 for _ in 0..45 {
                     let feet = gait.advance(1. / 60., Vec3::ZERO, Vec3::ZERO, -Vec3::X);
-                    let (pose, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                    let (pose, _) = reach.advance(&body, feet, Some(aim), false, 1. / 60.).unwrap();
                     let span = pose.receiving.shoulder - pose.throwing.shoulder;
                     let half = body.height * super::super::geometry::SHOULDER_HALF;
                     assert!((span.norm() - 2. * half).abs() < 1e-9);
@@ -616,7 +753,7 @@ mod tests {
                 let mut reach = Reach::default();
                 let mut last = None;
                 for _ in 0..60 {
-                    let (p, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                    let (p, _) = reach.advance(&body, feet, Some(aim), false, 1. / 60.).unwrap();
                     if let Some(old) = last {
                         let arm = reach.arm.unwrap();
                         assert!(arm.upper.dot(old) >= m::cos(SHOULDER_RATE / 60.) - 1e-10);
@@ -626,7 +763,7 @@ mod tests {
                     assert!(((s.shoulder - s.elbow).norm() - body.arm.upper).abs() < 1e-9);
                     assert!(((s.elbow - s.wrist).norm() - body.arm.lower).abs() < 1e-9);
                 }
-                let (p, _) = reach.advance(&body, feet, Some(aim), 1. / 60.).unwrap();
+                let (p, _) = reach.advance(&body, feet, Some(aim), false, 1. / 60.).unwrap();
                 let s = p.receiving;
                 let outside = (p.throwing.shoulder - s.shoulder).normalized();
                 let pole = outside * -0.35 - Vec3::Z * 0.55 - forward;
@@ -675,7 +812,7 @@ mod tests {
                         let prior = reach.knee_room;
                         let elbow = reach.swivel;
                         let (p, _) = reach
-                            .advance(&body, feet, (tick < 24).then_some(aim), dt)
+                            .advance(&body, feet, (tick < 24).then_some(aim), false, dt)
                             .unwrap();
                         for (old, new) in prior.into_iter().zip(reach.knee_room) {
                             assert!((new - old).abs() <= HIP_ROLL_RATE * dt + 1e-9);
@@ -728,7 +865,7 @@ mod tests {
                 foot.forward = toward(foot.forward, heading, 720. * DEG * dt);
                 let ankle = foot.sole + Vec3::Z * (super::super::geometry::ANKLE_HEIGHT * h);
                 let prior = reach.knee_turn[0];
-                let (pose, _) = reach.advance(&body, s, low.then_some(aim), dt).unwrap();
+                let (pose, _) = reach.advance(&body, s, low.then_some(aim), false, dt).unwrap();
                 let angle = reach.knee_turn[0];
                 assert!((angle - prior).abs() <= KNEE_TURN_RATE * dt + 1e-9);
                 let leg = pose.throwing;
@@ -760,7 +897,10 @@ mod tests {
                     target: Vec3::new(-2., sign * 2., 1. + sign),
                     face: Vec3::Y * sign,
                 };
-                let (pose, normal) = reach.advance(&body, feet, Some(aim), dt).unwrap();
+                let (pose, hold) = reach.advance(&body, feet, Some(aim), false, dt).unwrap();
+                let normal = hold.face;
+                assert!(hold.fingers.dot(normal).abs() < 1e-9);
+                assert!((hold.fingers.norm() - 1.).abs() < 1e-9);
                 let arm = reach.arm.unwrap();
                 let angle = |a: Vec3, b: Vec3| m::atan2(a.cross(b).norm(), a.dot(b));
                 if let Some(previous) = past {

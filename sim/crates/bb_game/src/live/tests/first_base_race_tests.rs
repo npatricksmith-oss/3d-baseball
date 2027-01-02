@@ -886,14 +886,16 @@ fn a_short_hop_can_enter_the_mitt_on_the_same_tick_and_still_needs_closure() {
     let mut sim = new_sim(&inp, &mut st);
     let mut a = receive(&mut sim, 0.);
     let profile = sim.bodies.as_ref().unwrap().track.receiver;
-    let body = Skeleton::new(profile.height, profile.arm_scale, profile.throws).unwrap();
+    let body = Skeleton::new(profile.height, profile.arm_scale, profile.throws)
+        .unwrap()
+        .with_glove(profile.glove.unwrap());
     let mut feet = Locomotion::new(body, Vec3::ZERO, -Vec3::X);
     let mut reach = Reach::default();
     let target = -Vec3::X * 0.52 + body.lateral() * 0.20 + Vec3::Z * geometry::RIM;
     feet.set_reach_target(Some(target));
     for _ in 0..60 {
         a.receiver = feet.advance(DT, Vec3::ZERO, Vec3::ZERO, -Vec3::X);
-        (a.receiver_pose, a.glove_normal) = reach
+        let (pose, hold) = reach
             .advance(
                 &body,
                 a.receiver,
@@ -901,9 +903,13 @@ fn a_short_hop_can_enter_the_mitt_on_the_same_tick_and_still_needs_closure() {
                     target,
                     face: -Vec3::X,
                 }),
+                false,
                 DT,
             )
             .unzip();
+        a.receiver_pose = pose;
+        a.glove_normal = hold.map(|h| h.face);
+        a.glove_fingers = hold.map(|h| h.fingers);
     }
     let bag = base_pos(1);
     let mitt = a.receiver_pose.unwrap().pocket;

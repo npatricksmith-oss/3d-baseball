@@ -146,7 +146,7 @@ impl Race {
             && (self.phase != Phase::Recovered || a.in_pocket)
             && self.evidence.tag.is_none()
             && self.evidence.runner_touch.is_none()
-            && let Some(t) = tag(a, b, from)
+            && let Some(t) = tag(a, b, from, receiver)
         {
             actions.push((t, Action::Tag));
         }

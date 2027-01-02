@@ -36,11 +36,31 @@ fn player(p: Profile, stance: Stance, pose: Pose) -> Value {
 }
 
 fn sample(track: &Track, f: Frame, tick: bool) -> Value {
+    // The hand's hold on the glove, with every part of its leather.
+    let glove = f
+        .receiver_pose
+        .zip(f.glove_normal)
+        .zip(f.glove_fingers)
+        .zip(track.receiver.glove)
+        .and_then(|(((pose, n), u), kind)| {
+            let side = track.receiver.throws.arm_side();
+            Some((g::GloveFrame::new(pose.pocket, n, u, side)?, kind))
+        });
     let measurements = f.receiver_pose.zip(f.glove_normal).map(|(pose, n)| {
         let offset = f.ball - pose.pocket;
+        // Gap from the closed leather to the runner, and from the
+        // leather as it is now to the dirt. Zero on contact.
+        let tag = glove.map(|(frame, kind)| {
+            frame
+                .leather(kind, true)
+                .into_iter()
+                .map(|(p, r)| body_gap(&f.runner_pose, f.runner, track.runner.height, p, r))
+                .fold(f64::INFINITY, f64::min)
+        });
+        let dirt = glove.map(|(frame, kind)| frame.clearance(kind, f.in_pocket));
         json!({
             "depth":offset.dot(n.normalized()),"offset":offset.norm(),
-            "tag":body_gap(&f.runner_pose,f.runner,track.runner.height,pose.pocket,g::RIM),
+            "tag":tag,"dirt":dirt,
             "receiver":body_gap(&pose,f.receiver,track.receiver.height,f.ball,track.ball_radius),
             "runner":body_gap(&f.runner_pose,f.runner,track.runner.height,f.ball,track.ball_radius)
         })
@@ -49,6 +69,7 @@ fn sample(track: &Track, f: Frame, tick: bool) -> Value {
         "receiver":f.receiver_pose.map(|p|player(track.receiver,f.receiver,p)),
         "runner":player(track.runner,f.runner,f.runner_pose),
         "pocket":f.receiver_pose.map(|p|p.pocket.to_array()),"normal":f.glove_normal.map(|v|v.to_array()),
+        "fingers":glove.map(|(frame,_)|frame.fingers.to_array()),
         "measure":measurements})
 }
 
@@ -142,7 +163,7 @@ pub fn recording(step: &PitchStep) -> Option<Value> {
         .collect::<Vec<_>>();
     let profile = |p: Profile| {
         json!({"id":p.id,"playerId":p.player_id,"height":p.height,"armScale":p.arm_scale,
-        "throws":format!("{:?}",p.throws),"mass":p.mass,
+        "throws":format!("{:?}",p.throws),"mass":p.mass,"glove":p.glove.map(|k|k.name()),
         "capsules":surfaces(&track.frames[0].runner_pose,p.height)})
     };
     let hit = race.hit.map(|h| {

@@ -12,7 +12,8 @@ use super::{
 };
 pub use crate::body::receiver::Aim;
 use crate::body::{
-    Pose, Skeleton, geometry,
+    Pose, Skeleton,
+    geometry::{self, GloveKind},
     locomotion::{Locomotion, Stance},
     receiver::{Jump, Reach},
 };
@@ -28,6 +29,8 @@ pub struct Profile {
     pub mass: f64,
     pub arm_scale: f64,
     pub throws: Hand,
+    /// The glove he wears in the field. None for a runner.
+    pub glove: Option<GloveKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +55,8 @@ pub struct Frame {
     /// A failed solve supplies no evidence of glove contact.
     pub receiver_pose: Option<Pose>,
     pub glove_normal: Option<Vec3>,
+    /// From the heel of the glove toward its fingertips.
+    pub glove_fingers: Option<Vec3>,
     pub runner_pose: Pose,
     /// A new observation at t, available for the next interval.
     pub look: Option<Look>,
@@ -195,6 +200,7 @@ impl Pair {
             height: fd.a.height,
             mass: players.fielder_mass,
             throws: fd.a.throws,
+            glove: Some(GloveKind::at(3)),
         };
         let runner = Profile {
             arm_scale: 1.,
@@ -203,9 +209,11 @@ impl Pair {
             height: players.runner_height,
             mass: players.runner_mass,
             throws: players.runner_throws,
+            glove: None,
         };
         // No separate wingspan measurement in the roster yet.
-        let body = Skeleton::new(receiver.height, receiver.arm_scale, receiver.throws)?;
+        let body = Skeleton::new(receiver.height, receiver.arm_scale, receiver.throws)?
+            .with_glove(GloveKind::at(3));
         let running = Skeleton::new(runner.height, runner.arm_scale, runner.throws)?;
         let origin = base_pos(1);
         let track = Box::new(Track {
@@ -439,8 +447,12 @@ impl Sim<'_> {
         let runner = pair
             .runner
             .advance(dt, runner_root, runner_velocity, runner_velocity);
-        let (receiver_pose, glove_normal) =
-            pair.reach.advance(&pair.body, receiver, aim, dt).unzip();
+        // The folded leather has a different outside from the open glove.
+        let closed = last.is_some_and(|f| f.in_pocket);
+        let (receiver_pose, hold) = pair
+            .reach
+            .advance(&pair.body, receiver, aim, closed, dt)
+            .unzip();
         let mut runner_pose = pair.runner.runner_pose();
         let pass = last
             .as_ref()
@@ -456,7 +468,8 @@ impl Sim<'_> {
             receiver,
             runner,
             receiver_pose,
-            glove_normal,
+            glove_normal: hold.map(|h| h.face),
+            glove_fingers: hold.map(|h| h.fingers),
             runner_pose,
             look,
             steering,
