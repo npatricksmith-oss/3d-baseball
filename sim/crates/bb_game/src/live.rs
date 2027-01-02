@@ -8262,7 +8262,12 @@ impl<'a> Sim<'a> {
     /// the typical spin for how it is moving and how it left the bat (`believed_flight`), run on
     /// with the fielders' own physics and no bounce scatter, as a read with no error is (`read_prediction`).
     fn public_path(&self) -> BallPath {
-        let (b, v) = self.ball_at(self.t);
+        // A ball in an outfielder's closing glove moves with the glove.
+        // His teammates go on with the flight they were watching.
+        let (b, v) = match &self.ball {
+            Ball::Free { path, .. } if self.outfield_closing() => path.at(self.t),
+            _ => self.ball_at(self.t),
+        };
         let (env, w) = believed_flight(
             self.inp.env,
             v,
@@ -10700,7 +10705,7 @@ impl<'a> Sim<'a> {
             } else if i >= 6
                 && let Some(step) = outfield
                     .as_mut()
-                    .and_then(|of| of.step(i, fd, t, t_contact, b))
+                    .and_then(|of| of.step(i, fd, t, t_contact, (b, bv)))
             {
                 // An outfielder under an open fly moves with his own body.
                 step

@@ -384,6 +384,173 @@ fn earliest(hits: &[(usize, Hit)]) -> Option<(usize, Hit)> {
         .reduce(|first, next| if next.1.t < first.1.t { next } else { first })
 }
 
+/// A ball this low is on the grass, m.
+const ON_GRASS_Z: f64 = 0.06;
+/// He takes a ball on the grass this far in front of his hips, as a share
+/// of his height: where his glove shoulder is when he is bent to it (the
+/// hinge of [`geometry::PITCH_DEG`] carries it 0.21 of his height forward).
+const STAND_OFF: f64 = 0.21;
+/// The fastest he can be moving and still bend to a ball on the grass, m/s
+/// [E: the speed below which `Locomotion` lets him sink most of the way].
+const FIELD_MPS: f64 = 2.0;
+/// Slower than this a ball does not come to him: he goes to it, m/s [E].
+const SLOW_BALL_MPS: f64 = 1.0;
+/// The most he lays his glove back from upright for a ball on the grass [E].
+const LAY_BACK: f64 = 70.0 * DEG;
+/// A bounce he expects to come up slower than this he expects to roll, m/s [E].
+const ROLLS_BELOW_MPS: f64 = 0.6;
+
+/// The opening for a ball at height `z`, m. Upright, a glove with its rim
+/// on the grass has its pocket [`geometry::RIM`] up, above a rolling ball.
+/// Laid back far enough, the ball meets it inside the pocket.
+fn lay_back(face: Vec3, z: f64) -> Vec3 {
+    let most = (z / (geometry::RIM - 0.5 * geometry::POCKET)).clamp(m::cos(LAY_BACK), 1.0);
+    let flat = level(face);
+    let run = flat.norm();
+    if run <= most {
+        return face;
+    }
+    flat * (most / run) + Vec3::Z * m::sqrt(1.0 - most * most)
+}
+
+/// One sight of the ball, and how he carries it on in his head.
+struct Sight {
+    t: f64,
+    ball: (Vec3, Vec3),
+    /// How he saw its path bend just before, if he saw that.
+    bending: Option<Vec3>,
+    /// The spin he believes it has.
+    spin: Vec3,
+}
+
+impl Sight {
+    /// The ball as he expects it now and at each of the next `steps` ticks:
+    /// on as its path was bending, off level ground as he believes it
+    /// bounces there, then rolling as he believes it slows. The true
+    /// ground is not level: the real bounce can differ.
+    fn carried_on(
+        &self,
+        env: &FlightEnv,
+        field: &Field,
+        now: f64,
+        steps: usize,
+    ) -> Vec<(Vec3, Vec3)> {
+        let radius = env.ball.radius;
+        let (mut p, mut v) = self.ball;
+        let mut spin = self.spin;
+        let mut rolling = p.z <= radius + 0.01 && v.z.abs() < ROLLS_BELOW_MPS;
+        let mut pull = self.bending.filter(|_| !rolling).unwrap_or(-Vec3::Z * G);
+        let seen_slowing = self
+            .bending
+            .filter(|_| rolling && level(v).norm() > 1e-6)
+            .map(|a| -a.dot(level(v).normalized()));
+        let mut step = |h: f64| -> (Vec3, Vec3) {
+            if h <= 0.0 {
+                return (p, v);
+            }
+            if rolling {
+                let speed = level(v).norm();
+                if speed < 1e-9 {
+                    (p.z, v) = (radius, Vec3::ZERO);
+                    return (p, v);
+                }
+                let surf = field.surface_at(p.x, p.y);
+                let slowing = seen_slowing.unwrap_or(surf.mu_r * G + surf.drag * speed);
+                let next = (speed - slowing.max(0.0) * h).max(0.0);
+                let way = level(v) * (1.0 / speed);
+                p += way * (0.5 * (speed + next) * h);
+                (p.z, v) = (radius, way * next);
+                return (p, v);
+            }
+            let (q, w) = (p + v * h + pull * (0.5 * h * h), v + pull * h);
+            if q.z >= radius || w.z >= 0.0 {
+                (p, v) = (q, w);
+                return (p, v);
+            }
+            // Down inside this step: off level ground, as he believes it.
+            let u = ((p.z - radius) / (p.z - q.z)).clamp(0.0, 1.0);
+            let mut at = p.lerp(q, u);
+            at.z = radius;
+            let surf = field.surface_at(at.x, at.y);
+            let down = BallState {
+                r: at,
+                v: v + pull * (h * u),
+                w: spin,
+            };
+            let up = bb_physics::ground::bounce(env, down, &surf, (0.0, 0.0));
+            (spin, pull) = (up.w, -Vec3::Z * G);
+            if up.v.z < ROLLS_BELOW_MPS {
+                rolling = true;
+                (p, v) = (at, level(up.v));
+            } else {
+                let rest = h * (1.0 - u);
+                p = at + up.v * rest + pull * (0.5 * rest * rest);
+                v = up.v + pull * rest;
+            }
+            (p, v)
+        };
+        let before = ((now - self.t) / DT).round().max(0.0) as usize;
+        for _ in 0..before {
+            step((now - self.t) / before as f64);
+        }
+        let mut out = Vec::with_capacity(steps + 1);
+        out.push(step(0.0));
+        for _ in 0..steps {
+            out.push(step(DT));
+        }
+        out
+    }
+}
+
+/// The ball's whole path swept against one glove over one tick: each
+/// flight, each roll and the ball at rest. The first meeting is the one.
+fn sweep_path(path: &BallPath, a: &Gloved, b: &Gloved, origin: Vec3, radius: f64) -> Option<Hit> {
+    use bb_physics::ground::Segment;
+    let on_ground = |from: f64, to: f64| {
+        let (from, to) = (from.max(a.t), to.min(b.t));
+        if to <= from {
+            return None;
+        }
+        let knot = |t: f64| {
+            let (r, v) = path.at(t);
+            bb_physics::Knot {
+                t,
+                s: BallState {
+                    r,
+                    v,
+                    w: Vec3::ZERO,
+                },
+            }
+        };
+        let rolled = bb_physics::Trajectory {
+            knots: vec![knot(from), knot(0.5 * (from + to)), knot(to)],
+            ..Default::default()
+        };
+        contact::sweep_gloved(a, b, &rolled, origin, radius, false)
+    };
+    for (k, segment) in path.segments.iter().enumerate() {
+        let hit = match segment {
+            Segment::Flight { tr, .. } => contact::sweep_gloved(a, b, tr, origin, radius, false),
+            Segment::Roll { t0, .. } => {
+                let until = match path.segments.get(k + 1) {
+                    Some(Segment::Flight { tr, .. }) => tr.first().t,
+                    Some(Segment::Roll { t0, .. }) => *t0,
+                    None => f64::INFINITY,
+                };
+                on_ground(*t0, until)
+            }
+        };
+        if hit.is_some() {
+            return hit;
+        }
+    }
+    // After its last flight it lies where it stopped.
+    match path.segments.last() {
+        Some(Segment::Flight { tr, .. }) => on_ground(tr.last().t, f64::INFINITY),
+        _ => None,
+    }
+}
+
 fn level(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.y, 0.0)
 }
@@ -576,7 +743,7 @@ impl Outfield {
         fd: &mut Fielder,
         t: f64,
         t_contact: f64,
-        ball: Vec3,
+        (ball, ball_v): (Vec3, Vec3),
     ) -> Option<(Vec3, Vec3)> {
         let cfg = self.cfg;
         let man = self.men.iter_mut().find(|m| m.i == i && m.engaged)?;
@@ -586,7 +753,7 @@ impl Outfield {
         if !cfg.pacing {
             fd.be_there_by = None;
         }
-        let legacy = fielder_step(fd, t, t_contact);
+        let legacy = gather_step(fd, fielder_step(fd, t, t_contact));
         let mut want = legacy.1;
         // He turns his head to where he sees the ball: with the sun in his
         // eyes, to where he last saw it.
@@ -611,6 +778,20 @@ impl Outfield {
             if along.abs() > 1e-9 && share < 1.0 {
                 want -= to_ball * (along * (1.0 - share));
                 held = true;
+            }
+        }
+        if cfg.glove && ball.z <= ON_GRASS_Z && ball_v.z.abs() < ROLLS_BELOW_MPS && far > 1e-9 {
+            // A ball on the grass he takes in front of his feet, under his
+            // bent glove shoulder. He cannot bend to it at a run: he comes
+            // to it no faster than he can be down to a walk there.
+            let room = far - STAND_OFF * fd.a.height;
+            let away = ball_v.dot(to_ball).max(0.0);
+            let most = away + m::sqrt(FIELD_MPS * FIELD_MPS + 2.0 * BRAKE * room.max(0.0));
+            let closing = want.dot(to_ball);
+            if room < 0.0 {
+                want += to_ball * (-closing + (room / DT).max(-FIELD_MPS) + away);
+            } else if closing > most {
+                want -= to_ball * (closing - most);
             }
         }
         if !cfg.body {
@@ -652,17 +833,16 @@ impl Sim<'_> {
         }
     }
 
-    /// His glove is his own while his body runs the chase and he stays on
-    /// his feet. A read that only a dive gets the ball gives his glove to
-    /// the ordinary model, unless his glove is already going to a ball he
-    /// expects within his arm's length. A man who leaves his feet is always
-    /// the ordinary model's.
-    fn own_glove(&self, man: &Man, cfg: Config) -> bool {
-        let fd = &self.f[man.i];
-        cfg.glove
-            && man.engaged
-            && !fd.laying_out
-            && (man.can_take || (fd.must_dive_since.is_infinite() && !fd.will_dive.get()))
+    /// A batted or loose ball that nobody holds: in the air, on a hop,
+    /// rolling or at rest. A throw that has come down is not one.
+    fn loose_ball(&self) -> bool {
+        matches!(self.ball, Ball::Free { .. }) && self.hop.is_none()
+    }
+
+    /// His glove is his own for every batted or loose ball, in the air and
+    /// on the ground. The ordinary reach test never takes one for him.
+    fn own_glove(&self, _man: &Man, cfg: Config) -> bool {
+        cfg.glove && self.loose_ball()
     }
 
     /// The ball is in a closing glove: it touches nothing else.
@@ -697,66 +877,30 @@ impl Sim<'_> {
             && self.ball_still_up()
     }
 
-    /// Decide, for each outfielder, whose model runs his chase this tick.
+    /// Each outfielder who chases a batted or loose ball runs it with his
+    /// own body: in the air, at the wall, on a hop and on the ground.
     pub(super) fn outfield_engage(&mut self) {
         let Some(mut of) = self.outfield.take() else {
             return;
         };
         let open = self.open_fly();
-        let field = self.inp.field;
+        let loose = self.loose_ball();
         let t = self.t;
         for man in &mut of.men {
             let fd = &self.f[man.i];
             if man.closing.is_some() {
                 continue;
             }
-            let chasing = open
+            let engage = loose
                 && fd.role == Role::Chase
-                && !fd.dove
                 && fd.peel.is_none()
                 && fd.belief.is_some()
-                && fd.t_int.is_finite()
                 && t >= self.inp.t_contact + fd.a.reaction;
-            let clear = |p: Vec3| field.body_clearance(p.x, p.y, BODY_R).dist >= WALL_MARGIN_M;
-            // His glove is up for a ball he expects within his arm's length:
-            // he finishes the attempt himself, whatever his late reads say.
-            let finishing = man.engaged && man.can_take && !fd.laying_out;
-            let back = if !chasing {
-                None
-            } else if !(clear(fd.pos) && clear(fd.int_pt)) {
-                Some(Handback::Wall)
-            } else if finishing {
-                None
-            } else if fd.after.is_some() {
-                Some(Handback::LongShot)
-            } else if fd
-                .belief
-                .as_ref()
-                .and_then(|p| p.first_bounce())
-                .is_some_and(|down| fd.t_int > down.0 + 1e-9)
-            {
-                Some(Handback::Hop)
-            } else if fd.must_dive_since.is_finite() || fd.will_dive.get() {
-                // Only his glove goes back to the ordinary model. His run stays his own.
-                man.track
-                    .evidence
-                    .handed_back
-                    .get_or_insert((t, Handback::Dive));
-                None
-            } else {
-                None
-            };
-            if let Some(why) = back {
-                man.track.evidence.handed_back.get_or_insert((t, why));
-            }
-            let engage = chasing && back.is_none();
-            if engage && !matches!(man.track.evidence.handed_back, Some((_, Handback::Dive))) {
-                man.track.evidence.handed_back = None;
-            }
             let fd = &mut self.f[man.i];
             // The fitted loss on his line of sight is off while his own body
-            // runs the chase: at once, or from when he sees the bend.
-            let free = engage && !of.cfg.line_loss && (!of.cfg.caution || man.bend.is_some());
+            // runs down a fly: at once, or from when he sees the bend.
+            let free =
+                engage && open && !of.cfg.line_loss && (!of.cfg.caution || man.bend.is_some());
             if free && man.slow.is_none() {
                 man.slow = Some((fd.a.in_slow, fd.a.back_slow));
                 (fd.a.in_slow, fd.a.back_slow) = (0.0, 0.0);
@@ -801,16 +945,15 @@ impl Sim<'_> {
                 .rev()
                 .find(|s| s.0 <= seen_t - BEND_SEEN_S + 1e-9)
                 .filter(|s| s.0 >= seen_t - 2.0 * BEND_SEEN_S - 1e-9)
-                .map_or(-Vec3::Z * G, |s| (v - s.2) * (1.0 / (seen_t - s.0)));
-            (0..=steps)
-                .map(|n| {
-                    let fall = self.t + n as f64 * DT - seen_t;
-                    (
-                        b + v * fall + bending * (0.5 * fall * fall),
-                        v + bending * fall,
-                    )
-                })
-                .collect()
+                .map(|s| (v - s.2) * (1.0 / (seen_t - s.0)));
+            let spin = self.track_now(man.i).map_or(Vec3::ZERO, |tr| tr.w);
+            let sight = Sight {
+                t: seen_t,
+                ball: (b, v),
+                bending,
+                spin,
+            };
+            sight.carried_on(self.inp.env, self.inp.field, self.t, steps)
         } else {
             let mut tr = self.track_now(man.i)?;
             (0..=steps)
@@ -826,8 +969,19 @@ impl Sim<'_> {
         // nearest. His body carries on as it moves now.
         let easy = TAKE_SHARE * man.body.pocket_reach();
         let forward = self.outfield_forward(man);
-        let shoulder_at = Vec3::Z * (0.80 * h)
-            + forward.cross(Vec3::Z) * (man.body.lateral().y * geometry::SHOULDER_HALF * h);
+        // His glove shoulder comes down for a low ball: all the way when he
+        // is slow enough to bend his knees, less at a run [E: the hinge and
+        // the crouch of `Reach` and `Locomotion`].
+        let sprint = (fd.vel.norm() / 9.0).min(1.0);
+        let lowest = (0.41 + 0.24 * sprint) * h;
+        let shoulder_at = |ball: Vec3| {
+            let z = (ball.z + 0.25 * h).clamp(lowest, 0.80 * h);
+            // Bent over, his shoulder is out in front of his hips.
+            let bent = ((0.80 * h - z) / (0.39 * h)).clamp(0.0, 1.0);
+            Vec3::Z * z
+                + forward * (STAND_OFF * h * bent)
+                + forward.cross(Vec3::Z) * (man.body.lateral().y * geometry::SHOULDER_HALF * h)
+        };
         // How far his feet carry him in the next `ahead` s: he knows where
         // he means to go and how he means to get there (his own next steps,
         // as he plans them now).
@@ -855,11 +1009,8 @@ impl Sim<'_> {
             let mut best: Option<(f64, f64, Vec3, Vec3)> = None;
             for (k, &(ball, vel)) in expected.iter().enumerate() {
                 let ahead = k as f64 * DT;
-                let shoulder = fd.pos + carry(ahead) + shoulder_at;
+                let shoulder = fd.pos + carry(ahead) + shoulder_at(ball);
                 let d = (ball - shoulder).norm();
-                if ball.z < geometry::RIM {
-                    break;
-                }
                 if d <= easy {
                     // Where it crosses that arm's length, between two samples.
                     best = Some(match best {
@@ -889,7 +1040,16 @@ impl Sim<'_> {
         };
         // Set in his body now, so that his feet carry the glove to the point.
         let rel = point - carry(ahead) - fd.pos;
-        let face = -vel.normalized();
+        // The opening faces the way the ball comes. A slow or still ball he
+        // goes down to: the opening faces it from his shoulder. Near the
+        // ground he lays the glove back, so that its rim is on the grass and
+        // the ball runs into the pocket.
+        let face = if vel.norm() >= SLOW_BALL_MPS {
+            -vel.normalized()
+        } else {
+            (rel - shoulder_at(point)).normalized()
+        };
+        let face = lay_back(face, point.z);
         let (ex, ez) = *man
             .placement
             .get_or_insert_with(|| glove_placement(self.inp.seed, self.inp.play, fd));
@@ -909,7 +1069,7 @@ impl Sim<'_> {
         let up = side.cross(face);
         let error = side * (sigma * ex + off[0]) + up * (sigma * ez + off[1]);
         let mut target = fd.pos + rel + error - origin;
-        target.z = target.z.max(geometry::RIM);
+        target.z = target.z.max(geometry::RIM * level(face).norm());
         Some((Aim { target, face }, ahead))
     }
 
@@ -943,11 +1103,17 @@ impl Sim<'_> {
             .inp
             .sun
             .is_some_and(|sun| sun_glare::hides(sun, eye, ball, self.inp.env.ball.radius));
-        if open && t >= self.inp.t_contact + self.f[i].a.reaction {
+        let loose = self.loose_ball();
+        if !loose {
+            man.seen.clear();
+        }
+        if loose && t >= self.inp.t_contact + self.f[i].a.reaction {
             if man.sees {
+                man.seen.push_back((t, ball, ball_v));
+            }
+            if man.sees && open {
                 let far = m::hypot(ball.x - eye.x, ball.y - eye.y).max(0.5);
                 man.sights.push_back((t, (ball.z - eye.z) / far));
-                man.seen.push_back((t, ball, ball_v));
                 while man.sights.front().is_some_and(|s| s.0 < t - 1.0) {
                     man.sights.pop_front();
                 }
@@ -962,12 +1128,18 @@ impl Sim<'_> {
             }
         }
         let glove = self.own_glove(man, cfg);
+        let fd = &self.f[i];
+        // A man called off leaves the ball to the caller, and a man who has
+        // just had it off his glove needs a moment before he can go again.
+        let goes = !(fd.peel.is_some() && fd.role == Role::Backup)
+            && t >= fd.blocked_until
+            && t >= self.inp.t_contact + fd.a.reaction;
         let aim = if man.closing.is_some() {
             man.last.map(|g| Aim {
                 target: g.pose.pocket + vel * dt,
                 face: g.glove_normal,
             })
-        } else if glove {
+        } else if glove && goes {
             self.outfield_aim(man, origin).map(|a| a.0)
         } else {
             None
@@ -998,6 +1170,15 @@ impl Sim<'_> {
         let gloved = if man.reaching {
             man.reach
                 .advance(&man.body, stance, aim, dt)
+                .map(|(mut pose, glove_normal)| {
+                    // The grass stops the rim of his glove.
+                    let under = geometry::RIM * level(glove_normal).norm() - pose.pocket.z;
+                    if under > 0.0 {
+                        let lifted = pose.pocket + Vec3::Z * under;
+                        man.body.yield_glove(&mut pose, lifted);
+                    }
+                    (pose, glove_normal)
+                })
                 .map(|(pose, glove_normal)| Gloved {
                     t,
                     pose,
@@ -1082,6 +1263,11 @@ impl Sim<'_> {
             return;
         };
         of.men[k].track.evidence.hit = Some(h);
+        let in_flight = self.no_catch_at.is_none()
+            && match &self.ball {
+                Ball::Free { path, .. } => path.bounces.first().is_none_or(|x| x.0 > h.t),
+                _ => false,
+            };
         // The rules take facts in order of time. A fact already given for
         // this tick's end keeps its place before this one.
         let at = h.t.max(self.last_fact_t);
@@ -1118,18 +1304,27 @@ impl Sim<'_> {
                 frac,
                 frac > 1.0,
                 h.kind == Kind::Rim,
-                (h.t, true),
+                (h.t, in_flight),
             );
             self.f[i].blocked_until = h.t + 0.5;
             self.hop = None;
-            self.set_free_at(
-                BallState {
-                    r: h.point,
-                    v: h.velocity,
-                    w: h.spin,
-                },
-                h.t,
-            );
+            // A ball at rest stays put when he fumbles the pickup, its path
+            // unchanged; the runners still see the fumble. A moving ball
+            // leaves from the contact point.
+            let still = h.incoming.norm() < 1e-9
+                && h.point.z <= self.inp.env.ball.radius + 1e-6;
+            if still || !h.velocity.norm().is_finite() {
+                self.schedule_loose_look();
+            } else {
+                self.set_free_at(
+                    BallState {
+                        r: h.point,
+                        v: h.velocity,
+                        w: h.spin,
+                    },
+                    h.t,
+                );
+            }
         }
     }
 
@@ -1160,7 +1355,7 @@ impl Sim<'_> {
                     None => shown = self.ball_at(t).0 - origin,
                 }
             }
-        } else if open {
+        } else if self.loose_ball() {
             let mut hits = Vec::new();
             for (k, man) in of.men.iter_mut().enumerate() {
                 let Some(mv) = moved[k].filter(|mv| mv.glove) else {
@@ -1171,16 +1366,11 @@ impl Sim<'_> {
                 };
                 // How near the ball came to the middle of his glove.
                 let gap = (flying.0 - origin - b.pose.pocket).norm();
-                if man.nearest.is_none_or(|n| gap < n.1) {
+                if open && man.nearest.is_none_or(|n| gap < n.1) {
                     man.nearest = Some((t, gap, flying.0, flying.1));
                 }
                 let hit = match &self.ball {
-                    Ball::Free { path, .. } => path.segments.iter().find_map(|s| match s {
-                        bb_physics::ground::Segment::Flight { tr, .. } => {
-                            contact::sweep_gloved(&a, &b, tr, origin, radius, false)
-                        }
-                        _ => None,
-                    }),
+                    Ball::Free { path, .. } => sweep_path(path, &a, &b, origin, radius),
                     _ => None,
                 };
                 hits.extend(hit.map(|h| (k, h)));
