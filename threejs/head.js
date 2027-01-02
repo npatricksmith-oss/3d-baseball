@@ -26,7 +26,7 @@ const BILL_END = -0.05
 
 // How far the edge of a batter's helmet is cut up on the side with no ear flap, m.
 const FLAP = 0.088
-export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false) {
+export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = false, flap = 1) {
   const lowCap = !hitter && !catcher && !style.plateUmpire
   const head = new Group()
   parent.add(head)
@@ -204,7 +204,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         // him on +X), and the rig is turned over for one who bats from the right, so the flap
         // is built on the right ear. On the other side the edge goes above the ear and down
         // behind it to the nape.
-        const open = (a) => (hitter ? ease(-Math.sin(a), 0.25, 0.7) * (1 - ease(Math.cos(a), 0.45, 0.8)) : 0)
+        const open = (a) => (hitter ? ease(-flap * Math.sin(a), 0.25, 0.7) * (1 - ease(Math.cos(a), 0.45, 0.8)) : 0)
         const edge = (a) => 0.044 - (0.118 - FLAP * open(a)) * ease(Math.cos(a), -0.5, -0.12) + 0.02 * ease(Math.cos(a), 0.25, 0.95)
         const low = [
           [-0.074, 0.123, 0.116, 0.017],
@@ -244,7 +244,7 @@ export function headgear(parent, style, kit, hitter, catcher, mirror = 1, far = 
         }), true, 6)
         for (const s of [-1, 1]) {
           // The hole at the ear is flat in the shell. It stood 4 mm out of it, as a knob.
-          if (catcher || s > 0) oval('#0b1727', 0.004, 0.1213 * s, -0.012, 0.019, 0.002, 0.019)
+          if (catcher || s * flap > 0) oval('#0b1727', 0.004, 0.1213 * s, -0.012, 0.019, 0.002, 0.019)
           if (!catcher) oval(kit.gear ? kit.trim : kit.primary, 0.036, 0.105 * s, 0.094, 0.026, 0.008, 0.008)
         }
       }

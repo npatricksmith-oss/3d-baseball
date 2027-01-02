@@ -1,12 +1,15 @@
 import { evidence } from './physical-play.js'
 
-const mm = v => Math.abs(v) < 0.0000005 ? '0.000' : (v * 1000).toFixed(3)
+const mm = v => v == null || !Number.isFinite(v) ? 'n/a' : Math.abs(v) < 0.0000005 ? '0.000' : (v * 1000).toFixed(3)
 const seconds = t => t.toFixed(6) + ' s'
 
 export function firstBasePanel({ select, seek, schedule, now }) {
   const el = id => document.getElementById(id)
   const races = el('first-races'), panel = el('first-review'), jumps = el('first-events')
   const angle = el('first-angle'), reveal = el('first-call'), readout = el('first-gaps')
+  const measuredBox = el('first-measured')
+  const urlMeasured = new URLSearchParams(location.search).get('measured') === '1'
+  if (measuredBox) measuredBox.checked = urlMeasured
   let current, blind, index
 
   function reset(data) {
@@ -63,6 +66,7 @@ export function firstBasePanel({ select, seek, schedule, now }) {
   jumps.onchange = () => seek(current.events[jumps.selectedIndex][0])
   el('first-jump').onclick = jumps.onchange
   angle.onchange = el('first-wire').onchange = schedule
+  if (measuredBox) measuredBox.onchange = schedule
   reveal.onclick = () => showCall(blind)
   el('first-close').onclick = hide
   for (const [id, delta] of [['first-prev', -1], ['first-next', 1]]) {
@@ -86,7 +90,9 @@ export function firstBasePanel({ select, seek, schedule, now }) {
     }
   }
   return { reset, changed, get blind() { return blind },
-    options: () => panel.hidden ? null : { blind, camera: angle.value, wire: el('first-wire').checked, report },
+    options: () => panel.hidden
+      ? (urlMeasured ? { blind: false, camera: '', wire: false, measured: true, report: null } : null)
+      : { blind, camera: angle.value, wire: el('first-wire').checked, measured: Boolean(measuredBox?.checked), report },
     ordinaryCamera: () => { angle.value = '' },
   }
 }

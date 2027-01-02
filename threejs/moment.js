@@ -129,6 +129,8 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
   const ball = physical?.ball ?? back?.ball ?? dead ?? fielding?.ball ?? dirtBall ?? (deflecting
     ? hbpBallAt(hbpBall, playTime)
     : ballAt(play.ball, Math.min(playTime, hbpBall?.recorded ? hbpBall.end : ballEnd)))
+  const fieldingHold = fielding?.ball ? { actor: fielding.actor, glove: fielding.inMitt } : null
+  const possession = back?.ball ? back.possession : dead ? null : fieldingHold
   const belowLip = ball === dead && dead && belowDugoutLip(play.dropIntoPit, dead, playTime)
   const ballVisible = !!physical || !changing && !belowLip && playTime >= play.ball[0][0] &&
     (Boolean(back) || Boolean(hbpBall) || Boolean(fielding?.pose.received) || Boolean(dead) || playTime <= ballEnd)
@@ -169,5 +171,5 @@ export function momentAt(play, t, { timing, batting, ballEnd, fieldEnd, events }
     if (actor === mound?.actor) return playerPose(mound.play, actor, clock, contact, mound.events, park.base)
     return offTheWall(playerPose(play, actor, clock, contact, events, park.base), actor, clock, park, events, play, contact)
   }
-  return { physical, ball, ballVisible, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
+  return { physical, ball, ballVisible, possession: physical ? null : possession, playTime, fieldTime, hitter, hitterTime, deflecting, dirtBall, walksOff: Boolean(struck && t > struck.from), poseOf, mask, withoutMask }
 }

@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { Group, Vector3 } from 'three'
+import { Group, Quaternion, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { baseBody } from './athlete.js'
+import { bareHanded } from './bare-hand.js'
 import { fitMound } from './mound.js'
+import { bareBatting } from './rigid-bat.js'
 import { ballAt } from './tracks.js'
 import { momentAt, stagedPlay } from './moment.js'
 import { review } from './review.js'
 import { playerRig } from './rig.js'
 import {
+  batGapCm,
   createAccumulator,
   measureRigFrame,
   recordContact,
   recordFrame,
   restProfile,
+  rigidViolations,
   summarizeAccumulator,
 } from './rig-baseline.js'
 
@@ -56,7 +60,7 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
 
   for (const recorded of plays) {
     const play = stagedPlay(recorded, park)
-    const info = review(play)
+    const info = bareBatting(play, review(play))
     const { timing, events } = info
     const keyTimes = new Set([0])
     if (timing?.launch != null) keyTimes.add(timing.launch)
@@ -80,6 +84,8 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
       const role = actor.fielding ? `F${actor.id & 127}` : actor.id === play.batter ? 'BAT' : 'RUN'
       seenRoles.add(role)
       seenMirrors.add(init.mirror)
+      const bodyObj = g.getObjectByName('base-body')
+      const playerProfile = restProfile(bodyObj.skeleton)
       rigs.push({
         g,
         move,
@@ -88,46 +94,75 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
         mirror: init.mirror,
         gloveArm: init.gloveArm,
         stature: actor.physique?.stature ?? 1,
+        playerProfile,
       })
     }
 
+    const armLengths = new Set(rigs.map((r) => {
+      const l = r.playerProfile.links.find((x) => x.group === 'upperarm')
+      return (l.restLength * r.stature).toFixed(4)
+    }))
+    if (rigs.length >= 2) assert.ok(armLengths.size > 1, 'expected individualized player arm lengths')
+
     for (const t of sampleTimes) {
-      const { poseOf, playTime } = momentAt(play, t, info, park, false, false, false)
+      const { poseOf, playTime, possession } = momentAt(play, t, info, park, false, false, false)
       const poseByActor = new Map()
-      for (const { g, move, actor, role, gloveArm, stature } of rigs) {
+      const fkByActor = new Map()
+      for (const { g, move, actor, role, gloveArm, stature, playerProfile } of rigs) {
         const pose = poseOf(actor)
         if (!pose) continue
         fitMound(pose, park, playTime)
         poseByActor.set(actor.id, pose)
-        move(pose, t)
+        const fk = move(pose, t)
+        fkByActor.set(actor.id, fk)
         g.updateMatrixWorld(true)
         const body = g.getObjectByName('base-body')
         assert.ok(body)
         assert.equal(body.skeleton.bones.length, 53)
 
-        const sample = measureRigFrame(body.skeleton, profile, stature)
+        const sample = measureRigFrame(body.skeleton, playerProfile, stature)
         assert.ok(sample.finite, `non-finite bone transform for ${role} at t=${t}`)
         const ctx = `${role} t=${t.toFixed(2)}s s=${stature.toFixed(2)}`
+        const violations = rigidViolations(sample, stature, 1e-4)
+        assert.deepEqual(violations, [], `rigid violation at ${ctx}: ${violations.join(', ')}`)
         recordFrame(acc, sample, ctx)
 
-        // Cleat <-> ankle residual.
+        // Cleat <-> FK foot bone attachment (exact) and FK foot <-> pose ankle residual.
         const shoes = g.getObjectsByProperty('name', 'cleat')
         assert.equal(shoes.length, 2)
+        const rigObj = g.children[0]
+        const footNames = ['foot_l', 'foot_r']
         shoes.forEach((shoe, i) => {
-          const err = shoe.position.distanceTo(pose.legs[i].ankle)
-          recordContact(acc, 'cleat_ankle', err, ctx)
-          assert.ok(err <= 0.001, `cleat/ankle gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+          const fkFoot = new Vector3().setFromMatrixPosition(g.getObjectByName(footNames[i]).matrixWorld)
+          rigObj.worldToLocal(fkFoot)
+          const attachErr = shoe.position.distanceTo(fkFoot)
+          recordContact(acc, 'cleat_fk_foot', attachErr, ctx)
+          assert.ok(attachErr <= 0.001, `cleat/foot gap ${(attachErr * 100).toFixed(3)} cm at ${ctx}`)
+          recordContact(acc, 'fk_foot_to_pose_ankle', fkFoot.distanceTo(pose.legs[i].ankle), ctx)
         })
 
-        // Fielding mitt <-> hand residual.
+        // Fielding mitt <-> FK hand anchor (D28: glove follows the hand) and FK wrist <-> pose wrist residual.
         const mitt = g.getObjectByName('mitt')
         if (mitt && actor.fielding) {
-          const err = mitt.position.distanceTo(pose.arms[gloveArm].hand)
-          recordContact(acc, 'mitt_hand', err, ctx)
-          assert.ok(err <= 0.001, `mitt/hand gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+          const err = mitt.position.distanceTo(fk.hands[gloveArm])
+          recordContact(acc, 'mitt_fk_hand', err, ctx)
+          assert.ok(err <= 0.001, `mitt/FK hand gap ${(err * 100).toFixed(3)} cm at ${ctx}`)
+        }
+        for (const [i, suffix] of ['_l', '_r'].entries()) {
+          const fkHand = new Vector3().setFromMatrixPosition(g.getObjectByName('hand' + suffix).matrixWorld)
+          rigObj.worldToLocal(fkHand)
+          recordContact(acc, 'fk_hand_to_pose_wrist', fkHand.distanceTo(pose.arms[i].wrist), `${ctx} ${suffix}`)
         }
 
-        // Bat grip handle-axis distance on batters with active grips.
+        // Separate the actual grip error from wrist distance to the old target.
+        if (fk.heldBat) {
+          if (actor.id === play.batter && t === timing?.contact) {
+            const gap = batGapCm(fk.heldBat, ballAt(play.ball, t))
+            recordContact(acc, 'bat_surface_to_ball', gap / 100, ctx)
+          }
+          recordContact(acc, 'bat_grip_to_handle_axis', fk.heldBat.gapCm / 100, ctx)
+          assert.ok(fk.heldBat.gapCm < 0.1, `grip gap ${fk.heldBat.gapCm} cm at ${ctx}`)
+        }
         if (role === 'BAT' && timing && (t === timing.launch || t === timing.contact || t === timing.finish)) {
           swingSamples++
           for (const [i, suffix] of ['_l', '_r'].entries()) {
@@ -137,7 +172,7 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
             palmPos.setFromMatrixPosition(g.getObjectByName('hand' + suffix).matrixWorld)
             g.children[0].worldToLocal(palmPos)
             v.copy(palmPos).sub(hand).projectOnPlane(grip)
-            recordContact(acc, 'bat_wrist_to_handle_axis', v.length(), `${ctx} ${suffix}`)
+            recordContact(acc, 'bat_wrist_to_requested_axis', v.length(), `${ctx} ${suffix}`)
           }
         }
 
@@ -146,28 +181,33 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
           releaseSamples++
           const ball = ballAt(play.ball, t)
           if (ball) {
-            const handWorld = pose.arms[1 - gloveArm].hand.clone()
+            const handWorld = fk.hands[1 - gloveArm].clone()
+            handWorld.x *= pose.mirror
             handWorld.z += pose.moundLift ?? 0
             const err = handWorld.distanceTo(ball)
-            recordContact(acc, 'pitch_release_hand_ball', err, ctx)
+            recordContact(acc, 'pitch_release_fk_hand_ball', err, ctx)
           }
         }
       }
 
-      // Catch event mitt-to-ball distance (world space includes moundLift).
+      // Catch event FK mitt-to-ball distance (world space includes moundLift).
       for (const event of events) {
         if (event.reachOnly || event.at !== t) continue
         const rig = rigs.find((r) => r.actor.id === event.actor.id)
         if (!rig) continue
         const pose = poseByActor.get(rig.actor.id)
-        if (!pose) continue
+        const fk = fkByActor.get(rig.actor.id)
+        if (!pose || !fk) continue
         catchSamples++
+        assert.equal(possession?.actor, event.actor, 'wrong holder on reception')
+        assert.equal(possession.glove, !bareHanded(event), 'wrong hand on reception')
         const ball = ballAt(play.ball, t)
         if (ball) {
-          const handWorld = pose.arms[rig.gloveArm].hand.clone()
+          const handWorld = fk.hands[possession.glove ? rig.gloveArm : 1 - rig.gloveArm].clone()
+          handWorld.x *= pose.mirror
           handWorld.z += pose.moundLift ?? 0
           const err = handWorld.distanceTo(ball)
-          recordContact(acc, 'catch_hand_ball', err, `${rig.role} t=${t.toFixed(2)}s`)
+          recordContact(acc, 'catch_fk_hand_ball', err, `${rig.role} t=${t.toFixed(2)}s`)
         }
       }
     }
@@ -184,7 +224,7 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
   assert.ok(seenMirrors.size >= 1)
 
   const summary = summarizeAccumulator(acc)
-  console.log(`\n[Stage 0 baseline] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
+  console.log(`\n[Stage 2 individualized rigid IK] frames=${summary.frames} roles=${seenRoles.size} mirrors=[${[...seenMirrors].join(',')}]`)
   console.log(`  maxShear=${summary.maxShear.toFixed(4)} (${summary.shearCtx})`)
   console.log(`  maxLocalOffsetDrift=${summary.maxLocalOffsetDriftCm.toFixed(3)} cm (${summary.offsetCtx})`)
   console.log(`  maxLocalScaleDev=${summary.maxLocalScaleDev.toFixed(4)} (${summary.scaleCtx})`)
@@ -198,4 +238,11 @@ test('Stage 0 baseline records stretch, shear, local offset drift and contact re
       `  contact ${c.name.padEnd(24)} n=${String(c.count).padStart(4)}  med=${c.medianCm.toFixed(3)}cm  max=${c.maxCm.toFixed(3)}cm (${c.maxCtx})`,
     )
   }
+})
+
+test('bat contact measures the surface of the turned barrel and its end cap', () => {
+  const bat = { position: new Vector3(1, 2, 3), rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2) }
+  assert.equal(batGapCm(bat, new Vector3(1.06, 2.8, 3)), 0)
+  assert.ok(Math.abs(batGapCm(bat, new Vector3(1, 2.8636 + 0.037 + 0.01, 3)) - 1) < 1e-8)
+  assert.ok(Math.abs(batGapCm(bat, new Vector3(1.0588, 2.2, 3)) - 1) < 1e-8)
 })

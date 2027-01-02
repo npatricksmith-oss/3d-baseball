@@ -5,6 +5,8 @@ import { swingArm } from './bat-arm.js'
 import { shoulderCap, solveArm, settleArm, shoulderSettle } from './arms.js'
 import { dressAthlete } from './athlete.js'
 import { retarget } from './retarget.js'
+import { bodyProportions } from './rigid-body.js'
+import { rigidRetarget } from './rigid-fk.js'
 import { Group, Matrix4, Quaternion, Vector3 as V } from 'three'
 import { across, ease, sideOf } from './axes.js'
 import { forward } from './motion.js'
@@ -297,7 +299,8 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
   const style = profile(actor)
   const base = !!athlete.baseBody && !actor.umpire && !actor.coach && !actor.manager
   style.baseBody = base
-  if (!base) style.body = fittedBody(actor)
+  if (base) style.bodyProps = bodyProportions(style, actor)
+  else style.body = fittedBody(actor)
   const kit = actor.umpire ? umpireKit : (uniforms ?? kits)[style.team]
   const { catcher } = style
   const hitter = !actor.fielding && !actor.umpire && !actor.bench && !actor.manager
@@ -313,7 +316,7 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     gloveArm,
     far,
   )
-  const applyPose = retarget(skeleton, style, far)
+  const applyPose = base ? rigidRetarget(skeleton, style) : retarget(skeleton, style, far)
   const glove = actor.fielding ? mitt(rig, actor.id & 127, style.team, far) : null
   const shoes = base ? [cleat(rig, kit), cleat(rig, kit)] : null
   const wear = base || (far && !catcher) ? null : equipment(rig, style, kit, hitter, catcher, mirror, gloveArm, far)
@@ -349,19 +352,23 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
       settleArm(arm, caps[i], settle[i], p.legs)
       return arm.wrist
     })
-    if (glove) glove(p, p.arms[gloveArm])
+    if (glove && !base) glove(p, p.arms[gloveArm])
     // Both levels of detail and the tucked uniform follow the same back.
     if (catcher && !base) p = fitKneePads(p, style.build * 0.96)
     // The base of the neck is drawn higher than the pose has it, with the collar (BACK_RISE).
     const rise = p.neck.clone().sub(p.pelvis).multiplyScalar(BACK_RISE)
     p = { ...p, neck: p.neck.clone().add(rise) }
     const hips = pelvisTurn(p)
-    const wrists = applyPose(glove ? supportHand(p) : p, pivot, caps, cuffs, hips)
-    if (shoes) shoes.forEach((shoe, i) => shoe(p.legs[i]))
+    const posed = glove ? supportHand(p) : p
+    const result = base ? applyPose(posed, pivot, caps, cuffs, hips, gloveArm) : applyPose(posed, pivot, caps, cuffs, hips)
+    const wrists = base ? result.wrists : result
+    if (glove && base) glove(p, { ...p.arms[gloveArm], hand: result.hands[gloveArm] })
+    if (shoes) shoes.forEach((shoe, i) => shoe({ ...p.legs[i], ankle: result.ankles[i] }))
     if (wear) {
       detail?.(t, pixelsPerMetre, p.arms.some((a) => a.fingers))
       wear(p, pivot, caps, wrists, hips, t, rise.multiplyScalar(YOKE_SHARE), caps.map((cap, i) => cap.clone().add(settle[i].cloth)))
     }
+    return base ? result : undefined
   }
   // Release per-player geometry and materials between games. The GLB's
   // detailed geometry, glove patterns, textures and gear materials are shared.
@@ -370,8 +377,10 @@ export function playerRig(world, athlete, actor, mirror, gloveArm, far = false, 
     rig.traverse((part) => {
       if (!part.isMesh || part.parent.name === 'mitt') return
       part.skeleton?.dispose()
-      if ((base || !far) && part.skeleton === skeleton) part.material.dispose()
-      else part.geometry.dispose()
+      if ((base || !far) && part.skeleton === skeleton) {
+        part.material.dispose()
+        if (base) part.geometry.dispose()
+      } else part.geometry.dispose()
     })
   }
   return move
