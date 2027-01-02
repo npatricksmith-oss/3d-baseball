@@ -444,7 +444,7 @@ impl Man {
         // A shoe on the ground pays back what his legs owe, at up to as much
         // again as the turn itself (he is on the ground half of a stride).
         let pay = bounded(self.owed, fd.a.a_lat * dt);
-        self.owed = self.owed - pay;
+        self.owed -= pay;
         let mut cut = pay + turn;
         // The foot outside the turn drives it. The inside foot is weaker.
         let hips = forward.cross(Vec3::Z);
@@ -453,7 +453,7 @@ impl Man {
         } else {
             stance.right.load
         };
-        cut = cut * (1.0 + CUT_SPREAD * (2.0 * outside - 1.0));
+        cut *= 1.0 + CUT_SPREAD * (2.0 * outside - 1.0);
         fd.vel + along + cut
     }
 }
@@ -507,7 +507,7 @@ impl Outfield {
             let along = want.dot(to_ball);
             let share = man.sees_way(along, cfg.soft);
             if along.abs() > 1e-9 && share < 1.0 {
-                want = want - to_ball * (along * (1.0 - share));
+                want -= to_ball * (along * (1.0 - share));
                 held = true;
             }
         }

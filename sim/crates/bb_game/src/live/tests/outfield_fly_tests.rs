@@ -470,7 +470,7 @@ fn a_cut_waits_for_a_shoe_on_the_ground() {
         fd.be_there_by = None;
         let mut man = Man::new(CF, &fd, origin).unwrap();
         for _ in 0..(90 + lead) {
-            fd.pos = fd.pos + fd.vel * DT;
+            fd.pos += fd.vel * DT;
             man.gait.advance(DT, fd.pos - origin, fd.vel, heading);
         }
         let stance = man.gait.stance();
@@ -482,7 +482,7 @@ fn a_cut_waits_for_a_shoe_on_the_ground() {
             let before = fd.vel;
             let stance = man.gait.stance();
             let planted = stance.left.planted || stance.right.planted;
-            let want = fielder_step(&mut fd, 10.0, 0.4).1;
+            let want = fielder_step(&fd, 10.0, 0.4).1;
             fd.prior_vel = fd.vel;
             fd.vel = man.limited(&fd, want, to_ball, DT);
             let bent = (before.x * fd.vel.y - before.y * fd.vel.x).abs() > 1e-9;
@@ -491,7 +491,7 @@ fn a_cut_waits_for_a_shoe_on_the_ground() {
             if bent && first.is_none() {
                 first = Some(tick);
             }
-            fd.pos = fd.pos + fd.vel * DT;
+            fd.pos += fd.vel * DT;
             man.gait.advance(DT, fd.pos - origin, fd.vel, heading);
         }
         (down, first.expect("he turned"), fd.pos.y - from.y)
@@ -526,7 +526,7 @@ fn a_cut_waits_for_a_shoe_on_the_ground() {
 
 fn inp_static(inp: LiveInput<'_>) -> LiveInput<'static> {
     let env: &'static FlightEnv = Box::leak(Box::new(*inp.env));
-    let field: &'static Field = Box::leak(Box::new(inp.field.clone()));
+    let field: &'static Field = Box::leak(Box::new(*inp.field));
     LiveInput { env, field, ..inp }
 }
 
