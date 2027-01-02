@@ -43,6 +43,7 @@ fn main() {
                         }],
                         fielders,
                         fattrs,
+                        bodies: Default::default(),
                         batter_box: Vec3::new(-0.95, 0.30, 0.0),
                         bats: bb_observe::Hand::Right,
                         pitch_x: None,

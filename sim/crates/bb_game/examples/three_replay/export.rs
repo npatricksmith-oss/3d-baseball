@@ -11,6 +11,8 @@ use std::{error::Error, f64::consts::FRAC_PI_4};
 
 #[path = "inning.rs"]
 pub mod inning;
+#[path = "physical.rs"]
+mod physical;
 
 fn xyz(p: &Vec3f) -> [f32; 3] {
     [p.x(), p.y(), p.z()]
@@ -376,6 +378,9 @@ fn missed_bare_hands(step: &PitchStep) -> Vec<Value> {
 /// Write the dives of runners and fielders, and the balls that a bare hand did not hold, into a
 /// play, if it has any.
 pub fn add_tries(p: &mut Value, step: &PitchStep) {
+    if let Some(recording) = physical::recording(step) {
+        p["physicalFirst"] = recording;
+    }
     for (name, tries) in [
         ("divesBack", dives_back(step)),
         ("missedDives", missed_dives(step)),

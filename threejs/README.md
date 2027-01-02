@@ -6,7 +6,7 @@ at first. **Broadcast** changes angles as the play unfolds.
 
 ## Player model 2
 
-**[Physical play (D28)](../PLAN.md#0-purpose).** Rust decides the play. The 53-bone model here draws the player. The [current recording](../docs/data-formats.md#53-tracks) does not include the full skeleton, so some poses are estimates. Report a mismatch with the player, time and distance.
+**[Physical play (D28)](../PLAN.md#0-purpose).** Rust decides the play. The 53-bone model here draws the player. Most poses are estimates. [Measured races at first](#inspect-first-base) carry their own Rust joints and contact surfaces. Report a mismatch with the player, time and distance.
 
 The game now uses the first realistic player body by default in exhibitions,
 league games and replays. The gray [MakeHuman body](./ASSETS.md) from
@@ -1528,6 +1528,21 @@ The change can take longer because the stairs have their own pace.
 footprints along that route. Each leg bends to reach its footprint, with
 the heel and toe checked against the treads. Once at his position, the
 fielder looks toward home and steps around to face it.
+
+## Inspect first base
+
+Run `npm run export -- 14 --physical-first-base --whole-game` and then
+`npx vite` here. Open **Playback → Inspect first base…**. Choose the
+inning and pitch, then jump to **Control**, **Held touch** or another
+recorded event. Use **Cleats** and **±1 ms** for a close call or
+**Infield** to see the glove from the mound. The
+[guide](../docs/play-inspector.md#inspect-an-actual-game) explains the
+distances, the offline inspector and an example between two ticks.
+
+Measured races draw the two players' contact shapes in all cameras.
+The other players and older files keep their usual poses. **Picture &
+sound** identifies missing evidence. Running `npm run dev` restores
+the ordinary reel.
 
 ## Replay boundaries
 

@@ -4,8 +4,11 @@
 //! describe what the player can touch. Coordinates are metres, +Z up.
 //! This first stance faces -X. Mirroring the throwing side mirrors Y.
 mod balance;
+pub mod geometry;
+pub mod locomotion;
+pub(crate) mod receiver;
 mod running;
-pub use running::BAG_TOP;
+pub use geometry::BAG_TOP;
 
 use bb_math::{Vec3, m, units::DEG};
 use bb_observe::Hand;
@@ -99,18 +102,30 @@ impl Skeleton {
         if !(1.5..=2.2).contains(&height) || !(0.9..=1.1).contains(&arm_scale) {
             return None;
         }
-        let s = height / 1741.0;
-        let arm = Chain::new(281.7 * s * arm_scale, 268.9 * s * arm_scale, 4.0, 145.0);
-        let wrist_to_pocket = 0.105;
+        let s = height / geometry::STATURE_MM;
+        let [elbow_min, elbow_max] = geometry::ELBOW_DEG;
+        let [knee_min, knee_max] = geometry::KNEE_DEG;
+        let arm = Chain::new(
+            geometry::UPPER_ARM_MM * s * arm_scale,
+            geometry::FOREARM_MM * s * arm_scale,
+            elbow_min,
+            elbow_max,
+        );
+        let wrist_to_pocket = geometry::WRIST_TO_POCKET;
         Some(Self {
             height,
             side: throws.arm_side(),
             arm,
-            gloved_arm: Chain::new(arm.upper, arm.lower + wrist_to_pocket, 4.0, 145.0),
-            leg: Chain::new(422.2 * s, 434.0 * s, 5.0, 135.0),
-            spine: 603.3 * s,
+            gloved_arm: Chain::new(arm.upper, arm.lower + wrist_to_pocket, elbow_min, elbow_max),
+            leg: Chain::new(
+                geometry::THIGH_MM * s,
+                geometry::SHIN_MM * s,
+                knee_min,
+                knee_max,
+            ),
+            spine: geometry::SPINE_MM * s,
             wrist_to_pocket,
-            sole_length: 258.1 * s,
+            sole_length: geometry::SOLE_MM * s,
         })
     }
 
@@ -175,15 +190,15 @@ impl Skeleton {
     ) -> Option<Pose> {
         let h = self.height;
         let y = self.lateral();
-        let tilt = lean.clamp(0.0, 30.0 * DEG);
+        let tilt = lean.clamp(-geometry::LEAN_DEG * DEG, geometry::LEAN_DEG * DEG);
         // Pitch the trunk toward the thrower before leaning sideways.
         // Rotate both axes together so shoulder spacing stays constant.
-        let pitch = forward.clamp(0.0, 25.0 * DEG);
+        let pitch = forward.clamp(0.0, geometry::PITCH_DEG * DEG);
         let trunk = Vec3::Z * m::cos(pitch) - Vec3::X * m::sin(pitch);
         let up = trunk * m::cos(tilt) + y * m::sin(tilt);
         let across = y * m::cos(tilt) - trunk * m::sin(tilt);
-        let ankle = |p: Vec3| p + Vec3::Z * (0.047 * h);
-        let half_hips = y * (0.054 * h);
+        let ankle = |p: Vec3| p + Vec3::Z * (geometry::ANKLE_HEIGHT * h);
+        let half_hips = y * (geometry::HIP_HALF * h);
         for (sole, offset) in [(rear, -half_hips), (lead, half_hips)] {
             let reach = (pelvis + offset - ankle(sole)).reject(Vec3::Z);
             let remaining = self.leg.max * self.leg.max - reach.norm_sq();
@@ -193,7 +208,7 @@ impl Skeleton {
             pelvis.z = pelvis.z.min(ankle(sole).z + m::sqrt(remaining));
         }
         let neck = pelvis + up * self.spine;
-        let shoulder_mid = neck - up * (0.04 * h);
+        let shoulder_mid = neck - up * (geometry::SHOULDER_DROP * h);
         let side = |sole, sign| -> Option<Side> {
             let hip = pelvis + half_hips * sign;
             let ankle = ankle(sole);
@@ -201,7 +216,7 @@ impl Skeleton {
             if (foot - ankle).norm_sq() > 1e-16 {
                 return None;
             }
-            let shoulder = shoulder_mid + across * (sign * 0.105 * h);
+            let shoulder = shoulder_mid + across * (sign * geometry::SHOULDER_HALF * h);
             let elbow_pole = -Vec3::Z + y * (sign * 0.3);
             let (elbow, wrist) = if sign > 0.0 {
                 // Solve through the pocket, then locate the wrist along the same bone.
@@ -231,7 +246,7 @@ impl Skeleton {
             throwing,
             receiving,
             neck,
-            head: neck + up * (0.075 * h),
+            head: neck + up * (geometry::HEAD_OFFSET * h),
             pocket: receiving.wrist + forearm * self.wrist_to_pocket,
         })
     }

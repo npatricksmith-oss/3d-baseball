@@ -15,7 +15,7 @@
 //!
 //! **Not used by a game yet** (the game has no mechanism for them; PLAN M6 and later):
 //! `Stamina`, `Recovery`, `Blocking`, `BaserunningIQ`,
-//! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, mass, and a
+//! `FieldingIQ`, `PitchCraft`, `Composure`, `Adaptation`, `TissueTolerance`, and a
 //! penalty for a position he does not know.
 
 use crate::attr::{Attr, Attrs, Scale, scale, value_of};
@@ -215,6 +215,7 @@ pub fn player_spec(p: &Person, position: u8, batting_order: u8, number: u8) -> P
             bats: p.player.bats,
             throws: p.player.throws,
         },
+        mass_kg: p.attrs.get(Attr::Mass),
         batter: batter(p),
         perception: perception(&p.attrs, role),
         discipline: discipline(&p.attrs, role),
@@ -260,6 +261,18 @@ mod tests {
             }
         }
         p
+    }
+
+    #[test]
+    fn first_base_bodies_keep_the_league_players_measurements() {
+        for role in Role::ALL {
+            let p = someone(role);
+            let s = player_spec(&p, 3, 1, 7);
+            assert_eq!(s.mass_kg, p.attrs.get(Attr::Mass));
+            assert_eq!(s.batter.height, p.attrs.get(Attr::Height));
+            assert_eq!(s.fielder.height, p.attrs.get(Attr::Height));
+            assert_eq!(s.who.throws, p.player.throws);
+        }
     }
 
     /// A grade-50 league player is the game's average player at his position: the league adds

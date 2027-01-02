@@ -18,7 +18,7 @@ use crate::game::Game;
 use crate::pa::{break_doubt, scouting_for_pa, standard_arsenal};
 use crate::play::FielderAttrs;
 use crate::roster::{Player, Rosters};
-use crate::spec::{PenRole, PlayerSpec};
+use crate::spec::{AVERAGE_MASS_KG, PenRole, PlayerSpec};
 use bb_agents::batter::{Discipline, Perception};
 use bb_agents::fatigue::{F0, R_INNING, STAMINA_RELIEVER, STAMINA_STARTER, Tired, X_MAX, effort};
 use bb_agents::pitcher::PitcherAttrs;
@@ -135,6 +135,11 @@ impl Staff {
             .position(|m| m.spec.who.player_id == player_id)
     }
 
+    /// Look up a player by the id in the current batting order or defense.
+    pub(crate) fn spec(&self, player_id: u32) -> &PlayerSpec {
+        &self.members[self.member(player_id).expect("a player in the lineup")].spec
+    }
+
     /// The current pitcher's work this game.
     pub fn on_mound(&self) -> &PitcherWork {
         self.work.last().expect("a side always has a pitcher")
@@ -171,6 +176,7 @@ pub fn seed_extras(
         let pos = who.position as usize - 1;
         let pitcher = who.position == 1;
         let spec = PlayerSpec {
+            mass_kg: AVERAGE_MASS_KG,
             batter: batter(k),
             perception: Perception::default(),
             discipline: Discipline::default(),
@@ -281,6 +287,7 @@ pub(crate) fn seed_nine(
         .iter()
         .enumerate()
         .map(|(i, who)| PlayerSpec {
+            mass_kg: AVERAGE_MASS_KG,
             batter: batters[who.batting_order.max(1) as usize - 1].clone(),
             perception: Perception::default(),
             discipline: Discipline::default(),
@@ -397,11 +404,8 @@ impl Game {
     fn rebuild_matchup(&mut self, bside: usize, slot: usize) {
         let l = self.st.lineups.as_ref().expect("a game tracks lineups");
         let (bat_id, pit_id) = (l.sides[bside].order[slot], l.sides[1 - bside].field[0]);
-        let bat =
-            &self.staffs[bside].members[self.staffs[bside].member(bat_id).expect("a member")].spec;
-        let pit = &self.staffs[1 - bside].members
-            [self.staffs[1 - bside].member(pit_id).expect("a member")]
-        .spec;
+        let bat = self.staffs[bside].spec(bat_id);
+        let pit = self.staffs[1 - bside].spec(pit_id);
         let throws = pit.who.throws;
         let ix = self.mu_ix[bside][slot];
         let mut mu = self.mus[ix].clone();
@@ -447,7 +451,7 @@ impl Game {
             .sides[side];
         let staff = &self.staffs[side];
         let who = |id: u32, position: u8| -> Player {
-            let m = &staff.members[staff.member(id).expect("a member")].spec.who;
+            let m = &staff.spec(id).who;
             Player {
                 position,
                 batting_order: l.slot_of(id).map_or(0, |s| s as u8 + 1),
